@@ -113,14 +113,15 @@ class DashboardV2RenderTests(unittest.TestCase):
         self._add("Alice", [_day("2026-11-16", 1000), _day("2026-11-17", 99000), _day("2026-11-22", 7000),
                             _day("2026-11-23", 1200)], received=monday)
         week = dashboard.generate_dashboard_html(self.db_path, now=monday)
-        overview = week[week.index('<div id="view-overview">'):week.index('<section class="card pool">')]
+        overview = week[week.index('<div id="view-overview">'):week.index('<div id="view-main">')]
+        self.assertLess(week.index('<section class="card pool">'), week.index('<div id="view-overview">'))
         self.assertIn("较上周同期", overview)
         self.assertIn("+20.0%", overview)
         self.assertIn("上周同期 1.0k", overview)
         self.assertNotIn("峰值日", overview)
         self.assertNotIn("日均 token", overview)
         today = dashboard.generate_dashboard_html(self.db_path, now=monday, range_key="today")
-        overview = today[today.index('<div id="view-overview">'):today.index('<section class="card pool">')]
+        overview = today[today.index('<div id="view-overview">'):today.index('<div id="view-main">')]
         self.assertIn('<div class="stat-label">昨天全天</div><div class="stat-value">7.0k</div>', overview)
         self.assertNotIn("%", overview)
         main = today[today.index('<div id="view-main">'):]

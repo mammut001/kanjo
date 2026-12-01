@@ -85,6 +85,7 @@ CSS = """
         h1 { font-size: 1.75rem; font-weight: 700; margin-bottom: 0.25rem; }
         .meta-time { font-size: 0.82rem; color: var(--text-muted); }
         .cost-notice, .scope-notice { font-size: 0.82rem; color: var(--text-muted); margin-top: 0.25rem; }
+        .cost-notice { margin-top: 0.65rem; }
         .header-right { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
         .user-email { font-size: 0.82rem; color: var(--text-secondary); background: var(--badge-bg); padding: 0.2rem 0.5rem; border-radius: 4px; overflow-wrap: anywhere; }
         .logout-form { margin: 0; display: inline; }
@@ -149,23 +150,26 @@ CSS = """
 
         /* Pool */
         .pool-source { font-size: 0.8rem; color: var(--text-secondary); margin: -0.5rem 0 0.75rem 0; }
-        .pool-windows { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 0.6rem; }
+        .pool-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 0.85rem; }
+        .pool-group-title { font-size: 0.82rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 0.4rem; }
+        .pool-windows { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 135px), 1fr)); gap: 0.6rem; }
         .pool-window { padding: 0.65rem 0.75rem; background: var(--panel); border: 1px solid var(--card-border); border-radius: 8px; min-width: 0; }
+        .quota-value { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.15rem 0.4rem; margin-bottom: 0.35rem; }
+        .quota-value strong { font-size: clamp(1.25rem, 4vw, 1.9rem); line-height: 1.2; font-variant-numeric: tabular-nums; }
+        .quota-value span { font-size: 0.75rem; color: var(--text-secondary); }
+        .quota-stale { display: none; }
+        .quota-expired .quota-fresh { display: none; }
+        .quota-expired .quota-stale { display: block; color: var(--text-muted); }
+        .quota-stale strong { font-size: 1.15rem; color: var(--text-primary); }
+        .quota-reset-time { display: block; color: var(--text-muted); font-size: 0.75rem; margin-top: 0.15rem; }
         .quota-header { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.4rem; }
         .quota-user { font-weight: 600; font-size: 0.88rem; }
         .quota-plan { font-size: 0.78rem; color: var(--text-secondary); }
         .progress-bar { width: 100%; height: 8px; background: var(--badge-bg); border-radius: 4px; overflow: hidden; margin-bottom: 0.4rem; }
         .progress-fill { height: 100%; border-radius: 4px; }
-        .reset-pill {
-          display: inline-flex; align-items: baseline; gap: 0.3rem; flex-wrap: wrap; margin: 0.35rem 0 0 0.4rem;
-          font-size: 0.85rem; font-weight: 600; color: var(--text-primary);
-          background: var(--badge-bg); padding: 0.2rem 0.6rem; border-radius: 6px; border: 1px solid var(--card-border);
-        }
-        .cd-pill { color: var(--accent); font-variant-numeric: tabular-nums; }
         .reset-countdown { display: flex; align-items: baseline; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.15rem; }
         .cd-label { font-size: 0.78rem; color: var(--text-secondary); }
-        .cd-value { font-size: 1.15rem; font-weight: 700; color: var(--text-primary); font-variant-numeric: tabular-nums; }
-        .cd-at { font-size: 0.75rem; color: var(--text-muted); margin-left: auto; }
+        .cd-value { font-size: 0.82rem; font-weight: 600; color: var(--text-primary); font-variant-numeric: tabular-nums; }
         .quota-footer { display: flex; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; font-size: 0.78rem; color: var(--text-secondary); }
         .seg-bar { display: flex; width: 100%; height: 14px; border-radius: 7px; overflow: hidden; background: var(--badge-bg); }
         .seg { height: 100%; min-width: 2px; }
@@ -195,8 +199,21 @@ CSS = """
         .chart-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
         .chart-svg { display: block; width: 100%; height: auto; }
         .chart-svg .hit { fill: transparent; cursor: pointer; }
-        .chart-svg .hit:hover, .chart-svg .hit.on { fill: var(--text-muted); fill-opacity: 0.12; }
-        .chart-readout { min-height: 1.4em; font-size: 0.8rem; color: var(--text-secondary); margin-top: 0.4rem; overflow-wrap: anywhere; }
+        .chart-svg .hit:focus { outline: none; }
+        .chart-svg .hit:hover, .chart-svg .hit.on, .chart-svg .hit:focus-visible { fill: var(--text-muted); fill-opacity: 0.12; }
+        .chart-svg .hit:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+        .chart-tooltip {
+          position: fixed; z-index: 10; pointer-events: none; width: 14rem; max-width: calc(100vw - 1rem);
+          padding: 0.65rem 0.75rem; border: 1px solid var(--card-border); border-radius: 10px;
+          background: var(--card-bg); color: var(--text-primary); box-shadow: 0 8px 24px rgb(0 0 0 / 0.2);
+          font-size: 0.8rem; line-height: 1.4; overflow-wrap: anywhere;
+        }
+        .tooltip-date { font-weight: 600; color: var(--text-secondary); }
+        .tooltip-row { display: flex; align-items: baseline; justify-content: space-between; gap: 0.6rem; margin-top: 0.25rem; }
+        .tooltip-row strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .tooltip-total { margin-bottom: 0.4rem; padding-bottom: 0.4rem; border-bottom: 1px solid var(--card-border); }
+        .tooltip-label { display: flex; align-items: baseline; gap: 0.35rem; min-width: 0; }
+        .tooltip-label .color-dot { width: 7px; height: 7px; }
 
         /* Ranking */
         .rank-table { font-size: 0.86rem; }
@@ -317,6 +334,7 @@ CSS = """
           .c-name { grid-area: name; }
           .c-tokens { grid-area: tokens; }
           .c-cost { grid-area: cost; }
+          .rank-line .c-cost::before { content: "API 估算"; display: block; color: var(--text-muted); font-size: 0.68rem; }
           .c-share { grid-area: share; }
           .c-change { grid-area: change; }
           .c-status { grid-area: status; text-align: right; }
@@ -402,10 +420,10 @@ def render_overview(rng: Optional[dict], key: str) -> str:
                    f'<div class="stat-value{cls_attr}">{_e(value)}</div>'
                    f'<div class="stat-sub">{_e(sub)}</div></div>')
 
-    stat("总 token", format_tokens(tokens), "折算 " + format_cost(tot["cost"]))
+    stat("总 token", format_tokens(tokens), "API 估算 " + format_cost(tot["cost"]))
     if rng.get("compare_label") and tot.get("prev_tokens") is not None:
         if rng.get("compare_mode") == "reference":
-            stat(rng["compare_label"], format_tokens(tot["prev_tokens"]), "折算 " + format_cost(tot["prev_cost"] or 0.0))
+            stat(rng["compare_label"], format_tokens(tot["prev_tokens"]), "API 估算 " + format_cost(tot["prev_cost"] or 0.0))
         else:
             text, cls = format_change(tot["change_pct"], tokens, tot["prev_tokens"])
             stat(rng["compare_label"], text, f'{rng["compare_label"][1:]} {format_tokens(tot["prev_tokens"])}', cls)
@@ -416,7 +434,7 @@ def render_overview(rng: Optional[dict], key: str) -> str:
     if rng.get("peak") and rng["elapsed_days"] > 1 and rng["peak"]["tokens"] < tokens:
         peak = rng["peak"]
         stat("峰值日" if rng["bucket"] == "day" else "峰值月", format_tokens(peak["tokens"]), _md(peak["key"]))
-    out.append('</div></section>')
+    out.append(f'</div><p class="cost-notice">{_e(COST_NOTE)}</p></section>')
     return "".join(out)
 
 
@@ -438,7 +456,7 @@ def render_trend_svg(chart: dict, series: List[dict], bucket: str) -> str:
     bw = min(slot * 0.7, 48.0)
     y_max = _nice_max(max(chart["totals"] or [0]))
     min_w = f' style="min-width: {n * 16 + 70}px;"' if n > 12 else ""
-    out = [f'<svg class="chart-svg" viewBox="0 0 {width} {height}" role="img" aria-label="用量趋势图"{min_w}>']
+    out = [f'<svg class="chart-svg" viewBox="0 0 {width} {height}" role="group" aria-label="用量趋势图"{min_w}>']
     for frac in (0.0, 0.5, 1.0):
         y = mt + ph * (1 - frac)
         out.append(f'<line x1="{ml}" y1="{y:.1f}" x2="{width - mr}" y2="{y:.1f}" stroke="var(--bar-grid)" stroke-dasharray="3,3"/>')
@@ -457,12 +475,13 @@ def render_trend_svg(chart: dict, series: List[dict], bucket: str) -> str:
         if i % step == 0 or i == n - 1:
             out.append(f'<text x="{x + bw / 2:.1f}" y="{height - 9}" text-anchor="middle" fill="var(--text-muted)" font-size="10">{_e(_md(b))}</text>')
     for i, b in enumerate(buckets):
-        lines = [f'{_md(b)} 合计 {format_tokens(chart["totals"][i])}']
+        lines = [f'{b} 合计 {format_tokens(chart["totals"][i])} Token']
         for s in series:
             if s["values"][i] > 0:
                 lines.append(f'{s["label"]} {format_tokens(s["values"][i])}')
-        out.append(f'<rect class="hit" data-i="{i}" x="{ml + i * slot:.1f}" y="{mt}" width="{slot:.1f}" height="{ph}">'
-                   f'<title>{_e(chr(10).join(lines))}</title></rect>')
+        tab_index = 0 if i == len(buckets) - 1 else -1
+        out.append(f'<rect class="hit" data-i="{i}" data-bar-width="{bw:.1f}" tabindex="{tab_index}" role="img" '
+                   f'aria-label="{_e(" · ".join(lines))}" x="{ml + i * slot:.1f}" y="{mt}" width="{slot:.1f}" height="{ph}"/>')
     out.append('</svg>')
     return "".join(out)
 
@@ -491,7 +510,7 @@ def render_trend(rng: dict, mode: str = "person") -> str:
         out.append('</div><div class="chart-scroll">')
         out.append(render_trend_svg(chart, series, rng["bucket"]))
         out.append('</div></div>')
-    out.append('<div class="chart-readout" aria-live="polite"></div></section>')
+    out.append('</section>')
     return "".join(out)
 
 
@@ -540,7 +559,7 @@ def _rank_row(row: dict, meta: dict, rng: dict) -> str:
     out.append('</div><div class="detail-grid"><div class="detail-block"><h4>模型明细</h4>')
     if row["models"]:
         out.append('<table class="mini-table"><thead><tr><th>模型</th><th class="text-right">Token</th>'
-                   '<th class="text-right">折算金额</th></tr></thead><tbody>')
+                   '<th class="text-right">API 估算</th></tr></thead><tbody>')
         for mr in row["models"]:
             other = ' class="other-row"' if mr.get("other") else ""
             out.append(f'<tr{other}><td title="{_e(mr["model"])}">{_e(mr["model"])}</td>'
@@ -578,7 +597,7 @@ def _rank_row(row: dict, meta: dict, rng: dict) -> str:
 RANK_COLUMNS = (
     ("name", "成员", "c-name"),
     ("tokens", "Token", "c-tokens cell-num"),
-    ("cost", "金额", "c-cost cell-num"),
+    ("cost", "API 估算", "c-cost cell-num"),
     ("tokens", "占比", "c-share"),
     ("change", "变化", "c-change cell-num"),
     ("model", "常用模型", "c-model"),
@@ -711,20 +730,6 @@ def _window_reset(w: dict) -> Optional[datetime]:
     return reset_dt
 
 
-def next_pool_reset(ctx: dict) -> Optional[tuple]:
-    """(label, reset time) of the soonest upcoming reset in the latest pool report, or None."""
-    latest = ctx.get("pool_latest") or {}
-    upcoming = []
-    for w in latest.get("windows") or []:
-        reset_dt = _window_reset(w)
-        if reset_dt is not None and reset_dt > ctx["now"]:
-            upcoming.append((reset_dt, w["label"]))
-    if not upcoming:
-        return None
-    reset_dt, label = min(upcoming, key=lambda item: item[0])
-    return label, reset_dt
-
-
 def _pct_color(pct: Optional[float]) -> str:
     if pct is None:
         return "var(--text-muted)"
@@ -733,6 +738,34 @@ def _pct_color(pct: Optional[float]) -> str:
     if pct >= 80.0:
         return "var(--amber)"
     return "var(--green)"
+
+
+def _render_quota_window(window: dict, period: str, tz, now: datetime) -> str:
+    used = max(0.0, min(100.0, window["used_percent"]))
+    remaining = 100.0 - used
+    reset = _window_reset(window)
+    expired = " quota-expired" if reset is not None and reset <= now else ""
+    if reset is None:
+        reset_info = '<span class="quota-reset-time">重置时间未知</span>'
+    else:
+        reset_info = (
+            '<div class="reset-countdown quota-fresh"><span class="cd-label">距下次重置</span>'
+            + _countdown_html(reset, now, "cd-value")
+            + '</div><div class="quota-reset-time">重置时间 '
+            + f'<span class="cd-at">{_e(format_dt(reset, tz))}</span></div>'
+        )
+    return (
+        f'<article class="pool-window{expired}" aria-label="{_e(window["label"])}">'
+        f'<h4 class="quota-user">{_e(period)}</h4>'
+        '<div class="quota-fresh">'
+        f'<div class="quota-value"><strong>{remaining:.1f}%</strong><span>剩余</span></div>'
+        '<div class="progress-bar" aria-hidden="true">'
+        f'<div class="progress-fill" style="width: {remaining:.1f}%; background: {_pct_color(used)};"></div></div>'
+        f'<div class="quota-plan">已用 <strong>{used:.1f}%</strong></div></div>'
+        '<div class="quota-stale"><strong>待更新</strong>'
+        f'<div class="quota-plan">上次快照剩余 {remaining:.1f}%</div></div>'
+        + reset_info + '</article>'
+    )
 
 
 def render_pool(ctx: dict) -> str:
@@ -747,33 +780,27 @@ def render_pool(ctx: dict) -> str:
     src_dev = f"（{_e(latest['device_name'])}）" if latest.get("device_name") else ""
     src_time = format_dt(latest["received_at"], tz) if latest.get("received_at") else "—"
     out.append(f'<div class="pool-source">数据来自 {_e(latest["member_name"])} 的最新上报{src_dev} · {_e(src_time)}</div>')
-    out.append('<div class="pool-windows">')
+    groups = {}
     for w in latest["windows"]:
-        pct = max(0.0, min(100.0, w["used_percent"]))
-        reset_dt = _window_reset(w)
-        if reset_dt is None:
-            footer = '<div class="quota-footer"><span>重置时间未知</span></div>'
-        elif reset_dt <= now:
-            footer = '<div class="quota-footer"><span>已到重置时间，等待新的上报</span></div>'
-        else:
-            footer = ('<div class="reset-countdown"><span class="cd-label">距下次重置</span>'
-                      + _countdown_html(reset_dt, now, "cd-value")
-                      + f'<span class="cd-at">{_e(format_dt(reset_dt, tz))}</span></div>')
-        out.append('<div class="pool-window"><div class="quota-header">'
-                   f'<span class="quota-user">{_e(w["label"])}</span>'
-                   f'<span class="quota-plan">已用 <strong>{pct:.1f}%</strong> · 剩余 {100.0 - pct:.1f}%</span></div>'
-                   f'<div class="progress-bar"><div class="progress-fill" style="width: {pct:.1f}%; background: {_pct_color(pct)};"></div></div>'
-                   f'{footer}</div>')
+        group, _, period = w["label"].partition(" · ")
+        group, period = (group, period) if period else ("其他额度", group)
+        groups.setdefault(group, []).append((period, w))
+    out.append('<div class="pool-groups">')
+    for group, windows in groups.items():
+        out.append(f'<div><h3 class="pool-group-title">{_e(group)}</h3><div class="pool-windows">')
+        for period, window in sorted(windows, key=lambda item: item[0] != "5 小时"):
+            out.append(_render_quota_window(window, period, tz, now))
+        out.append('</div></div>')
     out.append('</div>')
 
     week_start = ctx["pool_week_start"]
     if week_start is not None:
         users, total = ctx["pool_week_users"], ctx["pool_week_total"]
-        out.append(f'<h3 class="sub-title">重置以来谁用掉了额度池 <span class="section-sub">本额度周（{_e(week_start.strftime("%m/%d %H:%M"))} 起）</span></h3>')
+        out.append(f'<h3 class="sub-title">本额度周成员 Token 占比 <span class="section-sub">（{_e(week_start.strftime("%m/%d %H:%M"))} 起）</span></h3>')
         if not users:
             out.append('<div class="muted">本额度周暂无用量记录</div>')
         else:
-            out.append('<div class="seg-bar" role="img" aria-label="各成员额度池用量占比">')
+            out.append('<div class="seg-bar" role="img" aria-label="本额度周成员 Token 占比">')
             for u in users:
                 share = u["tokens"] / total * 100.0 if total > 0 else 0.0
                 out.append(f'<div class="seg" style="width: {share:.2f}%; background: {_e(u["color"])};" '
@@ -784,7 +811,7 @@ def render_pool(ctx: dict) -> str:
                 lbl = f" ({_e(u['label'])})" if u["label"] else ""
                 out.append(f'<span><span class="color-dot" style="background: {_e(u["color"])};"></span>'
                            f'<strong>{_e(u["name"])}</strong>{lbl} {format_tokens(u["tokens"])} tokens ({share:.1f}%)</span>')
-            out.append('</div><div class="pool-note">按天统计，额度周起始当天的用量整天计入。</div>')
+            out.append('</div><div class="pool-note">按各成员上报的 Token 统计，额度周起始当天整天计入。</div>')
 
     if ctx["show_per_member"]:
         out.append('<details class="pool-disagree"><summary>各台电脑上报的周额度数值不一致，额度可能并非共用 · 查看各台</summary>'
@@ -920,13 +947,6 @@ def render_page(ctx: dict) -> str:
         "          <h1>家庭用量汇总</h1>",
         f'          <div class="cycle-pill">{_e(ctx["cycle_range_str"])} · 剩余 {ctx["days_remaining"]} 天 · 至 {ctx["next_start"].strftime("%m/%d")} 重置</div>',
     ]
-    nxt = next_pool_reset(ctx)
-    if nxt is not None:
-        label, reset_dt = nxt
-        doc.append(f'          <div class="reset-pill">额度重置倒计时 · {_e(label)} · '
-                   + _countdown_html(reset_dt, ctx["now"], "cd-pill")
-                   + f' · {_e(format_dt(reset_dt, ctx["tz"]))}</div>')
-    doc.append(f'          <div class="cost-notice">注：{_e(COST_NOTE)}</div>')
     if ctx["top_scope_str"]:
         doc.append(f'          <div class="scope-notice">{_e(ctx["top_scope_str"])}</div>')
     doc.extend([
@@ -948,6 +968,7 @@ def render_page(ctx: dict) -> str:
         doc.append('      <a href="/settings" class="settings-prompt-link">设置周期起始日 →</a>')
         doc.append('    </div>')
 
+    doc.append(render_pool(ctx))
     doc.append('    <nav class="range-tabs" aria-label="时间段">')
     for k in ranges.RANGE_ORDER:
         current = ' aria-current="page"' if k == key else ""
@@ -955,7 +976,6 @@ def render_page(ctx: dict) -> str:
     doc.append('    </nav>')
 
     doc.append(f'    <div id="view-overview">{render_overview(rng, key)}</div>')
-    doc.append(render_pool(ctx))
     doc.append(f'    <div id="view-main">{render_main(rng, member_meta)}</div>')
     doc.append(render_heatmap(ctx["heatmap"], ctx["today"].isoformat()))
 
@@ -965,6 +985,7 @@ def render_page(ctx: dict) -> str:
         "members": [member_meta[m["id"]] for m in ctx["members"]],
         "ranges": ctx["ranges"],
         "palette": ranges.SERIES_PALETTE,
+        "cost_note": COST_NOTE,
     }
     doc.append(f'    <script type="application/json" id="dash-data">{embed_json(payload)}</script>')
     doc.append('  </div>')

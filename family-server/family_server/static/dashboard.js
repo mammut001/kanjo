@@ -23,7 +23,10 @@
     var els = document.querySelectorAll("[data-reset-at]");
     for (var i = 0; i < els.length; i++) {
       var at = Date.parse(els[i].getAttribute("data-reset-at"));
-      if (!isNaN(at)) els[i].textContent = countdownText(at - now);
+      if (isNaN(at)) continue;
+      els[i].textContent = countdownText(at - now);
+      var quota = els[i].closest(".pool-window");
+      if (quota) quota.classList.toggle("quota-expired", at <= now);
     }
   }
   tickCountdowns();
@@ -48,6 +51,12 @@
   var MODES = [["person", "按人"], ["model", "按模型"], ["agent", "按代理"]];
 
   var state = { range: DATA.range, sortKey: "tokens", sortDir: "descending" };
+  var tooltip = h("div", "chart-tooltip");
+  tooltip.setAttribute("role", "tooltip");
+  tooltip.hidden = true;
+  document.body.appendChild(tooltip);
+  var activeHit = null;
+  var tooltipPinned = false;
 
   // ------------------------------------------------------------ formatting
   function fmtTokens(n) {
@@ -134,10 +143,10 @@
     }
     var tot = r.total;
     var tokens = tot.tokens.total;
-    stat("总 token", fmtTokens(tokens), "折算 " + fmtCost(tot.cost));
+    stat("总 token", fmtTokens(tokens), "API 估算 " + fmtCost(tot.cost));
     if (r.compare_label && tot.prev_tokens !== null) {
       if (r.compare_mode === "reference") {
-        stat(r.compare_label, fmtTokens(tot.prev_tokens), "折算 " + fmtCost(tot.prev_cost || 0));
+        stat(r.compare_label, fmtTokens(tot.prev_tokens), "API 估算 " + fmtCost(tot.prev_cost || 0));
       } else {
         var ch = formatChange(tot.change_pct, tokens, tot.prev_tokens);
         stat(r.compare_label, ch[0], r.compare_label.slice(1) + " " + fmtTokens(tot.prev_tokens), ch[1]);
@@ -146,6 +155,7 @@
     stat("活跃成员", r.active_members + "/" + r.member_count, "该时段有用量");
     if (r.elapsed_days > 1) stat("日均 token", fmtTokens(r.daily_avg), "按 " + r.elapsed_days + " 天");
     if (r.peak && r.elapsed_days > 1 && r.peak.tokens < tokens) stat(r.bucket === "day" ? "峰值日" : "峰值月", fmtTokens(r.peak.tokens), md(r.peak.key));
+    sec.appendChild(h("p", "cost-notice", DATA.cost_note));
     return sec;
   }
 
@@ -164,7 +174,7 @@
     var pw = width - ml - mr, ph = height - mt - mb;
     var slot = pw / n, bw = Math.min(slot * 0.7, 48);
     var yMax = niceMax(Math.max.apply(null, chart.totals.concat([0])));
-    var root = svg("svg", { "class": "chart-svg", viewBox: "0 0 " + width + " " + height, role: "img", "aria-label": "用量趋势图" });
+    var root = svg("svg", { "class": "chart-svg", viewBox: "0 0 " + width + " " + height, role: "group", "aria-label": "用量趋势图" });
     if (n > 12) root.style.minWidth = (n * 16 + 70) + "px";
     [0, 0.5, 1].forEach(function (f) {
       var y = mt + ph * (1 - f);
@@ -191,17 +201,18 @@
       }
     });
     buckets.forEach(function (b, i) {
-      var hit = svg("rect", { "class": "hit", "data-i": i, x: (ml + i * slot).toFixed(1), y: mt, width: slot.toFixed(1), height: ph });
-      var title = svg("title", {});
-      title.textContent = readoutLines(chart, series, i).join("\n");
-      hit.appendChild(title);
-      root.appendChild(hit);
+      root.appendChild(svg("rect", {
+        "class": "hit", "data-i": i, "data-bar-width": bw.toFixed(1),
+        tabindex: i === buckets.length - 1 ? "0" : "-1", role: "img",
+        "aria-label": readoutLines(chart, series, i).join(" · "),
+        x: (ml + i * slot).toFixed(1), y: mt, width: slot.toFixed(1), height: ph
+      }));
     });
     return root;
   }
 
   function readoutLines(chart, series, i) {
-    var lines = [md(chart.buckets[i]) + " 合计 " + fmtTokens(chart.totals[i])];
+    var lines = [chart.buckets[i] + " 合计 " + fmtTokens(chart.totals[i]) + " Token"];
     series.forEach(function (s) {
       if (s.values[i] > 0) lines.push(s.label + " " + fmtTokens(s.values[i]));
     });
@@ -244,9 +255,6 @@
       });
       add(panel, legend, add(h("div", "chart-scroll"), trendSvg(r.chart, series)));
     });
-    var readout = h("div", "chart-readout");
-    readout.setAttribute("aria-live", "polite");
-    sec.appendChild(readout);
     return sec;
   }
 
@@ -301,7 +309,7 @@
     if (row.models.length) {
       var table = h("table", "mini-table");
       var thead = h("thead");
-      add(thead, add(h("tr"), h("th", null, "模型"), h("th", "text-right", "Token"), h("th", "text-right", "折算金额")));
+      add(thead, add(h("tr"), h("th", null, "模型"), h("th", "text-right", "Token"), h("th", "text-right", "API 估算")));
       var tbody = h("tbody");
       row.models.forEach(function (mr) {
         var tr = h("tr", mr.other ? "other-row" : null);
@@ -346,7 +354,7 @@
   }
 
   var RANK_COLUMNS = [
-    ["name", "成员", "c-name"], ["tokens", "Token", "c-tokens cell-num"], ["cost", "金额", "c-cost cell-num"],
+    ["name", "成员", "c-name"], ["tokens", "Token", "c-tokens cell-num"], ["cost", "API 估算", "c-cost cell-num"],
     ["tokens", "占比", "c-share"], ["change", "变化", "c-change cell-num"], ["model", "常用模型", "c-model"],
     ["last", "最后上报", "c-last"], [null, "状态", "c-status"]
   ];
@@ -449,6 +457,7 @@
   }
 
   function render(key) {
+    hideTooltip();
     var r = DATA.ranges[key] || null;
     var mode = currentMode();
     var ov = document.getElementById("view-overview");
@@ -496,18 +505,66 @@
     });
   }
 
-  function showReadout(hit) {
-    var trend = hit.closest(".trend");
-    if (!trend) return;
-    var r = DATA.ranges[state.range];
-    if (!r) return;
-    var panel = hit.closest(".trend-panel");
-    var mode = panel ? panel.className.replace(/.*trend-(\w+).*/, "$1") : "person";
-    var i = Number(hit.getAttribute("data-i"));
-    trend.querySelectorAll(".hit.on").forEach(function (el) { el.classList.remove("on"); });
-    hit.classList.add("on");
-    var out = trend.querySelector(".chart-readout");
-    if (out) out.textContent = readoutLines(r.chart, r.chart[mode] || [], i).join(" · ");
+  function hideTooltip() {
+    if (activeHit) activeHit.classList.remove("on");
+    activeHit = null;
+    tooltipPinned = false;
+    tooltip.hidden = true;
+  }
+
+  function positionTooltip(pointerY) {
+    var slot = activeHit.getBoundingClientRect();
+    var plot = activeHit.closest(".chart-scroll").getBoundingClientRect();
+    var viewportWidth = document.documentElement.clientWidth;
+    var viewportHeight = document.documentElement.clientHeight;
+    var visibleLeft = Math.max(0, slot.left, plot.left);
+    var visibleRight = Math.min(viewportWidth, slot.right, plot.right);
+    if (visibleLeft >= visibleRight || slot.bottom <= 0 || slot.top >= viewportHeight) {
+      hideTooltip();
+      return;
+    }
+    var center = Math.min(visibleRight, Math.max(visibleLeft, slot.left + slot.width / 2));
+    var halfBar = slot.width * Number(activeHit.getAttribute("data-bar-width")) /
+      Number(activeHit.getAttribute("width")) / 2;
+    var anchorY = pointerY === undefined ? slot.top + slot.height / 2 : pointerY;
+    var gap = 10;
+    var edge = 8;
+    var width = tooltip.offsetWidth;
+    var height = tooltip.offsetHeight;
+    var left = Math.min(visibleRight, center + halfBar) + gap;
+    var top = anchorY - height / 2;
+    if (left + width > viewportWidth - edge) {
+      left = Math.max(visibleLeft, center - halfBar) - width - gap;
+      if (left < edge) {
+        left = center - width / 2;
+        top = anchorY - height - gap;
+        if (top < edge) top = anchorY + gap;
+      }
+    }
+    tooltip.style.left = Math.max(edge, Math.min(viewportWidth - width - edge, left)) + "px";
+    tooltip.style.top = Math.max(edge, Math.min(viewportHeight - height - edge, top)) + "px";
+  }
+
+  function showTooltip(hit, pointerY) {
+    if (hit !== activeHit) {
+      hideTooltip();
+      var chart = DATA.ranges[state.range].chart;
+      var i = Number(hit.getAttribute("data-i"));
+      var date = h("div", "tooltip-date", chart.buckets[i]);
+      var total = add(h("div", "tooltip-row tooltip-total"),
+        h("span", null, "合计 Token"), h("strong", null, chart.totals[i].toLocaleString("en-US")));
+      tooltip.replaceChildren(date, total);
+      chart[currentMode()].forEach(function (series) {
+        var tokens = series.values[i];
+        if (tokens <= 0) return;
+        var label = add(h("span", "tooltip-label"), dot(series.color), h("span", null, series.label));
+        add(tooltip, add(h("div", "tooltip-row"), label, h("strong", null, tokens.toLocaleString("en-US"))));
+      });
+      activeHit = hit;
+      activeHit.classList.add("on");
+      tooltip.hidden = false;
+    }
+    positionTooltip(pointerY);
   }
 
   document.addEventListener("click", function (ev) {
@@ -529,11 +586,44 @@
       return;
     }
     var hit = ev.target.closest && ev.target.closest(".hit");
-    if (hit) showReadout(hit);
+    if (!hit || (hit === activeHit && tooltipPinned)) hideTooltip();
+    else {
+      showTooltip(hit, ev.clientY);
+      tooltipPinned = activeHit !== null;
+    }
   });
-  document.addEventListener("mouseover", function (ev) {
+  document.addEventListener("pointerover", function (ev) {
     var hit = ev.target.closest && ev.target.closest(".hit");
-    if (hit) showReadout(hit);
+    if (hit && !tooltipPinned && ev.pointerType !== "touch") showTooltip(hit, ev.clientY);
+  });
+  document.addEventListener("pointerout", function (ev) {
+    if (activeHit && ev.target === activeHit && !tooltipPinned && document.activeElement !== activeHit) hideTooltip();
+  });
+  document.addEventListener("focusin", function (ev) {
+    if (ev.target.matches(".hit") && ev.target.matches(":focus-visible")) showTooltip(ev.target);
+  });
+  document.addEventListener("focusout", function (ev) {
+    if (ev.target === activeHit && !tooltipPinned) hideTooltip();
+  });
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape") hideTooltip();
+    var hit = ev.target;
+    if (!hit.matches(".hit") || (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight")) return;
+    ev.preventDefault();
+    var next = ev.key === "ArrowLeft" ? hit.previousElementSibling : hit.nextElementSibling;
+    if (next && next.matches(".hit")) {
+      hit.setAttribute("tabindex", "-1");
+      next.setAttribute("tabindex", "0");
+      next.focus();
+    }
+  });
+  document.addEventListener("scroll", function () {
+    if (!activeHit) return;
+    if (tooltipPinned || document.activeElement === activeHit) positionTooltip();
+    else hideTooltip();
+  }, { capture: true, passive: true });
+  window.addEventListener("resize", function () {
+    if (activeHit) positionTooltip();
   });
   window.addEventListener("popstate", function () {
     var params = new URLSearchParams(window.location.search);
@@ -544,6 +634,9 @@
   history.replaceState({ range: state.range }, "", window.location.href);
   scrollChartsToEnd();
   document.addEventListener("change", function (ev) {
-    if (ev.target && ev.target.name === "trend-mode") scrollChartsToEnd();
+    if (ev.target && ev.target.name === "trend-mode") {
+      hideTooltip();
+      scrollChartsToEnd();
+    }
   });
 })();
