@@ -580,7 +580,7 @@ def render_settings_html(
         '  <meta charset="utf-8">',
         '  <meta name="viewport" content="width=device-width, initial-scale=1.0">',
         "  <title>计费周期与管理设置 · Kanjo</title>",
-        '  <link rel="icon" type="image/png" sizes="512x512" href="/static/gemini-favicon.png">',
+        '  <link rel="icon" type="image/png" sizes="276x276" href="/static/antigravity-favicon.png">',
         "  <style>",
         """
         :root {
@@ -757,7 +757,7 @@ def render_login_html(firebase_config: dict) -> str:
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Kanjo 家庭用量 - 登录</title>
-  <link rel="icon" type="image/png" sizes="512x512" href="/static/gemini-favicon.png">
+  <link rel="icon" type="image/png" sizes="276x276" href="/static/antigravity-favicon.png">
   <style>
     :root {{
       --bg: #0f172a;

@@ -936,7 +936,7 @@ def render_page(ctx: dict) -> str:
         '  <meta name="viewport" content="width=device-width, initial-scale=1.0">',
         '  <meta name="color-scheme" content="light dark">',
         "  <title>家庭用量面板 · Kanjo</title>",
-        '  <link rel="icon" type="image/png" sizes="512x512" href="/static/gemini-favicon.png">',
+        '  <link rel="icon" type="image/png" sizes="276x276" href="/static/antigravity-favicon.png">',
         "  <style>" + CSS + "  </style>",
         "</head>",
         "<body>",
