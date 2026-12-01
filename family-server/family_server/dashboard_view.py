@@ -149,11 +149,12 @@ CSS = """
         .range-note { font-size: 0.78rem; color: var(--amber); }
 
         /* Pool */
-        .pool-source { font-size: 0.8rem; color: var(--text-secondary); margin: -0.5rem 0 0.75rem 0; }
+        .pool-source { font-size: 0.78rem; color: var(--text-secondary); margin-bottom: 0.5rem; overflow-wrap: anywhere; }
         .pool-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 0.85rem; }
         .pool-group-title { font-size: 0.82rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 0.4rem; }
         .pool-windows { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 135px), 1fr)); gap: 0.6rem; }
         .pool-window { padding: 0.65rem 0.75rem; background: var(--panel); border: 1px solid var(--card-border); border-radius: 8px; min-width: 0; }
+        .pool-window .pool-source { margin: 0.35rem 0 0; }
         .quota-value { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.15rem 0.4rem; margin-bottom: 0.35rem; }
         .quota-value strong { font-size: clamp(1.25rem, 4vw, 1.9rem); line-height: 1.2; font-variant-numeric: tabular-nums; }
         .quota-value span { font-size: 0.75rem; color: var(--text-secondary); }
@@ -740,7 +741,13 @@ def _pct_color(pct: Optional[float]) -> str:
     return "var(--green)"
 
 
-def _render_quota_window(window: dict, period: str, tz, now: datetime) -> str:
+def _quota_source_text(source: dict, tz) -> str:
+    device = f'（{source["device_name"]}）' if source.get("device_name") else ""
+    received = format_dt(source["received_at"], tz) if source.get("received_at") else "—"
+    return f'数据来自 {source["member_name"]} 的最新上报{device} · {received}'
+
+
+def _render_quota_window(window: dict, period: str, tz, now: datetime, show_source: bool = False) -> str:
     used = max(0.0, min(100.0, window["used_percent"]))
     remaining = 100.0 - used
     reset = _window_reset(window)
@@ -754,6 +761,9 @@ def _render_quota_window(window: dict, period: str, tz, now: datetime) -> str:
             + '</div><div class="quota-reset-time">重置时间 '
             + f'<span class="cd-at">{_e(format_dt(reset, tz))}</span></div>'
         )
+    source_html = ""
+    if show_source:
+        source_html = f'<div class="pool-source">{_e(_quota_source_text(window["source"], tz))}</div>'
     return (
         f'<article class="pool-window{expired}" aria-label="{_e(window["label"])}">'
         f'<h4 class="quota-user">{_e(period)}</h4>'
@@ -764,32 +774,33 @@ def _render_quota_window(window: dict, period: str, tz, now: datetime) -> str:
         f'<div class="quota-plan">已用 <strong>{used:.1f}%</strong></div></div>'
         '<div class="quota-stale"><strong>待更新</strong>'
         f'<div class="quota-plan">上次快照剩余 {remaining:.1f}%</div></div>'
-        + reset_info + '</article>'
+        + reset_info + source_html + '</article>'
     )
 
 
 def render_pool(ctx: dict) -> str:
     tz, now = ctx["tz"], ctx["now"]
     entries = ctx["pool_entries"]
-    latest = ctx["pool_latest"]
     out = ['<section class="card pool"><div class="section-head">'
            '<h2 class="section-title">Google AI Ultra 额度池（全家共用）</h2></div>']
-    if not entries:
+    if not ctx["pool_windows"]:
         out.append('<div class="empty-state">暂无成员上报 Google AI Ultra 额度数据</div></section>')
         return "".join(out)
-    src_dev = f"（{_e(latest['device_name'])}）" if latest.get("device_name") else ""
-    src_time = format_dt(latest["received_at"], tz) if latest.get("received_at") else "—"
-    out.append(f'<div class="pool-source">数据来自 {_e(latest["member_name"])} 的最新上报{src_dev} · {_e(src_time)}</div>')
     groups = {}
-    for w in latest["windows"]:
+    for w in ctx["pool_windows"]:
         group, _, period = w["label"].partition(" · ")
         group, period = (group, period) if period else ("其他额度", group)
         groups.setdefault(group, []).append((period, w))
     out.append('<div class="pool-groups">')
-    for group, windows in groups.items():
-        out.append(f'<div><h3 class="pool-group-title">{_e(group)}</h3><div class="pool-windows">')
+    for group, windows in sorted(groups.items(), key=lambda item: item[0] != "Gemini 模型"):
+        source = windows[0][1]["source"]
+        shared_source = all(window["source"] is source for _, window in windows)
+        out.append(f'<div><h3 class="pool-group-title">{_e(group)}</h3>')
+        if shared_source:
+            out.append(f'<div class="pool-source">{_e(_quota_source_text(source, tz))}</div>')
+        out.append('<div class="pool-windows">')
         for period, window in sorted(windows, key=lambda item: item[0] != "5 小时"):
-            out.append(_render_quota_window(window, period, tz, now))
+            out.append(_render_quota_window(window, period, tz, now, show_source=not shared_source))
         out.append('</div></div>')
     out.append('</div>')
 

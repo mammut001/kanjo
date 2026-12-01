@@ -145,6 +145,45 @@ class DashboardV2RenderTests(unittest.TestCase):
         self.assertIn("无法计算「重置以来」", page)
         self.assertIsNone(_dash_json(page)["ranges"]["since_reset"])
 
+    def test_partial_quota_reports_keep_other_windows_and_sources(self):
+        gemini = {
+            "weekly_used_percent": 4.0, "weekly_resets_at": "2026-11-24T12:00:00Z",
+            "weekly_window_hours": 168,
+            "five_hour_used_percent": 14.0, "five_hour_resets_at": "2026-11-21T16:00:00Z",
+        }
+        extra = {
+            "weekly_used_percent": None, "weekly_resets_at": "2026-11-22T12:00:00Z",
+            "extra_windows": [
+                {"id": "3p-5h", "used_percent": 22.0},
+                {"id": "3p-weekly", "used_percent": 0.0},
+            ],
+        }
+        self._add("Alice", [], quota={"antigravity": gemini}, received=NOW - timedelta(hours=2))
+        self._add("Bob", [], quota={"antigravity": extra})
+        page = dashboard.generate_dashboard_html(self.db_path, now=NOW)
+        gemini_start = page.index('<h3 class="pool-group-title">Gemini 模型</h3>')
+        extra_start = page.index('<h3 class="pool-group-title">Claude / GPT 模型</h3>')
+        gemini_cards = page[gemini_start:extra_start]
+        extra_cards = page[extra_start:page.index('</section>', extra_start)]
+        self.assertIn("数据来自 Alice 的最新上报", gemini_cards)
+        self.assertIn('class="pool-window quota-expired" aria-label="Gemini 模型 · 5 小时"', gemini_cards)
+        self.assertIn("上次快照剩余 86.0%", gemini_cards)
+        self.assertIn("<strong>96.0%</strong>", gemini_cards)
+        self.assertIn("数据来自 Bob 的最新上报", extra_cards)
+        self.assertIn('aria-label="Claude / GPT 模型 · 5 小时"', extra_cards)
+        self.assertIn('aria-label="Claude / GPT 模型 · 本周"', extra_cards)
+        self.assertIn("<strong>100.0%</strong>", extra_cards)
+        self.assertEqual(_dash_json(page)["ranges"]["since_reset"]["start"], "2026-11-17")
+
+        weekly_only = {"weekly_used_percent": 9.0, "weekly_resets_at": "2026-11-24T12:00:00Z"}
+        self._add("Carol", [], quota={"antigravity": weekly_only}, received=NOW + timedelta(minutes=1))
+        page = dashboard.generate_dashboard_html(self.db_path, now=NOW)
+        five_hour_card = page.split('aria-label="Gemini 模型 · 5 小时"', 1)[1].split("</article>", 1)[0]
+        weekly_card = page.split('aria-label="Gemini 模型 · 本周"', 1)[1].split("</article>", 1)[0]
+        self.assertIn("数据来自 Alice 的最新上报", five_hour_card)
+        self.assertIn("数据来自 Carol 的最新上报", weekly_card)
+        self.assertIn("<strong>91.0%</strong>", weekly_card)
+
     def test_multi_device_rows_in_ranking_detail(self):
         mid = self._add("Alice", [_day("2026-11-20", 60000, cost=3.0)], device=("1111222233334444", "Mac-A"))
         self._add("Alice", [_day("2026-11-20", 40000, cost=2.0)], device=("aaaa5555bbbb6666", "PC-B"))
