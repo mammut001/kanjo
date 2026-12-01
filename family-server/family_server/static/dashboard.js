@@ -65,6 +65,10 @@
     if (n >= 1e3) return (n / 1e3).toFixed(1) + "k";
     return String(n);
   }
+  function fmtTokensInMillions(tokens) {
+    if (tokens > 0 && tokens < 10000) return "<0.01M";
+    return (tokens / 1e6).toLocaleString("en-US", { maximumFractionDigits: 2 }) + "M";
+  }
   function fmtCost(c) {
     return "$" + Number(c).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
@@ -552,13 +556,13 @@
       var i = Number(hit.getAttribute("data-i"));
       var date = h("div", "tooltip-date", chart.buckets[i]);
       var total = add(h("div", "tooltip-row tooltip-total"),
-        h("span", null, "合计 Token"), h("strong", null, chart.totals[i].toLocaleString("en-US")));
+        h("span", null, "合计 Token"), h("strong", null, fmtTokensInMillions(chart.totals[i])));
       tooltip.replaceChildren(date, total);
       chart[currentMode()].forEach(function (series) {
         var tokens = series.values[i];
         if (tokens <= 0) return;
         var label = add(h("span", "tooltip-label"), dot(series.color), h("span", null, series.label));
-        add(tooltip, add(h("div", "tooltip-row"), label, h("strong", null, tokens.toLocaleString("en-US"))));
+        add(tooltip, add(h("div", "tooltip-row"), label, h("strong", null, fmtTokensInMillions(tokens))));
       });
       activeHit = hit;
       activeHit.classList.add("on");
