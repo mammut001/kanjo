@@ -220,8 +220,7 @@
       sec.appendChild(input);
     });
     var head = h("div", "section-head");
-    var title = h("h2", "section-title", "趋势");
-    title.appendChild(h("span", "section-sub", " · " + (r.bucket === "day" ? "每天" : "每月") + "一根"));
+    var title = h("h2", "section-title", r.bucket === "day" ? "每日用量趋势" : "每月用量趋势");
     var sw = h("div", "mode-switch");
     sw.setAttribute("role", "radiogroup");
     sw.setAttribute("aria-label", "趋势分组");

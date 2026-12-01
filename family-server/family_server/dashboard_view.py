@@ -473,8 +473,8 @@ def render_trend(rng: dict, mode: str = "person") -> str:
     for m, _ in TREND_MODES:
         checked = " checked" if m == mode else ""
         out.append(f'<input type="radio" class="mode-radio" name="trend-mode" id="tm-{m}" value="{m}"{checked}>')
-    out.append('<div class="section-head"><h2 class="section-title">趋势'
-               f'<span class="section-sub"> · {"每天" if rng["bucket"] == "day" else "每月"}一根</span></h2>'
+    title = "每日用量趋势" if rng["bucket"] == "day" else "每月用量趋势"
+    out.append(f'<div class="section-head"><h2 class="section-title">{title}</h2>'
                '<div class="mode-switch" role="radiogroup" aria-label="趋势分组">')
     for m, label in TREND_MODES:
         out.append(f'<label for="tm-{m}">{label}</label>')
