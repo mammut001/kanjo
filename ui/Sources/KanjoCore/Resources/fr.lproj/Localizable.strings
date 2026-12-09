@@ -525,6 +525,9 @@
 "ios.updated_device" = "Mis à jour %@ · %@";
 "ios.empty.title" = "Aucun instantané";
 "ios.empty.body" = "Activez la synchronisation iCloud dans Kanjo sur votre Mac pour voir votre usage ici.";
+"ios.empty.signed_out.title" = "iCloud n’est pas disponible sur cet iPhone";
+"ios.empty.signed_out.body" = "Kanjo lit votre usage depuis iCloud. Dans Réglages → Compte Apple, connectez-vous (ou saisissez à nouveau votre mot de passe si demandé) avec le même identifiant Apple que votre Mac, puis touchez Réessayer.";
+"ios.empty.signed_out.open_settings" = "Ouvrir Réglages";
 "ios.empty.account" = "Le code du compte iCloud de cet iPhone est %@. Si les réglages de Kanjo sur le Mac affichent un autre code, les deux appareils utilisent des identifiants Apple différents.";
 "ios.error.title" = "Impossible de charger l'instantané";
 "ios.error.missing_payload" = "L'instantané ne contient aucune donnée.";

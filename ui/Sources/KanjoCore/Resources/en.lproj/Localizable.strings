@@ -525,6 +525,9 @@
 "ios.updated_device" = "Updated %@ · %@";
 "ios.empty.title" = "No snapshot yet";
 "ios.empty.body" = "Turn on iCloud sync in Kanjo on your Mac to see your AI usage here.";
+"ios.empty.signed_out.title" = "iCloud isn’t available on this iPhone";
+"ios.empty.signed_out.body" = "Kanjo reads your usage from iCloud. In Settings → Apple Account, sign in (or re-enter your password if asked) with the same Apple ID as your Mac, then tap Retry.";
+"ios.empty.signed_out.open_settings" = "Open Settings";
 "ios.empty.account" = "This iPhone’s iCloud account code is %@. If Kanjo settings on your Mac show a different code, the two devices use different Apple IDs.";
 "ios.error.title" = "Couldn't load the snapshot";
 "ios.error.missing_payload" = "The snapshot record has no payload.";

@@ -8,6 +8,7 @@ final class SnapshotStoreTests: XCTestCase {
     final class Source: SnapshotSource {
         var result: Result<UsageReport?, Error>
         var lastDeviceName: String? = "Mac"
+        var lastICloudSignedOut = false
         init(_ result: Result<UsageReport?, Error>) { self.result = result }
         func load() async throws -> UsageReport? { try result.get() }
     }
@@ -15,6 +16,34 @@ final class SnapshotStoreTests: XCTestCase {
     private func sample() throws -> UsageReport {
         let url = try XCTUnwrap(Bundle(for: SnapshotStore.self).url(forResource: "sample-snapshot", withExtension: "json"))
         return try ReportDecoder.decode(Data(contentsOf: url))
+    }
+
+    func testSignedOutICloudIsReportedOnlyWhenThereIsNoSnapshot() async throws {
+        let source = Source(.success(nil))
+        source.lastICloudSignedOut = true
+        let store = SnapshotStore(source: source)
+        await store.load()
+        guard case .empty = store.state else { return XCTFail("Expected empty state") }
+        XCTAssertTrue(store.iCloudSignedOut)
+
+        source.result = .success(try sample())
+        await store.load()
+        XCTAssertFalse(store.iCloudSignedOut)
+
+        source.result = .success(nil)
+        source.lastICloudSignedOut = false
+        await store.load()
+        XCTAssertFalse(store.iCloudSignedOut)
+    }
+
+    func testSampleModeClearsSignedOutNotice() async throws {
+        let source = Source(.success(nil))
+        source.lastICloudSignedOut = true
+        let store = SnapshotStore(source: source)
+        await store.load()
+        XCTAssertTrue(store.iCloudSignedOut)
+        await store.loadSample()
+        XCTAssertFalse(store.iCloudSignedOut)
     }
 
     func testRefreshFailureKeepsReportAndShowsWarning() async throws {

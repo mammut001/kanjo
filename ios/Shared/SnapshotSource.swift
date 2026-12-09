@@ -14,11 +14,14 @@ protocol SnapshotSource {
     var lastDeviceName: String? { get }
     /// 这台 iPhone 的 iCloud 账户识别码，与 Mac 设置页对照。
     var lastAccountCode: String? { get }
+    /// 上次读取时这台 iPhone 用不了 iCloud：没登录、被限制，或登录已失效需要重新输入密码。
+    var lastICloudSignedOut: Bool { get }
 }
 
 extension SnapshotSource {
     var lastDeviceName: String? { nil }
     var lastAccountCode: String? { nil }
+    var lastICloudSignedOut: Bool { false }
 }
 
 /// 读 App / Widget bundle 里的 sample-snapshot.json（由 ui/fixtures/sample.json 复制而来）。
@@ -96,6 +99,7 @@ final class CloudKitSnapshotSource: SnapshotSource {
     private let database: CKDatabase
     private(set) var lastDeviceName: String?
     private(set) var lastAccountCode: String?
+    private(set) var lastICloudSignedOut = false
 
     init(containerIdentifier: String = SnapshotRecord.containerIdentifier) {
         let container = CKContainer(identifier: containerIdentifier)
@@ -106,6 +110,7 @@ final class CloudKitSnapshotSource: SnapshotSource {
     func load() async throws -> UsageReport? {
         lastDeviceName = nil
         lastAccountCode = nil
+        lastICloudSignedOut = false
 
         let kvsSnapshot = UbiquitousSnapshotStore.load()
         if let kvsSnapshot {
@@ -126,6 +131,7 @@ final class CloudKitSnapshotSource: SnapshotSource {
         }
         guard account == .available else {
             SyncLog.sync.info("fetch skipped: iCloud account status \(Self.accountCode(account), privacy: .public)")
+            lastICloudSignedOut = [.noAccount, .restricted, .temporarilyUnavailable].contains(account)
             if let kvsSnapshot, let payload = kvsSnapshot.payload {
                 SyncLog.sync.info("falling back to KVS snapshot due to unavailable iCloud account")
                 return try decodeReport(payload: payload, deviceName: kvsSnapshot.deviceName)
@@ -142,6 +148,11 @@ final class CloudKitSnapshotSource: SnapshotSource {
             if let kvsSnapshot, let payload = kvsSnapshot.payload {
                 SyncLog.sync.info("falling back to KVS snapshot due to fetchMetadata error")
                 return try decodeReport(payload: payload, deviceName: kvsSnapshot.deviceName)
+            }
+            // 系统里有 Apple 账户但 iCloud 登录已失效（需要重新输入密码）：和没登录一样处理，给出登录提示。
+            if (error as? CKError)?.code == .notAuthenticated {
+                lastICloudSignedOut = true
+                return nil
             }
             throw SnapshotSourceError.cloudKit(error)
         }

@@ -481,7 +481,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = KanjoWidget/KanjoWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				DEVELOPMENT_TEAM = Z5D5N7CU6L;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = KanjoWidget/Info.plist;
@@ -510,7 +510,7 @@
 				CODE_SIGN_ENTITLEMENTS = Kanjo/Kanjo.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				DEVELOPMENT_TEAM = Z5D5N7CU6L;
 				EXCLUDED_SOURCE_FILE_NAMES = "KanjoWidgetViews.swift WidgetGalleryView.swift";
 				GENERATE_INFOPLIST_FILE = YES;
@@ -539,7 +539,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = KanjoWidget/KanjoWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				DEVELOPMENT_TEAM = Z5D5N7CU6L;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = KanjoWidget/Info.plist;
@@ -586,7 +586,7 @@
 				CODE_SIGN_ENTITLEMENTS = Kanjo/Kanjo.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				DEVELOPMENT_TEAM = Z5D5N7CU6L;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Kanjo/Info.plist;

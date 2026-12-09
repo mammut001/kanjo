@@ -21,6 +21,8 @@ final class SnapshotStore {
     private(set) var deviceName: String?
     private(set) var accountCode: String?
     private(set) var isSampleMode: Bool = false
+    /// 没有快照的原因是这台 iPhone 没登录 iCloud，空状态据此给出专门提示。
+    private(set) var iCloudSignedOut = false
     private(set) var refreshFailed = false
     private let source: SnapshotSource
 
@@ -48,6 +50,7 @@ final class SnapshotStore {
             if let report = try await sampleSource.load() {
                 deviceName = "Sample Mac"
                 accountCode = nil
+                iCloudSignedOut = false
                 state = .loaded(report)
                 SyncLog.sync.info("sample snapshot loaded")
             } else {
@@ -105,6 +108,7 @@ final class SnapshotStore {
             refreshFailed = false
             deviceName = source.lastDeviceName
             accountCode = source.lastAccountCode
+            iCloudSignedOut = report == nil && source.lastICloudSignedOut
             if let report {
                 state = .loaded(report)
                 SyncLog.sync.info("load finished: snapshot decoded")
