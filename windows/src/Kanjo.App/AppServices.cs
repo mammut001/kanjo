@@ -108,11 +108,13 @@ public sealed class AppServices
     public AppServices(AppSettings settings, string[] arguments, string? cacheDirectory = null,
         IBackgroundScheduler? timers = null, ILogWatcherFactory? watcherFactory = null,
         IPowerMonitor? powerMonitor = null, IEnumerable<string>? logPathsFallback = null,
-        IFamilyTokenStorage? familyTokens = null, IDiskSource? diskSource = null)
+        IFamilyTokenStorage? familyTokens = null, IDiskSource? diskSource = null,
+        Func<CancellationToken, UsageReport>? loadCliReport = null)
     {
         Settings = settings;
         Arguments = arguments;
         CacheDirectory = cacheDirectory;
+        _loadCliReport = loadCliReport;
         L10n.Store = settings;
         DataOverride = DefaultPaths.DataOverride(arguments, AppSettings.ReadEnvironment());
         DiskDataOverride = DefaultPaths.DiskDataOverride(arguments);
@@ -531,6 +533,8 @@ public sealed class AppServices
         return $"Command: {command}" + (cwd is null ? "" : $" (in {cwd})");
     }
 
+    private readonly Func<CancellationToken, UsageReport>? _loadCliReport;
+
     private UsageReport LoadReport(CancellationToken cancellationToken = default)
     {
         SourceDescription = DescribeSource();
@@ -546,7 +550,7 @@ public sealed class AppServices
             return new FileDataSource(SourceResolution.FileFor(Settings.GetString(SettingsKeys.FilePath))).Load();
         }
 
-        return BuildRunner(cancellationToken).Export();
+        return _loadCliReport?.Invoke(cancellationToken) ?? BuildRunner(cancellationToken).Export();
     }
 
     public CliRunner BuildRunner(CancellationToken cancellationToken = default)

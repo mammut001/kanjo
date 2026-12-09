@@ -27,7 +27,8 @@ public sealed class SettingsConfigTests : KanjoTestCase
         var python = ConfigPython(dir, log, failConfig);
 
         var services = new AppServices(settings, ["--snapshot"], dir,
-            new FakeBackgroundScheduler(), new FakeLogWatcherFactory(), new FakePowerMonitor());
+            new FakeBackgroundScheduler(), new FakeLogWatcherFactory(), new FakePowerMonitor(),
+            loadCliReport: _ => LoadFixture());
         services.Config.Runner = () => new CliRunner
         {
             PythonExecutable = python,

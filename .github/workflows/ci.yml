@@ -20,6 +20,8 @@ jobs:
         working-directory: cli
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # Ledger compatibility tests read origin/main.
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
@@ -58,6 +60,8 @@ jobs:
         python: ["3.9", "3.12"]
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # Ledger compatibility tests read origin/main.
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}

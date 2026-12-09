@@ -397,6 +397,8 @@ class RealDataIsolationTest(unittest.TestCase):
                 mock.patch("subprocess.run", forbid_subprocess):
             source_fingerprint(dirs={"antigravity": []})
         for path in touched:
+            if path == os.path.join(os.path.dirname(os.path.dirname(__file__)), "pricing_overrides.json"):
+                continue  # Packaged pricing data may live in a checkout under the home directory.
             self.assertFalse(path == home or path.startswith(home + os.sep), path)
 
 
