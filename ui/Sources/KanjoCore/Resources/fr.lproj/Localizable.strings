@@ -529,6 +529,7 @@
 "ios.error.title" = "Impossible de charger l'instantané";
 "ios.error.missing_payload" = "L'instantané ne contient aucune donnée.";
 "ios.loading" = "Chargement…";
+"ios.all_projects" = "Tous les projets";
 "ios.all_models" = "Tous les modèles";
 "ios.quota_used" = "%@ utilisé";
 "ios.quota_no_data" = "Aucune donnée de quota";

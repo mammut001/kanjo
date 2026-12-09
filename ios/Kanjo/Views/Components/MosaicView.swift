@@ -70,8 +70,13 @@ struct ProjectMosaic: View {
                 tileBody(tile)
             }
             .buttonStyle(.plain)
-        case .more:
+            .accessibilityLabel(item.project.name)
+            .accessibilityValue(Fmt.money(tile.cost, currency: currency))
+        case .more(let items):
             tileBody(tile)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(L10n.tr("mosaic.more.format", items.count))
+                .accessibilityValue(Fmt.money(tile.cost, currency: currency))
         }
     }
 

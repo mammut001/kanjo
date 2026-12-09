@@ -16,19 +16,15 @@ struct ProjectDetailView: View {
 
     private var currency: String { report.currency }
 
-    private var filtered: FilteredProject {
-        RangeEngine.filter(project, range: RangeEngine.spec(range, report: report),
-                           fallbackAgent: OverviewView.fallbackAgent(project))
-    }
-
     var body: some View {
-        let result = filtered
+        let spec = RangeEngine.spec(range, report: report)
+        let result = RangeEngine.filter(project, range: spec, fallbackAgent: OverviewView.fallbackAgent(project))
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 22) {
                 header(result)
                 tokensSection(result)
                 agentsSection(result)
-                modelsSection
+                modelsSection(ModelAggregation.aggregate(project: result, spec: spec))
                 dayChartSection(result)
             }
             .padding(.horizontal, 16)
@@ -259,23 +255,23 @@ struct ProjectDetailView: View {
         share == 0 ? "0%" : Fmt.percent(share)
     }
 
-    private var modelsSection: some View {
+    private func modelsSection(_ models: [ModelCost]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 SectionHeader(title: L10n.tr("project.section.by_model"))
-                Text(L10n.tr("timerange.all.long"))
+                Text(range.longLabel)
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
             }
             VStack(spacing: 0) {
-                if project.byModel.isEmpty {
+                if models.isEmpty {
                     Text(L10n.tr("overview.models.no_usage_range"))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(14)
                 }
-                ForEach(Array(project.byModel.enumerated()), id: \.element.id) { index, model in
+                ForEach(Array(models.enumerated()), id: \.element.id) { index, model in
                     if index > 0 {
                         Divider().padding(.leading, 14)
                     }

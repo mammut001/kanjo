@@ -121,6 +121,7 @@ struct QuotaBarRow: View {
 struct ProjectRowView: View {
     let project: Project
     let currency: String
+    var showsChevron = true
 
     var body: some View {
         HStack(spacing: 10) {
@@ -142,9 +143,12 @@ struct ProjectRowView: View {
                 .font(.subheadline.weight(.semibold))
                 .monospacedDigit()
                 .lineLimit(1)
-            Image(systemName: "chevron.right")
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.tertiary)
+            if showsChevron {
+                Image(systemName: "chevron.right")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)

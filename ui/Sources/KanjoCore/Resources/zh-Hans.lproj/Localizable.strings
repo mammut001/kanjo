@@ -529,6 +529,7 @@
 "ios.error.title" = "无法载入快照";
 "ios.error.missing_payload" = "快照记录中没有数据。";
 "ios.loading" = "正在载入…";
+"ios.all_projects" = "全部项目";
 "ios.all_models" = "全部模型";
 "ios.quota_used" = "已用 %@";
 "ios.quota_no_data" = "暂无额度数据";

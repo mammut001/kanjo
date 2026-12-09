@@ -529,6 +529,7 @@
 "ios.error.title" = "Couldn't load the snapshot";
 "ios.error.missing_payload" = "The snapshot record has no payload.";
 "ios.loading" = "Loading…";
+"ios.all_projects" = "All projects";
 "ios.all_models" = "All models";
 "ios.quota_used" = "%@ used";
 "ios.quota_no_data" = "No quota data";

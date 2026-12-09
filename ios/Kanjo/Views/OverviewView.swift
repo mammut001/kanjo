@@ -8,6 +8,9 @@ struct OverviewView: View {
     var accountCode: String? = nil
     var store: SnapshotStore? = nil
     @State private var range: TimeRange = .all
+    @State private var showsCostNote = false
+
+    private static let projectPreviewCount = 3
 
     private var currency: String { report.currency }
 
@@ -25,6 +28,7 @@ struct OverviewView: View {
 
     var body: some View {
         let result = filtered
+        let projects = result.projects.filter(\.hasUsage)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 22) {
                 if store?.isSampleMode == true {
@@ -36,15 +40,11 @@ struct OverviewView: View {
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                header(result)
+                header(result, projectCount: projects.count)
                 if !(report.subscriptions ?? [:]).isEmpty {
-                    SubscriptionValueSection(report: report)
+                    subscriptionLink
                 }
-                let used = result.projects.filter(\.hasUsage)
-                if used.contains(where: { $0.cost > 0 }) {
-                    ProjectMosaic(projects: used, report: report, range: range, currency: currency)
-                }
-                projectsSection(result)
+                projectsSection(projects)
                 modelsSection(result)
                 footer
             }
@@ -83,41 +83,87 @@ struct OverviewView: View {
         )
     }
 
-    private func header(_ result: FilteredReport) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(L10n.tr("overview.total_cost"))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 8)
+    private func header(_ result: FilteredReport, projectCount: Int) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            RangeSegmentedPicker(selection: $range)
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L10n.tr("overview.total_cost"))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Text(Fmt.money(result.cost, currency: currency))
+                        .font(.system(size: 46, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.55)
+                }
+                .accessibilityElement(children: .combine)
+                Spacer(minLength: 0)
                 if let note = report.costNoteDisplayText {
-                    Image(systemName: "info.circle")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                        .accessibilityLabel(note)
+                    Button {
+                        showsCostNote = true
+                    } label: {
+                        Image(systemName: "info.circle")
+                            .font(.title3)
+                            .foregroundStyle(.secondary)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(note)
+                    .alert(L10n.tr("overview.total_cost"), isPresented: $showsCostNote) {
+                        Button(L10n.tr("common.done"), role: .cancel) {}
+                    } message: {
+                        Text(note)
+                    }
                 }
             }
-            Text(Fmt.money(result.cost, currency: currency))
-                .font(.system(size: 46, weight: .semibold, design: .rounded))
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.55)
-                .accessibilityLabel(L10n.tr("overview.total_cost") + " " + Fmt.money(result.cost, currency: currency))
-            RangeSegmentedPicker(selection: $range)
-            Text(summary(result))
+            Text(summary(result, projectCount: projectCount))
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
                 .fixedSize(horizontal: false, vertical: true)
         }
+        .padding(16)
+        .kanjoCard()
     }
 
-    private func summary(_ result: FilteredReport) -> String {
+    private var subscriptionLink: some View {
+        NavigationLink {
+            ScrollView {
+                SubscriptionValueSection(report: report)
+                    .padding(16)
+            }
+            .background(Color(uiColor: .systemGroupedBackground))
+            .navigationTitle(L10n.tr("overview.section.subscription_value"))
+            .navigationBarTitleDisplayMode(.inline)
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "creditcard")
+                    .accessibilityHidden(true)
+                Text(L10n.tr("overview.section.subscription_value"))
+                    .font(.subheadline.weight(.semibold))
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .kanjoCard()
+        .accessibilityIdentifier("overview.subscriptionValue")
+    }
+
+    private func summary(_ result: FilteredReport, projectCount: Int) -> String {
         guard result.firstActive != nil else { return L10n.tr("overview.no_usage") }
-        let used = result.projects.filter(\.hasUsage)
-        let projectText = used.count == 1
-            ? L10n.tr("overview.count.project.singular", used.count)
-            : L10n.tr("overview.count.project.plural", used.count)
+        let projectText = projectCount == 1
+            ? L10n.tr("overview.count.project.singular", projectCount)
+            : L10n.tr("overview.count.project.plural", projectCount)
         var parts = [
             Self.dateRange(result.firstActive, result.lastActive),
             projectText,
@@ -137,10 +183,25 @@ struct OverviewView: View {
         return "\(Fmt.day(first)) – \(Fmt.day(last))"
     }
 
-    private func projectsSection(_ result: FilteredReport) -> some View {
-        let projects = result.projects.filter(\.hasUsage).sorted { $0.cost > $1.cost }
-        return VStack(alignment: .leading, spacing: 8) {
-            SectionHeader(title: L10n.tr("ios.projects"))
+    private func projectsSection(_ projects: [FilteredProject]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                SectionHeader(title: L10n.tr("ios.projects"))
+                if projects.count > Self.projectPreviewCount {
+                    NavigationLink {
+                        AllProjectsView(projects: projects, report: report, range: range)
+                    } label: {
+                        Text(L10n.tr("ios.all_projects"))
+                            .font(.footnote)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("overview.allProjects")
+                }
+            }
+            if projects.contains(where: { $0.cost > 0 }) {
+                ProjectMosaic(projects: projects, report: report, range: range, currency: currency)
+            }
             VStack(spacing: 0) {
                 if projects.isEmpty {
                     Text(L10n.tr("overview.projects.empty"))
@@ -149,7 +210,7 @@ struct OverviewView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(14)
                 }
-                ForEach(Array(projects.enumerated()), id: \.element.id) { index, item in
+                ForEach(Array(projects.prefix(Self.projectPreviewCount).enumerated()), id: \.element.id) { index, item in
                     if index > 0 {
                         Divider().padding(.leading, 14)
                     }
@@ -176,6 +237,8 @@ struct OverviewView: View {
                 } label: {
                     Text(L10n.tr("ios.all_models"))
                         .font(.footnote)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
             }
             VStack(spacing: 0) {
@@ -218,6 +281,37 @@ struct OverviewView: View {
     }
 }
 
+private struct AllProjectsView: View {
+    let projects: [FilteredProject]
+    let report: UsageReport
+    let range: TimeRange
+    @State private var query = ""
+
+    var body: some View {
+        let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let visible = search.isEmpty ? projects : projects.filter {
+            $0.project.name.localizedStandardContains(search)
+        }
+        List(visible) { item in
+            NavigationLink {
+                ProjectDetailView(project: item.project, report: report, range: range)
+            } label: {
+                ProjectRowView(project: item.projected, currency: report.currency, showsChevron: false)
+            }
+            .listRowInsets(EdgeInsets())
+        }
+        .overlay {
+            if visible.isEmpty {
+                ContentUnavailableView.search(text: search)
+            }
+        }
+        .listStyle(.insetGrouped)
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always))
+        .navigationTitle(L10n.tr("ios.all_projects"))
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
 private struct SubscriptionValueSection: View {
     let report: UsageReport
     @State private var isExpanded = false
@@ -231,7 +325,6 @@ private struct SubscriptionValueSection: View {
         let timezone = RangeEngine.timezone(of: report)
 
         VStack(alignment: .leading, spacing: 8) {
-            SectionHeader(title: L10n.tr("overview.section.subscription_value"))
             VStack(spacing: 0) {
                 ForEach(Array(visibleRows.enumerated()), id: \.element.id) { index, row in
                     if index > 0 {
