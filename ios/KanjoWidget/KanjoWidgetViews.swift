@@ -85,6 +85,9 @@ enum WidgetFormatting {
 
     /// 正常显示 "10:42 更新" / "Updated 10:42"；超过 2 小时显示 "3 小时前" / "3h ago"。
     static func statusText(snapshot: WidgetSnapshot, now: Date) -> String {
+        if WidgetSnapshotCache.isSampleMode {
+            return L10n.tr("ios.widget.sample")
+        }
         guard let generated = snapshot.generatedDate else { return "" }
         if snapshot.isStale(now: now) {
             let elapsed = max(0, now.timeIntervalSince(generated))
@@ -105,6 +108,9 @@ enum WidgetFormatting {
 
     /// 紧凑角落时间（小组件宽度受限时使用）：正常显示 "10:42"，过期显示 "3h ago"。
     static func compactStatusText(snapshot: WidgetSnapshot, now: Date) -> String {
+        if WidgetSnapshotCache.isSampleMode {
+            return L10n.tr("ios.widget.sample")
+        }
         guard let generated = snapshot.generatedDate else { return "" }
         if snapshot.isStale(now: now) {
             let elapsed = max(0, now.timeIntervalSince(generated))

@@ -562,6 +562,7 @@
 "ios.widget.days_ago" = "il y a %d j";
 "ios.widget.setup_sync" = "Ouvrez Kanjo pour configurer la synchro";
 "ios.widget.quota_reset" = "Réinitialisé";
+"ios.widget.sample" = "Exemple";
 "ios.widget.no_quota" = "Aucune donnée de quota";
 "ios.widget.five_hour_short" = "5 h";
 "ios.widget.weekly_short" = "7 j";

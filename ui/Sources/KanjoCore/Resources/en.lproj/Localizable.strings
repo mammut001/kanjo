@@ -562,6 +562,7 @@
 "ios.widget.days_ago" = "%dd ago";
 "ios.widget.setup_sync" = "Open Kanjo to set up sync";
 "ios.widget.quota_reset" = "Reset";
+"ios.widget.sample" = "Sample";
 "ios.widget.no_quota" = "No quota data";
 "ios.widget.five_hour_short" = "5h";
 "ios.widget.weekly_short" = "7d";

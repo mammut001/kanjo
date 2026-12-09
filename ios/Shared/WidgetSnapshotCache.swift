@@ -9,9 +9,27 @@ enum WidgetSnapshotCache {
     static let backgroundRefreshIdentifier = "com.lanshuagent.kanjo.ios.refresh"
     static let overviewDeepLink = URL(string: "kanjo://overview")!
     static let defaultTimeoutSeconds: TimeInterval = 8.0
+    static let sampleModeKey = "widgetSampleMode"
 
     static var sharedDefaults: UserDefaults? {
         UserDefaults(suiteName: appGroupIdentifier)
+    }
+
+    /// 主 App 处于示例模式时为 true：小组件改显示带「示例」标记的示例数据，不读真实缓存，也不拉 iCloud。
+    static var isSampleMode: Bool {
+        sharedDefaults?.bool(forKey: sampleModeKey) ?? false
+    }
+
+    /// 返回值表示标记是否真的变了，调用方据此决定要不要刷新小组件时间线。
+    @discardableResult
+    static func setSampleMode(_ enabled: Bool) -> Bool {
+        guard isSampleMode != enabled else { return false }
+        if enabled {
+            sharedDefaults?.set(true, forKey: sampleModeKey)
+        } else {
+            sharedDefaults?.removeObject(forKey: sampleModeKey)
+        }
+        return true
     }
 
     /// 同步主 App 的语言设置到 App Group，便于小组件进程按相同语言渲染。

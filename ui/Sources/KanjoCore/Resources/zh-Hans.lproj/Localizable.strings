@@ -562,6 +562,7 @@
 "ios.widget.days_ago" = "%d 天前";
 "ios.widget.setup_sync" = "打开 Kanjo 设置同步";
 "ios.widget.quota_reset" = "已重置";
+"ios.widget.sample" = "示例";
 "ios.widget.no_quota" = "无额度数据";
 "ios.widget.five_hour_short" = "5h";
 "ios.widget.weekly_short" = "每周";

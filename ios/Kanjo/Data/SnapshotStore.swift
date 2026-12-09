@@ -38,6 +38,9 @@ final class SnapshotStore {
 
     func loadSample() async {
         isSampleMode = true
+        if WidgetSnapshotCache.setSampleMode(true) {
+            Self.reloadWidgets()
+        }
         refreshFailed = false
         state = .loading
         do {
@@ -62,6 +65,9 @@ final class SnapshotStore {
 
     func load() async {
         isSampleMode = false
+        if WidgetSnapshotCache.setSampleMode(false) {
+            Self.reloadWidgets()
+        }
         SyncLog.sync.info("load started: source \(String(describing: type(of: self.source)), privacy: .public)")
         await load(preserveState: false)
     }
@@ -104,11 +110,9 @@ final class SnapshotStore {
                 SyncLog.sync.info("load finished: snapshot decoded")
                 if !isSampleMode && !(source is BundledSampleSnapshotSource) {
                     let changed = try? WidgetSnapshotCache.writeIfChanged(report: report, deviceName: deviceName)
-                    #if canImport(WidgetKit)
                     if changed == true {
-                        WidgetCenter.shared.reloadAllTimelines()
+                        Self.reloadWidgets()
                     }
-                    #endif
                 }
             } else {
                 state = .empty
@@ -126,5 +130,11 @@ final class SnapshotStore {
                 state = .failed(error.localizedDescription)
             }
         }
+    }
+
+    private static func reloadWidgets() {
+        #if canImport(WidgetKit)
+        WidgetCenter.shared.reloadAllTimelines()
+        #endif
     }
 }

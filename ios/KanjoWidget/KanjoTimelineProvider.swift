@@ -46,6 +46,23 @@ enum KanjoTimelineBuilder {
     }
 }
 
+/// 小组件实际使用的快照：主 App 在示例模式时用示例数据（日期平移到当前），否则读缓存 / 拉 iCloud。
+enum KanjoWidgetData {
+    static func cached(now: Date = Date()) -> WidgetSnapshot? {
+        if WidgetSnapshotCache.isSampleMode {
+            return BundledSampleSnapshotSource().loadWidgetSnapshot(now: now)
+        }
+        return WidgetSnapshotCache.read()
+    }
+
+    static func current(now: Date = Date()) async -> WidgetSnapshot? {
+        if WidgetSnapshotCache.isSampleMode {
+            return BundledSampleSnapshotSource().loadWidgetSnapshot(now: now)
+        }
+        return await WidgetSnapshotCache.fetchOrFallbackToCache()
+    }
+}
+
 struct KanjoStaticTimelineProvider: TimelineProvider {
     func placeholder(in context: Context) -> KanjoWidgetEntry {
         .preview()
@@ -57,14 +74,14 @@ struct KanjoStaticTimelineProvider: TimelineProvider {
             completion(.preview())
             return
         }
-        // 真实主屏不用示例数据顶上；没缓存就走“打开 Kanjo 设置同步”。
-        completion(KanjoWidgetEntry(date: Date(), snapshot: WidgetSnapshotCache.read()))
+        // 真实主屏不用示例数据顶上（主 App 处于示例模式时除外）；没缓存就走“打开 Kanjo 设置同步”。
+        completion(KanjoWidgetEntry(date: Date(), snapshot: KanjoWidgetData.cached()))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<KanjoWidgetEntry>) -> Void) {
         Task {
             let now = Date()
-            let snapshot = await WidgetSnapshotCache.fetchOrFallbackToCache()
+            let snapshot = await KanjoWidgetData.current(now: now)
             let built = KanjoTimelineBuilder.makeEntries(
                 snapshot: snapshot,
                 selectedAgentID: nil,
@@ -89,13 +106,13 @@ struct KanjoQuotaIntentTimelineProvider: AppIntentTimelineProvider {
         if context.isPreview {
             return .preview(selectedAgentID: selected)
         }
-        return KanjoWidgetEntry(date: Date(), snapshot: WidgetSnapshotCache.read(), selectedAgentID: selected)
+        return KanjoWidgetEntry(date: Date(), snapshot: KanjoWidgetData.cached(), selectedAgentID: selected)
     }
 
     func timeline(for configuration: SelectQuotaAgentIntent, in context: Context) async -> Timeline<KanjoWidgetEntry> {
         let now = Date()
         let selected = configuration.agent?.id
-        let snapshot = await WidgetSnapshotCache.fetchOrFallbackToCache()
+        let snapshot = await KanjoWidgetData.current(now: now)
         let built = KanjoTimelineBuilder.makeEntries(
             snapshot: snapshot,
             selectedAgentID: selected,

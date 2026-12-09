@@ -63,7 +63,11 @@ How to review without a Mac running Kanjo:
 2. Tap "Preview Sample Data". The app loads a bundled sample snapshot and shows the
    full interface: overview, subscription value, quota, projects, project details
    and the per-model breakdown.
-3. Tap "Exit" in the sample banner to return.
+3. Home and Lock Screen widgets also show the sample data (marked "Sample")
+   while the app is in sample mode: long-press the Home Screen, tap Edit >
+   Add Widget, and choose Kanjo.
+4. Tap "Exit" in the sample banner to return. The widgets then go back to
+   "Open Kanjo to set up sync".
 
 All amounts are API-equivalent estimates (tokens x public API price), not money the
 user has paid; the app states this next to every total.
