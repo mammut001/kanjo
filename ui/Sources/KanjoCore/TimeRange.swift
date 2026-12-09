@@ -89,6 +89,13 @@ public struct RangeSpec: Equatable {
         return true
     }
 
+    public func includes(_ row: ModelDayCost) -> Bool {
+        if isAll { return true }
+        guard let start = HeatStrip.parseDay(row.day, calendar: calendar),
+              let end = calendar.date(byAdding: .day, value: 1, to: start) else { return false }
+        return includes(dayStart: start, dayEnd: end, agent: row.agent)
+    }
+
     /// 时刻落在该 agent 的区间内。
     public func includes(_ instant: Date, agent: String) -> Bool {
         guard let w = window(for: agent) else { return false }
@@ -435,10 +442,17 @@ public enum RangeEngine {
         }
         var totalCost: Double = 0
         var totalTokens: Int = 0
-        for s in ss {
-            let (c, t) = spec.inRangeCostAndTokens(for: s)
-            totalCost += c
-            totalTokens += t
+        if let rows = b.byModelByDay {
+            for row in rows where spec.includes(row) {
+                totalCost += row.cost
+                totalTokens += row.tokens.total
+            }
+        } else {
+            for s in ss {
+                let (cost, tokens) = spec.inRangeCostAndTokens(for: s)
+                totalCost += cost
+                totalTokens += tokens
+            }
         }
         return FilteredBucket(byModelByDay: b.byModelByDay, cost: totalCost, tokens: totalTokens, sessions: ss.count, sessionsDetail: ss,
                               firstActive: days.min(), lastActive: days.max())

@@ -264,7 +264,7 @@ UI 是 macOS 菜单栏 SwiftUI 应用。它有两种取数方式：
 
 - `by_agent`、`by_model` 按 cost 降序。
 - `by_model.estimated = true` 表示该模型价格是按家族回退估的。
-- 新版完整导出中的项目和未归属／排除桶可带 `by_model_by_day`。每项以 `day`、`model`、`agent` 标识，含 `cost`、`tokens` 和 `estimated`，用于日期筛选时直接汇总日内模型用量。旧报告可能缺少此数组。
+- 新版导出和手机快照中的项目和未归属／排除桶可带 `by_model_by_day`。每项以 `day`、`model`、`agent` 标识，含 `cost`、`tokens` 和 `estimated`，用于日期筛选时直接汇总日内模型用量。旧报告可能缺少此数组。
 - `by_day` 覆盖项目活跃的每一天，没活动的天不出现。每天的 `by_agent` 是 {agent key: cost}，
   各项之和等于当天 `cost`（容忍 0.01）。UI 遇到缺这个字段的旧数据要能回退到项目级的主力 agent。
 - `by_branch`：项目下**没有任何会话带分支**时给空数组；否则分支未知的会话归 `"(unknown)"`。按 cost 降序。
@@ -461,9 +461,9 @@ CLI 把每个解析过的会话永久存入账本 `~/.local/share/kanjo/ledger.j
 
 - `subscriptions`：保留，但剥离 `account` 字段（保护隐私）。`quota_windows` 只保留文档列出的额度字段，不包含账号标识。
 - 项目 `id` 使用当前导出顺序生成的 `project-1`…`project-N`，不包含路径或仓库地址；顺序改变时 id 可能改变。
-- 每个项目只保留 `id`、`name`、`cost`、`tokens`、`sessions`、`first_active`、`last_active`、`by_agent`、`by_model`、`by_day`、`sessions_detail`；去掉 `config`、`paths`、`remote`、`path_missing`、`by_branch`。
+- 每个项目只保留 `id`、`name`、`cost`、`tokens`、`sessions`、`first_active`、`last_active`、`by_agent`、`by_model`、`by_day`、可选的 `by_model_by_day`、`sessions_detail`；去掉 `config`、`paths`、`remote`、`path_missing`、`by_branch`。
 - `sessions_detail` 是精简会话：每项只保留 `agent`、`started`、`ended`、`cost`、`tokens`（只有 `total`）、`models`；**不含** `id`、`title`、`cwd`、`branch`、`label`、`share`、`attribution`、`subagents`、`by_day`，也不含任何路径或文件名。iOS 端的 Session 解码把这些缺失字段当作可选（`id`/`label` 由 agent 与时间兜底）。
-- `buckets`：`unattributed` / `excluded` 保留 Aggregate 字段和同样精简的 `sessions_detail`；`parse_failed` 只留 `sessions`（不含 `files` 路径）。
+- `buckets`：`unattributed` / `excluded` 保留 Aggregate 字段、可选的 `by_model_by_day` 和同样精简的 `sessions_detail`；`parse_failed` 只留 `sessions`（不含 `files` 路径）。
 - `--hide-project-names`（只能和 `--mobile` 一起用）：项目名按 cost 顺序替换为 `Project 1`…`Project N`，`id` 使用上述不依赖项目名的序号，`mobile.hidden_project_names` 为 `true`。顺序不变。精简会话里没有任何字段能暴露项目名、路径或远程地址。
 - `--gzip`：把 JSON 以 gzip 压缩后写到 stdout（二进制，无缩进）；`-o` 时写入文件。适合 Mac app 直接上传。
 - `--reuse-within SECONDS`：若 `export-last.json` 在最近 `SECONDS` 秒内刚扫描过（且不早于当前时间），即使日志指纹已变化也直接复用其中的报告，不重新扫描；不传该参数时按原指纹规则判断。

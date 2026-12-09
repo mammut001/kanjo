@@ -77,6 +77,13 @@ class QwenSourceTest(unittest.TestCase):
         self.assertEqual(os.path.abspath(root), os.path.abspath(os.path.join(data, "no-qwen")))
         self.assertNotIn(os.path.abspath(os.path.expanduser("~/.qwen")), seen)
 
+    def test_stray_file_stops_at_windows_drive_root(self):
+        with mock.patch.dict(os.environ, {"KANJO_QWEN_DIR": "C:\\configured"}), \
+                mock.patch("os.path.isdir", side_effect=[False, False]) as isdir:
+            root = qwen._locate_qwen_root("C:\\logs\\notes.txt")
+        self.assertEqual(root, "C:\\configured")
+        self.assertEqual(isdir.call_count, 2)
+
     def test_stray_file_names_home_qwen_when_unisolated(self):
         tmp = tempfile.mkdtemp(prefix="kanjo-qwen-stray-")
         self.addCleanup(shutil.rmtree, tmp, True)
@@ -84,7 +91,7 @@ class QwenSourceTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {}, clear=True), \
                 mock.patch("os.path.isdir", return_value=False):
             root = qwen._locate_qwen_root(stray)
-        self.assertEqual(root, os.path.expanduser("~/.qwen"))
+        self.assertEqual(root, qwen.winsupport.expanduser("~/.qwen"))
 
 
 if __name__ == "__main__":

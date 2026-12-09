@@ -35,6 +35,27 @@ public sealed class ModelAggregationTests : KanjoTestCase
             "2026-10-18", "2026-10-24");
     }
 
+    [Fact]
+    public void TodayUsesOnlyTheModelBilledThatDay()
+    {
+        var now = new DateTimeOffset(2026, 12, 9, 12, 0, 0, TimeSpan.Zero);
+        var spec = new RangeSpec(TimeRange.Today, TimeZoneInfo.Utc,
+            now.AddHours(-12), now.AddHours(12), new Dictionary<string, DateTimeOffset>());
+        var previous = new ModelCost("previous", "codex", 1, Tokens.WithTotal(100), true);
+        var current = new ModelCost("current", "codex", 8, Tokens.WithTotal(800), false);
+        RoList<ModelDayCost> modelDays = [new("2026-12-08", previous), new("2026-12-09", current)];
+        var project = MakeProject("p", [previous, current]) with { ByModelByDay = modelDays };
+        var filteredProject = new FilteredProject(project, 8, 800, 1, [], [], [], null, null);
+        Assert.Equal(current, Assert.Single(ModelAggregation.Aggregate(filteredProject, spec)));
+
+        var bucket = new SessionBucket(9, Tokens.WithTotal(900), 1, null, null, [], modelDays);
+        var filteredBucket = RangeEngine.Filter(bucket, spec);
+        Assert.Equal(800, filteredBucket.Tokens);
+        Assert.Equal(8, filteredBucket.Cost);
+        Assert.Equal(current, Assert.Single(ModelAggregation.Aggregate(
+            MakeFilteredReport([], unattributed: filteredBucket, spec: spec))));
+    }
+
     /// <summary>All 范围：直接汇总各项目的 by_model（精确值），包含 cache 读写并按总 token 降序排序。</summary>
     [Fact]
     public void TestAllRangeUsesProjectByModelExact()

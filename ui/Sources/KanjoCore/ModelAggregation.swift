@@ -28,13 +28,7 @@ public enum ModelAggregation {
         }
 
         func mergeDays(_ rows: [ModelDayCost]) {
-            let spec = report.spec
-            for row in rows {
-                if !spec.isAll {
-                    guard let start = HeatStrip.parseDay(row.day, calendar: spec.calendar),
-                          let end = spec.calendar.date(byAdding: .day, value: 1, to: start),
-                          spec.includes(dayStart: start, dayEnd: end, agent: row.agent) else { continue }
-                }
+            for row in rows where report.spec.includes(row) {
                 merge(ModelCost(model: row.model, agent: row.agent, cost: row.cost, tokens: row.tokens, estimated: row.estimated))
             }
         }

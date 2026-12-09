@@ -17,7 +17,7 @@ from kanjo.sources import qwen
 from kanjo.sources.base import ParseError
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-CHAT = "projects/-Users-alice-proj/chats"
+CHAT = os.path.join("projects", "-Users-alice-proj", "chats")
 
 
 # The last release before usage-only Qwen sessions were billed per session. Pinned to a tag:
@@ -329,6 +329,7 @@ class QwenUsageOnlyTest(unittest.TestCase):
         with self.assertRaises(ParseError):
             qwen.parse_file(self.nov + "::GONE")
 
+    @unittest.skipIf(os.name == "nt", "Windows paths cannot contain colons")
     def test_root_with_double_colon_keeps_old_behaviour(self):
         self.mixed_layout()
         odd = os.path.join(self.tmp, "a::b")

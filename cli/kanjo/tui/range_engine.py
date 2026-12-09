@@ -112,6 +112,12 @@ class RangeSpec:
             return (self.agent_starts[agent], self.end)
         return (self.start, self.end)
 
+    def includes_model_day(self, row: dict) -> bool:
+        if self.is_all:
+            return True
+        window = self.day_range(row["day"])
+        return bool(window and self.includes_day(*window, agent=row["agent"]))
+
     def includes_day(self, day_start: datetime, day_end: datetime, agent: str) -> bool:
         w = self.window(agent)
         if w is None:
@@ -558,10 +564,17 @@ def filter_bucket(b: dict, spec: RangeSpec, tz) -> FilteredBucket:
                 days.append(cal.day_string(tz, dt))
     total_cost = 0.0
     total_tokens = 0
-    for s in ss:
-        c, t = spec.in_range_cost_and_tokens(s)
-        total_cost += c
-        total_tokens += t
+    rows = b.get("by_model_by_day")
+    if rows is not None:
+        for row in rows:
+            if spec.includes_model_day(row):
+                total_cost += row["cost"]
+                total_tokens += row["tokens"]["total"]
+    else:
+        for session in ss:
+            cost, tokens = spec.in_range_cost_and_tokens(session)
+            total_cost += cost
+            total_tokens += tokens
     return FilteredBucket(
         total_cost, total_tokens, len(ss), ss,
         min(days) if days else None,
@@ -689,8 +702,7 @@ def aggregate_models(filtered: FilteredUsage) -> List[dict]:
 
     def merge_days(rows: List[dict]) -> None:
         for row in rows:
-            window = spec.day_range(row["day"])
-            if spec.is_all or (window and spec.includes_day(*window, agent=row["agent"])):
+            if spec.includes_model_day(row):
                 model_row(row)
 
     if spec.is_all:

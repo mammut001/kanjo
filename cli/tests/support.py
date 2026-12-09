@@ -470,7 +470,7 @@ def validate_mobile_schema(tc, doc):
 
     for i, p in enumerate(doc["projects"]):
         where = "mobile.projects[%d]" % i
-        tc.assertEqual(set(p), MOBILE_PROJECT_KEYS, where)
+        tc.assertEqual(set(p) - {"by_model_by_day"}, MOBILE_PROJECT_KEYS, where)
         tc.assertEqual(p["id"], "project-%d" % (i + 1), where)
         _check_agg(tc, p, where)
         for s in p["sessions_detail"]:
@@ -485,7 +485,7 @@ def validate_mobile_schema(tc, doc):
     buckets = doc["buckets"]
     for name in ("unattributed", "excluded"):
         b = buckets[name]
-        tc.assertEqual(set(b), MOBILE_BUCKET_AGG_KEYS, name)
+        tc.assertEqual(set(b) - {"by_model_by_day"}, MOBILE_BUCKET_AGG_KEYS, name)
         _check_agg(tc, b, name)
         for s in b["sessions_detail"]:
             tc.assertEqual(set(s), MOBILE_SESSION_KEYS, name + " session")

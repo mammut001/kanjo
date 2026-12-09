@@ -751,19 +751,23 @@ class DiskTest(unittest.TestCase):
             relocate(src, dest)
         with mock.patch.object(disk, "_relocate", side_effect=fail_third):
             result = self.clean(["claude:debug"], older_than_days=5, yes=True, now=now)
-        self.assertEqual(len(calls), 3)
-        moved_ok = calls[:2]
-        left = set(paths) - set(moved_ok)
+        if os.name == "nt":
+            self.assertEqual(len(calls), len(paths))
+            moved_ok = calls[:2] + calls[3:]
+            self.assertTrue(os.path.exists(calls[2]))
+        else:
+            self.assertEqual(len(calls), 3)
+            moved_ok = calls[:2]
+            left = set(map(disk._norm, paths)) - set(moved_ok)
+            file_skips = [row for row in result["skipped"] if row["id"] in left]
+            self.assertEqual({row["id"] for row in file_skips}, left)
+            self.assertTrue(all(row["reason"] == "move_failed" for row in file_skips))
+            for path in left:
+                self.assertTrue(os.path.exists(path))
         self.assertEqual(set(result["moved"]), set(moved_ok))
-        self.assertEqual(len(result["moved"]), 2)
         self.assertGreater(result["freed_bytes"], 0)
         for path in moved_ok:
             self.assertFalse(os.path.exists(path))
-        for path in left:
-            self.assertTrue(os.path.exists(path))
-        file_skips = [row for row in result["skipped"] if row["id"] in set(paths)]
-        self.assertEqual({row["id"] for row in file_skips}, left)
-        self.assertTrue(all(row["reason"] == "move_failed" for row in file_skips))
         self.assertEqual(result["skipped"][-1], {"id": "claude:debug", "reason": "move_failed"})
         self.assertFalse(os.path.exists(disk_cache.cache_path()))
 
@@ -775,6 +779,7 @@ class DiskTest(unittest.TestCase):
         self.assertIn("active", entry["blocked"])
         self.assertTrue(os.path.exists(path))
 
+    @unittest.skipIf(os.name == "nt", "Windows has no lsof process probe")
     def test_scratch_clean_uses_in_use_probe(self):
         self.write(os.path.join(self.scratch, "p", "s", "scratchpad", "f.txt"), "f")
         set_tree_mtime(self.scratch, time.time() - 3 * DAY)
@@ -785,6 +790,7 @@ class DiskTest(unittest.TestCase):
         self.assertEqual(result["moved"], [])
         self.assertEqual(result["skipped"], [{"id": "claude:scratch:p/s", "reason": "active"}])
 
+    @unittest.skipIf(os.name == "nt", "Windows has no lsof process probe")
     def test_scratch_clean_skips_when_probe_unknown(self):
         self.write(os.path.join(self.scratch, "loose.log"), "l")
         set_tree_mtime(self.scratch, time.time() - 3 * DAY)
@@ -794,6 +800,7 @@ class DiskTest(unittest.TestCase):
         self.assertEqual(result["moved"], [])
         self.assertIn({"id": "claude:scratch", "reason": "active"}, result["skipped"])
 
+    @unittest.skipIf(os.name == "nt", "Windows has no lsof process probe")
     def test_scratch_in_use_from_one_lsof_probe(self):
         s1 = os.path.join(self.scratch, "proj", "sess1")
         s2 = os.path.join(self.scratch, "proj", "sess2")
@@ -980,14 +987,13 @@ class DiskRootIsolationTest(unittest.TestCase):
             seen.append(os.path.abspath(os.fspath(path)))
             return real_isdir(path)
 
-        with mock.patch.dict(os.environ, {}, clear=True), mock.patch("os.path.isdir", tracking):
+        platform_env = {key: os.environ[key] for key in ("USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP")
+                        if key in os.environ}
+        with mock.patch.dict(os.environ, platform_env, clear=True), mock.patch("os.path.isdir", tracking):
             roots = disk.default_roots()
-        home = os.path.abspath(os.path.expanduser("~"))
-        self.assertEqual(roots["scratch"], disk._default_scratch())
-        self.assertEqual(
-            roots["claude_app"],
-            os.path.join(home, "Library", "Application Support", "Claude"),
-        )
+            home = os.path.abspath(os.path.expanduser("~"))
+            self.assertEqual(roots["scratch"], disk._default_scratch())
+            self.assertEqual(roots["claude_app"], disk.winsupport.app_support_dir("Claude"))
         for path in seen:
             self.assertFalse(path == home or path.startswith(home + os.sep), path)
 

@@ -20,8 +20,8 @@ MOBILE_TOP_LEVEL = {"schema_version", "generated_at", "generated_by", "timezone"
                     "cost_note", "quota_windows", "subscriptions", "totals", "projects", "buckets",
                     "mobile"}
 MOBILE_PROJECT_KEYS = {"id", "name", "cost", "tokens", "sessions", "first_active", "last_active",
-                       "by_agent", "by_model", "by_day", "sessions_detail"}
-MOBILE_BUCKET_KEYS = {"cost", "tokens", "sessions", "first_active", "last_active", "sessions_detail"}
+                       "by_agent", "by_model", "by_day", "by_model_by_day", "sessions_detail"}
+MOBILE_BUCKET_KEYS = {"cost", "tokens", "sessions", "first_active", "last_active", "by_model_by_day", "sessions_detail"}
 DROP_PROJECT_KEYS = {"config", "paths", "remote", "path_missing", "by_branch"}
 SLIM_SESSION_KEYS = {"agent", "started", "ended", "cost", "tokens", "models"}
 
@@ -86,6 +86,7 @@ class MobileDocumentTest(unittest.TestCase):
             self.assertEqual(mobile_project["by_agent"], full_project["by_agent"])
             self.assertEqual(mobile_project["by_model"], full_project["by_model"])
             self.assertEqual(mobile_project["by_day"], full_project["by_day"])
+            self.assertEqual(mobile_project["by_model_by_day"], full_project["by_model_by_day"])
             self.assertEqual(len(mobile_project["sessions_detail"]),
                              len(full_project["sessions_detail"]))
             for slim, full in zip(mobile_project["sessions_detail"], full_project["sessions_detail"]):
@@ -97,6 +98,16 @@ class MobileDocumentTest(unittest.TestCase):
                 self.assertEqual(slim["cost"], full["cost"])
                 self.assertEqual(slim["tokens"]["total"], full["tokens"]["total"])
                 self.assertEqual(slim["models"], full["models"])
+
+    def test_model_days_allowlist_and_legacy_snapshot(self):
+        doc = self.full.copy()
+        project = self.full["projects"][0].copy()
+        row = dict(project["by_model_by_day"][0], cwd="/Users/alice/private")
+        doc["projects"] = [dict(project, by_model_by_day=[row])]
+        self.assertNotIn("cwd", mobile_document(doc)["projects"][0]["by_model_by_day"][0])
+        del project["by_model_by_day"]
+        doc["projects"] = [project]
+        self.assertNotIn("by_model_by_day", mobile_document(doc)["projects"][0])
 
     def test_buckets_are_summaries_only(self):
         buckets = self.mobile["buckets"]

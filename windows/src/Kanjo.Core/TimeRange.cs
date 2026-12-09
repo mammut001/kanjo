@@ -109,6 +109,9 @@ public sealed record RangeSpec(
         return true;
     }
 
+    public bool Includes(ModelDayCost row) =>
+        IsAll || (DayRange(row.Day) is { } day && IncludesDay(day.Start, day.End, row.Usage.Agent));
+
     /// <summary>时刻落在该 agent 的区间内。</summary>
     public bool Includes(DateTimeOffset instant, string agent)
     {
@@ -246,7 +249,8 @@ public sealed record FilteredBucket(
     long Sessions,
     RoList<Session> SessionsDetail,
     string? FirstActive,
-    string? LastActive);
+    string? LastActive,
+    RoList<ModelDayCost>? ByModelByDay = null);
 
 public sealed record FilteredReport(
     RangeSpec Spec,
@@ -522,7 +526,7 @@ public static class RangeEngine
     {
         if (spec.IsAll)
         {
-            return new FilteredBucket(b.Cost, b.Tokens.Total, b.Sessions, b.SessionsDetail, b.FirstActive, b.LastActive);
+            return new FilteredBucket(b.Cost, b.Tokens.Total, b.Sessions, b.SessionsDetail, b.FirstActive, b.LastActive, b.ByModelByDay);
         }
         var ss = b.SessionsDetail.Where(spec.Includes).ToList();
         // 会话起止夹到该 agent 的区间内，否则跨范围起点的会话会把日期跨度带到范围之外。
@@ -538,16 +542,28 @@ public static class RangeEngine
             .ToList();
         double totalCost = 0;
         long totalTokens = 0;
-        foreach (var s in ss)
+        if (b.ByModelByDay is { } rows)
         {
-            var (c, t) = spec.InRangeCostAndTokens(s);
-            totalCost += c;
-            totalTokens += t;
+            foreach (var row in rows.Where(spec.Includes))
+            {
+                totalCost += row.Usage.Cost;
+                totalTokens += row.Usage.Tokens.Total;
+            }
+        }
+        else
+        {
+            foreach (var s in ss)
+            {
+                var (cost, tokens) = spec.InRangeCostAndTokens(s);
+                totalCost += cost;
+                totalTokens += tokens;
+            }
         }
         return new FilteredBucket(
             totalCost, totalTokens, ss.Count, ss,
             days.Count == 0 ? null : days.Min(StringComparer.Ordinal),
-            days.Count == 0 ? null : days.Max(StringComparer.Ordinal));
+            days.Count == 0 ? null : days.Max(StringComparer.Ordinal),
+            b.ByModelByDay);
     }
 
     /// <summary>时刻 → 该时区下的 "YYYY-MM-DD"。</summary>

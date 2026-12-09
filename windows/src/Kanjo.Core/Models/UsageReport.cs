@@ -116,6 +116,17 @@ public sealed record ModelCost(string Model, string Agent, double Cost, Tokens T
         J.BoolOrNull(e, "estimated", path) ?? false);
 }
 
+public sealed record ModelDayCost(string Day, ModelCost Usage)
+{
+    public static RoList<ModelDayCost>? DecodeOptional(JsonElement e, string path) =>
+        J.ArrayOrNull(e, "by_model_by_day", path) is { } rows
+            ? new RoList<ModelDayCost>(J.List(rows, J.Child(path, "by_model_by_day"), Decode))
+            : null;
+
+    private static ModelDayCost Decode(JsonElement e, string path) =>
+        new(J.String(e, "day", path), ModelCost.Decode(e, path));
+}
+
 /// <summary>某一天的用量。<see cref="ByAgent"/> / <see cref="ByAgentTokens"/> 是旧数据里没有的字段。</summary>
 public sealed record DayCost(
     string Day,
@@ -222,7 +233,8 @@ public sealed record Project(
     RoList<ModelCost> ByModel,
     RoList<DayCost> ByDay,
     RoList<BranchCost> ByBranch,
-    RoList<Session> SessionsDetail)
+    RoList<Session> SessionsDetail,
+    RoList<ModelDayCost>? ByModelByDay = null)
 {
     public static Project Decode(JsonElement e, string path) => new(
         J.String(e, "id", path),
@@ -241,7 +253,8 @@ public sealed record Project(
         J.List(J.Array(e, "by_model", path), J.Child(path, "by_model"), ModelCost.Decode),
         DecodeByDay(J.Array(e, "by_day", path), J.Child(path, "by_day")),
         J.List(J.ArrayOrNull(e, "by_branch", path), J.Child(path, "by_branch"), BranchCost.Decode),
-        J.List(J.ArrayOrNull(e, "sessions_detail", path), J.Child(path, "sessions_detail"), Session.Decode));
+        J.List(J.ArrayOrNull(e, "sessions_detail", path), J.Child(path, "sessions_detail"), Session.Decode),
+        ModelDayCost.DecodeOptional(e, path));
 
     private static RoList<DayCost> DecodeByDay(JsonElement array, string path)
     {

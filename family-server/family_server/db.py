@@ -455,10 +455,25 @@ def get_all_latest_reports(conn: sqlite3.Connection) -> List[Dict]:
 def get_all_latest_device_reports(conn: sqlite3.Connection) -> List[Dict]:
     """Fetch the latest report per device for all non-merged members."""
     members = list_members(conn, include_merged=False)
-    return [
-        {"member": m, "reports": get_member_latest_reports_by_device(conn, m["id"])}
-        for m in members
-    ]
+    latest_by_member = {m["id"]: [] for m in members}
+    rows = conn.execute(
+        "WITH devices AS ("
+        "    SELECT DISTINCT r.member_id, r.device_id FROM reports r "
+        "    JOIN members m ON m.id = r.member_id WHERE m.merged_into IS NULL"
+        ") "
+        "SELECT r.id, r.member_id, r.received_at, r.generated_at, r.payload_json, r.device_id, r.device_name "
+        "FROM devices d JOIN reports r ON r.id = ("
+        "    SELECT r2.id FROM reports r2 "
+        "    WHERE r2.member_id = d.member_id AND r2.device_id = d.device_id "
+        "    ORDER BY r2.received_at DESC, r2.id DESC LIMIT 1"
+        ") "
+        "ORDER BY r.received_at DESC, r.id DESC"
+    )
+    for row in rows:
+        reports = latest_by_member.get(row["member_id"])
+        if reports is not None:
+            reports.append(dict(row))
+    return [{"member": m, "reports": latest_by_member[m["id"]]} for m in members]
 
 
 def list_member_devices(conn: sqlite3.Connection, member_name: str) -> List[Dict]:

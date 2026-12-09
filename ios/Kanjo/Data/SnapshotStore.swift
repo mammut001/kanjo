@@ -103,9 +103,11 @@ final class SnapshotStore {
                 state = .loaded(report)
                 SyncLog.sync.info("load finished: snapshot decoded")
                 if !isSampleMode && !(source is BundledSampleSnapshotSource) {
-                    _ = try? WidgetSnapshotCache.write(report: report, deviceName: deviceName)
+                    let changed = try? WidgetSnapshotCache.writeIfChanged(report: report, deviceName: deviceName)
                     #if canImport(WidgetKit)
-                    WidgetCenter.shared.reloadAllTimelines()
+                    if changed == true {
+                        WidgetCenter.shared.reloadAllTimelines()
+                    }
                     #endif
                 }
             } else {

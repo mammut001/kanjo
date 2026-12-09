@@ -77,6 +77,16 @@ enum WidgetSnapshotCache {
         return try write(snapshot, to: fileURL)
     }
 
+    /// Refresh the timeline only when an updated snapshot was written.
+    static func writeIfChanged(report: UsageReport, deviceName: String?) throws -> Bool {
+        guard let url = cacheFileURL() else { return false }
+        let snapshot = WidgetSnapshot(report: report, deviceName: deviceName)
+        let cached = read(from: url)
+        guard cached != snapshot, shouldReplaceCache(cached, with: snapshot) else { return false }
+        try write(snapshot, to: url)
+        return true
+    }
+
     /// 先尝试从 iCloud（KVS / CloudKit）拉取最新快照，最多等待 `timeoutSeconds`（默认 8 秒）；
     /// 拉取成功且不比缓存旧则更新缓存并返回，失败或超时则回退到 App Group 缓存。
     ///

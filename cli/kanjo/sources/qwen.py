@@ -162,11 +162,14 @@ def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]
 
 def _locate_qwen_root(path: str) -> str:
     """Ascend from path until finding ~/.qwen or directory containing projects/usage."""
-    cur = os.path.dirname(winsupport.abspath(path))
-    while cur and cur != "/":
-        if os.path.isdir(os.path.join(cur, "usage")) or os.path.isdir(os.path.join(cur, "projects")):
+    cur = winsupport.dirname(winsupport.abspath(path))
+    while cur:
+        parent = winsupport.dirname(cur)
+        if cur == parent:
+            break
+        if os.path.isdir(winsupport.join(cur, "usage")) or os.path.isdir(winsupport.join(cur, "projects")):
             return cur
-        cur = os.path.dirname(cur)
+        cur = parent
     explicit = os.environ.get("KANJO_QWEN_DIR")
     if explicit:
         return winsupport.expanduser(explicit)

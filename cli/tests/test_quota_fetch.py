@@ -570,7 +570,7 @@ class QuotaFetchTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {}, clear=True), \
                 mock.patch("os.path.isdir", tracking):
             self.assertIsNone(quota_claude_cache.scan_claude_desktop_cache(now=1.0))
-        self.assertEqual(seen, [quota_claude_cache.default_cache_dir()])
+            self.assertEqual(seen, [os.path.expanduser(quota_claude_cache.default_cache_dir())])
 
 
 if __name__ == "__main__":

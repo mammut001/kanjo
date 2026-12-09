@@ -2,10 +2,12 @@
 fingerprint hit, cache dirty checks, and disk cache partial re-measurement.
 """
 
+from contextlib import closing
 import io
 import json
 import os
 import shutil
+import sqlite3
 import tempfile
 import time
 import unittest
@@ -13,7 +15,7 @@ from unittest import mock
 
 from kanjo import cli, disk, disk_cache, export, ledger
 from kanjo.cache import CACHE_VERSION
-from tests.support import FIXTURE_DIRS
+from tests.support import FIXTURE_DIRS, FIXTURES
 
 
 class PerfQuietTest(unittest.TestCase):
@@ -54,6 +56,26 @@ class PerfQuietTest(unittest.TestCase):
         with mock.patch.dict(os.environ, self.env), mock.patch("sys.stdout", out), mock.patch("sys.stderr", err):
             code = cli.main(list(args))
         return code, out.getvalue(), err.getvalue()
+
+    def test_sqlite_fingerprint_includes_wal_for_existing_session(self):
+        database = os.path.join(self.logs_dir, "sqlite.db")
+        shutil.copyfile(os.path.join(FIXTURES, "minimax", "sqlite.db"), database)
+        dirs = {"minimax": [self.logs_dir]}
+        discovered = export.SOURCES["minimax"].discover(dirs["minimax"])
+        self.assertTrue(discovered)
+        self.assertTrue(all(path.startswith(database + "::") for path, _ in discovered))
+        with closing(sqlite3.connect(database)) as conn:
+            self.assertEqual(conn.execute("PRAGMA journal_mode=WAL").fetchone()[0], "wal")
+            conn.execute("PRAGMA wal_autocheckpoint=0")
+            before = export.source_fingerprint(dirs)
+            main_stat = os.stat(database)
+            conn.execute("UPDATE token_usage SET input_tokens = input_tokens + 1")
+            conn.commit()
+            self.assertEqual(os.stat(database).st_mtime_ns, main_stat.st_mtime_ns)
+            self.assertEqual(export.SOURCES["minimax"].discover(dirs["minimax"]), discovered)
+            after = export.source_fingerprint(dirs)
+            self.assertNotEqual(after, before)
+            self.assertEqual(export.source_fingerprint(dirs), after)
 
     def test_fingerprint_hit_returns_identical_output(self):
         code1, out1, _ = self._run_cli("export")

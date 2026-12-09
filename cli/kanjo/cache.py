@@ -45,8 +45,16 @@ def _cache_dir() -> str:
     return winsupport.kanjo_cache_dir()
 
 
+def source_path(path: str) -> str:
+    """Return the backing file of a discovered session."""
+    head, delimiter, _ = path.partition("::")
+    if delimiter and (head.endswith((".db", ".sqlite", ".sqlite3", ".jsonl")) or os.path.isfile(head)):
+        return head
+    return path
+
+
 def _signature(path: str) -> Optional[list]:
-    stat_path = path.split("::", 1)[0] if "::" in path else path
+    stat_path = source_path(path)
     try:
         st = os.stat(stat_path)
     except OSError:

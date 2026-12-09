@@ -136,7 +136,8 @@ public sealed record SessionBucket(
     long Sessions,
     string? FirstActive,
     string? LastActive,
-    RoList<Session> SessionsDetail)
+    RoList<Session> SessionsDetail,
+    RoList<ModelDayCost>? ByModelByDay = null)
 {
     public static SessionBucket Decode(System.Text.Json.JsonElement e, string path) => new(
         J.Number(e, "cost", path),
@@ -144,7 +145,8 @@ public sealed record SessionBucket(
         J.Long(e, "sessions", path),
         J.StringOrNull(e, "first_active", path),
         J.StringOrNull(e, "last_active", path),
-        J.List(J.ArrayOrNull(e, "sessions_detail", path), J.Child(path, "sessions_detail"), Session.Decode));
+        J.List(J.ArrayOrNull(e, "sessions_detail", path), J.Child(path, "sessions_detail"), Session.Decode),
+        ModelDayCost.DecodeOptional(e, path));
 }
 
 public sealed record ParseFailedBucket(long Sessions, RoList<string> Files)

@@ -313,6 +313,25 @@ class TestDatabaseAndPrune(unittest.TestCase):
             self.assertEqual(db.get_member_by_token(conn, new_token)["id"], m_id)
             self.assertEqual(len(db.list_member_tokens(conn, "Alice")), 2)
 
+    def test_latest_device_reports_batches_members_and_preserves_ties(self):
+        with db.get_connection(self.db_path) as conn:
+            _, active = db.add_member(conn, "Active")
+            _, empty = db.add_member(conn, "Empty")
+            day = "2026-11-01T10:00:00Z"
+            db.insert_report(conn, active, day, '{"old":1}', received_at=day)
+            legacy = db.insert_report(conn, active, day, '{"new":1}', received_at=day)
+            tagged = db.insert_report(conn, active, day, '{}', received_at=day, device_id="desktop")
+            statements = []
+            conn.set_trace_callback(statements.append)
+            try:
+                records = db.get_all_latest_device_reports(conn)
+            finally:
+                conn.set_trace_callback(None)
+            self.assertEqual(len(statements), 2)
+            self.assertEqual([item["member"]["id"] for item in records], [active, empty])
+            self.assertEqual([row["id"] for row in records[0]["reports"]], [tagged, legacy])
+            self.assertEqual(records[1]["reports"], [])
+
     def test_merge_members_and_legacy_retagging(self):
         with db.get_connection(self.db_path) as conn:
             tok_win, id_win = db.add_member(conn, "Windows VM")
