@@ -52,7 +52,7 @@ with mock.patch('kanjo.winsupport.is_windows', return_value=True), \
      mock.patch('kanjo.cli._cache', return_value=None), \
      mock.patch('sys.stdout', out):
     rc = cli.main(['usage', '--data', sys.argv[1], '--no-color', '--lang', 'en'])
-sys.__stdout__.write(out.getvalue())
+sys.__stdout__.buffer.write(out.getvalue().encode("utf-8"))
 sys.exit(rc)
 """
         result = subprocess.run(

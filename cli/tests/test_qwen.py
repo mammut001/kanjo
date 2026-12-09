@@ -88,10 +88,12 @@ class QwenSourceTest(unittest.TestCase):
         tmp = tempfile.mkdtemp(prefix="kanjo-qwen-stray-")
         self.addCleanup(shutil.rmtree, tmp, True)
         stray = os.path.join(tmp, "notes.txt")
-        with mock.patch.dict(os.environ, {}, clear=True), \
+        profile = {"USERPROFILE": os.environ["USERPROFILE"]} if "USERPROFILE" in os.environ else {}
+        expected = qwen.winsupport.expanduser("~/.qwen")
+        with mock.patch.dict(os.environ, profile, clear=True), \
                 mock.patch("os.path.isdir", return_value=False):
             root = qwen._locate_qwen_root(stray)
-        self.assertEqual(root, qwen.winsupport.expanduser("~/.qwen"))
+        self.assertEqual(root, expected)
 
 
 if __name__ == "__main__":

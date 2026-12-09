@@ -704,8 +704,13 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
         dt = datetime.fromtimestamp(ts)
         curr_day = dt.date().isoformat()
         start_dt = dt.replace(hour=0, minute=0, second=0, microsecond=0)
-        curr_day_start = start_dt.timestamp()
-        curr_day_end = (start_dt + timedelta(days=1)).timestamp()
+        try:
+            curr_day_start = start_dt.timestamp()
+            curr_day_end = (start_dt + timedelta(days=1)).timestamp()
+        except (OSError, OverflowError):
+            # Windows local-time conversion rejects some dates near the Unix epoch.
+            # The date from the original timestamp is already known, so skip caching it.
+            curr_day_start = curr_day_end = -1.0
         return curr_day
 
     worktree_sig = hashlib.sha1(f"{sorted(resolver._worktrees.items())}".encode("utf-8")).hexdigest()
