@@ -4,7 +4,7 @@ Price data is reused from Tokei (https://github.com/cclank/tokei, MIT License):
 
 * ``pricing.json``            -- copy of Tokei's OpenRouter-derived catalog
                                  (Tokei commit 67bb6db, 2026-09-23).
-* ``pricing_overrides.json``  -- copy of Tokei's local corrections and aliases.
+* ``pricing_overrides.json``  -- local corrections, aliases and newer API prices.
 * ``BUILTIN_PRICES`` below    -- Tokei's ``_DEFAULT_PRICES`` (official API prices
                                  for models the catalog had not listed yet).
 
@@ -62,10 +62,19 @@ BUILTIN_PRICES = {
     "tencent/hy3": {"in": 0.14, "out": 0.58, "cache_read": 0.035, "cache_write": 0.0},
 }
 
-# Tokei's _CLAUDE_LONG_PROMPT_TIERS: (prompt token limit, multiplier for the whole request).
+# (prompt token limit, input/cache multiplier, output multiplier).
 LONG_PROMPT_TIERS = {
-    "anthropic/claude-haiku-5.5": (100_000, 5.0),
+    "anthropic/claude-haiku-5.5": (100_000, 5.0, 5.0),
+    "openai/gpt-6.2-astra": (272_000, 2.0, 1.5),
+    "openai/gpt-6.2-sol": (272_000, 2.0, 1.5),
 }
+
+
+def apply_long_prompt_tier(cost, tier, prompt_tokens, output_cost):
+    limit, input_multiplier, output_multiplier = tier
+    if prompt_tokens <= limit:
+        return cost
+    return cost * input_multiplier + output_cost * (output_multiplier - input_multiplier)
 
 # Family keyword -> representative id. Tier keywords use Tokei's _FAMILY table;
 # vendor-only names (no tier in the name) fall back to the vendor's most
@@ -449,8 +458,9 @@ class PriceBook:
         else:
             cost = (input_tokens * p_in + output_tokens * p_out + cache_read * p_cr
                     + cache_write * p_cw) / 1e6
-        if tier and input_tokens + cache_read + cache_write > tier[0]:
-            cost *= tier[1]
+        if tier:
+            cost = apply_long_prompt_tier(cost, tier, input_tokens + cache_read + cache_write,
+                                          output_tokens * p_out / 1e6)
         return cost, estimated
 
 

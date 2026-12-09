@@ -15,27 +15,33 @@ public enum ModelAggregation {
 
     /// 聚合当前范围下的所有模型，按总 token 数降序排列。
     /// - All 范围：直接从各项目的 by_model 汇总（精确值）；
-    /// - 非 All 范围：仅从范围内的会话（sessionsDetail，已按范围过滤）汇总：
-    ///   单模型会话直接计入；多模型会话平均分配（向上取整的余数给首个模型，标记 estimated = true）。
+    /// - 非 All 范围：汇总按日模型数据；旧报告回退到按会话分摊。
     public static func aggregate(in report: FilteredReport) -> [ModelCost] {
         var map: [String: ModelCost] = [:]
 
+        func merge(_ model: ModelCost) {
+            var entry = map[model.id] ?? ModelCost(model: model.model, agent: model.agent, cost: 0, tokens: .zero)
+            entry.cost += model.cost
+            entry.tokens = entry.tokens + model.tokens
+            entry.estimated = entry.estimated || model.estimated
+            map[entry.id] = entry
+        }
+
+        func mergeDays(_ rows: [ModelDayCost]) {
+            let spec = report.spec
+            for row in rows {
+                if !spec.isAll {
+                    guard let start = HeatStrip.parseDay(row.day, calendar: spec.calendar),
+                          let end = spec.calendar.date(byAdding: .day, value: 1, to: start),
+                          spec.includes(dayStart: start, dayEnd: end, agent: row.agent) else { continue }
+                }
+                merge(ModelCost(model: row.model, agent: row.agent, cost: row.cost, tokens: row.tokens, estimated: row.estimated))
+            }
+        }
+
         if report.spec.isAll {
             for fp in report.projects {
-                for m in fp.project.byModel {
-                    let key = m.id
-                    if let existing = map[key] {
-                        map[key] = ModelCost(
-                            model: m.model,
-                            agent: m.agent,
-                            cost: existing.cost + m.cost,
-                            tokens: existing.tokens + m.tokens,
-                            estimated: existing.estimated || m.estimated
-                        )
-                    } else {
-                        map[key] = m
-                    }
-                }
+                fp.project.byModel.forEach(merge)
             }
         }
         // 两种范围共用的分配逻辑：非 All 时分项目会话与桶会话；All 时项目用 by_model 精确值，只分桶会话。
@@ -207,6 +213,10 @@ public enum ModelAggregation {
             }
 
             for fp in report.projects where !report.spec.isAll {
+                if let rows = fp.project.byModelByDay {
+                    mergeDays(rows)
+                    continue
+                }
                 // 按 (项目, agent) 分配：每个 agent 只分它自己在范围内的花费与 token；
                 // 没有范围内会话的 agent（或 byAgent 缺失）留下的余量才按旧办法摊到项目全部会话上。
                 var restCost = fp.cost
@@ -221,8 +231,13 @@ public enum ModelAggregation {
                 processGroup(sessions: fp.sessionsDetail, targetCost: restCost > 1e-9 ? restCost : 0,
                              targetTokens: max(0, restTokens))
             }
-            processGroup(sessions: report.unattributed.sessionsDetail, targetCost: report.unattributed.cost, targetTokens: report.unattributed.tokens)
-            processGroup(sessions: report.excluded.sessionsDetail, targetCost: report.excluded.cost, targetTokens: report.excluded.tokens)
+            for bucket in [report.unattributed, report.excluded] {
+                if let rows = bucket.byModelByDay {
+                    mergeDays(rows)
+                } else {
+                    processGroup(sessions: bucket.sessionsDetail, targetCost: bucket.cost, targetTokens: bucket.tokens)
+                }
+            }
         }
 
         // 按总 token 数降序排列；相等时按花费降序，再按模型名称升序

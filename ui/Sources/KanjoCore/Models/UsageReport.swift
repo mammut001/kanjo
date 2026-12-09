@@ -500,6 +500,7 @@ public struct Project: Codable, Equatable, Identifiable {
 
     public var byAgent: [AgentCost]
     public var byModel: [ModelCost]
+    public var byModelByDay: [ModelDayCost]? = nil
     public var byDay: [DayCost]
     public var byBranch: [BranchCost]
     public var sessionsDetail: [Session]
@@ -512,6 +513,7 @@ public struct Project: Codable, Equatable, Identifiable {
         case lastActive = "last_active"
         case byAgent = "by_agent"
         case byModel = "by_model"
+        case byModelByDay = "by_model_by_day"
         case byDay = "by_day"
         case byBranch = "by_branch"
         case sessionsDetail = "sessions_detail"
@@ -552,6 +554,7 @@ public struct Project: Codable, Equatable, Identifiable {
         lastActive = try c.decodeIfPresent(String.self, forKey: .lastActive)
         byAgent = try c.decode([AgentCost].self, forKey: .byAgent)
         byModel = try c.decode([ModelCost].self, forKey: .byModel)
+        byModelByDay = try c.decodeIfPresent([ModelDayCost].self, forKey: .byModelByDay)
         byDay = try c.decode([DayCost].self, forKey: .byDay)
         byBranch = try c.decodeIfPresent([BranchCost].self, forKey: .byBranch) ?? []
         sessionsDetail = try c.decodeIfPresent([Session].self, forKey: .sessionsDetail) ?? []
@@ -597,6 +600,15 @@ public struct DayCost: Codable, Equatable, Identifiable {
         case byAgent = "by_agent"
         case byAgentTokens = "by_agent_tokens"
     }
+}
+
+public struct ModelDayCost: Codable, Equatable {
+    public var day: String
+    public var model: String
+    public var agent: String
+    public var cost: Double
+    public var tokens: Tokens
+    public var estimated: Bool
 }
 
 public struct BranchCost: Codable, Equatable, Identifiable {
@@ -695,12 +707,14 @@ public struct SessionBucket: Codable, Equatable {
     public var firstActive: String?
     public var lastActive: String?
     public var sessionsDetail: [Session]
+    public var byModelByDay: [ModelDayCost]? = nil
 
     enum CodingKeys: String, CodingKey {
         case cost, tokens, sessions
         case firstActive = "first_active"
         case lastActive = "last_active"
         case sessionsDetail = "sessions_detail"
+        case byModelByDay = "by_model_by_day"
     }
 
     public init(cost: Double, tokens: Tokens, sessions: Int, firstActive: String? = nil,
@@ -721,6 +735,7 @@ public struct SessionBucket: Codable, Equatable {
         firstActive = try c.decodeIfPresent(String.self, forKey: .firstActive)
         lastActive = try c.decodeIfPresent(String.self, forKey: .lastActive)
         sessionsDetail = try c.decodeIfPresent([Session].self, forKey: .sessionsDetail) ?? []
+        byModelByDay = try c.decodeIfPresent([ModelDayCost].self, forKey: .byModelByDay)
     }
 }
 

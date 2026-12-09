@@ -413,6 +413,7 @@ class FilteredBucket:
     sessions_detail: List[dict]
     first_active: Optional[str]
     last_active: Optional[str]
+    by_model_by_day: Optional[List[dict]] = None
 
 
 @dataclass
@@ -546,7 +547,7 @@ def filter_bucket(b: dict, spec: RangeSpec, tz) -> FilteredBucket:
             cost = 0.0
         return FilteredBucket(cost, tok_total, int(b.get("sessions") or 0),
                               list(b.get("sessions_detail") or []),
-                              b.get("first_active"), b.get("last_active"))
+                              b.get("first_active"), b.get("last_active"), b.get("by_model_by_day"))
 
     ss = [s for s in (b.get("sessions_detail") or []) if spec.includes_session(s)]
     days: List[str] = []
@@ -565,6 +566,7 @@ def filter_bucket(b: dict, spec: RangeSpec, tz) -> FilteredBucket:
         total_cost, total_tokens, len(ss), ss,
         min(days) if days else None,
         max(days) if days else None,
+        b.get("by_model_by_day"),
     )
 
 
@@ -660,6 +662,8 @@ def aggregate_models(filtered: FilteredUsage) -> List[dict]:
             cur["cost"] += cost
             cur["tokens"] += tok_total
             cur["estimated"] = cur["estimated"] or estimated
+            if parts is not None:
+                cur["parts"] = tuple(a + b for a, b in zip(cur.get("parts", (0,) * 6), parts))
         else:
             model_map[key] = {
                 "model": model,
@@ -669,21 +673,32 @@ def aggregate_models(filtered: FilteredUsage) -> List[dict]:
                 "tokens": tok_total,
                 "estimated": estimated,
             }
+            if parts is not None:
+                model_map[key]["parts"] = parts
+
+    def model_row(row: dict) -> None:
+        model = str(row.get("model") or "")
+        agent = str(row.get("agent") or "")
+        parts = _token_parts(row.get("tokens"))
+        try:
+            cost = float(row.get("cost") or 0)
+        except (TypeError, ValueError):
+            cost = 0.0
+        merge(f"{agent}/{model}", model, agent, cost, parts[-1],
+              bool(row.get("estimated")), parts)
+
+    def merge_days(rows: List[dict]) -> None:
+        for row in rows:
+            window = spec.day_range(row["day"])
+            if spec.is_all or (window and spec.includes_day(*window, agent=row["agent"])):
+                model_row(row)
 
     if spec.is_all:
         for fp in filtered.projects:
             for m in fp.project.get("by_model") or []:
                 if not isinstance(m, dict):
                     continue
-                model = str(m.get("model") or "")
-                agent = str(m.get("agent") or "")
-                key = f"{agent}/{model}"
-                try:
-                    mc = float(m.get("cost") or 0.0)
-                except (TypeError, ValueError):
-                    mc = 0.0
-                _, _, _, _, _, tot = _token_parts(m.get("tokens"))
-                merge(key, model, agent, mc, tot, bool(m.get("estimated")))
+                model_row(m)
 
     def process_group(sessions: List[dict], target_cost: float, target_tokens: int) -> None:
         if not sessions:
@@ -718,7 +733,7 @@ def aggregate_models(filtered: FilteredUsage) -> List[dict]:
             if cnt == 1:
                 model = str(models[0])
                 key = f"{ag}/{model}"
-                merge(key, model, ag, sc, st, False)
+                merge(key, model, ag, sc, st, False, (*split, scaled_th, st))
             else:
                 share_c = sc / cnt
                 for i, mn in enumerate(models):
@@ -735,10 +750,14 @@ def aggregate_models(filtered: FilteredUsage) -> List[dict]:
                     else:
                         split_total = split_field(st)
                     key = f"{ag}/{model}"
-                    merge(key, model, ag, share_c, split_total, True)
+                    merge(key, model, ag, share_c, split_total, True, (si, so, scr, scw, sth, split_total))
 
     # Shared by both ranges: All takes exact project by_model above and only splits bucket sessions.
     for fp in ([] if spec.is_all else filtered.projects):
+        rows = fp.project.get("by_model_by_day")
+        if isinstance(rows, list):
+            merge_days(rows)
+            continue
         # Per (project, agent): each agent splits only its own in-range cost and tokens; the
         # remainder (agents without in-range sessions, or no by_agent) is spread over all sessions.
         rest_cost = fp.cost
@@ -754,8 +773,11 @@ def aggregate_models(filtered: FilteredUsage) -> List[dict]:
             rest_cost -= a_cost
             rest_tokens -= a_tok
         process_group(fp.sessions_detail, rest_cost if rest_cost > 1e-9 else 0.0, max(0, rest_tokens))
-    process_group(filtered.unattributed.sessions_detail, filtered.unattributed.cost, filtered.unattributed.tokens)
-    process_group(filtered.excluded.sessions_detail, filtered.excluded.cost, filtered.excluded.tokens)
+    for bucket in (filtered.unattributed, filtered.excluded):
+        if bucket.by_model_by_day is not None:
+            merge_days(bucket.by_model_by_day)
+        else:
+            process_group(bucket.sessions_detail, bucket.cost, bucket.tokens)
 
     out = [m for m in model_map.values() if m["tokens"] > 0 or m["cost"] > 0]
     out.sort(key=lambda m: (-m["tokens"], -m["cost"], m["model"]))

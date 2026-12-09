@@ -73,6 +73,10 @@ def provider_for(model: str, agent: str) -> str:
     """
     if model and model != "<synthetic>":
         name = strip_vendor_prefix(model)
+        # Some gateways qualify MiniMax's short model names with its provider ID.
+        if name != model.strip() and name.lower() in {"m4", "m3.1-flash"}:
+            if model.strip().lower().startswith("minimax/"):
+                return "minimax"
         for provider, pattern in PROVIDER_RULES:
             if pattern.search(name):
                 return provider

@@ -25,7 +25,7 @@ from .device import build_device_info
 from .ledger import Ledger, ScanScope, entry_key, marker_key
 from .subscriptions import subscriptions as load_subscriptions
 from .identity import Resolver, ScratchpadDecoder
-from .pricing import PriceBook, default_book
+from .pricing import PriceBook, apply_long_prompt_tier, default_book
 from .providers import provider_for, PROVIDER_LABELS, strip_vendor_prefix
 from .sources import (
     antigravity, claude, codebuddy, codex, commandcode, copilot,
@@ -428,6 +428,7 @@ class ProjectAgg(Agg):
         super().__init__()
         self.by_agent: Dict[str, Agg] = defaultdict(Agg)
         self.by_model: Dict[Tuple[str, str], Agg] = defaultdict(Agg)
+        self.by_model_by_day: Dict[Tuple[str, str, str], Agg] = defaultdict(Agg)
         self.model_estimated: Dict[Tuple[str, str], bool] = {}
         self.by_day: Dict[str, Agg] = defaultdict(Agg)
         # day -> agent -> cost, split with the same share as by_day so the parts sum to the day
@@ -438,6 +439,17 @@ class ProjectAgg(Agg):
         self.by_branch: Dict[str, Agg] = defaultdict(Agg)
         self.any_branch = False
         self.details: List[dict] = []
+
+    def add_model_day(self, day, model, agent, cost, tokens, share=1.0):
+        row = self.by_model_by_day[day, model, agent]
+        row.cost += cost * share
+        for field in TOKEN_FIELDS:
+            row.tokens[field] += tokens[field] if share == 1.0 else tokens[field] * share
+
+    def model_days_json(self):
+        return [{"day": day, "model": model, "agent": agent, "cost": round(row.cost, 6),
+                 "tokens": _tokens(row.tokens), "estimated": self.model_estimated.get((model, agent), False)}
+                for (day, model, agent), row in sorted(self.by_model_by_day.items())]
 
 
 # ---- main entry -------------------------------------------------------------------
@@ -697,7 +709,7 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
         return curr_day
 
     worktree_sig = hashlib.sha1(f"{sorted(resolver._worktrees.items())}".encode("utf-8")).hexdigest()
-    config_sig = hashlib.sha1(f"{config.dominant_threshold}:{sorted(config.aliases.items())}:{sorted(config.overrides.items())}:{sorted(config.exclude)}:{config.source}:{prices.sig}".encode("utf-8")).hexdigest()
+    config_sig = hashlib.sha1(f"model-days-v1:{config.dominant_threshold}:{sorted(config.aliases.items())}:{sorted(config.overrides.items())}:{sorted(config.exclude)}:{config.source}:{prices.sig}".encode("utf-8")).hexdigest()
 
     # A cached decision names project ids, so it also depends on which project
     # each of the session's paths resolves to now (a remote added or changed
@@ -867,11 +879,16 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
                 detail = dict(u_data["detail"])
                 detail["attribution"] = kind
                 agg.details.append(detail)
+                for day, model, cost, tokens, estimated in u_data["model_days"]:
+                    agg.add_model_day(day, model, agent, cost, tokens)
+                    if estimated:
+                        agg.model_estimated[model, agent] = True
                 continue
 
             branches_seen = set()
             cached_models = defaultdict(lambda: [0.0, {k: 0 for k in TOKEN_FIELDS}, False, []])
             cached_days = defaultdict(lambda: [0.0, {k: 0 for k in TOKEN_FIELDS}])
+            model_days = defaultdict(Agg)
             cached_branches = defaultdict(float)
             any_branch = False
             u_inp = u_outp = u_cr = u_cw = u_th = 0
@@ -924,12 +941,10 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
                 elif cw1:
                     w1 = min(max(cw1, 0), cw)
                     cost = (inp * p_in + outp * p_out + cr * p_cr + (cw - w1) * p_cw + w1 * p_w1) / 1e6
-                    if tier and inp + cr + cw > tier[0]:
-                        cost *= tier[1]
                 else:
                     cost = (inp * p_in + outp * p_out + cr * p_cr + cw * p_cw) / 1e6
-                    if tier and inp + cr + cw > tier[0]:
-                        cost *= tier[1]
+                if tier:
+                    cost = apply_long_prompt_tier(cost, tier, inp + cr + cw, outp * p_out / 1e6)
 
                 day = get_day(ts)
                 if day != prev_day:
@@ -977,6 +992,13 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
                     cm[3].append(cost)
                     if est:
                         cm[2] = True
+                    model_day = model_days[day, model]
+                    model_day.cost += cost
+                    model_day.tokens["input"] += inp
+                    model_day.tokens["output"] += outp
+                    model_day.tokens["cache_read"] += cr
+                    model_day.tokens["cache_write"] += cw
+                    model_day.tokens["thinking"] += th
                     if not is_bucket:
                         curr_ma.cost += cost
                         ma_inp += inp
@@ -1074,6 +1096,10 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
                 "title": unit.top.title,
             }
             agg.details.append(detail)
+            for (day, model), row in model_days.items():
+                agg.add_model_day(day, model, agent, row.cost, row.tokens)
+                if cached_models[model][2]:
+                    agg.model_estimated[model, agent] = True
             if attr_cache is not None and dec_data is not None:
                 new_u_data = {
                     "cost": unit_cost,
@@ -1081,6 +1107,8 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
                     "days": list(cached_days.keys()),
                     "by_day": [(day, cached_days[day][0], cached_days[day][1]) for day in cached_days],
                     "models": [(m, cached_models[m][0], cached_models[m][1], cached_models[m][2], cached_models[m][3]) for m in cached_models],
+                    "model_days": [(day, model, row.cost, row.tokens, cached_models[model][2])
+                                   for (day, model), row in model_days.items()],
                     "branches": list(cached_branches.items()),
                     "any_branch": any_branch,
                     "detail": detail,
@@ -1136,6 +1164,11 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
                 branches_seen = set()
                 for m, cost, estimated, day in priced:
                     agg.add_day(day)
+                    if m.model != "<synthetic>":
+                        agg.add_model_day(day, m.model, agent, cost,
+                                          {field: getattr(m, field) for field in TOKEN_FIELDS}, share)
+                        if estimated:
+                            agg.model_estimated[m.model, agent] = True
                     if target in buckets:
                         continue
                     if m.model != "<synthetic>":
@@ -1202,6 +1235,7 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
               "estimated": bool(agg.model_estimated.get((model, agent)))}
              for (model, agent), v in agg.by_model.items()),
             key=lambda d: (-d["cost"], d["model"], d["agent"]))
+        doc["by_model_by_day"] = agg.model_days_json()
         doc["by_day"] = []
         for day, v in sorted(agg.by_day.items()):
             day_tokens = _tokens(v.tokens)["total"]
@@ -1219,6 +1253,7 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
 
     def bucket_json(agg: ProjectAgg) -> dict:
         doc = agg.to_json()
+        doc["by_model_by_day"] = agg.model_days_json()
         doc["sessions_detail"] = sorted(agg.details, key=lambda d: d["started"] or "", reverse=True)
         return doc
 
@@ -1419,7 +1454,7 @@ def check_invariants(doc: dict, tolerance: float = 0.01) -> List[str]:
 def source_fingerprint(dirs: Optional[Dict[str, List[str]]] = None,
                        config: Optional[Config] = None) -> str:
     """Stat fingerprint of all source log files/dbs + config files."""
-    items = []
+    items = [("__export_layout__", "model-days-v1", 0)]
     if dirs is None or "antigravity" in dirs:
         # The record decides app accounts: note the current login first, then
         # fingerprint the file so a new line invalidates cached exports.

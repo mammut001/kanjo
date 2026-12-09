@@ -264,6 +264,7 @@ UI 是 macOS 菜单栏 SwiftUI 应用。它有两种取数方式：
 
 - `by_agent`、`by_model` 按 cost 降序。
 - `by_model.estimated = true` 表示该模型价格是按家族回退估的。
+- 新版完整导出中的项目和未归属／排除桶可带 `by_model_by_day`。每项以 `day`、`model`、`agent` 标识，含 `cost`、`tokens` 和 `estimated`，用于日期筛选时直接汇总日内模型用量。旧报告可能缺少此数组。
 - `by_day` 覆盖项目活跃的每一天，没活动的天不出现。每天的 `by_agent` 是 {agent key: cost}，
   各项之和等于当天 `cost`（容忍 0.01）。UI 遇到缺这个字段的旧数据要能回退到项目级的主力 agent。
 - `by_branch`：项目下**没有任何会话带分支**时给空数组；否则分支未知的会话归 `"(unknown)"`。按 cost 降序。

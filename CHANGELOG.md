@@ -6,6 +6,16 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.14] - 2026-12-09
+
+### Added
+
+- API-equivalent pricing for MiniMax M4, MiniMax M3.1 Flash, GPT-6.2 Sol and Astra, Claude Fable 5.2, and Gemini 4 Neon and Hydrogen. GPT-6.2 estimates include the standard long-context rates above 272,000 prompt tokens.
+
+### Fixed
+
+- Mac and terminal model breakdowns use logged model usage for the selected dates, including sessions that switch models.
+
 ## [0.6.13] - 2026-11-25
 
 ### Added

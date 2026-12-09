@@ -2146,7 +2146,14 @@ def build_agent_detail(
             cur[5] += m_tot
             cur[6] = cur[6] or est
 
-    if time_range == TimeRange.ALL:
+    projects_with_model_days = any("by_model_by_day" in p for p in (doc.get("projects") or []) if isinstance(p, dict))
+    buckets_with_model_days = any("by_model_by_day" in b for b in (doc.get("buckets") or {}).values() if isinstance(b, dict))
+    if projects_with_model_days or buckets_with_model_days:
+        for m in aggregate_models(filtered_usage(doc, time_range, now=now_dt)):
+            if m["agent"] == agent:
+                mi, mo, mcr, mcw, _, mtot = m["parts"]
+                add_model_entry(m["model"], m["cost"], mi, mo, mcr, mcw, mtot, m["estimated"])
+    elif time_range == TimeRange.ALL:
         for p in (doc.get("projects") or []):
             if not isinstance(p, dict):
                 continue

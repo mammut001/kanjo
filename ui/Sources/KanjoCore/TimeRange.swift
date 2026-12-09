@@ -207,6 +207,7 @@ public struct FilteredProject: Identifiable, Equatable {
 
 /// unattributed / excluded 在范围内：只能按 sessions_detail 计（桶没有 by_day）。
 public struct FilteredBucket: Equatable {
+    public var byModelByDay: [ModelDayCost]? = nil
     public var cost: Double
     public var tokens: Int
     public var sessions: Int
@@ -418,7 +419,7 @@ public enum RangeEngine {
 
     public static func filter(_ b: SessionBucket, range spec: RangeSpec) -> FilteredBucket {
         if spec.isAll {
-            return FilteredBucket(cost: b.cost, tokens: b.tokens.total, sessions: b.sessions,
+            return FilteredBucket(byModelByDay: b.byModelByDay, cost: b.cost, tokens: b.tokens.total, sessions: b.sessions,
                                   sessionsDetail: b.sessionsDetail, firstActive: b.firstActive, lastActive: b.lastActive)
         }
         let ss = b.sessionsDetail.filter { s in
@@ -439,7 +440,7 @@ public enum RangeEngine {
             totalCost += c
             totalTokens += t
         }
-        return FilteredBucket(cost: totalCost, tokens: totalTokens, sessions: ss.count, sessionsDetail: ss,
+        return FilteredBucket(byModelByDay: b.byModelByDay, cost: totalCost, tokens: totalTokens, sessions: ss.count, sessionsDetail: ss,
                               firstActive: days.min(), lastActive: days.max())
     }
 
