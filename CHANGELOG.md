@@ -6,6 +6,17 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.17] - 2026-12-10
+
+### Changed
+
+- macOS: in token mode the menu bar shows the number with a `tok` unit (e.g. `23.5B tok · 30d`); with the amount hidden, the icon is a T in a circle.
+
+### Fixed
+
+- Antigravity quota: when Kanjo can't reach Antigravity's local language server (for example when you only use the `agy` CLI), it reads the Gemini weekly and 5-hour windows from `agy /usage`. Thanks @Chengxin-Xu (#122).
+- Gemini 4 Neon `-xhigh` sessions are priced as Gemini 4 Neon instead of an estimate. Thanks @Chengxin-Xu (#119).
+
 ## [0.6.16] - 2026-12-10
 
 ### Added
