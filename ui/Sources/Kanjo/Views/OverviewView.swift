@@ -96,12 +96,6 @@ struct OverviewView: View {
                 VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
                     VStack(alignment: .leading, spacing: 14) {
                         hero(ctx, f, visible: lists.visible, hiddenCount: lists.hidden.count)
-                        // 订阅价值紧挨 hero（cost note 下面、马赛克上面）。始终按各 agent 自己的账期，不跟当前范围走。
-                        if !(report.subscriptions ?? [:]).isEmpty {
-                            SubscriptionValueCard(report: report, panelData: panelData, pinnedQuotaAgent: QuotaCardRoute.agent(in: scrollAnchor),
-                                                  onSetRenewalDay: onSetRenewalDay)
-                                .zIndex(1) // 额度卡浮在下面的马赛克之上
-                        }
                         if lists.visible.contains(where: { $0.cost > 0 }) {
                             MosaicView(projects: lists.visible, currency: cur,
                                        pinnedTile: MosaicCardRoute.index(in: scrollAnchor)) { onSelect(.project($0)) }
@@ -112,6 +106,11 @@ struct OverviewView: View {
                     .zIndex(1) // 悬停卡可以盖到下面的项目列表上
                     projectsSection(visible: lists.visible, hidden: lists.hidden, idle: lists.idle,
                                     isAll: ctx.isAll, legendAgents: legendAgents(in: f))
+                    if !(report.subscriptions ?? [:]).isEmpty {
+                        SubscriptionValueCard(report: report, panelData: panelData, pinnedQuotaAgent: QuotaCardRoute.agent(in: scrollAnchor),
+                                              onSetRenewalDay: onSetRenewalDay)
+                            .zIndex(1)
+                    }
                     modelsSection(f)
                     bucketsSection(f)
                     VStack(alignment: .leading, spacing: 8) {
