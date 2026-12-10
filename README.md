@@ -7,7 +7,7 @@
 <p align="center">
   <strong>How much AI money did each git repo cost?</strong><br>
   <sub>A macOS menu bar app, a Windows tray app and a CLI that turn the logs of Claude Code, Codex, Antigravity, Grok, Copilot CLI, Qwen, Command Code, MiniMax, OpenCode and 20 more coding agents into one bill per repo.</sub><br><br>
-  <a href="#中文">中文</a> · <a href="https://github.com/mammut001/kanjo/releases/latest">Download</a> · <a href="ATTRIBUTION.md">How attribution works</a>
+  <a href="#中文">中文</a> · <a href="https://github.com/mammut001/kanjo/releases/latest">Download</a> · <a href="https://apps.apple.com/app/id6845208563">iPhone app on the App Store</a> · <a href="ATTRIBUTION.md">How attribution works</a>
 </p>
 
 <p align="center">
@@ -107,6 +107,10 @@ Kanjo for Windows is a native tray app with the same pages, hover cards, share i
   <img src="docs/screenshots/windows-project-dark.png" width="360" alt="Kanjo for Windows: project detail">
 </p>
 
+### iPhone
+
+[Kanjo for iPhone](https://apps.apple.com/app/id6845208563) is a free, read-only companion on the App Store: it shows the numbers your Mac works out (cost, tokens and sessions by project, agent and model, plus quotas), synced through your own iCloud, with Home Screen and Lock Screen widgets. It needs Kanjo for Mac signed in to the same iCloud account.
+
 Every number is an **API-equivalent cost**: tokens × public API price. It is what the same work would have cost on pay-as-you-go billing. If you pay a subscription, it is not what you paid. The app shows this note via an ⓘ tooltip next to Total cost and does not let you hide it.
 
 ## Supported agents
@@ -168,6 +172,8 @@ brew install --cask mammut001/kanjo/kanjo
 ```
 
 Upgrade later with `brew upgrade --cask kanjo`. Or download `Kanjo-<version>-macos.dmg` from [Releases](https://github.com/mammut001/kanjo/releases/latest), open the DMG, drag `Kanjo.app` to Applications, then open the app. One universal build runs on both Apple silicon and Intel Macs (macOS 13 or later). Releases from v0.5.0 on are signed with a Developer ID and notarized by Apple, so they open without a Gatekeeper warning. The CLI is included: no separate CLI installation is needed. Python 3.9+ via Apple’s Xcode Command Line Tools is required; the app offers to open Apple’s installer when the tools are missing. It will ask once for access to the folders that hold your repos, because attribution reads `.git` files there.
+
+**iPhone:** install [Kanjo from the App Store](https://apps.apple.com/app/id6845208563), then turn on iCloud sync in Kanjo for Mac (same Apple Account).
 
 **Windows:** download `KanjoApp-win-x64-Setup.exe` from [Releases](https://github.com/mammut001/kanjo/releases/latest) (Arm64: `KanjoApp-win-arm64-Setup.exe`) and run it — per user, no admin, Python bundled; unsigned, so SmartScreen may warn (**More info → Run anyway**). See [windows/README.md](windows/README.md). [Code signing policy](CODE_SIGNING_POLICY.md).
 
@@ -400,6 +406,8 @@ MIT.
 
 <p align="center"><strong>每个 git repo 一共花了多少 AI 钱？</strong></p>
 
+<p align="center"><a href="https://github.com/mammut001/kanjo/releases/latest">下载 Mac / Windows 版</a> · <a href="https://apps.apple.com/app/id6845208563">iPhone 版（App Store）</a></p>
+
 用量面板告诉你**今天**花了多少。它不会告诉你**这个项目**从开工到现在、换了几个 agent，一共烧了多少。
 
 Kanjo 扫一遍本机 AI 编程工具的日志，把每个会话归到一个 git 仓库，然后按项目算账：不按天，不按工具，按 repo，跨所有 agent。
@@ -524,6 +532,8 @@ brew install --cask mammut001/kanjo/kanjo
 ```
 
 以后用 `brew upgrade --cask kanjo` 升级。也可以从 [Releases](https://github.com/mammut001/kanjo/releases/latest) 下载 `Kanjo-<版本>-macos.dmg`，打开 DMG，把 `Kanjo.app` 拖进「应用程序」，再打开应用。同一个安装包同时支持 Apple 芯片和 Intel 芯片的 Mac（macOS 13 及以上）。从 v0.5.0 起，发布包使用 Developer ID 签名并经过 Apple 公证，打开时不会被系统拦截。CLI 已内置，无需另外安装。需要 Xcode Command Line Tools 提供的 Python 3.9+；缺少工具时，应用可打开 Apple 安装对话框。首次运行可能请求访问仓库文件夹。
+
+**iPhone：** 从 [App Store 安装 Kanjo](https://apps.apple.com/app/id6845208563)，然后在 Mac 版 Kanjo 里打开 iCloud 同步（两台设备登录同一个 Apple 账户）。iPhone 版免费、只读，带主屏幕和锁屏小组件。
 
 **Windows：** 从 [Releases](https://github.com/mammut001/kanjo/releases/latest) 下载 `KanjoApp-win-x64-Setup.exe`（Arm64 用 `KanjoApp-win-arm64-Setup.exe`）运行即可——按用户安装、不需要管理员权限、Python 已内置；安装包没有代码签名，SmartScreen 可能提示，点「更多信息 → 仍要运行」。详见 [windows/README.md](windows/README.md)。[代码签名政策（Code signing policy）](CODE_SIGNING_POLICY.md)。
 
