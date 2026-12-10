@@ -165,7 +165,7 @@ public enum HeatStrip {
     private static var dates: [DayKey: Date] = [:]
 
     /// "YYYY-MM-DD" → 该日在 `calendar` 时区的零点。
-    static func parseDay(_ s: String, calendar: Calendar) -> Date? {
+    public static func parseDay(_ s: String, calendar: Calendar) -> Date? {
         let key = DayKey(day: s, calendar: calendar)
         dayLock.lock()
         let cached = dates[key]

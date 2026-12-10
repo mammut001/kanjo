@@ -423,6 +423,58 @@ final class TimeRangeTests: KanjoTestCase {
         XCTAssertEqual(filteredBucket.sessionsDetail.first?.id, "s1")
     }
 
+    // MARK: - credits
+
+    /// Oct 18：claude 2 + codex 3 花费，credits 6 全来自 qodercli；Oct 22：只有 credits 10（cost / tokens 都是 0）。
+    private func creditsProject() -> Project {
+        let days = [
+            DayCost(day: "2026-10-18", cost: 5, tokens: 500, credits: 6,
+                    byAgent: ["claude": 2, "codex": 3], byAgentTokens: ["claude": 200, "codex": 300]),
+            DayCost(day: "2026-10-22", cost: 0, tokens: 0, credits: 10),
+        ]
+        let agents = [
+            AgentCost(agent: "codex", label: "Codex", cost: 3, tokens: Tokens(total: 300), sessions: 0),
+            AgentCost(agent: "claude", label: "Claude", cost: 2, tokens: Tokens(total: 200), sessions: 0),
+            AgentCost(agent: "qodercli", label: "Qoder CLI", cost: 0, credits: 16, tokens: Tokens(total: 0), sessions: 0),
+        ]
+        return Project(id: "pc", name: "pc", remote: nil, paths: [], pathMissing: false,
+                       cost: 5, credits: 16, tokens: Tokens(total: 500), sessions: 0,
+                       byAgent: agents, byModel: [], byDay: days, byBranch: [], sessionsDetail: [])
+    }
+
+    func testCreditsFilter() {
+        let p = creditsProject()
+        XCTAssertEqual(RangeEngine.filter(p, range: spec(.all), fallbackAgent: "claude").credits, 16, accuracy: 1e-9)
+
+        let f = RangeEngine.filter(p, range: spec(.days7), fallbackAgent: "claude")
+        XCTAssertEqual(f.credits, 16, accuracy: 1e-9)
+        XCTAssertEqual(f.byAgent.first { $0.agent == "qodercli" }?.credits ?? 0, 16, accuracy: 1e-9)
+        XCTAssertEqual(f.projected.credits, 16, accuracy: 1e-9)
+        XCTAssertTrue(f.hasUsage)
+
+        // lastWeek（Oct 12–Oct 18）：只有 Oct 18 的 6。
+        let lw = RangeEngine.filter(p, range: spec(.lastWeek), fallbackAgent: "claude")
+        XCTAssertEqual(lw.credits, 6, accuracy: 1e-9)
+        XCTAssertEqual(lw.byAgent.first { $0.agent == "qodercli" }?.credits ?? 0, 6, accuracy: 1e-9)
+
+        // sinceReset：只有 claude 有 quota，credits 属于 qodercli → 不计入。
+        let quota = ["claude": QuotaWindow(weeklyResetsAt: "2026-10-27T10:00:00Z")]
+        let sr = RangeEngine.filter(p, range: spec(.sinceReset, quota: quota), fallbackAgent: "claude")
+        XCTAssertEqual(sr.credits, 0, accuracy: 1e-9)
+    }
+
+    func testBucketCreditsInRange() {
+        let s = Session(id: "s", agent: "qodercli", label: "Qoder CLI",
+                        started: "2026-10-24T02:00:00Z", ended: "2026-10-24T03:00:00Z",
+                        cost: 0, credits: 4, tokens: Tokens(total: 0), share: 1,
+                        attribution: "dominant", subagents: 0)
+        let bucket = SessionBucket(cost: 0, credits: 4, tokens: Tokens(total: 0), sessions: 1,
+                                   sessionsDetail: [s])
+        XCTAssertEqual(RangeEngine.filter(bucket, range: spec(.all)).credits, 4, accuracy: 1e-9)
+        XCTAssertEqual(RangeEngine.filter(bucket, range: spec(.today)).credits, 4, accuracy: 1e-9)
+        XCTAssertEqual(RangeEngine.filter(bucket, range: spec(.lastWeek)).credits, 0, accuracy: 1e-9)
+    }
+
     // MARK: - 夹具
 
     private func fixture() throws -> UsageReport {

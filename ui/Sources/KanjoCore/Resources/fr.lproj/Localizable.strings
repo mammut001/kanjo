@@ -13,6 +13,8 @@
 "common.show_all" = "Tout afficher (%d %@)";
 "common.unknown" = "(inconnu)";
 "common.cost_note_default" = "Coût équivalent API estimé d'après les prix publics de l'API. Ne correspond pas aux dépenses réelles de l'abonnement.";
+"common.credits" = "Crédits";
+"common.credits_help" = "Crédits consommés par les agents facturés en crédits (Qoder, WorkBuddy, Trae). Non inclus dans le coût.";
 
 /* Période */
 "timerange.all.short" = "Tout";
@@ -272,6 +274,7 @@
 "overview.count.session.plural" = "%d sessions";
 "overview.tokens_count" = "%@ jetons";
 "overview.this_week_tokens" = "Cette semaine : %@ jetons";
+"overview.credits_count" = "%@ crédits";
 "overview.help.no_usage_range" = "Aucune utilisation sur cette période.";
 "overview.help.cache_reads" = "%@ des jetons sont des lectures de cache.";
 "overview.help.daily_summed" = "Coût et jetons cumulés à partir des données quotidiennes ; sessions comptabilisées selon l'heure de début.";
@@ -364,6 +367,7 @@
 "project.section.by_model" = "Par modèle";
 "project.model" = "Modèle";
 "project.cost" = "Coût";
+"project.credits" = "Crédits";
 "project.estimated" = "est.";
 "project.estimated_help" = "Prix inconnu pour ce modèle ; estimé à partir du niveau le plus cher de sa famille.";
 "project.section.by_day" = "Par jour";
@@ -537,6 +541,7 @@
 "ios.quota_used" = "%@ utilisé";
 "ios.quota_no_data" = "Aucune donnée de quota";
 "ios.projects" = "Projets";
+"ios.agents" = "Agents";
 "ios.language" = "Langue";
 "ios.empty.try_sample" = "Voir les données d'exemple";
 "ios.sample.banner" = "Données d'exemple · Activez iCloud sur votre Mac pour voir votre usage";

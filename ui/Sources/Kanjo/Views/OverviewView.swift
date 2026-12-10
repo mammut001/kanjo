@@ -187,6 +187,11 @@ struct OverviewView: View {
                     .layoutPriority(0)
             }
             HeroAmount(value: Fmt.money(f.cost, currency: cur)).contentTransition(.numericText())
+            if f.credits > 0 {
+                Text(L10n.tr("overview.credits_count", Fmt.credits(f.credits)))
+                    .font(.system(size: 11)).foregroundStyle(.secondary).monospacedDigit()
+                    .hoverTip(L10n.tr("common.credits_help"))
+            }
             Text(L10n.tr("overview.this_week_tokens", Fmt.tokens(panelData?.weeklyTokens ?? weeklyTokens())))
                 .font(.system(size: 11)).foregroundStyle(.secondary)
             // 一行放下就一行（先 11pt，再 10.5pt）；还放不下就在日期后面换行，不在词中间折。
@@ -374,6 +379,14 @@ struct OverviewView: View {
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
                 .lineLimit(1)
+            if m.credits > 0 {
+                Text(L10n.tr("overview.credits_count", Fmt.credits(m.credits)))
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .hoverTip(L10n.tr("common.credits_help"))
+            }
         }
         .padding(.horizontal, Metrics.listInset)
         .padding(.vertical, 6)
@@ -391,12 +404,14 @@ struct OverviewView: View {
                       desc: L10n.tr("overview.unattributed_desc"),
                       sessions: u.sessions,
                       value: Fmt.money(u.cost, currency: cur),
+                      credits: u.credits > 0 ? L10n.tr("overview.credits_count", Fmt.credits(u.credits)) : nil,
                       action: u.sessionsDetail.isEmpty ? nil : { onSelect(.bucket(.unattributed)) })
             RowDivider(inset: Metrics.listInset, trailing: Metrics.listInset)
             BucketRow(name: L10n.tr("overview.excluded"),
                       desc: L10n.tr("overview.excluded_desc"),
                       sessions: e.sessions,
                       value: Fmt.money(e.cost, currency: cur),
+                      credits: e.credits > 0 ? L10n.tr("overview.credits_count", Fmt.credits(e.credits)) : nil,
                       action: e.sessionsDetail.isEmpty ? nil : { onSelect(.bucket(.excluded)) })
             if b.parseFailed.sessions > 0 {
                 RowDivider(inset: Metrics.listInset, trailing: Metrics.listInset)
@@ -771,6 +786,15 @@ struct ProjectRow: View {
                             Badge(text: L10n.tr("overview.badge.local"), help: L10n.tr("overview.badge.local_help"))
                         }
                         Spacer(minLength: 8)
+                        if project.credits > 0 {
+                            // credits 放在金额旁边，不挤进副标题（副标题会被截断）。
+                            Text(L10n.tr("overview.credits_count", Fmt.credits(project.credits)))
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                                .lineLimit(1)
+                                .hoverTip(L10n.tr("common.credits_help"))
+                        }
                         Text(Fmt.money(project.cost, currency: currency))
                             .font(.system(size: 12.5, weight: .medium, design: .rounded).monospacedDigit())
                             .lineLimit(1)
@@ -872,6 +896,7 @@ struct BucketRow: View {
     let desc: String
     let sessions: Int
     let value: String
+    var credits: String? = nil
     let action: (() -> Void)?
 
     var body: some View {
@@ -883,6 +908,10 @@ struct BucketRow: View {
                     .font(.system(size: 10.5)).foregroundStyle(.secondary).monospacedDigit()
                 Text(value).font(.system(size: 12, weight: .medium, design: .rounded)).monospacedDigit()
                     .frame(minWidth: 52, alignment: .trailing)
+                if let credits {
+                    Text(credits).font(.system(size: 10.5)).foregroundStyle(.secondary).monospacedDigit()
+                        .hoverTip(L10n.tr("common.credits_help"))
+                }
             }
             Text(desc).font(.system(size: 10)).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

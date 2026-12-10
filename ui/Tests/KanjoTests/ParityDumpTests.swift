@@ -42,7 +42,7 @@ final class ParityDumpTests: KanjoTestCase {
                     }
                 }
                 for session in f.unattributed.sessionsDetail + f.excluded.sessionsDetail {
-                    let (cost, tokens) = f.spec.inRangeCostAndTokens(for: session)
+                    let (cost, tokens, _) = f.spec.inRangeCostAndTokens(for: session)
                     agentCosts[session.agent, default: 0] += cost
                     agentTokens[session.agent, default: 0] += tokens
                 }

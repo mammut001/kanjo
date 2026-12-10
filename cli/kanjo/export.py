@@ -444,16 +444,22 @@ class ProjectAgg(Agg):
         self.any_branch = False
         self.details: List[dict] = []
 
-    def add_model_day(self, day, model, agent, cost, tokens, share=1.0):
+    def add_model_day(self, day, model, agent, cost, tokens, share=1.0, credits=0.0):
         row = self.by_model_by_day[day, model, agent]
         row.cost += cost * share
+        row.credits += credits * share
         for field in TOKEN_FIELDS:
             row.tokens[field] += tokens[field] if share == 1.0 else tokens[field] * share
 
     def model_days_json(self):
-        return [{"day": day, "model": model, "agent": agent, "cost": round(row.cost, 6),
-                 "tokens": _tokens(row.tokens), "estimated": self.model_estimated.get((model, agent), False)}
-                for (day, model, agent), row in sorted(self.by_model_by_day.items())]
+        rows = []
+        for (day, model, agent), row in sorted(self.by_model_by_day.items()):
+            item = {"day": day, "model": model, "agent": agent, "cost": round(row.cost, 6),
+                    "tokens": _tokens(row.tokens), "estimated": self.model_estimated.get((model, agent), False)}
+            if row.credits:
+                item["credits"] = round(row.credits, 4)
+            rows.append(item)
+        return rows
 
 
 # ---- main entry -------------------------------------------------------------------
@@ -898,8 +904,10 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
                 detail = dict(u_data["detail"])
                 detail["attribution"] = kind
                 agg.details.append(detail)
-                for day, model, cost, tokens, estimated in u_data["model_days"]:
-                    agg.add_model_day(day, model, agent, cost, tokens)
+                for item in u_data["model_days"]:
+                    day, model, cost, tokens, estimated = item[:5]
+                    agg.add_model_day(day, model, agent, cost, tokens,
+                                      credits=item[5] if len(item) > 5 else 0.0)
                     if estimated:
                         agg.model_estimated[model, agent] = True
                 continue
@@ -1015,6 +1023,7 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
                         cm[2] = True
                     model_day = model_days[day, model]
                     model_day.cost += cost
+                    model_day.credits += m.credits
                     model_day.tokens["input"] += inp
                     model_day.tokens["output"] += outp
                     model_day.tokens["cache_read"] += cr
@@ -1124,7 +1133,7 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
             }
             agg.details.append(detail)
             for (day, model), row in model_days.items():
-                agg.add_model_day(day, model, agent, row.cost, row.tokens)
+                agg.add_model_day(day, model, agent, row.cost, row.tokens, credits=row.credits)
                 if cached_models[model][2]:
                     agg.model_estimated[model, agent] = True
             if attr_cache is not None and dec_data is not None:
@@ -1135,7 +1144,7 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
                     "days": list(cached_days.keys()),
                     "by_day": [(day, cached_days[day][0], cached_days[day][1], cached_days[day][2]) for day in cached_days],
                     "models": [(m, cached_models[m][0], cached_models[m][1], cached_models[m][2], cached_models[m][3], cached_models[m][4]) for m in cached_models],
-                    "model_days": [(day, model, row.cost, row.tokens, cached_models[model][2])
+                    "model_days": [(day, model, row.cost, row.tokens, cached_models[model][2], row.credits)
                                    for (day, model), row in model_days.items()],
                     "branches": list(cached_branches.items()),
                     "any_branch": any_branch,
@@ -1198,7 +1207,8 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
                     agg.add_day(day)
                     if m.model != "<synthetic>":
                         agg.add_model_day(day, m.model, agent, cost,
-                                          {field: getattr(m, field) for field in TOKEN_FIELDS}, share)
+                                          {field: getattr(m, field) for field in TOKEN_FIELDS}, share,
+                                          credits=m.credits)
                         if estimated:
                             agg.model_estimated[m.model, agent] = True
                     if target in buckets:
@@ -1426,7 +1436,7 @@ def mobile_sessions(agg: dict) -> list:
 def mobile_model_days(aggregate: dict, trimmed: dict) -> None:
     if "by_model_by_day" not in aggregate:
         return
-    keys = ("day", "agent", "model", "cost", "tokens", "estimated")
+    keys = ("day", "agent", "model", "cost", "credits", "tokens", "estimated")
     trimmed["by_model_by_day"] = [
         {key: row[key] for key in keys if key in row}
         for row in aggregate["by_model_by_day"]

@@ -23,6 +23,11 @@ struct SessionRow: View {
                 Spacer(minLength: 6)
                 Text(Fmt.money(session.cost, currency: currency))
                     .font(.system(size: 12, weight: .medium, design: .rounded)).monospacedDigit()
+                if session.credits > 0 {
+                    Text(L10n.tr("overview.credits_count", Fmt.credits(session.credits)))
+                        .font(.system(size: 10.5)).foregroundStyle(.secondary).monospacedDigit()
+                        .hoverTip(L10n.tr("common.credits_help"))
+                }
             }
             HStack(spacing: 5) {
                 AgentDot(agent: session.agent, size: 6)

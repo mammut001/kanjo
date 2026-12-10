@@ -113,7 +113,7 @@ public struct RangeSpec: Equatable {
                 guard let d0 = HeatStrip.parseDay(d.day, calendar: calendar),
                       let d1 = calendar.date(byAdding: .day, value: 1, to: d0) else { continue }
                 if includes(dayStart: d0, dayEnd: d1, agent: session.agent),
-                   d.cost > 0 || d.tokens > 0 {
+                   d.cost > 0 || d.tokens > 0 || d.credits > 0 {
                     return true
                 }
             }
@@ -134,51 +134,53 @@ public struct RangeSpec: Equatable {
         return true
     }
 
-    /// 计算会话在当前范围内的花费与 token 份额。
+    /// 计算会话在当前范围内的花费、token 与 credits 份额。
     /// 1. 优先使用会话的按日数据（若有）；
     /// 2. 否则按会话时间区间 [started, ended] 与范围窗口的重叠比例（timeShare）缩放。
-    public func inRangeCostAndTokens(for session: Session) -> (cost: Double, tokens: Int) {
+    public func inRangeCostAndTokens(for session: Session) -> (cost: Double, tokens: Int, credits: Double) {
         if isAll {
-            return (session.cost, session.tokens.total)
+            return (session.cost, session.tokens.total, session.credits)
         }
         guard includes(session) else {
-            return (0.0, 0)
+            return (0.0, 0, 0.0)
         }
         if let byDay = session.byDay, !byDay.isEmpty {
             var c: Double = 0
             var t: Int = 0
+            var cr: Double = 0
             for d in byDay {
                 guard let d0 = HeatStrip.parseDay(d.day, calendar: calendar),
                       let d1 = calendar.date(byAdding: .day, value: 1, to: d0) else { continue }
                 if includes(dayStart: d0, dayEnd: d1, agent: session.agent) {
                     c += d.cost
                     t += d.tokens
+                    cr += d.credits
                 }
             }
-            return (c, t)
+            return (c, t, cr)
         }
         guard let s = session.startedDate ?? session.endedDate,
               let e = session.endedDate ?? session.startedDate else {
-            return (session.cost, session.tokens.total)
+            return (session.cost, session.tokens.total, session.credits)
         }
         let s0 = min(s, e)
         let s1 = max(s, e)
         let dur = s1.timeIntervalSince(s0)
         guard dur > 0 else {
-            return (session.cost, session.tokens.total)
+            return (session.cost, session.tokens.total, session.credits)
         }
         guard let w = window(for: session.agent) else {
-            return (0.0, 0)
+            return (0.0, 0, 0.0)
         }
         let r0 = w.start ?? s0
         let r1 = w.end ?? s1
         let overlap0 = max(s0, r0)
         let overlap1 = min(s1, r1)
         if overlap1 <= overlap0 {
-            return (0.0, 0)
+            return (0.0, 0, 0.0)
         }
         let share = min(1.0, max(0.0, overlap1.timeIntervalSince(overlap0) / dur))
-        return (session.cost * share, Int(round(Double(session.tokens.total) * share)))
+        return (session.cost * share, Int(round(Double(session.tokens.total) * share)), session.credits * share)
     }
 }
 
@@ -187,6 +189,7 @@ public struct RangeSpec: Equatable {
 public struct FilteredProject: Identifiable, Equatable {
     public var project: Project
     public var cost: Double
+    public var credits: Double = 0
     public var tokens: Int
     public var sessions: Int
     public var byAgent: [AgentCost]          // 范围下 tokens 只填 total
@@ -196,11 +199,12 @@ public struct FilteredProject: Identifiable, Equatable {
     public var lastActive: String?
 
     public var id: String { project.id }
-    public var hasUsage: Bool { cost > 0 || tokens > 0 || sessions > 0 }
+    public var hasUsage: Bool { cost > 0 || tokens > 0 || sessions > 0 || credits > 0 }
 
     public var projected: Project {
         var p = project
         p.cost = cost
+        p.credits = credits
         if tokens != project.tokens.total { p.tokens = Tokens(total: tokens) }
         p.sessions = sessions
         p.byAgent = byAgent
@@ -216,6 +220,7 @@ public struct FilteredProject: Identifiable, Equatable {
 public struct FilteredBucket: Equatable {
     public var byModelByDay: [ModelDayCost]? = nil
     public var cost: Double
+    public var credits: Double = 0
     public var tokens: Int
     public var sessions: Int
     public var sessionsDetail: [Session]
@@ -229,6 +234,7 @@ public struct FilteredReport: Equatable {
     public var unattributed: FilteredBucket
     public var excluded: FilteredBucket
     public var cost: Double
+    public var credits: Double = 0
     public var tokens: Int
     public var sessions: Int
     public var firstActive: String?
@@ -357,7 +363,7 @@ public enum RangeEngine {
         if spec.isAll {
             let t = report.totals
             return FilteredReport(spec: spec, projects: ps, unattributed: u, excluded: e,
-                                  cost: t.cost, tokens: t.tokens.total, sessions: t.sessions,
+                                  cost: t.cost, credits: t.credits, tokens: t.tokens.total, sessions: t.sessions,
                                   firstActive: t.firstActive, lastActive: t.lastActive)
         }
         let sorted = ps.enumerated().sorted { a, b in
@@ -369,37 +375,61 @@ public enum RangeEngine {
         return FilteredReport(
             spec: spec, projects: sorted, unattributed: u, excluded: e,
             cost: sorted.reduce(0) { $0 + $1.cost } + u.cost + e.cost,
+            credits: sorted.reduce(0) { $0 + $1.credits } + u.credits + e.credits,
             tokens: sorted.reduce(0) { $0 + $1.tokens } + u.tokens + e.tokens,
             sessions: sorted.reduce(0) { $0 + $1.sessions } + u.sessions + e.sessions,
             firstActive: known.min(), lastActive: known.max())
     }
 
     /// 单个项目。某天缺 by_agent（或为空）时那天的 cost 全记到 `fallbackAgent`；缺 by_agent_tokens 时 tokens 同理。
+    /// by_day 的 credits 只有当天合计（没有按 agent 拆分）：按项目里各 agent 的全量 credits 占比分给当天在范围内的 agent。
     public static func filter(_ p: Project, range spec: RangeSpec, fallbackAgent: String) -> FilteredProject {
         if spec.isAll {
-            return FilteredProject(project: p, cost: p.cost, tokens: p.tokens.total, sessions: p.sessions,
-                                   byAgent: p.byAgent, byDay: p.byDay, sessionsDetail: p.sessionsDetail,
+            return FilteredProject(project: p, cost: p.cost, credits: p.credits, tokens: p.tokens.total,
+                                   sessions: p.sessions, byAgent: p.byAgent, byDay: p.byDay,
+                                   sessionsDetail: p.sessionsDetail,
                                    firstActive: p.firstActive, lastActive: p.lastActive)
         }
         let cal = spec.calendar
         var agentCost: [String: Double] = [:], agentTokens: [String: Int] = [:], agentSessions: [String: Int] = [:]
+        var agentCredits: [String: Double] = [:]
+        var creditsTotal: Double = 0
         var days: [DayCost] = []
+        var creditWeights: [String: Double] = [:]
+        for a in p.byAgent where a.credits > 0 { creditWeights[a.agent] = a.credits }
+        let creditWeightTotal = creditWeights.values.reduce(0, +)
         for d in p.byDay {
             guard let d0 = HeatStrip.parseDay(d.day, calendar: cal),
                   let d1 = cal.date(byAdding: .day, value: 1, to: d0) else { continue }
             let costSplit = (d.byAgent?.isEmpty == false) ? d.byAgent! : [fallbackAgent: d.cost]
             let tokenSplit = (d.byAgentTokens?.isEmpty == false) ? d.byAgentTokens! : [fallbackAgent: d.tokens]
+            var candidates = Set(costSplit.keys).union(tokenSplit.keys)
+            if d.credits > 0 {
+                if creditWeights.isEmpty { candidates.insert(fallbackAgent) }
+                else { candidates.formUnion(creditWeights.keys) }
+            }
+            let included = candidates.filter { spec.includes(dayStart: d0, dayEnd: d1, agent: $0) }
+            guard !included.isEmpty else { continue }
             var dc: [String: Double] = [:], dt: [String: Int] = [:]
-            for agent in Set(costSplit.keys).union(tokenSplit.keys)
-            where spec.includes(dayStart: d0, dayEnd: d1, agent: agent) {
+            var dayCredits: Double = 0
+            for agent in included {
                 if let c = costSplit[agent] { dc[agent] = c }
                 if let t = tokenSplit[agent] { dt[agent] = t }
+                if d.credits > 0 {
+                    let share: Double
+                    if creditWeights.isEmpty { share = 1 }
+                    else if creditWeightTotal > 0 { share = (creditWeights[agent] ?? 0) / creditWeightTotal }
+                    else { share = 0 }
+                    let part = d.credits * share
+                    agentCredits[agent, default: 0] += part
+                    dayCredits += part
+                }
             }
-            guard !dc.isEmpty || !dt.isEmpty else { continue }
+            creditsTotal += dayCredits
             for (a, c) in dc { agentCost[a, default: 0] += c }
             for (a, t) in dt { agentTokens[a, default: 0] += t }
             days.append(DayCost(day: d.day, cost: dc.values.reduce(0, +), tokens: dt.values.reduce(0, +),
-                                byAgent: dc, byAgentTokens: dt))
+                                credits: dayCredits, byAgent: dc, byAgentTokens: dt))
         }
         let sessions = p.sessionsDetail.filter { s in
             spec.includes(s)
@@ -409,16 +439,17 @@ public enum RangeEngine {
         var labels: [String: String] = [:]
         for s in p.sessionsDetail { labels[s.agent] = s.label }
         for a in p.byAgent { labels[a.agent] = a.label }
-        let keys = Set(agentCost.keys).union(agentTokens.keys).union(agentSessions.keys)
+        let keys = Set(agentCost.keys).union(agentTokens.keys).union(agentSessions.keys).union(agentCredits.keys)
         var byAgent: [AgentCost] = []
         for k in keys {
             let a = AgentCost(agent: k, label: labels[k] ?? k, cost: agentCost[k] ?? 0,
+                              credits: agentCredits[k] ?? 0,
                               tokens: Tokens(total: agentTokens[k] ?? 0), sessions: agentSessions[k] ?? 0)
-            if a.cost > 0 || a.tokens.total > 0 || a.sessions > 0 { byAgent.append(a) }
+            if a.cost > 0 || a.tokens.total > 0 || a.sessions > 0 || a.credits > 0 { byAgent.append(a) }
         }
         byAgent.sort { $0.cost != $1.cost ? $0.cost > $1.cost : $0.agent < $1.agent }
 
-        return FilteredProject(project: p, cost: days.reduce(0) { $0 + $1.cost },
+        return FilteredProject(project: p, cost: days.reduce(0) { $0 + $1.cost }, credits: creditsTotal,
                                tokens: days.reduce(0) { $0 + $1.tokens }, sessions: sessions.count,
                                byAgent: byAgent, byDay: days, sessionsDetail: sessions,
                                firstActive: days.first?.day, lastActive: days.last?.day)
@@ -426,7 +457,7 @@ public enum RangeEngine {
 
     public static func filter(_ b: SessionBucket, range spec: RangeSpec) -> FilteredBucket {
         if spec.isAll {
-            return FilteredBucket(byModelByDay: b.byModelByDay, cost: b.cost, tokens: b.tokens.total, sessions: b.sessions,
+            return FilteredBucket(byModelByDay: b.byModelByDay, cost: b.cost, credits: b.credits, tokens: b.tokens.total, sessions: b.sessions,
                                   sessionsDetail: b.sessionsDetail, firstActive: b.firstActive, lastActive: b.lastActive)
         }
         let ss = b.sessionsDetail.filter { s in
@@ -442,19 +473,24 @@ public enum RangeEngine {
         }
         var totalCost: Double = 0
         var totalTokens: Int = 0
+        var totalCredits: Double = 0
         if let rows = b.byModelByDay {
             for row in rows where spec.includes(row) {
                 totalCost += row.cost
                 totalTokens += row.tokens.total
             }
+            // 日模型数据没有 credits 的旧报告：credits 仍按会话的范围内份额算。
+            for s in ss { totalCredits += spec.inRangeCostAndTokens(for: s).credits }
         } else {
             for s in ss {
-                let (cost, tokens) = spec.inRangeCostAndTokens(for: s)
+                let (cost, tokens, credits) = spec.inRangeCostAndTokens(for: s)
                 totalCost += cost
                 totalTokens += tokens
+                totalCredits += credits
             }
         }
-        return FilteredBucket(byModelByDay: b.byModelByDay, cost: totalCost, tokens: totalTokens, sessions: ss.count, sessionsDetail: ss,
+        return FilteredBucket(byModelByDay: b.byModelByDay, cost: totalCost, credits: totalCredits, tokens: totalTokens,
+                              sessions: ss.count, sessionsDetail: ss,
                               firstActive: days.min(), lastActive: days.max())
     }
 
