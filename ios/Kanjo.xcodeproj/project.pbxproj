@@ -29,6 +29,7 @@
 		93834F74B71FBF6C52095BCB /* ProjectDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8074615AC33AF3C6C2B90AF2 /* ProjectDetailView.swift */; };
 		9BE13390CEC83B19C773AA19 /* CommonViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90EE56787B5D8F5630C8F324 /* CommonViews.swift */; };
 		A2CBF778CE45748A794082F9 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 2D3BCBEFE7170B43A61B18A4 /* Assets.xcassets */; };
+		AF6702553CDDF50D6AB150D2 /* AgentsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F349259DB66F6F2BD5CED89 /* AgentsView.swift */; };
 		BE8F206916111521EDF4530A /* SnapshotStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6234BE9DD1F6402C9969216B /* SnapshotStoreTests.swift */; };
 		C2CDF58128B44AE1BD478B44 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 74D7C52B5ED19C05A733582C /* PrivacyInfo.xcprivacy */; };
 		C41C7B6697DD2DCF7AD44397 /* OverviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21EAA7B0EADA196C2CAF2499 /* OverviewView.swift */; };
@@ -81,6 +82,7 @@
 		11501081076B36A53170935D /* Kanjo.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Kanjo.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		21EAA7B0EADA196C2CAF2499 /* OverviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverviewView.swift; sourceTree = "<group>"; };
 		2D3BCBEFE7170B43A61B18A4 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		2F349259DB66F6F2BD5CED89 /* AgentsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentsView.swift; sourceTree = "<group>"; };
 		3332DE380558E8D7BE8335CB /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/Localizable.strings"; sourceTree = "<group>"; };
 		3465A7114B6763F70C034E43 /* MosaicView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MosaicView.swift; sourceTree = "<group>"; };
 		39D4773DEC1DD1A811985E85 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
@@ -258,6 +260,7 @@
 		F89ABEA8DC7358E89F569ABB /* Views */ = {
 			isa = PBXGroup;
 			children = (
+				2F349259DB66F6F2BD5CED89 /* AgentsView.swift */,
 				E3C46E10884DB3956B665DC7 /* ByModelView.swift */,
 				4E4C917DEC7EA914B04DE6C0 /* KanjoAvatarIcon.swift */,
 				21EAA7B0EADA196C2CAF2499 /* OverviewView.swift */,
@@ -415,6 +418,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				AF6702553CDDF50D6AB150D2 /* AgentsView.swift in Sources */,
 				4B1C06207740050EBA332631 /* ByModelView.swift in Sources */,
 				9BE13390CEC83B19C773AA19 /* CommonViews.swift in Sources */,
 				0978145B5A388F9DD6BA518E /* HeatStripView.swift in Sources */,

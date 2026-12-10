@@ -156,12 +156,16 @@ struct ProjectRowView: View {
     }
 
     private var detail: String {
-        let tokens = L10n.tr("overview.tokens_count", Fmt.tokens(project.tokens.total))
-        guard project.sessions > 0 else { return tokens }
-        let sessions = project.sessions == 1
-            ? L10n.tr("overview.count.session.singular", project.sessions)
-            : L10n.tr("overview.count.session.plural", project.sessions)
-        return "\(tokens) · \(sessions)"
+        var parts = [L10n.tr("overview.tokens_count", Fmt.tokens(project.tokens.total))]
+        if project.sessions > 0 {
+            parts.append(project.sessions == 1
+                ? L10n.tr("overview.count.session.singular", project.sessions)
+                : L10n.tr("overview.count.session.plural", project.sessions))
+        }
+        if project.credits > 0 {
+            parts.append(L10n.tr("overview.credits_count", Fmt.credits(project.credits)))
+        }
+        return parts.joined(separator: " · ")
     }
 }
 
@@ -186,6 +190,12 @@ struct ModelRowView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
+            if model.credits > 0 {
+                Text(L10n.tr("overview.credits_count", Fmt.credits(model.credits)))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
             Text(Fmt.money(model.cost, currency: currency))
                 .font(.subheadline.weight(.medium))
                 .monospacedDigit()
