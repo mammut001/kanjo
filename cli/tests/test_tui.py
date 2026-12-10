@@ -2412,12 +2412,15 @@ class TUIAgentPerfAndDetailTest(unittest.TestCase):
         costs = [s.cost for s in det_all.project_shares]
         self.assertEqual(costs, sorted(costs, reverse=True))
 
-        # TODAY range recomputes tokens, perf, and splits multi-model session as estimated
+        # TODAY range recomputes tokens and perf; splitting a multi-model session by tokens is not a price estimate
         det_today = build_agent_detail(doc, "claude", TimeRange.TODAY, now=now, lang="en")
         self.assertEqual(det_today.perf_samples, 12)
         self.assertEqual(det_today.input_tokens + det_today.output_tokens
                          + det_today.cache_read_tokens + det_today.cache_write_tokens, 8100)
-        self.assertTrue(all(m.estimated for m in det_today.models))
+        # Only a model whose price is unknown stays "estimated"; the split itself adds no flag.
+        today_est = {m.model: m.estimated for m in det_today.models}
+        self.assertFalse(today_est.get("claude-opus-5-5", False))
+        self.assertTrue(all(est == (model == "claude-fable-5-2") for model, est in today_est.items()))
 
         # Grok: zero cache read & no speed samples -> "0%" hit, "—" speed/TTFT, no models
         det_grok = build_agent_detail(doc, "grok", TimeRange.ALL, now=now, lang="en")

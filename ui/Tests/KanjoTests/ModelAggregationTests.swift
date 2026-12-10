@@ -138,7 +138,7 @@ final class ModelAggregationTests: KanjoTestCase {
         XCTAssertFalse(result.first?.estimated ?? true)
     }
 
-    /// 验证多模型会话平分 token，整除余数给首个模型，且标记 estimated=true；单模型会话标记 estimated=false。
+    /// 验证多模型会话平分 token，整除余数给首个模型，不标记 estimated（「预估」只指价格未知）；单模型会话同样 estimated=false。
     func testMultiModelSessionSplitsEvenlyWithRemainderToFirstModel() {
         // 会话总 token = 100 (input: 10, output: 20, cacheRead: 30, cacheWrite: 40)
         // 3 个模型平分：
@@ -200,10 +200,10 @@ final class ModelAggregationTests: KanjoTestCase {
         XCTAssertEqual(m1?.cost ?? 0, 10.0, accuracy: 1e-9)
         XCTAssertEqual(m2?.cost ?? 0, 10.0, accuracy: 1e-9)
 
-        // 多模型会话标记为 estimated = true
-        XCTAssertTrue(m0?.estimated ?? false)
-        XCTAssertTrue(m1?.estimated ?? false)
-        XCTAssertTrue(m2?.estimated ?? false)
+        // 按 token 拆分多模型会话不是「价格预估」，不能打 estimated 标记
+        XCTAssertFalse(m0?.estimated ?? true)
+        XCTAssertFalse(m1?.estimated ?? true)
+        XCTAssertFalse(m2?.estimated ?? true)
     }
 
     /// 验证范围报告下模型行总 token 之和严格等于总览 hero 总 token 数（包含项目会话与未归属/已排除会话）。

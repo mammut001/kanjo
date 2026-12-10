@@ -576,12 +576,12 @@
         "models": {
           "antigravity/gemini-3-flash": {
             "cost": 52,
-            "estimated": true,
+            "estimated": false,
             "tokens": 6379432
           },
           "antigravity/gemini-3-pro": {
             "cost": 598,
-            "estimated": true,
+            "estimated": false,
             "tokens": 16243044
           },
           "antigravity/gemini-3.5-pro-exp": {
@@ -591,12 +591,12 @@
           },
           "claude/claude-haiku-5-5": {
             "cost": 812,
-            "estimated": true,
+            "estimated": false,
             "tokens": 10862326
           },
           "claude/claude-opus-5-5": {
             "cost": 17660,
-            "estimated": true,
+            "estimated": false,
             "tokens": 40621697
           },
           "claude/claude-opus-5-6-preview": {
@@ -611,12 +611,12 @@
           },
           "codex/gpt-5.5-codex": {
             "cost": 2167,
-            "estimated": true,
+            "estimated": false,
             "tokens": 86847447
           },
           "codex/gpt-5.5-mini": {
             "cost": 45,
-            "estimated": true,
+            "estimated": false,
             "tokens": 7482422
           },
           "commandcode/command-r-plus": {
@@ -1874,12 +1874,12 @@
         "models": {
           "antigravity/gemini-3-flash": {
             "cost": 52,
-            "estimated": true,
+            "estimated": false,
             "tokens": 6379432
           },
           "antigravity/gemini-3-pro": {
             "cost": 598,
-            "estimated": true,
+            "estimated": false,
             "tokens": 16243044
           },
           "antigravity/gemini-3.5-pro-exp": {
@@ -1889,12 +1889,12 @@
           },
           "claude/claude-haiku-5-5": {
             "cost": 812,
-            "estimated": true,
+            "estimated": false,
             "tokens": 10862326
           },
           "claude/claude-opus-5-5": {
             "cost": 17660,
-            "estimated": true,
+            "estimated": false,
             "tokens": 40621697
           },
           "claude/claude-opus-5-6-preview": {
@@ -1909,12 +1909,12 @@
           },
           "codex/gpt-5.5-codex": {
             "cost": 2167,
-            "estimated": true,
+            "estimated": false,
             "tokens": 86847447
           },
           "codex/gpt-5.5-mini": {
             "cost": 45,
-            "estimated": true,
+            "estimated": false,
             "tokens": 7482422
           },
           "commandcode/command-r-plus": {
@@ -3372,12 +3372,12 @@
         "models": {
           "antigravity/gemini-3-flash": {
             "cost": 52,
-            "estimated": true,
+            "estimated": false,
             "tokens": 6379432
           },
           "antigravity/gemini-3-pro": {
             "cost": 598,
-            "estimated": true,
+            "estimated": false,
             "tokens": 16243044
           },
           "antigravity/gemini-3.5-pro-exp": {
@@ -3387,12 +3387,12 @@
           },
           "claude/claude-haiku-5-5": {
             "cost": 812,
-            "estimated": true,
+            "estimated": false,
             "tokens": 10862326
           },
           "claude/claude-opus-5-5": {
             "cost": 17660,
-            "estimated": true,
+            "estimated": false,
             "tokens": 40621697
           },
           "claude/claude-opus-5-6-preview": {
@@ -3407,12 +3407,12 @@
           },
           "codex/gpt-5.5-codex": {
             "cost": 2167,
-            "estimated": true,
+            "estimated": false,
             "tokens": 86847447
           },
           "codex/gpt-5.5-mini": {
             "cost": 45,
-            "estimated": true,
+            "estimated": false,
             "tokens": 7482422
           },
           "commandcode/command-r-plus": {
@@ -3717,12 +3717,12 @@
         "models": {
           "antigravity/gemini-3-flash": {
             "cost": 206,
-            "estimated": true,
+            "estimated": false,
             "tokens": 6770823
           },
           "antigravity/gemini-3-pro": {
             "cost": 226,
-            "estimated": true,
+            "estimated": false,
             "tokens": 7095454
           },
           "antigravity/gemini-3.5-pro-exp": {
@@ -3732,12 +3732,12 @@
           },
           "claude/claude-haiku-5-5": {
             "cost": 3078,
-            "estimated": true,
+            "estimated": false,
             "tokens": 12511694
           },
           "claude/claude-opus-5-5": {
             "cost": 6571,
-            "estimated": true,
+            "estimated": false,
             "tokens": 16427964
           },
           "claude/claude-opus-5-6-preview": {
@@ -3747,17 +3747,17 @@
           },
           "claude/claude-sonnet-5": {
             "cost": 1302,
-            "estimated": true,
+            "estimated": false,
             "tokens": 19974262
           },
           "codex/gpt-5.5-codex": {
             "cost": 574,
-            "estimated": true,
+            "estimated": false,
             "tokens": 23730661
           },
           "codex/gpt-5.5-mini": {
             "cost": 268,
-            "estimated": true,
+            "estimated": false,
             "tokens": 11547451
           },
           "copilot/copilot-sonnet-5": {
@@ -3995,12 +3995,12 @@
         "models": {
           "antigravity/gemini-3-flash": {
             "cost": 170,
-            "estimated": true,
+            "estimated": false,
             "tokens": 5779065
           },
           "antigravity/gemini-3-pro": {
             "cost": 190,
-            "estimated": true,
+            "estimated": false,
             "tokens": 6103694
           },
           "antigravity/gemini-3.5-pro-exp": {
@@ -4010,12 +4010,12 @@
           },
           "claude/claude-haiku-5-5": {
             "cost": 3233,
-            "estimated": true,
+            "estimated": false,
             "tokens": 12574055
           },
           "claude/claude-opus-5-5": {
             "cost": 6054,
-            "estimated": true,
+            "estimated": false,
             "tokens": 14828236
           },
           "claude/claude-opus-5-6-preview": {
@@ -4025,17 +4025,17 @@
           },
           "claude/claude-sonnet-5": {
             "cost": 1529,
-            "estimated": true,
+            "estimated": false,
             "tokens": 20339979
           },
           "codex/gpt-5.5-codex": {
             "cost": 402,
-            "estimated": true,
+            "estimated": false,
             "tokens": 15564421
           },
           "codex/gpt-5.5-mini": {
             "cost": 188,
-            "estimated": true,
+            "estimated": false,
             "tokens": 8081795
           },
           "commandcode/command-r-plus": {
@@ -4325,37 +4325,37 @@
         "models": {
           "antigravity/gemini-3-flash": {
             "cost": 32,
-            "estimated": true,
+            "estimated": false,
             "tokens": 1077431
           },
           "antigravity/gemini-3-pro": {
             "cost": 32,
-            "estimated": true,
+            "estimated": false,
             "tokens": 1077433
           },
           "claude/claude-haiku-5-5": {
             "cost": 380,
-            "estimated": true,
+            "estimated": false,
             "tokens": 3159329
           },
           "claude/claude-opus-5-5": {
             "cost": 1735,
-            "estimated": true,
+            "estimated": false,
             "tokens": 4976759
           },
           "claude/claude-sonnet-5": {
             "cost": 285,
-            "estimated": true,
+            "estimated": false,
             "tokens": 4578119
           },
           "codex/gpt-5.5-codex": {
             "cost": 172,
-            "estimated": true,
+            "estimated": false,
             "tokens": 6468677
           },
           "codex/gpt-5.5-mini": {
             "cost": 33,
-            "estimated": true,
+            "estimated": false,
             "tokens": 1305797
           },
           "grok/grok-4-beta": {
@@ -5501,12 +5501,12 @@
         "models": {
           "antigravity/gemini-3-flash": {
             "cost": 52,
-            "estimated": true,
+            "estimated": false,
             "tokens": 6379432
           },
           "antigravity/gemini-3-pro": {
             "cost": 598,
-            "estimated": true,
+            "estimated": false,
             "tokens": 16243044
           },
           "antigravity/gemini-3.5-pro-exp": {
@@ -5516,12 +5516,12 @@
           },
           "claude/claude-haiku-5-5": {
             "cost": 812,
-            "estimated": true,
+            "estimated": false,
             "tokens": 10862326
           },
           "claude/claude-opus-5-5": {
             "cost": 17660,
-            "estimated": true,
+            "estimated": false,
             "tokens": 40621697
           },
           "claude/claude-opus-5-6-preview": {
@@ -5536,12 +5536,12 @@
           },
           "codex/gpt-5.5-codex": {
             "cost": 2167,
-            "estimated": true,
+            "estimated": false,
             "tokens": 86847447
           },
           "codex/gpt-5.5-mini": {
             "cost": 45,
-            "estimated": true,
+            "estimated": false,
             "tokens": 7482422
           },
           "commandcode/command-r-plus": {
@@ -5846,12 +5846,12 @@
         "models": {
           "antigravity/gemini-3-flash": {
             "cost": 206,
-            "estimated": true,
+            "estimated": false,
             "tokens": 6770823
           },
           "antigravity/gemini-3-pro": {
             "cost": 226,
-            "estimated": true,
+            "estimated": false,
             "tokens": 7095454
           },
           "antigravity/gemini-3.5-pro-exp": {
@@ -5861,12 +5861,12 @@
           },
           "claude/claude-haiku-5-5": {
             "cost": 3078,
-            "estimated": true,
+            "estimated": false,
             "tokens": 12511694
           },
           "claude/claude-opus-5-5": {
             "cost": 6571,
-            "estimated": true,
+            "estimated": false,
             "tokens": 16427964
           },
           "claude/claude-opus-5-6-preview": {
@@ -5876,17 +5876,17 @@
           },
           "claude/claude-sonnet-5": {
             "cost": 1302,
-            "estimated": true,
+            "estimated": false,
             "tokens": 19974262
           },
           "codex/gpt-5.5-codex": {
             "cost": 574,
-            "estimated": true,
+            "estimated": false,
             "tokens": 23730661
           },
           "codex/gpt-5.5-mini": {
             "cost": 268,
-            "estimated": true,
+            "estimated": false,
             "tokens": 11547451
           },
           "copilot/copilot-sonnet-5": {
@@ -6120,12 +6120,12 @@
         "models": {
           "antigravity/gemini-3-flash": {
             "cost": 163,
-            "estimated": true,
+            "estimated": false,
             "tokens": 5410257
           },
           "antigravity/gemini-3-pro": {
             "cost": 183,
-            "estimated": true,
+            "estimated": false,
             "tokens": 5734885
           },
           "antigravity/gemini-3.5-pro-exp": {
@@ -6135,12 +6135,12 @@
           },
           "claude/claude-haiku-5-5": {
             "cost": 3051,
-            "estimated": true,
+            "estimated": false,
             "tokens": 12373345
           },
           "claude/claude-opus-5-5": {
             "cost": 5891,
-            "estimated": true,
+            "estimated": false,
             "tokens": 14722850
           },
           "claude/claude-opus-5-6-preview": {
@@ -6150,17 +6150,17 @@
           },
           "claude/claude-sonnet-5": {
             "cost": 1060,
-            "estimated": true,
+            "estimated": false,
             "tokens": 15575163
           },
           "codex/gpt-5.5-codex": {
             "cost": 375,
-            "estimated": true,
+            "estimated": false,
             "tokens": 13590880
           },
           "codex/gpt-5.5-mini": {
             "cost": 161,
-            "estimated": true,
+            "estimated": false,
             "tokens": 6108256
           },
           "commandcode/command-r-plus": {
@@ -6428,27 +6428,27 @@
         "models": {
           "claude/claude-haiku-5-5": {
             "cost": 380,
-            "estimated": true,
+            "estimated": false,
             "tokens": 3159329
           },
           "claude/claude-opus-5-5": {
             "cost": 1735,
-            "estimated": true,
+            "estimated": false,
             "tokens": 4976759
           },
           "claude/claude-sonnet-5": {
             "cost": 285,
-            "estimated": true,
+            "estimated": false,
             "tokens": 4578119
           },
           "codex/gpt-5.5-codex": {
             "cost": 129,
-            "estimated": true,
+            "estimated": false,
             "tokens": 4467464
           },
           "codex/gpt-5.5-mini": {
             "cost": 4,
-            "estimated": true,
+            "estimated": false,
             "tokens": 95474
           },
           "grok/grok-4-beta": {
@@ -7366,12 +7366,12 @@
         "models": {
           "antigravity/gemini-3-flash": {
             "cost": 52,
-            "estimated": true,
+            "estimated": false,
             "tokens": 6379432
           },
           "antigravity/gemini-3-pro": {
             "cost": 598,
-            "estimated": true,
+            "estimated": false,
             "tokens": 16243044
           },
           "antigravity/gemini-3.5-pro-exp": {
@@ -7381,12 +7381,12 @@
           },
           "claude/claude-haiku-5-5": {
             "cost": 812,
-            "estimated": true,
+            "estimated": false,
             "tokens": 10862326
           },
           "claude/claude-opus-5-5": {
             "cost": 17660,
-            "estimated": true,
+            "estimated": false,
             "tokens": 40621697
           },
           "claude/claude-opus-5-6-preview": {
@@ -7401,12 +7401,12 @@
           },
           "codex/gpt-5.5-codex": {
             "cost": 2167,
-            "estimated": true,
+            "estimated": false,
             "tokens": 86847447
           },
           "codex/gpt-5.5-mini": {
             "cost": 45,
-            "estimated": true,
+            "estimated": false,
             "tokens": 7482422
           },
           "commandcode/command-r-plus": {
@@ -8864,12 +8864,12 @@
         "models": {
           "antigravity/gemini-3-flash": {
             "cost": 52,
-            "estimated": true,
+            "estimated": false,
             "tokens": 6379432
           },
           "antigravity/gemini-3-pro": {
             "cost": 598,
-            "estimated": true,
+            "estimated": false,
             "tokens": 16243044
           },
           "antigravity/gemini-3.5-pro-exp": {
@@ -8879,12 +8879,12 @@
           },
           "claude/claude-haiku-5-5": {
             "cost": 812,
-            "estimated": true,
+            "estimated": false,
             "tokens": 10862326
           },
           "claude/claude-opus-5-5": {
             "cost": 17660,
-            "estimated": true,
+            "estimated": false,
             "tokens": 40621697
           },
           "claude/claude-opus-5-6-preview": {
@@ -8899,12 +8899,12 @@
           },
           "codex/gpt-5.5-codex": {
             "cost": 2167,
-            "estimated": true,
+            "estimated": false,
             "tokens": 86847447
           },
           "codex/gpt-5.5-mini": {
             "cost": 45,
-            "estimated": true,
+            "estimated": false,
             "tokens": 7482422
           },
           "commandcode/command-r-plus": {
@@ -9209,12 +9209,12 @@
         "models": {
           "antigravity/gemini-3-flash": {
             "cost": 206,
-            "estimated": true,
+            "estimated": false,
             "tokens": 6770823
           },
           "antigravity/gemini-3-pro": {
             "cost": 226,
-            "estimated": true,
+            "estimated": false,
             "tokens": 7095454
           },
           "antigravity/gemini-3.5-pro-exp": {
@@ -9224,12 +9224,12 @@
           },
           "claude/claude-haiku-5-5": {
             "cost": 3051,
-            "estimated": true,
+            "estimated": false,
             "tokens": 12373345
           },
           "claude/claude-opus-5-5": {
             "cost": 6502,
-            "estimated": true,
+            "estimated": false,
             "tokens": 16206023
           },
           "claude/claude-opus-5-6-preview": {
@@ -9239,17 +9239,17 @@
           },
           "claude/claude-sonnet-5": {
             "cost": 1262,
-            "estimated": true,
+            "estimated": false,
             "tokens": 19162902
           },
           "codex/gpt-5.5-codex": {
             "cost": 527,
-            "estimated": true,
+            "estimated": false,
             "tokens": 22213387
           },
           "codex/gpt-5.5-mini": {
             "cost": 246,
-            "estimated": true,
+            "estimated": false,
             "tokens": 10860684
           },
           "copilot/copilot-sonnet-5": {
@@ -9487,12 +9487,12 @@
         "models": {
           "antigravity/gemini-3-flash": {
             "cost": 170,
-            "estimated": true,
+            "estimated": false,
             "tokens": 5779065
           },
           "antigravity/gemini-3-pro": {
             "cost": 190,
-            "estimated": true,
+            "estimated": false,
             "tokens": 6103694
           },
           "antigravity/gemini-3.5-pro-exp": {
@@ -9502,12 +9502,12 @@
           },
           "claude/claude-haiku-5-5": {
             "cost": 3051,
-            "estimated": true,
+            "estimated": false,
             "tokens": 12373345
           },
           "claude/claude-opus-5-5": {
             "cost": 6502,
-            "estimated": true,
+            "estimated": false,
             "tokens": 16206023
           },
           "claude/claude-opus-5-6-preview": {
@@ -9517,17 +9517,17 @@
           },
           "claude/claude-sonnet-5": {
             "cost": 1262,
-            "estimated": true,
+            "estimated": false,
             "tokens": 19162902
           },
           "codex/gpt-5.5-codex": {
             "cost": 395,
-            "estimated": true,
+            "estimated": false,
             "tokens": 15285636
           },
           "codex/gpt-5.5-mini": {
             "cost": 195,
-            "estimated": true,
+            "estimated": false,
             "tokens": 8360580
           },
           "commandcode/command-r-plus": {
@@ -9817,37 +9817,37 @@
         "models": {
           "antigravity/gemini-3-flash": {
             "cost": 32,
-            "estimated": true,
+            "estimated": false,
             "tokens": 1077431
           },
           "antigravity/gemini-3-pro": {
             "cost": 32,
-            "estimated": true,
+            "estimated": false,
             "tokens": 1077433
           },
           "claude/claude-haiku-5-5": {
             "cost": 380,
-            "estimated": true,
+            "estimated": false,
             "tokens": 3159329
           },
           "claude/claude-opus-5-5": {
             "cost": 1735,
-            "estimated": true,
+            "estimated": false,
             "tokens": 4976759
           },
           "claude/claude-sonnet-5": {
             "cost": 285,
-            "estimated": true,
+            "estimated": false,
             "tokens": 4578119
           },
           "codex/gpt-5.5-codex": {
             "cost": 172,
-            "estimated": true,
+            "estimated": false,
             "tokens": 6468677
           },
           "codex/gpt-5.5-mini": {
             "cost": 33,
-            "estimated": true,
+            "estimated": false,
             "tokens": 1305797
           },
           "grok/grok-4-beta": {
@@ -10807,12 +10807,12 @@
         "models": {
           "antigravity/gemini-3-flash": {
             "cost": 52,
-            "estimated": true,
+            "estimated": false,
             "tokens": 6379432
           },
           "antigravity/gemini-3-pro": {
             "cost": 598,
-            "estimated": true,
+            "estimated": false,
             "tokens": 16243044
           },
           "antigravity/gemini-3.5-pro-exp": {
@@ -10822,12 +10822,12 @@
           },
           "claude/claude-haiku-5-5": {
             "cost": 812,
-            "estimated": true,
+            "estimated": false,
             "tokens": 10862326
           },
           "claude/claude-opus-5-5": {
             "cost": 17660,
-            "estimated": true,
+            "estimated": false,
             "tokens": 40621697
           },
           "claude/claude-opus-5-6-preview": {
@@ -10842,12 +10842,12 @@
           },
           "codex/gpt-5.5-codex": {
             "cost": 2167,
-            "estimated": true,
+            "estimated": false,
             "tokens": 86847447
           },
           "codex/gpt-5.5-mini": {
             "cost": 45,
-            "estimated": true,
+            "estimated": false,
             "tokens": 7482422
           },
           "commandcode/command-r-plus": {
@@ -12305,12 +12305,12 @@
         "models": {
           "antigravity/gemini-3-flash": {
             "cost": 52,
-            "estimated": true,
+            "estimated": false,
             "tokens": 6379432
           },
           "antigravity/gemini-3-pro": {
             "cost": 598,
-            "estimated": true,
+            "estimated": false,
             "tokens": 16243044
           },
           "antigravity/gemini-3.5-pro-exp": {
@@ -12320,12 +12320,12 @@
           },
           "claude/claude-haiku-5-5": {
             "cost": 812,
-            "estimated": true,
+            "estimated": false,
             "tokens": 10862326
           },
           "claude/claude-opus-5-5": {
             "cost": 17660,
-            "estimated": true,
+            "estimated": false,
             "tokens": 40621697
           },
           "claude/claude-opus-5-6-preview": {
@@ -12340,12 +12340,12 @@
           },
           "codex/gpt-5.5-codex": {
             "cost": 2167,
-            "estimated": true,
+            "estimated": false,
             "tokens": 86847447
           },
           "codex/gpt-5.5-mini": {
             "cost": 45,
-            "estimated": true,
+            "estimated": false,
             "tokens": 7482422
           },
           "commandcode/command-r-plus": {
@@ -12650,12 +12650,12 @@
         "models": {
           "antigravity/gemini-3-flash": {
             "cost": 206,
-            "estimated": true,
+            "estimated": false,
             "tokens": 6770823
           },
           "antigravity/gemini-3-pro": {
             "cost": 226,
-            "estimated": true,
+            "estimated": false,
             "tokens": 7095454
           },
           "antigravity/gemini-3.5-pro-exp": {
@@ -12665,12 +12665,12 @@
           },
           "claude/claude-haiku-5-5": {
             "cost": 3078,
-            "estimated": true,
+            "estimated": false,
             "tokens": 12511694
           },
           "claude/claude-opus-5-5": {
             "cost": 6571,
-            "estimated": true,
+            "estimated": false,
             "tokens": 16427964
           },
           "claude/claude-opus-5-6-preview": {
@@ -12680,17 +12680,17 @@
           },
           "claude/claude-sonnet-5": {
             "cost": 1302,
-            "estimated": true,
+            "estimated": false,
             "tokens": 19974262
           },
           "codex/gpt-5.5-codex": {
             "cost": 527,
-            "estimated": true,
+            "estimated": false,
             "tokens": 22213387
           },
           "codex/gpt-5.5-mini": {
             "cost": 246,
-            "estimated": true,
+            "estimated": false,
             "tokens": 10860684
           },
           "copilot/copilot-sonnet-5": {
@@ -12928,12 +12928,12 @@
         "models": {
           "antigravity/gemini-3-flash": {
             "cost": 170,
-            "estimated": true,
+            "estimated": false,
             "tokens": 5779065
           },
           "antigravity/gemini-3-pro": {
             "cost": 190,
-            "estimated": true,
+            "estimated": false,
             "tokens": 6103694
           },
           "antigravity/gemini-3.5-pro-exp": {
@@ -12943,12 +12943,12 @@
           },
           "claude/claude-haiku-5-5": {
             "cost": 3051,
-            "estimated": true,
+            "estimated": false,
             "tokens": 12373345
           },
           "claude/claude-opus-5-5": {
             "cost": 6502,
-            "estimated": true,
+            "estimated": false,
             "tokens": 16206023
           },
           "claude/claude-opus-5-6-preview": {
@@ -12958,17 +12958,17 @@
           },
           "claude/claude-sonnet-5": {
             "cost": 1262,
-            "estimated": true,
+            "estimated": false,
             "tokens": 19162902
           },
           "codex/gpt-5.5-codex": {
             "cost": 402,
-            "estimated": true,
+            "estimated": false,
             "tokens": 15564421
           },
           "codex/gpt-5.5-mini": {
             "cost": 188,
-            "estimated": true,
+            "estimated": false,
             "tokens": 8081795
           },
           "commandcode/command-r-plus": {
@@ -13258,37 +13258,37 @@
         "models": {
           "antigravity/gemini-3-flash": {
             "cost": 32,
-            "estimated": true,
+            "estimated": false,
             "tokens": 1077431
           },
           "antigravity/gemini-3-pro": {
             "cost": 32,
-            "estimated": true,
+            "estimated": false,
             "tokens": 1077433
           },
           "claude/claude-haiku-5-5": {
             "cost": 380,
-            "estimated": true,
+            "estimated": false,
             "tokens": 3159329
           },
           "claude/claude-opus-5-5": {
             "cost": 1735,
-            "estimated": true,
+            "estimated": false,
             "tokens": 4976759
           },
           "claude/claude-sonnet-5": {
             "cost": 285,
-            "estimated": true,
+            "estimated": false,
             "tokens": 4578119
           },
           "codex/gpt-5.5-codex": {
             "cost": 172,
-            "estimated": true,
+            "estimated": false,
             "tokens": 6468677
           },
           "codex/gpt-5.5-mini": {
             "cost": 33,
-            "estimated": true,
+            "estimated": false,
             "tokens": 1305797
           },
           "grok/grok-4-beta": {

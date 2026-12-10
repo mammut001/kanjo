@@ -116,7 +116,7 @@ public sealed class ModelAggregationTests : KanjoTestCase
         Assert.False(result[0].Estimated);
     }
 
-    /// <summary>多模型会话平分 token，整除余数给首个模型，标记 estimated=true；单模型会话 estimated=false。</summary>
+    /// <summary>多模型会话平分 token，整除余数给首个模型，不标记 estimated（「预估」只指价格未知）；单模型会话同样 estimated=false。</summary>
     [Fact]
     public void TestMultiModelSessionSplitsEvenlyWithRemainderToFirstModel()
     {
@@ -150,9 +150,9 @@ public sealed class ModelAggregationTests : KanjoTestCase
         Assert.Equal(10.0, m1.Cost, 9);
         Assert.Equal(10.0, m2.Cost, 9);
 
-        Assert.True(m0.Estimated);
-        Assert.True(m1.Estimated);
-        Assert.True(m2.Estimated);
+        Assert.False(m0.Estimated);
+        Assert.False(m1.Estimated);
+        Assert.False(m2.Estimated);
     }
 
     /// <summary>范围报告下模型行总 token 之和严格等于总览 hero 总 token 数。</summary>

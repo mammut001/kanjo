@@ -208,7 +208,8 @@ public enum ModelAggregation {
                                     cost: existing.cost + shareCost,
                                     credits: existing.credits + shareCredits,
                                     tokens: existing.tokens + shareTokens,
-                                    estimated: true
+                                    // 「预估」只表示价格未知、按同系列预估；按 token 拆会话不算预估价。
+                                    estimated: existing.estimated
                                 )
                             } else {
                                 map[key] = ModelCost(
@@ -217,7 +218,7 @@ public enum ModelAggregation {
                                     cost: shareCost,
                                     credits: shareCredits,
                                     tokens: shareTokens,
-                                    estimated: true
+                                    estimated: false
                                 )
                             }
                         }

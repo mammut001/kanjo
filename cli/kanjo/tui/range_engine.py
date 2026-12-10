@@ -762,7 +762,8 @@ def aggregate_models(filtered: FilteredUsage) -> List[dict]:
                     else:
                         split_total = split_field(st)
                     key = f"{ag}/{model}"
-                    merge(key, model, ag, share_c, split_total, True, (si, so, scr, scw, sth, split_total))
+                    # "estimated" means the price is unknown, not that a session was split by tokens.
+                    merge(key, model, ag, share_c, split_total, False, (si, so, scr, scw, sth, split_total))
 
     # Shared by both ranges: All takes exact project by_model above and only splits bucket sessions.
     for fp in ([] if spec.is_all else filtered.projects):

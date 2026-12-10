@@ -20,6 +20,7 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - iPhone Agents detail: usage outside any project is listed, so "where the money went" adds up to the agent's total.
+- Model rows no longer show "est." just because a multi-model or unattributed session was split between its models by tokens. "est." again means only that the model's price is unknown (Mac, iPhone, Windows and the terminal).
 
 ## [0.6.15] - 2026-12-10
 

@@ -141,7 +141,7 @@ public static class ModelAggregation
                             }
 
                             var shareTokens = new Tokens(splitInp, splitOut, splitCr, splitCw, splitTh, splitTotal);
-                            Merge(new ModelCost(model, s.Agent, shareCost, shareTokens, true));
+                            Merge(new ModelCost(model, s.Agent, shareCost, shareTokens, false)); // 「预估」只指价格未知，拆分会话不算
                         }
                     }
                 }

@@ -2217,7 +2217,8 @@ def build_agent_detail(
                         mcr = split_val(scr)
                         mcw = split_val(scw)
                         mtot = (mi + mo + mcr + mcw) if (si + so + scr + scw > 0) else split_val(st)
-                        add_model_entry(mn, share_c, mi, mo, mcr, mcw, mtot, True)
+                        # Splitting by tokens is not a price estimate; keep the model's own price status.
+                        add_model_entry(mn, share_c, mi, mo, mcr, mcw, mtot, all_time_est.get(mn, False))
 
         for p in filtered.projects:
             p_ag = next((a for a in (p.get("by_agent") or []) if isinstance(a, dict) and a.get("agent") == agent), None)
