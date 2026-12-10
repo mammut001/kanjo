@@ -132,7 +132,7 @@ ZERO = {"in": 0.0, "out": 0.0, "cache_read": 0.0, "cache_write": 0.0, "write1h":
 
 _MODEL_LINE_RE = re.compile(r"^(.*?)(\d+)(?:\.(\d+))?((?:-[a-z][a-z0-9.]*)*)$")
 _UNSTABLE_SUFFIX_RE = re.compile(r"(?:-(?:preview|latest|exp|\d{8}|\d{4}-\d{2}-\d{2}|\d{4}))+$")
-_ANTIGRAVITY_SUFFIX_RE = re.compile(r"-(?:low|medium|high|thinking|n|tiered|control|default)$")
+_ANTIGRAVITY_SUFFIX_RE = re.compile(r"-(?:low|medium|high|xhigh|thinking|n|tiered|control|default)$")
 
 
 def _load_json(path):
