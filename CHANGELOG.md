@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- macOS: the overview shows the project chart and list above Subscription Value.
+
 ## [0.6.15] - 2026-12-10
 
 ### Added
