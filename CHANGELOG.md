@@ -6,6 +6,24 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.15] - 2026-12-10
+
+### Added
+
+- Kanjo for iPhone is on the App Store (https://apps.apple.com/app/id6845208563): a read-only companion that shows the usage your Mac syncs through your own iCloud, with Home Screen and Lock Screen widgets for today's cost and your quota.
+
+### Changed
+
+- The phone snapshot carries per-day model usage, so the iPhone's model breakdown follows the selected dates. Update the Mac app to send it.
+- Windows: a project's model breakdown follows the selected dates, using the same daily model rows as the Mac.
+
+### Fixed
+
+- Cached reports refresh when a SQLite-based source or its write-ahead log changes.
+- Windows: Qwen no longer loops when a log path resolves to a drive root.
+- Windows: dates stored as Unix epoch values are read correctly.
+- Family server: the dashboard looks up member reports in one batch; redeploy the server to apply this change.
+
 ## [0.6.14] - 2026-12-09
 
 ### Added
