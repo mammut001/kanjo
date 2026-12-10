@@ -299,9 +299,9 @@ public enum MenuBarText {
         return "\(amount) · \(suffix)"
     }
 
-    /// 菜单栏文本（Token）：Token 优先，固定窗口显示后缀（如 `23.5B · 30d`）；其他范围无后缀。
+    /// 菜单栏文本（Token）：数字带 `tok` 单位，固定窗口显示后缀（如 `23.5B tok · 30d`）；其他范围无后缀。
     public static func make(tokens: Int, range: TimeRange, language: String? = nil) -> String {
-        let formatted = language.map { Fmt.tokens(tokens, language: $0) } ?? Fmt.tokens(tokens)
+        let formatted = (language.map { Fmt.tokens(tokens, language: $0) } ?? Fmt.tokens(tokens)) + " tok"
         guard let suffix = range.menuBarSuffix, !suffix.isEmpty else {
             return formatted
         }
