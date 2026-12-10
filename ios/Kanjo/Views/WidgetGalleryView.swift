@@ -237,6 +237,7 @@ private enum WidgetGalleryKind: String, CaseIterable, Identifiable {
     case ring
     case rectangular
     case inline
+    case usageMedium
 
     var id: String { rawValue }
 
@@ -249,13 +250,14 @@ private enum WidgetGalleryKind: String, CaseIterable, Identifiable {
         case .ring: return "Ring"
         case .rectangular: return "Rectangular"
         case .inline: return "Inline"
+        case .usageMedium: return "Usage · medium"
         }
     }
 
     var family: WidgetFamily {
         switch self {
         case .todaySmall, .quotaSmall: return .systemSmall
-        case .todayMedium, .quotaMedium: return .systemMedium
+        case .todayMedium, .quotaMedium, .usageMedium: return .systemMedium
         case .ring: return .accessoryCircular
         case .rectangular: return .accessoryRectangular
         case .inline: return .accessoryInline
@@ -265,7 +267,7 @@ private enum WidgetGalleryKind: String, CaseIterable, Identifiable {
     var accessory: Bool {
         switch self {
         case .ring, .rectangular, .inline: return true
-        case .todaySmall, .todayMedium, .quotaSmall, .quotaMedium: return false
+        case .todaySmall, .todayMedium, .quotaSmall, .quotaMedium, .usageMedium: return false
         }
     }
 
@@ -303,6 +305,8 @@ private enum WidgetGalleryKind: String, CaseIterable, Identifiable {
             TodayQuotaRectangularWidgetView(entry: entry)
         case .inline:
             TodayInlineWidgetView(entry: entry)
+        case .usageMedium:
+            UsageWidgetView(entry: entry)
         }
     }
 }

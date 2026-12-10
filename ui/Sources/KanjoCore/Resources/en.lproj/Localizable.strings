@@ -562,6 +562,8 @@
 "ios.widget.today_quota.desc" = "Today's cost and 5-hour quota with the reset time.";
 "ios.widget.inline.name" = "Today Inline";
 "ios.widget.inline.desc" = "Today's cost above the lock screen clock.";
+"ios.widget.usage.name" = "Usage";
+"ios.widget.usage.desc" = "Today’s cost, tokens and credits, with quota for up to three agents.";
 "ios.widget.today_title" = "Today";
 "ios.widget.inline_today" = "Today %@";
 "ios.widget.vs_yesterday" = "%@ vs yesterday";

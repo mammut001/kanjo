@@ -562,6 +562,8 @@
 "ios.widget.today_quota.desc" = "今天花费与 5 小时额度及重置时间。";
 "ios.widget.inline.name" = "一行";
 "ios.widget.inline.desc" = "在锁屏时钟上方显示今天花费。";
+"ios.widget.usage.name" = "用量";
+"ios.widget.usage.desc" = "今天的花费、token 和 credits，以及最多三个 agent 的额度。";
 "ios.widget.today_title" = "今天";
 "ios.widget.inline_today" = "今天 %@";
 "ios.widget.vs_yesterday" = "较昨天 %@";

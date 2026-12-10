@@ -696,7 +696,7 @@ private struct MediumAgentQuotaSummaryView: View {
     }
 }
 
-private struct WidgetQuotaBarItemView: View {
+struct WidgetQuotaBarItemView: View {
     let bar: WidgetQuotaBar
     let agent: String
     let isStale: Bool

@@ -562,6 +562,8 @@
 "ios.widget.today_quota.desc" = "Coût du jour et quota 5 heures avec l'heure de réinitialisation.";
 "ios.widget.inline.name" = "Aujourd'hui en ligne";
 "ios.widget.inline.desc" = "Coût du jour au-dessus de l'horloge de l'écran verrouillé.";
+"ios.widget.usage.name" = "Utilisation";
+"ios.widget.usage.desc" = "Coût, jetons et crédits du jour, avec le quota de trois agents au plus.";
 "ios.widget.today_title" = "Aujourd'hui";
 "ios.widget.inline_today" = "Aujourd'hui %@";
 "ios.widget.vs_yesterday" = "%@ vs hier";

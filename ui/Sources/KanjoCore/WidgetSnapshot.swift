@@ -5,6 +5,10 @@ public struct WidgetDayCost: Codable, Equatable, Sendable, Identifiable {
     public var day: String
     public var cost: Double
     public var byAgent: [String: Double]?
+    /// 当天所有项目的 tokens.total；旧缓存没有这个字段时为 0。
+    public var tokens: Int
+    /// 当天消耗的 credits（按 credits 计费的 agent）；旧缓存没有这个字段时为 0。
+    public var credits: Double
 
     public var id: String { day }
 
@@ -12,12 +16,25 @@ public struct WidgetDayCost: Codable, Equatable, Sendable, Identifiable {
         case day
         case cost
         case byAgent = "by_agent"
+        case tokens
+        case credits
     }
 
-    public init(day: String, cost: Double, byAgent: [String: Double]? = nil) {
+    public init(day: String, cost: Double, byAgent: [String: Double]? = nil, tokens: Int = 0, credits: Double = 0) {
         self.day = day
         self.cost = cost
         self.byAgent = byAgent
+        self.tokens = tokens
+        self.credits = credits
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        day = try c.decode(String.self, forKey: .day)
+        cost = try c.decode(Double.self, forKey: .cost)
+        byAgent = try c.decodeIfPresent([String: Double].self, forKey: .byAgent)
+        tokens = try c.decodeIfPresent(Int.self, forKey: .tokens) ?? 0
+        credits = try c.decodeIfPresent(Double.self, forKey: .credits) ?? 0
     }
 }
 
@@ -163,6 +180,8 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         let yesterdayKey = RangeEngine.dayString(yesterdayStart, calendar: cal)
 
         var costByDay: [String: Double] = [:]
+        var tokensByDay: [String: Int] = [:]
+        var creditsByDay: [String: Double] = [:]
         var agentCostByDay: [String: [String: Double]] = [:]
 
         for project in projects {
@@ -170,6 +189,10 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
             for entry in project.byDay {
                 guard entry.cost.isFinite else { continue }
                 costByDay[entry.day, default: 0] += entry.cost
+                tokensByDay[entry.day, default: 0] += max(0, entry.tokens)
+                if entry.credits.isFinite, entry.credits > 0 {
+                    creditsByDay[entry.day, default: 0] += entry.credits
+                }
                 if let split = entry.byAgent, !split.isEmpty {
                     for (agent, c) in split where c.isFinite && c > 0 {
                         agentCostByDay[entry.day, default: [:]][agent, default: 0] += c
@@ -190,7 +213,9 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
             return WidgetDayCost(
                 day: key,
                 cost: cost,
-                byAgent: (byAgent?.isEmpty == false) ? byAgent : nil
+                byAgent: (byAgent?.isEmpty == false) ? byAgent : nil,
+                tokens: tokensByDay[key] ?? 0,
+                credits: creditsByDay[key] ?? 0
             )
         }
 
@@ -239,6 +264,24 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         let cal = RangeEngine.calendar(timezone: resolvedTimezone)
         let todayKey = RangeEngine.dayString(cal.startOfDay(for: now), calendar: cal)
         return days.first(where: { $0.day == todayKey })?.cost ?? 0
+    }
+
+    /// 今天的 token 总数；跨天尚未同步时返回 nil。
+    public func todayTokens(now: Date = Date()) -> Int? {
+        todayEntry(now: now).map { $0?.tokens ?? 0 }
+    }
+
+    /// 今天消耗的 credits；跨天尚未同步时返回 nil。
+    public func todayCredits(now: Date = Date()) -> Double? {
+        todayEntry(now: now).map { $0?.credits ?? 0 }
+    }
+
+    /// 外层 nil：今天未知；内层 nil：今天已知但没有记录。
+    private func todayEntry(now: Date) -> WidgetDayCost?? {
+        guard isTodayKnown(now: now) else { return nil }
+        let cal = RangeEngine.calendar(timezone: resolvedTimezone)
+        let todayKey = RangeEngine.dayString(cal.startOfDay(for: now), calendar: cal)
+        return .some(days.first(where: { $0.day == todayKey }))
     }
 
     /// 昨天的花费（相对于 `now` 所在报告时区自然日的前一天）。

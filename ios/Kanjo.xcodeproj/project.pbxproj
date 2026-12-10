@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		0978145B5A388F9DD6BA518E /* HeatStripView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B09DCD778998D8AE9F7C4EC /* HeatStripView.swift */; };
+		0CDD4ACBEEF17671BD17A518 /* UsageWidgetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2ED8E65AD164B80740ECC87 /* UsageWidgetView.swift */; };
 		170D0AA33E72939C572615B5 /* KanjoWidgetViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = C39F8D1DE8704FCAB03C2E66 /* KanjoWidgetViews.swift */; };
 		1A33068AA6BB530A7CE8E4E2 /* MobileExportDecodeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0641B166439367B45388B34 /* MobileExportDecodeTests.swift */; };
 		1CE0E2B45F357A13BF7051E8 /* StressRenderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 073AF8EB1EE8E9134B76022C /* StressRenderTests.swift */; };
@@ -15,6 +16,7 @@
 		25271EB932590F0A60EE5BC1 /* WidgetSnapshotCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7434796528CA7D71A413510 /* WidgetSnapshotCache.swift */; };
 		2869CF7F6B710CA75B877D33 /* MosaicView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3465A7114B6763F70C034E43 /* MosaicView.swift */; };
 		35E36A1E36EB334DE9C6CA37 /* sample-snapshot.json in Resources */ = {isa = PBXBuildFile; fileRef = B0908A345408422DD68F8556 /* sample-snapshot.json */; };
+		37711FD37A34E9E313369A62 /* UsageWidgetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2ED8E65AD164B80740ECC87 /* UsageWidgetView.swift */; };
 		3A5E091849903F5B059F1926 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 39D4773DEC1DD1A811985E85 /* PrivacyInfo.xcprivacy */; };
 		435A35EC9F6ACFF5EE2380A2 /* KanjoWidgetViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = C39F8D1DE8704FCAB03C2E66 /* KanjoWidgetViews.swift */; };
 		459625FF1AA031A842E38230 /* WidgetGalleryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BAA4AEA51935C278F9E1F368 /* WidgetGalleryView.swift */; };
@@ -104,6 +106,7 @@
 		B0908A345408422DD68F8556 /* sample-snapshot.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "sample-snapshot.json"; sourceTree = "<group>"; };
 		B486A042D9FD359956616B7B /* KanjoTimelineProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KanjoTimelineProvider.swift; sourceTree = "<group>"; };
 		BAA4AEA51935C278F9E1F368 /* WidgetGalleryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetGalleryView.swift; sourceTree = "<group>"; };
+		C2ED8E65AD164B80740ECC87 /* UsageWidgetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageWidgetView.swift; sourceTree = "<group>"; };
 		C39F8D1DE8704FCAB03C2E66 /* KanjoWidgetViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KanjoWidgetViews.swift; sourceTree = "<group>"; };
 		D70329043E5CE090994ECBC9 /* KanjoApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KanjoApp.swift; sourceTree = "<group>"; };
 		E19E89018E4E065FC1F44B46 /* Kanjo.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Kanjo.entitlements; sourceTree = "<group>"; };
@@ -223,6 +226,7 @@
 				C39F8D1DE8704FCAB03C2E66 /* KanjoWidgetViews.swift */,
 				74D7C52B5ED19C05A733582C /* PrivacyInfo.xcprivacy */,
 				EBA42EB2A06C7D6D79D48EB0 /* QuotaAgentIntent.swift */,
+				C2ED8E65AD164B80740ECC87 /* UsageWidgetView.swift */,
 				3AB5C14D51C95CF1F5DED82D /* Localizable.strings */,
 			);
 			path = KanjoWidget;
@@ -432,6 +436,7 @@
 				6EFE2DCF6E15AFED768174E9 /* RootView.swift in Sources */,
 				8A3B277EB05503DDC6FC6312 /* SnapshotSource.swift in Sources */,
 				C8061586A8BEFE61041E99C9 /* SnapshotStore.swift in Sources */,
+				0CDD4ACBEEF17671BD17A518 /* UsageWidgetView.swift in Sources */,
 				459625FF1AA031A842E38230 /* WidgetGalleryView.swift in Sources */,
 				FCB440CC4A4C43C8CC292467 /* WidgetSnapshotCache.swift in Sources */,
 			);
@@ -447,6 +452,7 @@
 				435A35EC9F6ACFF5EE2380A2 /* KanjoWidgetViews.swift in Sources */,
 				80E5AF037B7F4BD4326C7DED /* QuotaAgentIntent.swift in Sources */,
 				75B2FBB799AB138897BF6972 /* SnapshotSource.swift in Sources */,
+				37711FD37A34E9E313369A62 /* UsageWidgetView.swift in Sources */,
 				25271EB932590F0A60EE5BC1 /* WidgetSnapshotCache.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -516,7 +522,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 4;
 				DEVELOPMENT_TEAM = Z5D5N7CU6L;
-				EXCLUDED_SOURCE_FILE_NAMES = "KanjoWidgetViews.swift WidgetGalleryView.swift";
+				EXCLUDED_SOURCE_FILE_NAMES = "KanjoWidgetViews.swift UsageWidgetView.swift WidgetGalleryView.swift";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Kanjo/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Kanjo;

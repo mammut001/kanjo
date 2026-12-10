@@ -6,6 +6,17 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Trae and Trae CN are tracked (from their renderer logs; the repo bound to each session).
+- Credits: Qoder, WorkBuddy and Trae bill in credits rather than tokens. Kanjo records the credits each message charges and shows them next to the cost wherever there are any: Mac overview, projects, models, Agents view and sessions, and the iPhone overview, projects and agents. Credits are not converted into dollars.
+- iPhone: an Agents page with each agent's tokens, cost, credits, subscription multiple and quota, and a detail page with the token mix, models, output speed and where the money went.
+- iPhone: a medium "Usage" widget with today's cost, tokens and credits, and quota for up to three agents.
+
+### Fixed
+
+- iPhone Agents detail: usage outside any project is listed, so "where the money went" adds up to the agent's total.
+
 ## [0.6.15] - 2026-12-10
 
 ### Added

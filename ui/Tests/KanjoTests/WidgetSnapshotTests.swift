@@ -439,4 +439,40 @@ final class WidgetSnapshotTests: KanjoTestCase {
             XCTAssertFalse(text.contains(name))
         }
     }
+
+    // MARK: - 每日 token 与 credits
+
+    func testDailyTokensAndCreditsSumAcrossProjects() throws {
+        let tz = TimeZone(identifier: "Asia/Shanghai")!
+        let cal = RangeEngine.calendar(timezone: tz)
+        let now = Date(timeIntervalSince1970: 1_796_000_000)
+        let today = key(0, from: now, calendar: cal)
+        let a = DayCost(day: today, cost: 1.5, tokens: 1_000, credits: 12.5)
+        let b = DayCost(day: today, cost: 2.0, tokens: 3_000, credits: 0)
+        let summary = WidgetSnapshot.dailyCosts(
+            projects: [project(id: "a", days: [a]), project(id: "b", days: [b])],
+            timezone: tz, now: now, dayCount: 3)
+        let last = try XCTUnwrap(summary.days.last)
+        XCTAssertEqual(last.day, today)
+        XCTAssertEqual(last.tokens, a.tokens + b.tokens)
+        XCTAssertEqual(last.credits, a.credits + b.credits, accuracy: 1e-9)
+
+        let snapshot = WidgetSnapshot(generatedAt: iso(now), timezone: tz.identifier, days: summary.days)
+        XCTAssertEqual(snapshot.todayTokens(now: now), a.tokens + b.tokens)
+        XCTAssertEqual(try XCTUnwrap(snapshot.todayCredits(now: now)), a.credits + b.credits, accuracy: 1e-9)
+        // 跨天还没同步：今天的数字未知，不能拿昨天的顶上。
+        let tomorrow = cal.date(byAdding: .day, value: 1, to: now)!
+        XCTAssertNil(snapshot.todayTokens(now: tomorrow))
+        XCTAssertNil(snapshot.todayCredits(now: tomorrow))
+    }
+
+    func testOldCacheWithoutTokensOrCreditsDecodes() throws {
+        let json = #"{"day":"2026-12-01","cost":2.5,"by_agent":{"claude":2.5}}"#
+        let decoded = try JSONDecoder().decode(WidgetDayCost.self, from: Data(json.utf8))
+        XCTAssertEqual(decoded.cost, 2.5)
+        XCTAssertEqual(decoded.tokens, 0)
+        XCTAssertEqual(decoded.credits, 0)
+        let roundTrip = try JSONDecoder().decode(WidgetDayCost.self, from: JSONEncoder().encode(decoded))
+        XCTAssertEqual(roundTrip, decoded)
+    }
 }
