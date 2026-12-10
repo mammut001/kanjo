@@ -6,6 +6,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.16] - 2026-12-10
+
 ### Added
 
 - Trae and Trae CN are tracked (from their renderer logs; the repo bound to each session).
