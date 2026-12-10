@@ -248,15 +248,15 @@ _EXTRA_WINDOW_LABELS = {
 
 
 def pool_windows_from_quota(qw: dict) -> List[dict]:
-    """Rows {label, used_percent, resets_at} for every quota window Antigravity reported."""
+    """Return Antigravity quota windows with stable identifiers across reports."""
     rows: List[dict] = []
     weekly = _as_float(qw.get("weekly_used_percent"))
     if weekly is not None:
-        rows.append({"label": "Gemini 模型 · 本周", "used_percent": weekly,
+        rows.append({"id": "gemini-weekly", "label": "Gemini 模型 · 本周", "used_percent": weekly,
                      "resets_at": qw.get("weekly_resets_at")})
     five = _as_float(qw.get("five_hour_used_percent"))
     if five is not None:
-        rows.append({"label": "Gemini 模型 · 5 小时", "used_percent": five,
+        rows.append({"id": "gemini-5h", "label": "Gemini 模型 · 5 小时", "used_percent": five,
                      "resets_at": qw.get("five_hour_resets_at")})
     extra = qw.get("extra_windows")
     if isinstance(extra, list):
@@ -271,7 +271,8 @@ def pool_windows_from_quota(qw: dict) -> List[dict]:
             if label is None:
                 raw = w.get("label") if isinstance(w.get("label"), str) else wid
                 label = (raw or "其他额度")[:60]
-            rows.append({"label": label, "used_percent": pct, "resets_at": w.get("resets_at")})
+            rows.append({"id": "extra:" + (wid or label), "label": label,
+                         "used_percent": pct, "resets_at": w.get("resets_at")})
     return rows
 
 
@@ -459,31 +460,34 @@ def generate_dashboard_html(
 
         members_processed.append(member_info)
 
-    # Pool status: the most recent member report decides (all members of a shared
-    # pool see the same numbers; the freshest one is the most accurate).
-    pool_latest = None
-    for q in quota_pool_entries:
-        if q.get("received_at") is None:
-            continue
-        if pool_latest is None or q["received_at"] > pool_latest["received_at"]:
-            pool_latest = q
-    if pool_latest is None and quota_pool_entries:
-        pool_latest = quota_pool_entries[0]
+    # A partial report only updates the windows for which it has a value.
+    pool_windows = {}
+    oldest = datetime.min.replace(tzinfo=timezone.utc)
+    for entry in sorted(quota_pool_entries, key=lambda item: item["received_at"] or oldest, reverse=True):
+        for window in entry["windows"]:
+            pool_windows.setdefault(window["id"], {**window, "source": entry})
+
+    weekly_window = pool_windows.get("gemini-weekly")
+    weekly_source = weekly_window["source"] if weekly_window else max(
+        (entry for entry in quota_pool_entries if entry["weekly_resets_at"]),
+        key=lambda item: item["received_at"] or oldest,
+        default=None,
+    )
 
     # This quota week = [last weekly reset, next reset), counted per local day.
     pool_info = None
     pool_week_start = None
     pool_week_users = []
     pool_week_total = 0
-    if pool_latest is not None:
-        week_reset = parse_iso(pool_latest.get("weekly_resets_at"))
-        reset_start = ranges.last_reset_start(week_reset, pool_latest.get("weekly_window_hours"), now)
+    if weekly_source is not None:
+        week_reset = parse_iso(weekly_source.get("weekly_resets_at"))
+        reset_start = ranges.last_reset_start(week_reset, weekly_source.get("weekly_window_hours"), now)
         if reset_start is not None:
             pool_week_start = reset_start.astimezone(tz)
             pool_info = {
                 "reset_start": reset_start,
-                "window_hours": _as_float(pool_latest.get("weekly_window_hours")) or 168.0,
-                "weekly_pct": pool_latest["quota"]["weekly_used_percent"],
+                "window_hours": _as_float(weekly_source.get("weekly_window_hours")) or 168.0,
+                "weekly_pct": weekly_source["quota"]["weekly_used_percent"],
             }
             week_start_str = pool_week_start.date().isoformat()
             today_str = local_today.isoformat()
@@ -544,7 +548,7 @@ def generate_dashboard_html(
         "next_start": next_start,
         "top_scope_str": " · ".join(unique_scopes) if unique_scopes else None,
         "pool_entries": quota_pool_entries,
-        "pool_latest": pool_latest,
+        "pool_windows": list(pool_windows.values()),
         "pool_week_start": pool_week_start,
         "pool_week_users": pool_week_users,
         "pool_week_total": pool_week_total,
@@ -580,6 +584,7 @@ def render_settings_html(
         '  <meta charset="utf-8">',
         '  <meta name="viewport" content="width=device-width, initial-scale=1.0">',
         "  <title>计费周期与管理设置 · Kanjo</title>",
+        '  <link rel="icon" type="image/png" sizes="276x276" href="/static/antigravity-favicon.png">',
         "  <style>",
         """
         :root {
@@ -756,6 +761,7 @@ def render_login_html(firebase_config: dict) -> str:
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Kanjo 家庭用量 - 登录</title>
+  <link rel="icon" type="image/png" sizes="276x276" href="/static/antigravity-favicon.png">
   <style>
     :root {{
       --bg: #0f172a;

@@ -77,7 +77,7 @@ class DashboardPoolTests(unittest.TestCase):
             scope={"agents": ["all"]}))
 
         html = dashboard.generate_dashboard_html(self.db_path, now=NOW)
-        share = self._section(html, "重置以来谁用掉了额度池")
+        share = self._section(html, "本额度周成员 Token 占比")
         self.assertNotIn("Bob", share)
         self.assertIn("100.0k tokens (100.0%)", share)
 
@@ -152,19 +152,25 @@ class ResetCountdownTests(DashboardPoolTests):
         self.assertEqual(countdown_text(NOW + timedelta(seconds=30), NOW), "不到 1 分钟")
         self.assertEqual(countdown_text(NOW - timedelta(minutes=1), NOW), "已到重置时间")
 
-    def test_header_and_pool_show_live_countdown_to_next_reset(self):
+    def test_pool_shows_live_countdowns_in_one_group(self):
         quota = self._ag_quota(45.0)
         # Weekly reset 2026-11-24 12:00Z is 2 d 19 h away; the 5-hour window resets sooner.
         quota["antigravity"].update({"five_hour_resets_at": "2026-11-21T19:30:00Z",
                                      "five_hour_window_hours": 5, "five_hour_used_percent": 10.0})
         self._add("Alice", self._payload("a", [], quota=quota))
         html = dashboard.generate_dashboard_html(self.db_path, now=NOW)
-        self.assertIn('class="reset-pill"', html)
+        self.assertIn('<h3 class="pool-group-title">Gemini 模型</h3>', html)
+        self.assertIn('<div class="quota-value"><strong>90.0%</strong><span>剩余</span></div>', html)
         self.assertIn('data-reset-at="2026-11-24T12:00:00Z">2 天 19 小时 0 分</span>', html)
         self.assertIn('class="cd-value"', html)
         self.assertIn("距下次重置", html)
 
-    def test_no_reset_pill_without_upcoming_reset(self):
-        self._add("Alice", self._payload("a", [], quota={}))
+    def test_expired_window_shows_last_snapshot_separately(self):
+        quota = self._ag_quota(45.0)
+        quota["antigravity"].update({"five_hour_resets_at": "2026-11-21T16:30:00Z",
+                                     "five_hour_window_hours": 5, "five_hour_used_percent": 10.0})
+        self._add("Alice", self._payload("a", [], quota=quota))
         html = dashboard.generate_dashboard_html(self.db_path, now=NOW)
-        self.assertNotIn('class="reset-pill"', html)
+        self.assertIn('<article class="pool-window quota-expired" aria-label="Gemini 模型 · 5 小时">', html)
+        self.assertIn('<article class="pool-window" aria-label="Gemini 模型 · 本周">', html)
+        self.assertIn('上次快照剩余 90.0%', html)
