@@ -1,4 +1,6 @@
+import json
 import os
+import tempfile
 import unittest
 
 from kanjo.pricing import default_book
@@ -53,6 +55,38 @@ class QoderCLISourceTest(unittest.TestCase):
             cache_write=msg.cache_write,
         )
         self.assertGreater(cost, 0.0)
+
+    def test_credits_from_usage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = os.path.join(tmp, "project1")
+            os.makedirs(project)
+            path = os.path.join(project, "sess-credits.jsonl")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(json.dumps({
+                    "type": "assistant",
+                    "timestamp": 1767274800000,
+                    "cwd": "/Users/alice/Projects/demo",
+                    "message": {
+                        "model": "jmodel",
+                        "id": "m1",
+                        "usage": {
+                            "input_tokens": 0,
+                            "output_tokens": 0,
+                            "cache_read_input_tokens": 0,
+                            "cache_creation_input_tokens": 0,
+                            "request_id": "r1",
+                            "credits": 1.5,
+                            "original_credits": 2.5,
+                            "billable": True,
+                        },
+                        "content": [],
+                    },
+                }) + "\n")
+            discovered = qodercli.discover([tmp], agent="qodercli")
+            self.assertEqual(len(discovered), 1)
+            session = qodercli.parse_file(discovered[0][0], agent="qodercli")
+            self.assertEqual(len(session.messages), 1)
+            self.assertAlmostEqual(session.messages[0].credits, 1.5)
 
 
 if __name__ == "__main__":

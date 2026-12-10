@@ -124,6 +124,23 @@ public enum Fmt {
         }
     }
 
+    /// credits：按 credits 计费的 agent 消耗的点数。带千分位，最多两位小数（去尾零）；0 < |v| < 0.01 显示「<0.01」。
+    public static func credits(_ v: Double) -> String {
+        let mag = abs(v)
+        if mag > 0 && mag < 0.01 { return (v < 0 ? "-" : "") + "<0.01" }
+        let f = NumberFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.numberStyle = .decimal
+        f.usesGroupingSeparator = true
+        f.groupingSeparator = ","
+        f.groupingSize = 3
+        f.minimumFractionDigits = 0
+        f.maximumFractionDigits = 2
+        f.roundingMode = .halfUp
+        let body = f.string(from: NSNumber(value: mag)) ?? String(format: "%.2f", mag)
+        return (v < 0 ? "-" : "") + body
+    }
+
     /// 统一金额与 token 格式化："$12.34 · 1.2亿 token"。
     public static func costAndTokens(cost: Double, tokens: Int, currency: String = "USD", language: String? = nil) -> String {
         let lang = language ?? L10n.currentLanguage

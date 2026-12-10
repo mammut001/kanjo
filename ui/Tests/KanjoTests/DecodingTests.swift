@@ -123,6 +123,47 @@ final class DecodingTests: KanjoTestCase {
         }
     }
 
+    func testCreditsDecodeAndDefaultToZero() throws {
+        func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
+            try JSONDecoder().decode(T.self, from: Data(json.utf8))
+        }
+
+        let agent = try decode(AgentCost.self, #"{"agent":"qodercli","label":"Qoder CLI","cost":0,"credits":12.5,"tokens":{"total":0},"sessions":1}"#)
+        XCTAssertEqual(agent.credits, 12.5)
+        let oldAgent = try decode(AgentCost.self, #"{"agent":"claude","label":"Claude","cost":1,"tokens":{"total":0},"sessions":1}"#)
+        XCTAssertEqual(oldAgent.credits, 0)
+
+        let model = try decode(ModelCost.self, #"{"model":"gpt-5","agent":"qodercli","cost":0,"credits":3,"tokens":{"total":0},"estimated":false}"#)
+        XCTAssertEqual(model.credits, 3)
+        let oldModel = try decode(ModelCost.self, #"{"model":"opus","agent":"claude","cost":1,"tokens":{"total":0},"estimated":false}"#)
+        XCTAssertEqual(oldModel.credits, 0)
+
+        let day = try decode(DayCost.self, #"{"day":"2026-10-22","cost":0,"credits":7,"tokens":0}"#)
+        XCTAssertEqual(day.credits, 7)
+        let oldDay = try decode(DayCost.self, #"{"day":"2026-10-22","cost":1,"tokens":10}"#)
+        XCTAssertEqual(oldDay.credits, 0)
+
+        let session = try decode(Session.self, #"{"agent":"qodercli","started":"2026-10-22T01:00:00Z","ended":"2026-10-22T02:00:00Z","cost":0,"credits":4,"tokens":{"total":0}}"#)
+        XCTAssertEqual(session.credits, 4)
+        let oldSession = try decode(Session.self, #"{"agent":"claude","started":"2026-10-22T01:00:00Z","ended":"2026-10-22T02:00:00Z","cost":1,"tokens":{"total":10}}"#)
+        XCTAssertEqual(oldSession.credits, 0)
+
+        let bucket = try decode(SessionBucket.self, #"{"cost":0,"credits":9,"tokens":{"total":0},"sessions":1,"sessions_detail":[]}"#)
+        XCTAssertEqual(bucket.credits, 9)
+        let oldBucket = try decode(SessionBucket.self, #"{"cost":1,"tokens":{"total":10},"sessions":1,"sessions_detail":[]}"#)
+        XCTAssertEqual(oldBucket.credits, 0)
+
+        let totals = try decode(Aggregate.self, #"{"cost":0,"credits":21,"tokens":{"total":0},"sessions":1}"#)
+        XCTAssertEqual(totals.credits, 21)
+        let oldTotals = try decode(Aggregate.self, #"{"cost":1,"tokens":{"total":10},"sessions":1}"#)
+        XCTAssertEqual(oldTotals.credits, 0)
+
+        let project = try decode(Project.self, #"{"id":"p","name":"p","cost":0,"credits":15,"tokens":{"total":0},"sessions":0,"by_agent":[],"by_model":[],"by_day":[]}"#)
+        XCTAssertEqual(project.credits, 15)
+        let oldProject = try decode(Project.self, #"{"id":"p","name":"p","cost":1,"tokens":{"total":10},"sessions":0,"by_agent":[],"by_model":[],"by_day":[]}"#)
+        XCTAssertEqual(oldProject.credits, 0)
+    }
+
     func testFixtureCoversRequiredCases() throws {
         let r = try loadFixture()
         let agents = Set(r.projects.flatMap { $0.byAgent.map(\.agent) })

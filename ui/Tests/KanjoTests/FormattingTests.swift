@@ -2,6 +2,16 @@ import XCTest
 @testable import KanjoCore
 
 final class FormattingTests: KanjoTestCase {
+    func testCredits() {
+        XCTAssertEqual(Fmt.credits(0), "0")
+        XCTAssertEqual(Fmt.credits(0.004), "<0.01")
+        XCTAssertEqual(Fmt.credits(-0.004), "-<0.01")
+        XCTAssertEqual(Fmt.credits(0.5), "0.5")
+        XCTAssertEqual(Fmt.credits(12.345), "12.35")
+        XCTAssertEqual(Fmt.credits(1234.5), "1,234.5")
+        XCTAssertEqual(Fmt.credits(1000), "1,000")
+    }
+
     func testMoney() {
         XCTAssertEqual(Fmt.money(0), "$0.00")
         XCTAssertEqual(Fmt.money(0.0013), "<$0.01")

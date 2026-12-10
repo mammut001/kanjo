@@ -44,6 +44,7 @@ struct OverviewView: View {
                 if !(report.subscriptions ?? [:]).isEmpty {
                     subscriptionLink
                 }
+                agentsLink
                 projectsSection(projects)
                 modelsSection(result)
                 footer
@@ -96,6 +97,12 @@ struct OverviewView: View {
                         .monospacedDigit()
                         .lineLimit(1)
                         .minimumScaleFactor(0.55)
+                    if result.credits > 0 {
+                        Text(L10n.tr("overview.credits_count", Fmt.credits(result.credits)))
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
                 }
                 .accessibilityElement(children: .combine)
                 Spacer(minLength: 0)
@@ -126,6 +133,31 @@ struct OverviewView: View {
         }
         .padding(16)
         .kanjoCard()
+    }
+
+    private var agentsLink: some View {
+        NavigationLink {
+            AgentsView(report: report, range: range)
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "person.2")
+                    .accessibilityHidden(true)
+                Text(L10n.tr("ios.agents"))
+                    .font(.subheadline.weight(.semibold))
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .kanjoCard()
+        .accessibilityIdentifier("overview.agents")
     }
 
     private var subscriptionLink: some View {

@@ -174,6 +174,16 @@ struct AgentsView: View {
                     .font(.system(size: 13.5, weight: .medium, design: .rounded).monospacedDigit())
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                if summary.totalCredits > 0 {
+                    Text("·")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(.tertiary)
+                    Text(L10n.tr("overview.credits_count", Fmt.credits(summary.totalCredits)))
+                        .font(.system(size: 13.5, weight: .medium, design: .rounded).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .hoverTip(L10n.tr("common.credits_help"))
+                }
             }
             .hoverTip(report.costNoteDisplayText)
 
@@ -387,6 +397,12 @@ private struct AgentDetailRow: View {
                 .font(.system(size: 11, weight: .medium, design: .rounded))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: true, vertical: false)
+            if row.credits > 0 {
+                Text(L10n.tr("overview.credits_count", Fmt.credits(row.credits)))
+                    .font(.system(size: 11, weight: .medium, design: .rounded))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
             if let m = row.multiplier {
                 Text(Fmt.multiple(m))
                     .font(.system(size: 11, weight: .semibold, design: .rounded))
@@ -612,7 +628,8 @@ struct AgentDetailCard: View {
     }
 
     private var modelsBlock: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        let hasCredits = row.models.contains { $0.credits > 0 }
+        return VStack(alignment: .leading, spacing: 5) {
             SectionTitle(L10n.tr("agents.detail.models"))
             Grid(alignment: .leading, horizontalSpacing: 4.5, verticalSpacing: 4) {
                 GridRow {
@@ -621,6 +638,7 @@ struct AgentDetailCard: View {
                     Text(L10n.tr("agents.detail.models.hit")).gridColumnAlignment(.trailing)
                     Text(L10n.tr("agents.detail.models.speed")).gridColumnAlignment(.trailing)
                     Text(L10n.tr("project.cost")).gridColumnAlignment(.trailing)
+                    if hasCredits { Text(L10n.tr("project.credits")).gridColumnAlignment(.trailing) }
                 }
                 .font(.system(size: 9.5))
                 .foregroundStyle(.tertiary)
@@ -652,6 +670,11 @@ struct AgentDetailCard: View {
                             .foregroundStyle(m.perf?.tps == nil ? .tertiary : .secondary)
                         Text(Fmt.money(m.cost, currency: currency))
                             .font(.system(size: 10, weight: .medium))
+                        if hasCredits {
+                            Text(Fmt.credits(m.credits))
+                                .font(.system(size: 10))
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
                 if let others = row.othersModel {

@@ -61,6 +61,12 @@ struct ProjectDetailView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
+                    if result.credits > 0 {
+                        Text(L10n.tr("overview.credits_count", Fmt.credits(result.credits)))
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
                 }
                 Spacer(minLength: 8)
                 VStack(alignment: .trailing, spacing: 3) {
@@ -245,10 +251,14 @@ struct ProjectDetailView: View {
 
     private func agentDetail(_ agent: AgentCost, result: FilteredProject) -> String {
         let percent = Fmt.percent(result.cost > 0 ? agent.cost / result.cost : 0)
+        let base: String
         if agent.sessions > 0 {
-            return L10n.tr("project.agent_detail", agent.sessions, Fmt.tokens(agent.tokens.total), percent)
+            base = L10n.tr("project.agent_detail", agent.sessions, Fmt.tokens(agent.tokens.total), percent)
+        } else {
+            base = L10n.tr("project.agent_detail_no_sessions", Fmt.tokens(agent.tokens.total), percent)
         }
-        return L10n.tr("project.agent_detail_no_sessions", Fmt.tokens(agent.tokens.total), percent)
+        guard agent.credits > 0 else { return base }
+        return base + " · " + L10n.tr("overview.credits_count", Fmt.credits(agent.credits))
     }
 
     private static func shareText(_ share: Double) -> String {

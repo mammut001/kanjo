@@ -432,12 +432,12 @@ MOBILE_TOP_KEYS = {
     "mobile",
 }
 MOBILE_PROJECT_KEYS = {
-    "id", "name", "cost", "tokens", "sessions", "first_active", "last_active",
+    "id", "name", "cost", "credits", "tokens", "sessions", "first_active", "last_active",
     "by_agent", "by_model", "by_day", "sessions_detail",
 }
-MOBILE_SESSION_KEYS = {"agent", "started", "ended", "cost", "tokens", "models"}
+MOBILE_SESSION_KEYS = {"agent", "started", "ended", "cost", "credits", "tokens", "models"}
 MOBILE_BUCKET_AGG_KEYS = {
-    "cost", "tokens", "sessions", "first_active", "last_active", "sessions_detail",
+    "cost", "credits", "tokens", "sessions", "first_active", "last_active", "sessions_detail",
 }
 DISK_TOP_KEYS = {"schema_version", "generated_at", "total_bytes", "reclaimable_bytes", "agents"}
 DISK_AGENT_KEYS = {"agent", "label", "bytes", "entries"}

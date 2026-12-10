@@ -57,7 +57,9 @@ struct BundledSampleSnapshotSource: SnapshotSource {
             return WidgetDayCost(
                 day: RangeEngine.dayString(date, calendar: cal),
                 cost: item.cost,
-                byAgent: item.byAgent
+                byAgent: item.byAgent,
+                tokens: item.tokens,
+                credits: item.credits
             )
         }
         preview.days = shiftedDays

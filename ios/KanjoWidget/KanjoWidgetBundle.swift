@@ -84,6 +84,20 @@ struct KanjoInlineWidget: Widget {
     }
 }
 
+/// W6: 用量（主屏中号；和其他小组件一样读 App Group 缓存）
+struct KanjoUsageWidget: Widget {
+    let kind = "KanjoUsageWidget"
+
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: kind, provider: KanjoStaticTimelineProvider()) { entry in
+            UsageWidgetView(entry: entry)
+        }
+        .configurationDisplayName(L10n.tr("ios.widget.usage.name"))
+        .description(L10n.tr("ios.widget.usage.desc"))
+        .supportedFamilies([.systemMedium])
+    }
+}
+
 @main
 struct KanjoWidgetBundle: WidgetBundle {
     init() {
@@ -96,5 +110,6 @@ struct KanjoWidgetBundle: WidgetBundle {
         KanjoQuotaRingWidget()
         KanjoTodayQuotaWidget()
         KanjoInlineWidget()
+        KanjoUsageWidget()
     }
 }

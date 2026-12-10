@@ -22,6 +22,7 @@ public enum ModelAggregation {
         func merge(_ model: ModelCost) {
             var entry = map[model.id] ?? ModelCost(model: model.model, agent: model.agent, cost: 0, tokens: .zero)
             entry.cost += model.cost
+            entry.credits += model.credits
             entry.tokens = entry.tokens + model.tokens
             entry.estimated = entry.estimated || model.estimated
             map[entry.id] = entry
@@ -29,7 +30,8 @@ public enum ModelAggregation {
 
         func mergeDays(_ rows: [ModelDayCost]) {
             for row in rows where report.spec.includes(row) {
-                merge(ModelCost(model: row.model, agent: row.agent, cost: row.cost, tokens: row.tokens, estimated: row.estimated))
+                merge(ModelCost(model: row.model, agent: row.agent, cost: row.cost, credits: row.credits,
+                                tokens: row.tokens, estimated: row.estimated))
             }
         }
 
@@ -72,18 +74,20 @@ public enum ModelAggregation {
                 return integers
             }
 
-            // 将项目或桶在当前范围内的 cost 与 tokens 按会话的范围内份额分配到各个会话
-            func processGroup(sessions: [Session], targetCost: Double, targetTokens: Int) {
+            // 将项目或桶在当前范围内的 cost、tokens 与 credits 按会话的范围内份额分配到各个会话
+            func processGroup(sessions: [Session], targetCost: Double, targetTokens: Int, targetCredits: Double) {
                 guard !sessions.isEmpty else { return }
-                guard targetCost > 0 || targetTokens > 0 else { return }
+                guard targetCost > 0 || targetTokens > 0 || targetCredits > 0 else { return }
 
                 var rawCosts: [Double] = []
                 var rawTokens: [Double] = []
+                var rawCredits: [Double] = []
 
                 for s in sessions {
-                    let (c, t) = report.spec.inRangeCostAndTokens(for: s)
+                    let (c, t, cr) = report.spec.inRangeCostAndTokens(for: s)
                     rawCosts.append(c)
                     rawTokens.append(Double(t))
+                    rawCredits.append(cr)
                 }
 
                 let sumRawCosts = rawCosts.reduce(0.0, +)
@@ -95,13 +99,23 @@ public enum ModelAggregation {
                     sessionCosts = Array(repeating: eq, count: sessions.count)
                 }
 
+                let sumRawCredits = rawCredits.reduce(0.0, +)
+                let sessionCredits: [Double]
+                if sumRawCredits > 0 {
+                    sessionCredits = rawCredits.map { targetCredits * ($0 / sumRawCredits) }
+                } else {
+                    let eq = targetCredits / Double(sessions.count)
+                    sessionCredits = Array(repeating: eq, count: sessions.count)
+                }
+
                 let sessionTokenTotals = apportion(total: targetTokens, weights: rawTokens)
 
                 for (idx, s) in sessions.enumerated() {
                     guard !s.models.isEmpty else { continue }
                     let sCost = sessionCosts[idx]
+                    let sCredits = sessionCredits[idx]
                     let sTotalTokens = sessionTokenTotals[idx]
-                    guard sCost > 0 || sTotalTokens > 0 else { continue }
+                    guard sCost > 0 || sTotalTokens > 0 || sCredits > 0 else { continue }
 
                     let origInp = Double(s.tokens.input)
                     let origOut = Double(s.tokens.output)
@@ -141,6 +155,7 @@ public enum ModelAggregation {
                                 model: model,
                                 agent: s.agent,
                                 cost: existing.cost + sCost,
+                                credits: existing.credits + sCredits,
                                 tokens: existing.tokens + sScaledTokens,
                                 estimated: existing.estimated
                             )
@@ -149,12 +164,14 @@ public enum ModelAggregation {
                                 model: model,
                                 agent: s.agent,
                                 cost: sCost,
+                                credits: sCredits,
                                 tokens: sScaledTokens,
                                 estimated: false
                             )
                         }
                     } else {
                         let shareCost = sCost / Double(count)
+                        let shareCredits = sCredits / Double(count)
                         for (i, model) in s.models.enumerated() {
                             func splitField(_ value: Int) -> Int {
                                 let base = value / count
@@ -189,6 +206,7 @@ public enum ModelAggregation {
                                     model: model,
                                     agent: s.agent,
                                     cost: existing.cost + shareCost,
+                                    credits: existing.credits + shareCredits,
                                     tokens: existing.tokens + shareTokens,
                                     estimated: true
                                 )
@@ -197,6 +215,7 @@ public enum ModelAggregation {
                                     model: model,
                                     agent: s.agent,
                                     cost: shareCost,
+                                    credits: shareCredits,
                                     tokens: shareTokens,
                                     estimated: true
                                 )
@@ -215,27 +234,30 @@ public enum ModelAggregation {
                 // 没有范围内会话的 agent（或 byAgent 缺失）留下的余量才按旧办法摊到项目全部会话上。
                 var restCost = fp.cost
                 var restTokens = fp.tokens
+                var restCredits = fp.credits
                 for a in fp.byAgent {
                     let own = fp.sessionsDetail.filter { $0.agent == a.agent }
                     guard !own.isEmpty else { continue }
-                    processGroup(sessions: own, targetCost: a.cost, targetTokens: a.tokens.total)
+                    processGroup(sessions: own, targetCost: a.cost, targetTokens: a.tokens.total, targetCredits: a.credits)
                     restCost -= a.cost
                     restTokens -= a.tokens.total
+                    restCredits -= a.credits
                 }
                 processGroup(sessions: fp.sessionsDetail, targetCost: restCost > 1e-9 ? restCost : 0,
-                             targetTokens: max(0, restTokens))
+                             targetTokens: max(0, restTokens), targetCredits: restCredits > 1e-9 ? restCredits : 0)
             }
             for bucket in [report.unattributed, report.excluded] {
                 if let rows = bucket.byModelByDay {
                     mergeDays(rows)
                 } else {
-                    processGroup(sessions: bucket.sessionsDetail, targetCost: bucket.cost, targetTokens: bucket.tokens)
+                    processGroup(sessions: bucket.sessionsDetail, targetCost: bucket.cost, targetTokens: bucket.tokens,
+                                 targetCredits: bucket.credits)
                 }
             }
         }
 
         // 按总 token 数降序排列；相等时按花费降序，再按模型名称升序
-        return map.values.filter { $0.tokens.total > 0 || $0.cost > 0 }.sorted { a, b in
+        return map.values.filter { $0.tokens.total > 0 || $0.cost > 0 || $0.credits > 0 }.sorted { a, b in
             if a.tokens.total != b.tokens.total {
                 return a.tokens.total > b.tokens.total
             }

@@ -32,7 +32,7 @@ from .sources import (
     deepseek_harness, devin, grok, grok_bot, hermes, kimicode,
     mimocode, minimax, musecode, omp, openclaw, opencode, pi,
     prime_agent, qoder_ide, qodercli, qodercli_cn, qoderwork, qwen,
-    qwenwork, workbuddy, workbuddy_ai, zcode,
+    qwenwork, trae, trae_cn, workbuddy, workbuddy_ai, zcode,
 )
 from . import __version__
 from .sources.base import (AGENT_LABELS, Message, ParseError, Session, iso_utc, local_day,
@@ -70,6 +70,8 @@ SOURCES = {
     "prime_agent": prime_agent,
     "omp": omp,
     "deepseek_harness": deepseek_harness,
+    "trae": trae,
+    "trae_cn": trae_cn,
 }
 TOKEN_FIELDS = ("input", "output", "cache_read", "cache_write", "thinking")
 
@@ -402,6 +404,7 @@ def _apportion_by_weight(total: int, weights: Dict[str, float]) -> Dict[str, int
 class Agg:
     def __init__(self):
         self.cost = 0.0
+        self.credits = 0.0
         self.tokens = defaultdict(float)
         self.sessions = 0
         self.first = None
@@ -416,6 +419,7 @@ class Agg:
     def to_json(self) -> dict:
         return {
             "cost": round(self.cost, 4),
+            "credits": round(self.credits, 4),
             "tokens": _tokens(self.tokens),
             "sessions": self.sessions,
             "first_active": self.first,
@@ -440,16 +444,22 @@ class ProjectAgg(Agg):
         self.any_branch = False
         self.details: List[dict] = []
 
-    def add_model_day(self, day, model, agent, cost, tokens, share=1.0):
+    def add_model_day(self, day, model, agent, cost, tokens, share=1.0, credits=0.0):
         row = self.by_model_by_day[day, model, agent]
         row.cost += cost * share
+        row.credits += credits * share
         for field in TOKEN_FIELDS:
             row.tokens[field] += tokens[field] if share == 1.0 else tokens[field] * share
 
     def model_days_json(self):
-        return [{"day": day, "model": model, "agent": agent, "cost": round(row.cost, 6),
-                 "tokens": _tokens(row.tokens), "estimated": self.model_estimated.get((model, agent), False)}
-                for (day, model, agent), row in sorted(self.by_model_by_day.items())]
+        rows = []
+        for (day, model, agent), row in sorted(self.by_model_by_day.items()):
+            item = {"day": day, "model": model, "agent": agent, "cost": round(row.cost, 6),
+                    "tokens": _tokens(row.tokens), "estimated": self.model_estimated.get((model, agent), False)}
+            if row.credits:
+                item["credits"] = round(row.credits, 4)
+            rows.append(item)
+        return rows
 
 
 # ---- main entry -------------------------------------------------------------------
@@ -790,6 +800,7 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
         agent = unit.top.agent
         msgs = unit.messages
         unit_cost = 0.0
+        unit_credits = sum(m.credits for m in msgs)
         unit_tokens = {k: 0 for k in TOKEN_FIELDS}
         model_cost: Dict[str, float] = defaultdict(float)
         if msgs:
@@ -825,13 +836,16 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
             if u_data is not None and dec_data.get("unit_sig") == u_sig:
                 u_cost = u_data["cost"]
                 u_tok = u_data["tokens"]
+                u_credits = u_data.get("credits", 0.0)
                 totals.cost += u_cost
+                totals.credits += u_credits
                 for k in TOKEN_FIELDS:
                     totals.tokens[k] += u_tok[k]
                 for day in u_data["days"]:
                     totals.add_day(day)
 
                 agg.cost += u_cost
+                agg.credits += u_credits
                 agg.sessions += 1
                 for k in TOKEN_FIELDS:
                     agg.tokens[k] += u_tok[k]
@@ -841,6 +855,7 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
                 if not is_bucket:
                     a = agg.by_agent[agent]
                     a.cost += u_cost
+                    a.credits += u_credits
                     a.sessions += 1
                     for k in TOKEN_FIELDS:
                         a.tokens[k] += u_tok[k]
@@ -859,6 +874,7 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
                         m_tok = item[2]
                         m_est = item[3]
                         m_costs = item[4] if len(item) > 4 else None
+                        m_credits = item[5] if len(item) > 5 else 0.0
                         mk = (model, agent)
                         curr_ma = agg.by_model[mk]
                         if m_costs:
@@ -866,15 +882,19 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
                                 curr_ma.cost += c
                         else:
                             curr_ma.cost += m_cost
+                        curr_ma.credits += m_credits
                         curr_ma_tok = curr_ma.tokens
                         for k in TOKEN_FIELDS:
                             curr_ma_tok[k] += m_tok[k]
                         if m_est:
                             agg.model_estimated[mk] = True
 
-                    for day, d_cost, d_tok in u_data.get("by_day", ()):
+                    for item in u_data.get("by_day", ()):
+                        day, d_cost, d_tok = item[0], item[1], item[2]
+                        d_credits = item[3] if len(item) > 3 else 0.0
                         curr_da = agg.by_day[day]
                         curr_da.cost += d_cost
+                        curr_da.credits += d_credits
                         curr_da_tok = curr_da.tokens
                         for k in TOKEN_FIELDS:
                             curr_da_tok[k] += d_tok[k]
@@ -884,15 +904,17 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
                 detail = dict(u_data["detail"])
                 detail["attribution"] = kind
                 agg.details.append(detail)
-                for day, model, cost, tokens, estimated in u_data["model_days"]:
-                    agg.add_model_day(day, model, agent, cost, tokens)
+                for item in u_data["model_days"]:
+                    day, model, cost, tokens, estimated = item[:5]
+                    agg.add_model_day(day, model, agent, cost, tokens,
+                                      credits=item[5] if len(item) > 5 else 0.0)
                     if estimated:
                         agg.model_estimated[model, agent] = True
                 continue
 
             branches_seen = set()
-            cached_models = defaultdict(lambda: [0.0, {k: 0 for k in TOKEN_FIELDS}, False, []])
-            cached_days = defaultdict(lambda: [0.0, {k: 0 for k in TOKEN_FIELDS}])
+            cached_models = defaultdict(lambda: [0.0, {k: 0 for k in TOKEN_FIELDS}, False, [], 0.0])
+            cached_days = defaultdict(lambda: [0.0, {k: 0 for k in TOKEN_FIELDS}, 0.0])
             model_days = defaultdict(Agg)
             cached_branches = defaultdict(float)
             any_branch = False
@@ -984,6 +1006,7 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
                 cd[1]["cache_read"] += cr
                 cd[1]["cache_write"] += cw
                 cd[1]["thinking"] += th
+                cd[2] += m.credits
 
                 if model != "<synthetic>":
                     model_cost[model] += cost
@@ -995,10 +1018,12 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
                     cm[1]["cache_write"] += cw
                     cm[1]["thinking"] += th
                     cm[3].append(cost)
+                    cm[4] += m.credits
                     if est:
                         cm[2] = True
                     model_day = model_days[day, model]
                     model_day.cost += cost
+                    model_day.credits += m.credits
                     model_day.tokens["input"] += inp
                     model_day.tokens["output"] += outp
                     model_day.tokens["cache_read"] += cr
@@ -1006,6 +1031,7 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
                     model_day.tokens["thinking"] += th
                     if not is_bucket:
                         curr_ma.cost += cost
+                        curr_ma.credits += m.credits
                         ma_inp += inp
                         ma_outp += outp
                         ma_cr += cr
@@ -1020,6 +1046,7 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
 
                 if not is_bucket:
                     curr_da.cost += cost
+                    curr_da.credits += m.credits
                     curr_agent_cost[agent] += cost
                     da_inp += inp
                     da_outp += outp
@@ -1059,6 +1086,7 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
             unit_tokens["thinking"] = u_th
 
             totals.cost += unit_cost
+            totals.credits += unit_credits
             totals.tokens["input"] += u_inp
             totals.tokens["output"] += u_outp
             totals.tokens["cache_read"] += u_cr
@@ -1066,6 +1094,7 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
             totals.tokens["thinking"] += u_th
 
             agg.cost += unit_cost
+            agg.credits += unit_credits
             agg.sessions += 1
             agg.tokens["input"] += u_inp
             agg.tokens["output"] += u_outp
@@ -1075,6 +1104,7 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
             if not is_bucket:
                 a = agg.by_agent[agent]
                 a.cost += unit_cost
+                a.credits += unit_credits
                 a.sessions += 1
                 a.tokens["input"] += u_inp
                 a.tokens["output"] += u_outp
@@ -1094,6 +1124,7 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
                 "branch": unit.top.branch,
                 "models": models,
                 "cost": round(unit_cost, 4),
+                "credits": round(unit_credits, 4),
                 "tokens": _tokens(unit_tokens),
                 "share": 1.0,
                 "attribution": kind,
@@ -1102,17 +1133,18 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
             }
             agg.details.append(detail)
             for (day, model), row in model_days.items():
-                agg.add_model_day(day, model, agent, row.cost, row.tokens)
+                agg.add_model_day(day, model, agent, row.cost, row.tokens, credits=row.credits)
                 if cached_models[model][2]:
                     agg.model_estimated[model, agent] = True
             if attr_cache is not None and dec_data is not None:
                 new_u_data = {
                     "cost": unit_cost,
+                    "credits": unit_credits,
                     "tokens": dict(unit_tokens),
                     "days": list(cached_days.keys()),
-                    "by_day": [(day, cached_days[day][0], cached_days[day][1]) for day in cached_days],
-                    "models": [(m, cached_models[m][0], cached_models[m][1], cached_models[m][2], cached_models[m][3]) for m in cached_models],
-                    "model_days": [(day, model, row.cost, row.tokens, cached_models[model][2])
+                    "by_day": [(day, cached_days[day][0], cached_days[day][1], cached_days[day][2]) for day in cached_days],
+                    "models": [(m, cached_models[m][0], cached_models[m][1], cached_models[m][2], cached_models[m][3], cached_models[m][4]) for m in cached_models],
+                    "model_days": [(day, model, row.cost, row.tokens, cached_models[model][2], row.credits)
                                    for (day, model), row in model_days.items()],
                     "branches": list(cached_branches.items()),
                     "any_branch": any_branch,
@@ -1139,6 +1171,7 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
                     model_cost[m.model] += cost
                 totals.add_day(day)
             totals.cost += unit_cost
+            totals.credits += unit_credits
             for k in TOKEN_FIELDS:
                 totals.tokens[k] += unit_tokens[k]
 
@@ -1156,13 +1189,16 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
                     kind = decision.kind
                 s_tokens = {k: split_tokens[k][idx] for k in TOKEN_FIELDS}
                 s_cost = unit_cost * share
+                s_credits = unit_credits * share
                 agg.cost += s_cost
+                agg.credits += s_credits
                 agg.sessions += 1
                 for k in TOKEN_FIELDS:
                     agg.tokens[k] += s_tokens[k]
                 if target not in buckets:
                     a = agg.by_agent[agent]
                     a.cost += s_cost
+                    a.credits += s_credits
                     a.sessions += 1
                     for k in TOKEN_FIELDS:
                         a.tokens[k] += s_tokens[k]
@@ -1171,7 +1207,8 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
                     agg.add_day(day)
                     if m.model != "<synthetic>":
                         agg.add_model_day(day, m.model, agent, cost,
-                                          {field: getattr(m, field) for field in TOKEN_FIELDS}, share)
+                                          {field: getattr(m, field) for field in TOKEN_FIELDS}, share,
+                                          credits=m.credits)
                         if estimated:
                             agg.model_estimated[m.model, agent] = True
                     if target in buckets:
@@ -1180,6 +1217,7 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
                         mk = (m.model, agent)
                         ma = agg.by_model[mk]
                         ma.cost += cost * share
+                        ma.credits += m.credits * share
                         ma.tokens["input"] += m.input * share
                         ma.tokens["output"] += m.output * share
                         ma.tokens["cache_read"] += m.cache_read * share
@@ -1188,6 +1226,7 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
                         agg.model_estimated[mk] = agg.model_estimated.get(mk, False) or estimated
                     da = agg.by_day[day]
                     da.cost += cost * share
+                    da.credits += m.credits * share
                     agg.by_day_agent[day][agent] += cost * share
                     agg.by_day_agent_tokens[day][agent] += (m.input + m.output + m.cache_read + m.cache_write) * share
                     da.tokens["input"] += m.input * share
@@ -1213,6 +1252,7 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
                     "branch": unit.top.branch,
                     "models": models,
                     "cost": round(s_cost, 4),
+                    "credits": round(s_credits, 4),
                     "tokens": _tokens(s_tokens),
                     "share": 1.0 if target in buckets else round(share, 6),
                     "attribution": kind,
@@ -1233,10 +1273,12 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
         doc.update(agg.to_json())
         doc["by_agent"] = sorted(
             ({"agent": a, "label": AGENT_LABELS.get(a, a), "cost": round(v.cost, 4),
+              "credits": round(v.credits, 4),
               "tokens": _tokens(v.tokens), "sessions": v.sessions} for a, v in agg.by_agent.items()),
             key=lambda d: (-d["cost"], d["agent"]))
         doc["by_model"] = sorted(
-            ({"model": model, "agent": agent, "cost": round(v.cost, 4), "tokens": _tokens(v.tokens),
+            ({"model": model, "agent": agent, "cost": round(v.cost, 4), "credits": round(v.credits, 4),
+              "tokens": _tokens(v.tokens),
               "estimated": bool(agg.model_estimated.get((model, agent)))}
              for (model, agent), v in agg.by_model.items()),
             key=lambda d: (-d["cost"], d["model"], d["agent"]))
@@ -1245,7 +1287,7 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
         for day, v in sorted(agg.by_day.items()):
             day_tokens = _tokens(v.tokens)["total"]
             doc["by_day"].append({
-                "day": day, "cost": round(v.cost, 4), "tokens": day_tokens,
+                "day": day, "cost": round(v.cost, 4), "credits": round(v.credits, 4), "tokens": day_tokens,
                 "by_agent": {a: round(c, 4) for a, c in sorted(agg.by_day_agent[day].items())},
                 "by_agent_tokens": _apportion_by_weight(day_tokens, agg.by_day_agent_tokens[day]),
             })
@@ -1349,9 +1391,9 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
 
 MOBILE_TOP_LEVEL_KEYS = ("schema_version", "generated_at", "generated_by", "timezone", "currency",
                          "cost_note", "quota_windows", "subscriptions", "totals")
-MOBILE_PROJECT_KEYS = ("id", "name", "cost", "tokens", "sessions", "first_active", "last_active",
+MOBILE_PROJECT_KEYS = ("id", "name", "cost", "credits", "tokens", "sessions", "first_active", "last_active",
                        "by_agent", "by_model", "by_day", "sessions_detail")
-MOBILE_BUCKET_KEYS = ("cost", "tokens", "sessions", "first_active", "last_active", "sessions_detail")
+MOBILE_BUCKET_KEYS = ("cost", "credits", "tokens", "sessions", "first_active", "last_active", "sessions_detail")
 
 
 def private_quota_windows(windows: dict, family: bool = False) -> dict:
@@ -1381,6 +1423,7 @@ def mobile_session(session: dict) -> dict:
         "started": session["started"],
         "ended": session["ended"],
         "cost": session["cost"],
+        "credits": session.get("credits", 0.0),
         "tokens": {"total": session["tokens"]["total"]},
         "models": list(session.get("models") or []),
     }
@@ -1393,7 +1436,7 @@ def mobile_sessions(agg: dict) -> list:
 def mobile_model_days(aggregate: dict, trimmed: dict) -> None:
     if "by_model_by_day" not in aggregate:
         return
-    keys = ("day", "agent", "model", "cost", "tokens", "estimated")
+    keys = ("day", "agent", "model", "cost", "credits", "tokens", "estimated")
     trimmed["by_model_by_day"] = [
         {key: row[key] for key in keys if key in row}
         for row in aggregate["by_model_by_day"]
@@ -1404,7 +1447,9 @@ def mobile_document(doc: dict, hide_project_names: bool = False) -> dict:
     """Trim a full export document down to the CONTRACT.md section 11 phone snapshot."""
     projects = []
     for index, project in enumerate(doc["projects"], 1):
-        trimmed = {key: project[key] for key in MOBILE_PROJECT_KEYS}
+        # credits 是后加的字段：复用旧版 export-last.json 时补 0。
+        trimmed = {key: project[key] for key in MOBILE_PROJECT_KEYS if key in project}
+        trimmed["credits"] = project.get("credits", 0.0)
         trimmed["sessions_detail"] = mobile_sessions(project)
         mobile_model_days(project, trimmed)
         trimmed["id"] = "project-%d" % index
@@ -1414,11 +1459,12 @@ def mobile_document(doc: dict, hide_project_names: bool = False) -> dict:
 
     buckets = doc["buckets"]
     mobile_buckets = {
-        "unattributed": {key: buckets["unattributed"][key] for key in MOBILE_BUCKET_KEYS},
-        "excluded": {key: buckets["excluded"][key] for key in MOBILE_BUCKET_KEYS},
+        "unattributed": {key: buckets["unattributed"][key] for key in MOBILE_BUCKET_KEYS if key in buckets["unattributed"]},
+        "excluded": {key: buckets["excluded"][key] for key in MOBILE_BUCKET_KEYS if key in buckets["excluded"]},
         "parse_failed": {"sessions": buckets["parse_failed"]["sessions"]},
     }
     for name in ("unattributed", "excluded"):
+        mobile_buckets[name]["credits"] = buckets[name].get("credits", 0.0)
         mobile_buckets[name]["sessions_detail"] = mobile_sessions(buckets[name])
         mobile_model_days(buckets[name], mobile_buckets[name])
 
@@ -1445,6 +1491,9 @@ def check_invariants(doc: dict, tolerance: float = 0.01) -> List[str]:
     cost = sum(p["cost"] for p in parts)
     if abs(doc["totals"]["cost"] - cost) > tolerance:
         problems.append("cost: totals %.4f != parts %.4f" % (doc["totals"]["cost"], cost))
+    credits = sum(p.get("credits", 0.0) for p in parts)
+    if abs(doc["totals"].get("credits", 0.0) - credits) > tolerance:
+        problems.append("credits: totals %.4f != parts %.4f" % (doc["totals"].get("credits", 0.0), credits))
     for k in ("input", "output", "cache_read", "cache_write", "thinking", "total"):
         s = sum(p["tokens"][k] for p in parts)
         if doc["totals"]["tokens"][k] != s:

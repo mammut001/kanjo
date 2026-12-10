@@ -40,10 +40,16 @@ def roots() -> List[str]:
         return []
     candidates = [
         winsupport.expanduser("~/Library/Application Support/Qoder/SharedClientCache/cache/db"),
-        winsupport.expanduser("~/Library/Application Support/Qoder"),
+        winsupport.expanduser("~/Library/Application Support/QoderCN/SharedClientCache/cache/db"),
     ]
-    existing = [winsupport.abspath(c) for c in candidates if os.path.exists(c)]
-    return existing[:1] if existing else [winsupport.abspath(candidates[0])]
+    existing = [winsupport.abspath(c) for c in candidates if os.path.isdir(c)]
+    if existing:
+        # Qoder and Qoder CN are separate installs with their own database.
+        return existing
+    app_roots = [winsupport.expanduser("~/Library/Application Support/Qoder"),
+                 winsupport.expanduser("~/Library/Application Support/QoderCN")]
+    fallbacks = [winsupport.abspath(c) for c in app_roots if os.path.exists(c)]
+    return fallbacks[:1] if fallbacks else [winsupport.abspath(candidates[0])]
 
 
 def _db_path(root: str) -> Optional[str]:

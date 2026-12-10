@@ -38,6 +38,8 @@ public static class AgentColors
     public static readonly AgentColorPair Omp = new(0x005462, 0x589094);
     public static readonly AgentColorPair DeepseekHarness = new(0x0044A0, 0x1056B8);
     public static readonly AgentColorPair Qwenwork = new(0x00A06B, 0x20C58A);
+    public static readonly AgentColorPair Trae = new(0x22CC00, 0x77EE00);
+    public static readonly AgentColorPair TraeCn = new(0xFF88CC, 0xDD00FF);
 
     public static readonly IReadOnlyDictionary<string, AgentColorPair> All =
         new Dictionary<string, AgentColorPair>(StringComparer.Ordinal)
@@ -71,6 +73,8 @@ public static class AgentColors
             ["omp"] = Omp,
             ["deepseek_harness"] = DeepseekHarness,
             ["qwenwork"] = Qwenwork,
+            ["trae"] = Trae,
+            ["trae_cn"] = TraeCn,
         };
 
     public static AgentColorPair Pair(string agent) => All.TryGetValue(agent, out var pair) ? pair : Neutral;
@@ -107,6 +111,8 @@ public static class AgentColors
             ["omp"] = "OMP",
             ["deepseek_harness"] = "DeepSeek Harness",
             ["qwenwork"] = "QwenWork",
+            ["trae"] = "Trae",
+            ["trae_cn"] = "Trae CN",
         };
 
     public static string Label(string agent) =>

@@ -28,7 +28,8 @@ from .sources import (
     antigravity, claude, codebuddy, codex, copilot, deepseek_harness,
     devin, grok_bot, hermes, kimicode, mimocode, minimax, musecode,
     omp, openclaw, opencode, pi, prime_agent, qoder_ide, qodercli,
-    qodercli_cn, qoderwork, qwenwork, workbuddy, workbuddy_ai, zcode,
+    qodercli_cn, qoderwork, qwenwork, trae, trae_cn, workbuddy,
+    workbuddy_ai, zcode,
 )
 from .sources.base import AGENT_LABELS, env_dirs, iso_utc, local_day
 
@@ -57,6 +58,7 @@ AGENT_ORDER = [
     "qoderwork", "qodercli", "qodercli_cn", "zcode", "kimicode", "musecode",
     "codebuddy", "qoder_ide", "hermes", "openclaw", "devin", "mimocode",
     "prime_agent", "omp", "deepseek_harness", "qwenwork",
+    "trae", "trae_cn",
     "claude-desktop",
 ]
 _PARSERS = {
@@ -86,6 +88,8 @@ _PARSERS = {
     "prime_agent": prime_agent,
     "omp": omp,
     "deepseek_harness": deepseek_harness,
+    "trae": trae,
+    "trae_cn": trae_cn,
 }
 _OLDER = re.compile(r"^(\d+)d$")
 
@@ -238,6 +242,8 @@ def default_roots() -> dict:
         "prime_agent": _dir("KANJO_PRIME_AGENT_DIR", "~/.prime/agent/sessions", "~/.prime/agent/sessions"),
         "omp": _dir("KANJO_OMP_DIR", "~/.omp/agent/sessions", "~/.omp/agent/sessions"),
         "deepseek_harness": _dir("KANJO_DEEPSEEK_HARNESS_DIR", "~/.tokei/cache/dsh-sessions", "~/.tokei/cache/dsh-sessions"),
+        "trae": _dir("KANJO_TRAE_DIR", "~/Library/Application Support/Trae"),
+        "trae_cn": _dir("KANJO_TRAE_CN_DIR", "~/Library/Application Support/Trae CN"),
     }
 
 
@@ -994,6 +1000,13 @@ def _collect(roots: dict, now: float, imported: Dict[str, set],
     dsh_root = roots.get("deepseek_harness")
     if dsh_root and _isdir(dsh_root):
         add("deepseek_harness", take_id("deepseek_harness:sessions"), "sessions", dsh_root, note="DeepSeek Harness sessions.")
+
+    for agent in ("trae", "trae_cn"):
+        trae_root = roots.get(agent)
+        if trae_root and _isdir(trae_root):
+            cand = os.path.join(trae_root, "logs") if _isdir(os.path.join(trae_root, "logs")) else trae_root
+            add(agent, take_id(f"{agent}:sessions"), "sessions", cand,
+                note=f"{LABELS[agent]} renderer logs.")
 
     # Resolve in discovery order so scheduling never changes ids or JSON ordering.
     cwds: List[Optional[List[str]]] = []
