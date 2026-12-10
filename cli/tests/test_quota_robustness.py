@@ -5,6 +5,18 @@ from unittest import mock
 from kanjo import quota, quota_fetch
 
 
+# Never run the real Antigravity CLI from tests; tests that cover it patch it in.
+_NO_AGY = mock.patch.object(quota_fetch, "_find_agy_executable", return_value=None)
+
+
+def setUpModule():
+    _NO_AGY.start()
+
+
+def tearDownModule():
+    _NO_AGY.stop()
+
+
 class QuotaRobustnessTest(unittest.TestCase):
     def test_malformed_nested_fields_are_ignored(self):
         self.assertIsNone(quota_fetch.parse_codex_usage({'rate_limit': []}, 100))

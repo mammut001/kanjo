@@ -24,6 +24,18 @@ from tests.support import FIXTURE_DIRS, check_subscriptions, has_tz_database, va
 from tests.test_agy_login import FakeAccountIndex, FakeKeychainBackend
 
 
+# Never run the real Antigravity CLI from tests; tests that cover it patch it in.
+_NO_AGY = mock.patch.object(quota_fetch, "_find_agy_executable", return_value=None)
+
+
+def setUpModule():
+    _NO_AGY.start()
+
+
+def tearDownModule():
+    _NO_AGY.stop()
+
+
 class AgyAccountsMultiTest(unittest.TestCase):
     def setUp(self):
         reset_account_index()
