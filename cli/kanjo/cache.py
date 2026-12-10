@@ -22,7 +22,7 @@ from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from .sources.base import Message, ParseError, Session
 
-CACHE_VERSION = 6
+CACHE_VERSION = 7
 REPO_CACHE_VERSION = 2
 NEGATIVE_TTL_MIN = 1800.0  # 30 min
 NEGATIVE_TTL_MAX = 7200.0  # 2 h
@@ -33,7 +33,7 @@ def _negative_ttl(path: str) -> float:
 
 
 _MSG_FIELDS = ("ts", "model", "input", "output", "cache_read", "cache_write", "cache_write_1h",
-               "thinking", "cwd", "branch", "key", "account", "gen_s", "ttft_s")
+               "thinking", "cwd", "branch", "key", "account", "gen_s", "ttft_s", "credits")
 _FILE_LIKE = re.compile(r"[^.]\.[A-Za-z0-9]{1,10}$")
 
 
@@ -87,6 +87,16 @@ def _signature(path: str) -> Optional[list]:
     return [main_sig, wal_sig]
 
 
+def _dump_message(m: Message) -> list:
+    """Message as a list; trailing fields still at their defaults are left off to keep the cache small."""
+    row = [m.ts, m.model, m.input, m.output, m.cache_read, m.cache_write, m.cache_write_1h,
+           m.thinking, m.cwd, m.branch, m.key, m.account, m.gen_s, m.ttft_s, m.credits]
+    defaults = (None, None, 0.0)  # gen_s, ttft_s, credits
+    while len(row) > 12 and row[-1] == defaults[len(row) - 13]:
+        row.pop()
+    return row
+
+
 def _dump_session(s: Session) -> dict:
     out = {
         "id": s.id,
@@ -97,42 +107,7 @@ def _dump_session(s: Session) -> dict:
         "origin_ts": s.origin_ts,
         "cwd": s.cwd,
         "branch": s.branch,
-        "messages": [
-            (
-                [
-                    m.ts,
-                    m.model,
-                    m.input,
-                    m.output,
-                    m.cache_read,
-                    m.cache_write,
-                    m.cache_write_1h,
-                    m.thinking,
-                    m.cwd,
-                    m.branch,
-                    m.key,
-                    m.account,
-                    m.gen_s,
-                    m.ttft_s,
-                ]
-                if (m.gen_s is not None or m.ttft_s is not None)
-                else [
-                    m.ts,
-                    m.model,
-                    m.input,
-                    m.output,
-                    m.cache_read,
-                    m.cache_write,
-                    m.cache_write_1h,
-                    m.thinking,
-                    m.cwd,
-                    m.branch,
-                    m.key,
-                    m.account,
-                ]
-            )
-            for m in s.messages
-        ],
+        "messages": [_dump_message(m) for m in s.messages],
         "tool_paths": [list(call) for call in s.tool_paths],
         "subagent_of": s.subagent_of,
         "title": s.title,
@@ -166,7 +141,7 @@ def _load_session(d: dict) -> Session:
         s.messages = [Message(*row) for row in msgs]
     except TypeError:
         s.messages = [
-            Message(*row) if len(row) in (11, 12, 13, 14) else Message(**dict(zip(_MSG_FIELDS, row)))
+            Message(*row) if len(row) in (11, 12, 13, 14, 15) else Message(**dict(zip(_MSG_FIELDS, row)))
             for row in msgs
         ]
     return s

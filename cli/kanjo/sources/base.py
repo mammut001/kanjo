@@ -48,6 +48,8 @@ AGENT_LABELS = {
     "prime_agent": "Prime Agent",
     "omp": "OMP",
     "deepseek_harness": "DeepSeek Harness",
+    "trae": "Trae",
+    "trae_cn": "Trae CN",
 }
 
 # Session-level labels for agents with more than one front end. The agent key
@@ -85,6 +87,9 @@ class Message:
     account: Optional[str] = None
     gen_s: Optional[float] = None
     ttft_s: Optional[float] = None
+    # credits charged for this response by agents that bill in credits instead of
+    # tokens (Qoder, WorkBuddy, Trae). 0.0 for token-billed agents.
+    credits: float = 0.0
 
 
 @dataclass

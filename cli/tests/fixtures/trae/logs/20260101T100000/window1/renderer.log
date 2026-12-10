@@ -1,0 +1,8 @@
+2026-01-01T10:00:00.000-05:00 [info] [MentionPortImpl] setRepoInfo called: {"repoPath":"/Users/alice/Projects/demo","gitRef":"main"}
+2026-01-01T10:00:01.000-05:00 [info] [trae-chat-core] [MetadataHandler] received metadata {"sessionId":"6b0000000000000000000001","message_id":"m1","created_at":1767274800000,"metadata_status":"init","status":"in_progress","user_message_context":{}}
+2026-01-01T10:00:01.100-05:00 [info] [trae-chat-core] [MetadataHandler] received metadata {"sessionId":"6b0000000000000000000001","message_id":"m1","created_at":1767274800000,"metadata_status":"done","status":"in_progress","user_message_context":{"model_info":{"model_name":"minimax-m4","display_model_name":"MiniMax-M4"},"parsed_query":["fix the parser"]}}
+2026-01-01T10:00:02.000-05:00 [info] [MentionPortImpl] setRepoInfo called: {"repoPath":"/Users/alice/Projects/demo","gitRef":"main","currentSessionId":"6b0000000000000000000001"}
+2026-01-01T10:00:03.000-05:00 [info] [ICubeUsageService] credits mutation refresh completed {"generation":0,"remaining":1000}
+2026-01-01T10:05:00.000-05:00 [info] [trae-chat-core] [MetadataHandler] received metadata {"sessionId":"6b0000000000000000000002","message_id":"m2","created_at":1767275100000,"metadata_status":"done","status":"in_progress","user_message_context":{"model_info":{"model_name":"kimi-k2"},"parsed_query":["second session"]}}
+2026-01-01T10:05:01.000-05:00 [info] [MentionPortImpl] setRepoInfo called: {"repoPath":"/Users/alice/Projects/other","currentSessionId":"6b0000000000000000000002"}
+2026-01-01T10:05:02.000-05:00 [info] [ICubeUsageService] credits mutation refresh completed {"generation":0,"remaining":997.5}

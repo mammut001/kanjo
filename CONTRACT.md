@@ -133,7 +133,7 @@ UI 是 macOS 菜单栏 SwiftUI 应用。它有两种取数方式：
 ```
 
 **不变量**：`totals.cost == sum(projects[].cost) + buckets.unattributed.cost + buckets.excluded.cost`
-（浮点误差容忍 0.01）。tokens 和 sessions 同理。UI 可以用它做对账显示。
+（浮点误差容忍 0.01）。tokens、sessions 与 credits（`totals.credits`）同理。UI 可以用它做对账显示。
 
 - `parse_failed` 没有金额，不参与不变量。不变量覆盖的是**所有成功解析的日志**。
 - `sessions` 的口径是「各项之和」：按比例拆分的会话在每个项目各算 1，所以 `totals.sessions` 可能大于真实会话数。
@@ -161,6 +161,7 @@ UI 是 macOS 菜单栏 SwiftUI 应用。它有两种取数方式：
 ```jsonc
 {
   "cost": 12.34,          // USD，保留 4 位小数
+  "credits": 0.0,         // 按 credits 计费的 agent（Qoder、WorkBuddy、Trae）消耗的 credits，保留 4 位小数；其余 agent 为 0
   "tokens": Tokens,
   "sessions": 10,         // 去重后的会话数；按比例拆分的会话在每个项目各算 1
   "first_active": "2026-08-01",   // YYYY-MM-DD，按顶层 timezone 划分，可为 null
@@ -208,6 +209,8 @@ UI 是 macOS 菜单栏 SwiftUI 应用。它有两种取数方式：
 | `prime_agent` | Prime Agent |
 | `omp` | OMP |
 | `deepseek_harness` | DeepSeek Harness |
+| `trae` | Trae |
+| `trae_cn` | Trae CN |
 | `qwenwork` | QwenWork |
 
 后续接入的 agent 在此表追加。UI 对未知 key 要能正常显示（用 label 兜底）。
@@ -239,19 +242,20 @@ UI 是 macOS 菜单栏 SwiftUI 应用。它有两种取数方式：
 
   // Aggregate 字段直接平铺
   "cost": 80.1,
+  "credits": 0.0,
   "tokens": Tokens,
   "sessions": 40,
   "first_active": "2026-08-01",
   "last_active": "2026-10-22",
 
   "by_agent": [
-    { "agent": "claude", "label": "Claude Code", "cost": 60.0, "tokens": Tokens, "sessions": 30 }
+    { "agent": "claude", "label": "Claude Code", "cost": 60.0, "credits": 0.0, "tokens": Tokens, "sessions": 30 }
   ],
   "by_model": [
-    { "model": "claude-opus-5-5", "agent": "claude", "cost": 50.0, "tokens": Tokens, "estimated": false }
+    { "model": "claude-opus-5-5", "agent": "claude", "cost": 50.0, "credits": 0.0, "tokens": Tokens, "estimated": false }
   ],
   "by_day": [
-    { "day": "2026-10-22", "cost": 3.2, "tokens": 120000,     // 按 day 升序；tokens 是 total
+    { "day": "2026-10-22", "cost": 3.2, "credits": 0.0, "tokens": 120000,     // 按 day 升序；tokens 是 total
       "by_agent": { "claude": 2.1, "codex": 1.1 },             // 当天各 agent 的 cost，和等于 cost；没用过的 agent 不出现
       "by_agent_tokens": { "claude": 80000, "codex": 40000 } } // 当天各 agent 的 tokens.total，和等于 tokens
   ],
@@ -286,6 +290,7 @@ UI 是 macOS 菜单栏 SwiftUI 应用。它有两种取数方式：
   "branch": "release-1.4.5",          // 可为 null
   "models": ["claude-opus-5-5", "claude-haiku-5-5"],
   "cost": 4.21,                        // 此会话归到本项目的那部分
+  "credits": 0.0,                      // 此会话归到本项目的 credits；按 credits 计费的 agent 才有非 0 值
   "tokens": Tokens,                    // 同上，已按 share 拆分
   "share": 1.0,                        // 归到本项目的比例，0 < share <= 1
   "attribution": "dominant",           // 见下表
@@ -461,8 +466,8 @@ CLI 把每个解析过的会话永久存入账本 `~/.local/share/kanjo/ledger.j
 
 - `subscriptions`：保留，但剥离 `account` 字段（保护隐私）。`quota_windows` 只保留文档列出的额度字段，不包含账号标识。
 - 项目 `id` 使用当前导出顺序生成的 `project-1`…`project-N`，不包含路径或仓库地址；顺序改变时 id 可能改变。
-- 每个项目只保留 `id`、`name`、`cost`、`tokens`、`sessions`、`first_active`、`last_active`、`by_agent`、`by_model`、`by_day`、可选的 `by_model_by_day`、`sessions_detail`；去掉 `config`、`paths`、`remote`、`path_missing`、`by_branch`。
-- `sessions_detail` 是精简会话：每项只保留 `agent`、`started`、`ended`、`cost`、`tokens`（只有 `total`）、`models`；**不含** `id`、`title`、`cwd`、`branch`、`label`、`share`、`attribution`、`subagents`、`by_day`，也不含任何路径或文件名。iOS 端的 Session 解码把这些缺失字段当作可选（`id`/`label` 由 agent 与时间兜底）。
+- 每个项目只保留 `id`、`name`、`cost`、`credits`、`tokens`、`sessions`、`first_active`、`last_active`、`by_agent`、`by_model`、`by_day`、可选的 `by_model_by_day`、`sessions_detail`；去掉 `config`、`paths`、`remote`、`path_missing`、`by_branch`。
+- `sessions_detail` 是精简会话：每项只保留 `agent`、`started`、`ended`、`cost`、`credits`、`tokens`（只有 `total`）、`models`；**不含** `id`、`title`、`cwd`、`branch`、`label`、`share`、`attribution`、`subagents`、`by_day`，也不含任何路径或文件名。iOS 端的 Session 解码把这些缺失字段当作可选（`id`/`label` 由 agent 与时间兜底）。
 - `buckets`：`unattributed` / `excluded` 保留 Aggregate 字段、可选的 `by_model_by_day` 和同样精简的 `sessions_detail`；`parse_failed` 只留 `sessions`（不含 `files` 路径）。
 - `--hide-project-names`（只能和 `--mobile` 一起用）：项目名按 cost 顺序替换为 `Project 1`…`Project N`，`id` 使用上述不依赖项目名的序号，`mobile.hidden_project_names` 为 `true`。顺序不变。精简会话里没有任何字段能暴露项目名、路径或远程地址。
 - `--gzip`：把 JSON 以 gzip 压缩后写到 stdout（二进制，无缩进）；`-o` 时写入文件。适合 Mac app 直接上传。

@@ -55,6 +55,8 @@ public enum AgentColors {
     public static let omp = AgentColorPair(light: 0x005462, dark: 0x589094)
     public static let deepseek_harness = AgentColorPair(light: 0x0044A0, dark: 0x1056B8)
     public static let qwenwork = AgentColorPair(light: 0x00A06B, dark: 0x20C58A)
+    public static let trae = AgentColorPair(light: 0x22CC00, dark: 0x77EE00)
+    public static let trae_cn = AgentColorPair(light: 0xFF88CC, dark: 0xDD00FF)
 
     public static let all: [String: AgentColorPair] = [
         "claude": claude,
@@ -86,6 +88,8 @@ public enum AgentColors {
         "omp": omp,
         "deepseek_harness": deepseek_harness,
         "qwenwork": qwenwork,
+        "trae": trae,
+        "trae_cn": trae_cn,
     ]
 
     public static func pair(for agent: String) -> AgentColorPair {
@@ -122,6 +126,8 @@ public enum AgentColors {
         "omp": "OMP",
         "deepseek_harness": "DeepSeek Harness",
         "qwenwork": "QwenWork",
+        "trae": "Trae",
+        "trae_cn": "Trae CN",
     ]
 
     public static func label(for agent: String) -> String {

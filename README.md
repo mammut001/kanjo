@@ -142,8 +142,12 @@ Every number is an **API-equivalent cost**: tokens × public API price. It is wh
 | OMP | `~/.omp/agent/sessions/**/*.jsonl` | files touched, cwd |
 | DeepSeek Harness | `~/.tokei/cache/dsh-sessions/**/*.jsonl` | files touched, cwd |
 | QwenWork | `~/.qwenworkcn/logs/sessions/**/segments/*.jsonl` | files touched, cwd |
+| Trae | `~/Library/Application Support/Trae/logs/*/window*/renderer.log` | repo bound to the session |
+| Trae CN | `~/Library/Application Support/Trae CN/logs/*/window*/renderer.log` | repo bound to the session |
 
 Antigravity sessions are detected automatically from both `~/.gemini/antigravity-cli` and `~/.gemini/antigravity` (Antigravity 2.0 app). MiniMax and OpenCode shared sessions are identified and counted only once. Everything runs locally. Nothing is uploaded. Kanjo reads token counts, paths and timestamps; it never stores conversation text.
+
+**Credits.** Qoder and WorkBuddy report a credit charge next to their token counts; Trae keeps its session database encrypted, so no token counts are readable and Kanjo bills it from the credits balance the app writes to its log. All three carry a `credits` figure per session, project and total; the API-equivalent cost stays 0 where no tokens are visible.
 
 ## How attribution works
 
@@ -500,8 +504,12 @@ Kanjo 扫一遍本机 AI 编程工具的日志，把每个会话归到一个 git
 | OMP | `~/.omp/agent/sessions/**/*.jsonl` | 碰过的文件、当前工作目录 |
 | DeepSeek Harness | `~/.tokei/cache/dsh-sessions/**/*.jsonl` | 碰过的文件、当前工作目录 |
 | QwenWork | `~/.qwenworkcn/logs/sessions/**/segments/*.jsonl` | 碰过的文件、当前工作目录 |
+| Trae | `~/Library/Application Support/Trae/logs/*/window*/renderer.log` | 会话绑定的仓库 |
+| Trae CN | `~/Library/Application Support/Trae CN/logs/*/window*/renderer.log` | 会话绑定的仓库 |
 
 Antigravity 会话自动识别 `~/.gemini/antigravity-cli` 与 `~/.gemini/antigravity`（Antigravity 2.0 app）。MiniMax 与 OpenCode 的共享会话仅计一次。全部本地运行，不上传任何东西，只读 token 数、路径和时间戳，不存对话内容。
+
+**Credits。** Qoder 与 WorkBuddy 会在 token 数旁边给出每条消息的 credits 扣费；Trae 的会话库是加密的，读不到 token 数，Kanjo 只能按它写进日志的 credits 余额来计。三者在会话、项目和总计上都带 `credits` 字段；看不到 token 的地方，API 等值花费保持为 0。
 
 ### 归属规则
 

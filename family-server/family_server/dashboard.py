@@ -66,6 +66,8 @@ AGENT_LABELS = {
     "prime_agent": "Prime Agent",
     "omp": "OMP",
     "deepseek_harness": "DeepSeek Harness",
+    "trae": "Trae",
+    "trae_cn": "Trae CN",
 }
 
 

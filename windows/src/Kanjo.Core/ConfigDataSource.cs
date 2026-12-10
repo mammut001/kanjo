@@ -150,6 +150,7 @@ public static class SettingsAgentList
         "claude", "codex", "antigravity", "grok", "copilot", "minimax", "qwen", "commandcode", "opencode", "pi",
         "workbuddy", "workbuddy_ai", "grok_bot", "qoderwork", "qodercli", "qodercli_cn", "zcode", "kimicode", "musecode",
         "codebuddy", "qoder_ide", "hermes", "openclaw", "devin", "mimocode", "prime_agent", "omp", "deepseek_harness", "qwenwork",
+        "trae", "trae_cn",
     ];
 
     public static List<string> SubscriptionAgents(UsageReport report, string? editingAgent = null)

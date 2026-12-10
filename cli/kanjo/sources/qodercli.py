@@ -88,6 +88,13 @@ def _safe_int(val: Any) -> int:
         return 0
 
 
+def _safe_float(val: Any) -> float:
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        return 0.0
+    val = float(val)
+    return val if val == val and val not in (float("inf"), float("-inf")) else 0.0
+
+
 def _parse_ts(val: Any) -> Optional[float]:
     if isinstance(val, (int, float)) and not isinstance(val, bool):
         sec = float(val) / 1000.0 if val > 10_000_000_000 else float(val)
@@ -203,6 +210,8 @@ def parse_file(path: str, subagent_of: Optional[str] = None, agent: str = "qoder
                     "cache_read": cr,
                     "cache_write": cw,
                     "total": inp + out + cr + cw,
+                    # Qoder bills in credits and leaves the token counts at zero.
+                    "credits": _safe_float(usage.get("credits")),
                 }
 
                 if req_key not in events:
@@ -213,6 +222,7 @@ def parse_file(path: str, subagent_of: Optional[str] = None, agent: str = "qoder
                     existing = events[req_key]
                     if candidate["total"] >= existing["total"]:
                         events[req_key] = candidate
+                    events[req_key]["credits"] = max(existing["credits"], candidate["credits"])
 
     if user_first_text:
         session.title = clean_title(user_first_text)
@@ -239,6 +249,7 @@ def parse_file(path: str, subagent_of: Optional[str] = None, agent: str = "qoder
                 cache_write=ev["cache_write"],
                 cwd=session.cwd,
                 key=f"{session.agent}:{session.id}:{k}",
+                credits=ev["credits"],
             )
         )
 

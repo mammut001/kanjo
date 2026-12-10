@@ -19,11 +19,11 @@ CLI_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MOBILE_TOP_LEVEL = {"schema_version", "generated_at", "generated_by", "timezone", "currency",
                     "cost_note", "quota_windows", "subscriptions", "totals", "projects", "buckets",
                     "mobile"}
-MOBILE_PROJECT_KEYS = {"id", "name", "cost", "tokens", "sessions", "first_active", "last_active",
+MOBILE_PROJECT_KEYS = {"id", "name", "cost", "credits", "tokens", "sessions", "first_active", "last_active",
                        "by_agent", "by_model", "by_day", "by_model_by_day", "sessions_detail"}
-MOBILE_BUCKET_KEYS = {"cost", "tokens", "sessions", "first_active", "last_active", "by_model_by_day", "sessions_detail"}
+MOBILE_BUCKET_KEYS = {"cost", "credits", "tokens", "sessions", "first_active", "last_active", "by_model_by_day", "sessions_detail"}
 DROP_PROJECT_KEYS = {"config", "paths", "remote", "path_missing", "by_branch"}
-SLIM_SESSION_KEYS = {"agent", "started", "ended", "cost", "tokens", "models"}
+SLIM_SESSION_KEYS = {"agent", "started", "ended", "cost", "credits", "tokens", "models"}
 
 
 class MobileDocumentTest(unittest.TestCase):
@@ -79,6 +79,7 @@ class MobileDocumentTest(unittest.TestCase):
             self.assertNotIn(full_project["id"], json.dumps(mobile_project))
             self.assertEqual(mobile_project["name"], full_project["name"])
             self.assertEqual(mobile_project["cost"], full_project["cost"])
+            self.assertEqual(mobile_project["credits"], full_project["credits"])
             self.assertEqual(mobile_project["tokens"], full_project["tokens"])
             self.assertEqual(mobile_project["sessions"], full_project["sessions"])
             self.assertEqual(mobile_project["first_active"], full_project["first_active"])
@@ -96,6 +97,7 @@ class MobileDocumentTest(unittest.TestCase):
                 self.assertEqual(slim["started"], full["started"])
                 self.assertEqual(slim["ended"], full["ended"])
                 self.assertEqual(slim["cost"], full["cost"])
+                self.assertEqual(slim["credits"], full["credits"])
                 self.assertEqual(slim["tokens"]["total"], full["tokens"]["total"])
                 self.assertEqual(slim["models"], full["models"])
 
