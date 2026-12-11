@@ -1,14 +1,22 @@
-"""CLI entrypoint for family_server: serve, member, device, prune."""
+"""CLI entrypoint for family_server: serve, member, device, prune, settings."""
 
 import argparse
+from datetime import datetime
 import json
 import logging
 import os
 import sys
 import time
+from zoneinfo import ZoneInfo
 
 from . import db
 from .server import start_servers, stop_servers
+from .validation import (
+    normalize_antigravity_mode,
+    normalize_auth_mode,
+    parse_bool_flag,
+    parse_dashboard_tokens,
+)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -80,6 +88,29 @@ def main(argv=None):
         default=os.environ.get("FAMILY_PUBLIC_ORIGIN"),
         help="Allowed public Origin for CSRF checks (env: FAMILY_PUBLIC_ORIGIN)",
     )
+    serve_parser.add_argument(
+        "--auth-mode",
+        choices=["google", "token", "none"],
+        default=os.environ.get("FAMILY_AUTH_MODE") or "google",
+        help="Dashboard authentication mode: google, token, or none (default: google, env: FAMILY_AUTH_MODE)",
+    )
+    serve_parser.add_argument(
+        "--dashboard-token",
+        default=os.environ.get("FAMILY_DASHBOARD_TOKEN"),
+        help="Access token(s) for token auth mode, comma-separated (env: FAMILY_DASHBOARD_TOKEN)",
+    )
+    serve_parser.add_argument(
+        "--allow-anonymous-settings",
+        action="store_true",
+        default=False,
+        help="Allow web /settings changes in auth_mode=none (env: FAMILY_ALLOW_ANONYMOUS_SETTINGS=1)",
+    )
+    serve_parser.add_argument(
+        "--antigravity",
+        choices=["auto", "on", "off"],
+        default=os.environ.get("FAMILY_ANTIGRAVITY") or "auto",
+        help="Antigravity quota pool & range visibility: auto, on, or off (default: auto, env: FAMILY_ANTIGRAVITY)",
+    )
 
     # member
     member_parser = subparsers.add_parser("member", help="Manage family members and tokens", parents=[parent_parser])
@@ -114,6 +145,37 @@ def main(argv=None):
     # prune
     prune_parser = subparsers.add_parser("prune", help="Prune old and duplicate reports", parents=[parent_parser])
 
+    # settings
+    settings_parser = subparsers.add_parser("settings", help="View or update dashboard settings", parents=[parent_parser])
+    settings_subs = settings_parser.add_subparsers(dest="settings_action", required=True)
+
+    settings_subs.add_parser("get", help="Show current dashboard settings", parents=[parent_parser])
+
+    settings_set_parser = settings_subs.add_parser("set", help="Update dashboard settings", parents=[parent_parser])
+    settings_set_parser.add_argument(
+        "--cycle-anchor-day",
+        type=int,
+        default=None,
+        help="Billing cycle anchor day of month (1-31)",
+    )
+    tracking_group = settings_set_parser.add_mutually_exclusive_group()
+    tracking_group.add_argument(
+        "--tracking-start",
+        default=None,
+        help="Tracking start date in YYYY-MM-DD format",
+    )
+    tracking_group.add_argument(
+        "--clear-tracking-start",
+        action="store_true",
+        default=False,
+        help="Clear tracking start date filter",
+    )
+    settings_set_parser.add_argument(
+        "--timezone",
+        default=None,
+        help="IANA timezone name (e.g. America/Toronto, Asia/Shanghai)",
+    )
+
     args = parser.parse_args(argv)
     db_path = getattr(args, "db", default_db)
 
@@ -122,10 +184,20 @@ def main(argv=None):
 
     if args.subcommand == "serve":
         from .validation import validate_serve_env
+
+        allow_anon_raw = (
+            "1"
+            if args.allow_anonymous_settings
+            else os.environ.get("FAMILY_ALLOW_ANONYMOUS_SETTINGS")
+        )
         errors, firebase_config = validate_serve_env(
             public_origin=args.public_origin,
             firebase_config_raw=os.environ.get("FIREBASE_WEB_CONFIG_JSON"),
             admin_emails=args.admin_emails,
+            auth_mode=args.auth_mode,
+            dashboard_token=args.dashboard_token,
+            antigravity=args.antigravity,
+            allow_anonymous_settings=allow_anon_raw,
         )
         if errors:
             print("Error: Server startup configuration is invalid:", file=sys.stderr)
@@ -133,8 +205,19 @@ def main(argv=None):
                 print(f"  - {err}", file=sys.stderr)
             sys.exit(1)
 
-        admin_emails = {e.strip().lower() for e in args.admin_emails.split(",") if e.strip()}
-        project_id = args.firebase_project_id or os.environ.get("FIREBASE_PROJECT_ID") or firebase_config.get("projectId")
+        eff_auth_mode = normalize_auth_mode(args.auth_mode) or "google"
+        eff_agy_mode = normalize_antigravity_mode(args.antigravity) or "auto"
+        eff_tokens = parse_dashboard_tokens(args.dashboard_token)
+        eff_anon = bool(parse_bool_flag(allow_anon_raw, default=False))
+
+        admin_emails = {
+            e.strip().lower() for e in (args.admin_emails or "").split(",") if e.strip()
+        }
+        project_id = (
+            args.firebase_project_id
+            or os.environ.get("FIREBASE_PROJECT_ID")
+            or firebase_config.get("projectId")
+        )
 
         api_srv, dash_srv, a_port, d_port = start_servers(
             db_path=db_path,
@@ -146,10 +229,16 @@ def main(argv=None):
             project_id=project_id,
             admin_emails=admin_emails,
             public_origin=args.public_origin,
+            auth_mode=eff_auth_mode,
+            dashboard_tokens=eff_tokens,
+            allow_anonymous_settings=eff_anon,
+            antigravity_mode=eff_agy_mode,
         )
-        print(f"Kanjo family server started.")
+        print("Kanjo family server started.")
         print(f"  API listener:       http://{args.api_host}:{a_port}")
         print(f"  Dashboard listener: http://{args.dashboard_host}:{d_port}")
+        print(f"  Auth mode:          {eff_auth_mode}")
+        print(f"  Antigravity mode:   {eff_agy_mode}")
         print(f"  Database:           {db_path}")
         print("Press Ctrl+C to stop.")
 
@@ -298,6 +387,85 @@ def main(argv=None):
         with db.get_connection(db_path) as conn:
             deleted = db.prune_reports(conn)
             print(f"Pruned {deleted} report(s).")
+            return 0
+
+    elif args.subcommand == "settings":
+        if args.settings_action == "get":
+            with db.get_connection(db_path) as conn:
+                current = db.get_all_settings(conn)
+            default_tz = os.environ.get("FAMILY_TIMEZONE") or "America/Toronto"
+            day_val = current.get("cycle_anchor_day")
+            start_val = current.get("tracking_start")
+            tz_val = current.get("timezone")
+            print(f"cycle_anchor_day: {day_val if day_val else '(not set)'}")
+            print(f"tracking_start: {start_val if start_val else '(not set)'}")
+            print(f"timezone: {tz_val if tz_val else f'(not set; default: {default_tz})'}")
+            return 0
+
+        elif args.settings_action == "set":
+            if (
+                args.cycle_anchor_day is None
+                and args.tracking_start is None
+                and not args.clear_tracking_start
+                and args.timezone is None
+            ):
+                print(
+                    "Error: specify at least one setting to update "
+                    "(--cycle-anchor-day, --tracking-start, --clear-tracking-start, --timezone).",
+                    file=sys.stderr,
+                )
+                return 1
+
+            updates = {}
+            if args.cycle_anchor_day is not None:
+                if not (1 <= args.cycle_anchor_day <= 31):
+                    print(
+                        "Error: --cycle-anchor-day must be between 1 and 31.",
+                        file=sys.stderr,
+                    )
+                    return 1
+                updates["cycle_anchor_day"] = str(args.cycle_anchor_day)
+
+            if args.clear_tracking_start:
+                updates["tracking_start"] = None
+            elif args.tracking_start is not None:
+                clean_start = args.tracking_start.strip()
+                try:
+                    parsed_dt = datetime.strptime(clean_start, "%Y-%m-%d")
+                    if parsed_dt.strftime("%Y-%m-%d") != clean_start:
+                        raise ValueError("Non-canonical date")
+                except ValueError:
+                    print(
+                        "Error: --tracking-start must be a valid YYYY-MM-DD date.",
+                        file=sys.stderr,
+                    )
+                    return 1
+                updates["tracking_start"] = clean_start
+
+            if args.timezone is not None:
+                clean_tz = args.timezone.strip()
+                if not clean_tz:
+                    print("Error: --timezone must not be empty.", file=sys.stderr)
+                    return 1
+                try:
+                    ZoneInfo(clean_tz)
+                except Exception:
+                    print(
+                        f"Error: invalid IANA timezone '{clean_tz}'.",
+                        file=sys.stderr,
+                    )
+                    return 1
+                updates["timezone"] = clean_tz
+
+            with db.get_connection(db_path) as conn:
+                for k, v in updates.items():
+                    db.set_setting(conn, k, v)
+                current = db.get_all_settings(conn)
+
+            print("Settings updated.")
+            print(f"cycle_anchor_day: {current.get('cycle_anchor_day') or '(not set)'}")
+            print(f"tracking_start: {current.get('tracking_start') or '(not set)'}")
+            print(f"timezone: {current.get('timezone') or '(not set)'}")
             return 0
 
     return 0

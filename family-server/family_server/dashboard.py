@@ -3,6 +3,7 @@
 import calendar
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
+import hmac
 import html
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler
@@ -11,7 +12,7 @@ import logging
 import math
 import mimetypes
 import os
-from typing import Dict, List, Optional, Set, Tuple, Union
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple, Union
 import urllib.parse
 from zoneinfo import ZoneInfo
 
@@ -20,6 +21,13 @@ from . import db
 from . import ranges
 from .aggregate import merge_member_reports
 from .rate_limit import RateLimiter
+from .validation import (
+    normalize_antigravity_mode,
+    normalize_auth_mode,
+    parse_bool_flag,
+    parse_dashboard_tokens,
+    validate_auth_domain,
+)
 
 logger = logging.getLogger("family_server.dashboard")
 
@@ -35,6 +43,18 @@ PALETTE = [
 ]
 
 COST_NOTE = "按公开 API 价格折算，不是实际支出"
+TOKEN_SESSION_EMAIL = "__token__"
+TIGHT_CSP = (
+    "default-src 'self'; "
+    "script-src 'self'; "
+    "connect-src 'self'; "
+    "frame-src 'none'; "
+    "img-src 'self' data:; "
+    "style-src 'self' 'unsafe-inline'; "
+    "base-uri 'none'; "
+    "form-action 'self'; "
+    "frame-ancestors 'none'"
+)
 
 AGENT_LABELS = {
     "antigravity": "Antigravity",
@@ -80,21 +100,31 @@ def format_scope(scope: Optional[dict]) -> Optional[str]:
 
     parts = []
     if agents is not None:
-        if isinstance(agents, list):
-            if not agents or "all" in agents:
-                parts.append("全部 agent")
+        if isinstance(agents, str):
+            raw_items = [a.strip() for a in agents.split(",") if a.strip()] if "," in agents else ([agents.strip()] if agents.strip() else [])
+        elif isinstance(agents, list):
+            raw_items = [str(a).strip() for a in agents if str(a).strip()]
+        else:
+            raw_items = []
+
+        if isinstance(agents, list) and not raw_items:
+            parts.append("全部 agent")
+        elif raw_items:
+            excluded = [a[1:] for a in raw_items if a.startswith("-") and len(a) > 1]
+            included = [a for a in raw_items if not a.startswith("-")]
+            if "all" in included or (not included and excluded):
+                if excluded:
+                    excl_names = [AGENT_LABELS.get(a, a) for a in excluded]
+                    parts.append(f"全部 agent（不含 {'、'.join(excl_names)}）")
+                else:
+                    parts.append("全部 agent")
             else:
-                agent_names = []
-                for a in agents:
-                    a_str = str(a)
-                    label = AGENT_LABELS.get(a_str, a_str)
-                    agent_names.append(label)
-                parts.append(", ".join(agent_names))
-        elif isinstance(agents, str):
-            if agents == "all":
-                parts.append("全部 agent")
-            else:
-                parts.append(AGENT_LABELS.get(agents, agents))
+                agent_names = [AGENT_LABELS.get(a, a) for a in included]
+                text = ", ".join(agent_names)
+                if excluded:
+                    excl_names = [AGENT_LABELS.get(a, a) for a in excluded]
+                    text = f"{text}（不含 {'、'.join(excl_names)}）"
+                parts.append(text)
 
     if since:
         parts.append(f"自 {since} 起")
@@ -303,13 +333,61 @@ def _cached_dashboard_merge(report_rows: tuple, member_names: tuple) -> Optional
 STALE_SECONDS = 2 * 3600.0
 
 
+def _period_has_antigravity(period: Any) -> bool:
+    if not isinstance(period, dict):
+        return False
+    for a in period.get("by_agent") or ():
+        if isinstance(a, dict) and a.get("agent") == "antigravity":
+            if (_as_float(a.get("tokens_total")) or 0) > 0 or (_as_float(a.get("cost_usd")) or 0) > 0:
+                return True
+    return False
+
+
+def _has_antigravity_data(merged: dict) -> bool:
+    """Return True if a non-merged member's merged report contains Antigravity signals."""
+    meta = merged.get("_meta") or {}
+    for dev in meta.get("devices") or ():
+        qw = dev.get("quota_windows")
+        if isinstance(qw, dict) and isinstance(qw.get("antigravity"), dict) and qw["antigravity"]:
+            return True
+
+    plans = merged.get("plans")
+    if isinstance(plans, dict) and "antigravity" in plans:
+        return True
+
+    summary = merged.get("summary") or {}
+    if _period_has_antigravity(summary.get("all_time")):
+        return True
+    for d in summary.get("days") or ():
+        if _period_has_antigravity(d):
+            return True
+
+    scope = merged.get("scope")
+    if isinstance(scope, dict):
+        agents = scope.get("agents")
+        if isinstance(agents, list):
+            if any(str(a).strip().lower() == "antigravity" for a in agents):
+                return True
+        elif isinstance(agents, str):
+            if any(part.strip().lower() == "antigravity" for part in agents.split(",")):
+                return True
+    return False
+
+
 def generate_dashboard_html(
     db_path: str,
     now: Optional[datetime] = None,
     user_email: Optional[str] = None,
     range_key: Optional[str] = None,
+    *,
+    antigravity_mode: str = "auto",
+    auth_mode: str = "google",
+    settings_enabled: bool = True,
 ) -> str:
     """Render the full single-page dashboard HTML (server-rendered for ``range_key``)."""
+    eff_agy_mode = normalize_antigravity_mode(antigravity_mode) or "auto"
+    eff_auth_mode = normalize_auth_mode(auth_mode) or "google"
+
     with db.get_connection(db_path) as conn:
         records = db.get_all_latest_device_reports(conn)
         all_members = db.list_members(conn, include_merged=True)
@@ -359,6 +437,7 @@ def generate_dashboard_html(
     # Process member data
     members_processed = []
     quota_pool_entries = []
+    has_antigravity_data = False
 
     for idx, rec in enumerate(records):
         m = rec["member"]
@@ -386,6 +465,8 @@ def generate_dashboard_html(
             name_items,
         )
         if merged is not None:
+            if not has_antigravity_data and _has_antigravity_data(merged):
+                has_antigravity_data = True
             meta = merged["_meta"]
             member_info["has_report"] = True
             rec_dt = meta.get("latest_received_at")
@@ -460,49 +541,65 @@ def generate_dashboard_html(
 
         members_processed.append(member_info)
 
-    # A partial report only updates the windows for which it has a value.
+    if eff_agy_mode == "on":
+        antigravity_enabled = True
+    elif eff_agy_mode == "off":
+        antigravity_enabled = False
+    else:
+        antigravity_enabled = has_antigravity_data
+
     pool_windows = {}
-    oldest = datetime.min.replace(tzinfo=timezone.utc)
-    for entry in sorted(quota_pool_entries, key=lambda item: item["received_at"] or oldest, reverse=True):
-        for window in entry["windows"]:
-            pool_windows.setdefault(window["id"], {**window, "source": entry})
-
-    weekly_window = pool_windows.get("gemini-weekly")
-    weekly_source = weekly_window["source"] if weekly_window else max(
-        (entry for entry in quota_pool_entries if entry["weekly_resets_at"]),
-        key=lambda item: item["received_at"] or oldest,
-        default=None,
-    )
-
-    # This quota week = [last weekly reset, next reset), counted per local day.
     pool_info = None
     pool_week_start = None
     pool_week_users = []
     pool_week_total = 0
-    if weekly_source is not None:
-        week_reset = parse_iso(weekly_source.get("weekly_resets_at"))
-        reset_start = ranges.last_reset_start(week_reset, weekly_source.get("weekly_window_hours"), now)
-        if reset_start is not None:
-            pool_week_start = reset_start.astimezone(tz)
-            pool_info = {
-                "reset_start": reset_start,
-                "window_hours": _as_float(weekly_source.get("weekly_window_hours")) or 168.0,
-                "weekly_pct": weekly_source["quota"]["weekly_used_percent"],
-            }
-            week_start_str = pool_week_start.date().isoformat()
-            today_str = local_today.isoformat()
-            for m in members_processed:
-                # Same days as the "since reset" range, so both read the same totals.
-                t = sum(v for k, v in m["daily_pool_tokens"].items() if week_start_str <= k <= today_str)
-                pool_week_total += t
-                pool_week_users.append({"name": m["name"], "label": m["label"], "color": m["color"], "tokens": t})
-            pool_week_users = [u for u in pool_week_users if u["tokens"] > 0]
-            pool_week_users.sort(key=lambda u: u["tokens"], reverse=True)
+    show_per_member = False
 
-    # Per-member view only when members disagree (pool may not actually be shared).
-    weekly_vals = [q["quota"]["weekly_used_percent"] for q in quota_pool_entries
-                   if q["quota"]["weekly_used_percent"] is not None]
-    show_per_member = len(weekly_vals) > 1 and (max(weekly_vals) - min(weekly_vals)) > 2.0
+    if not antigravity_enabled:
+        quota_pool_entries = []
+    else:
+        # A partial report only updates the windows for which it has a value.
+        oldest = datetime.min.replace(tzinfo=timezone.utc)
+        for entry in sorted(quota_pool_entries, key=lambda item: item["received_at"] or oldest, reverse=True):
+            for window in entry["windows"]:
+                pool_windows.setdefault(window["id"], {**window, "source": entry})
+
+        weekly_window = pool_windows.get("gemini-weekly")
+        weekly_source = weekly_window["source"] if weekly_window else max(
+            (entry for entry in quota_pool_entries if entry["weekly_resets_at"]),
+            key=lambda item: item["received_at"] or oldest,
+            default=None,
+        )
+
+        # This quota week = [last weekly reset, next reset), counted per local day.
+        if weekly_source is not None:
+            week_reset = parse_iso(weekly_source.get("weekly_resets_at"))
+            reset_start = ranges.last_reset_start(week_reset, weekly_source.get("weekly_window_hours"), now)
+            if reset_start is not None:
+                pool_week_start = reset_start.astimezone(tz)
+                pool_info = {
+                    "reset_start": reset_start,
+                    "window_hours": _as_float(weekly_source.get("weekly_window_hours")) or 168.0,
+                    "weekly_pct": weekly_source["quota"]["weekly_used_percent"],
+                }
+                week_start_str = pool_week_start.date().isoformat()
+                today_str = local_today.isoformat()
+                for m in members_processed:
+                    # Same days as the "since reset" range, so both read the same totals.
+                    t = sum(v for k, v in m["daily_pool_tokens"].items() if week_start_str <= k <= today_str)
+                    pool_week_total += t
+                    pool_week_users.append({"name": m["name"], "label": m["label"], "color": m["color"], "tokens": t})
+                pool_week_users = [u for u in pool_week_users if u["tokens"] > 0]
+                pool_week_users.sort(key=lambda u: u["tokens"], reverse=True)
+
+        # Per-member view only when members disagree (pool may not actually be shared).
+        weekly_vals = [q["quota"]["weekly_used_percent"] for q in quota_pool_entries
+                       if q["quota"]["weekly_used_percent"] is not None]
+        show_per_member = len(weekly_vals) > 1 and (max(weekly_vals) - min(weekly_vals)) > 2.0
+
+    range_order = ranges.range_order(antigravity_enabled=antigravity_enabled)
+    parsed_range_key = ranges.parse_range_key(range_key, allowed=range_order)
+    favicon_href = "/static/antigravity-favicon.png" if antigravity_enabled else "/static/kanjo-favicon.svg"
 
     range_data = ranges.build_ranges(
         [
@@ -521,6 +618,7 @@ def generate_dashboard_html(
         tracking_start=tracking_start,
         pool=pool_info,
         tz=tz,
+        antigravity_enabled=antigravity_enabled,
     )
 
     unique_scopes = []
@@ -532,7 +630,16 @@ def generate_dashboard_html(
     from . import dashboard_view
 
     return dashboard_view.render_page({
-        "range_key": ranges.parse_range_key(range_key),
+        "range_key": parsed_range_key,
+        "range_order": range_order,
+        "favicon_href": favicon_href,
+        "features": {
+            "auth_mode": eff_auth_mode,
+            "auth_enabled": eff_auth_mode != "none",
+            "settings_enabled": bool(settings_enabled),
+            "antigravity_enabled": antigravity_enabled,
+            "antigravity_mode": eff_agy_mode,
+        },
         "ranges": range_data["ranges"],
         "heatmap": range_data["heatmap"],
         "members": members_processed,
@@ -562,8 +669,45 @@ def render_settings_html(
     error: Optional[str] = None,
     saved: bool = False,
     form_data: Optional[Dict[str, str]] = None,
+    *,
+    antigravity_enabled: bool = False,
+    favicon_href: str = "/static/kanjo-favicon.svg",
 ) -> str:
-    """Render the admin settings page HTML."""
+    """Render the admin settings page HTML (delegates to pages_view when available)."""
+    try:
+        from . import pages_view
+        return pages_view.render_settings_html(
+            settings,
+            user_email=user_email,
+            error=error,
+            saved=saved,
+            form_data=form_data,
+            antigravity_enabled=antigravity_enabled,
+            favicon_href=favicon_href,
+        )
+    except ImportError:
+        return _fallback_render_settings_html(
+            settings,
+            user_email=user_email,
+            error=error,
+            saved=saved,
+            form_data=form_data,
+            antigravity_enabled=antigravity_enabled,
+            favicon_href=favicon_href,
+        )
+
+
+def _fallback_render_settings_html(
+    settings: Dict[str, str],
+    user_email: Optional[str] = None,
+    error: Optional[str] = None,
+    saved: bool = False,
+    form_data: Optional[Dict[str, str]] = None,
+    *,
+    antigravity_enabled: bool = False,
+    favicon_href: str = "/static/kanjo-favicon.svg",
+) -> str:
+    """Fallback settings renderer used before pages_view.py is present."""
     if form_data:
         cycle_anchor_day = form_data.get("cycle_anchor_day", "")
         tracking_start = form_data.get("tracking_start", "")
@@ -584,7 +728,7 @@ def render_settings_html(
         '  <meta charset="utf-8">',
         '  <meta name="viewport" content="width=device-width, initial-scale=1.0">',
         "  <title>计费周期与管理设置 · Kanjo</title>",
-        '  <link rel="icon" type="image/png" sizes="276x276" href="/static/antigravity-favicon.png">',
+        f'  <link rel="icon" href="{html.escape(favicon_href, quote=True)}">',
         "  <style>",
         """
         :root {
@@ -751,8 +895,61 @@ def render_settings_html(
     return "\n".join(doc)
 
 
-def render_login_html(firebase_config: dict) -> str:
-    """Render the Firebase Google sign-in page."""
+def render_login_html(
+    firebase_config: dict,
+    *,
+    auth_mode: str = "google",
+    antigravity_enabled: bool = False,
+    favicon_href: str = "/static/kanjo-favicon.svg",
+) -> str:
+    """Render the sign-in page HTML (delegates to pages_view when available)."""
+    try:
+        from . import pages_view
+        return pages_view.render_login_html(
+            firebase_config,
+            auth_mode=auth_mode,
+            antigravity_enabled=antigravity_enabled,
+            favicon_href=favicon_href,
+        )
+    except ImportError:
+        return _fallback_render_login_html(
+            firebase_config,
+            auth_mode=auth_mode,
+            antigravity_enabled=antigravity_enabled,
+            favicon_href=favicon_href,
+        )
+
+
+def _fallback_render_login_html(
+    firebase_config: dict,
+    *,
+    auth_mode: str = "google",
+    antigravity_enabled: bool = False,
+    favicon_href: str = "/static/kanjo-favicon.svg",
+) -> str:
+    """Fallback sign-in page renderer used before pages_view.py is present."""
+    escaped_fav = html.escape(favicon_href, quote=True)
+    if auth_mode == "token":
+        return f"""<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kanjo 家庭用量 - 访问口令登录</title>
+  <link rel="icon" href="{escaped_fav}">
+</head>
+<body>
+  <div class="login-card">
+    <h1>Kanjo 家庭用量</h1>
+    <p class="subtitle">请输入访问口令查看面板</p>
+    <form method="POST" action="/auth/session">
+      <input type="password" name="token" required autocomplete="current-password" placeholder="访问口令">
+      <button type="submit">登录</button>
+    </form>
+  </div>
+</body>
+</html>
+"""
     cfg_json = json.dumps(firebase_config)
     escaped_cfg = html.escape(cfg_json)
     return f"""<!DOCTYPE html>
@@ -761,7 +958,7 @@ def render_login_html(firebase_config: dict) -> str:
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Kanjo 家庭用量 - 登录</title>
-  <link rel="icon" type="image/png" sizes="276x276" href="/static/antigravity-favicon.png">
+  <link rel="icon" href="{escaped_fav}">
   <style>
     :root {{
       --bg: #0f172a;
@@ -905,25 +1102,42 @@ class DashboardHandler(BaseHTTPRequestHandler):
     csp_header: str = ""
     session_rate_limiter: Optional[RateLimiter] = None
     jwk_manager: Optional[auth.JWKManager] = None
+    auth_mode: str = "google"
+    dashboard_tokens: Tuple[str, ...] = ()
+    allow_anonymous_settings: bool = False
+    antigravity_mode: str = "auto"
 
     def log_message(self, format: str, *args) -> None:
         logger.info("%s - request handled", self.address_string())
+
+    def _is_secure_request(self) -> bool:
+        """True when cookies/responses travel over HTTPS (or in google mode)."""
+        if self.auth_mode == "google":
+            return True
+        if (self.public_origin or "").strip().lower().startswith("https://"):
+            return True
+        xfp = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+        return xfp == "https"
+
+    def _page_antigravity_flags(self) -> Tuple[bool, str]:
+        agy_enabled = self.antigravity_mode == "on"
+        favicon_href = "/static/antigravity-favicon.png" if agy_enabled else "/static/kanjo-favicon.svg"
+        return agy_enabled, favicon_href
 
     def _send_response_with_headers(
         self,
         status: int,
         content_type: str,
         body: bytes,
-        headers: Optional[Dict[str, str]] = None,
+        headers: Optional[Dict[str, Union[str, Sequence[str]]]] = None,
         is_authenticated: bool = False,
     ) -> None:
         """Send HTTP response with required security headers and optional custom headers."""
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header(
-            "Content-Security-Policy",
-            self.csp_header or (
+        default_csp = (
+            (
                 "default-src 'self'; "
                 "script-src 'self' https://apis.google.com https://www.gstatic.com; "
                 "connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; "
@@ -933,9 +1147,13 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 "base-uri 'none'; "
                 "form-action 'self'; "
                 "frame-ancestors 'none'"
-            ),
+            )
+            if self.auth_mode == "google"
+            else TIGHT_CSP
         )
-        self.send_header("Strict-Transport-Security", "max-age=31536000")
+        self.send_header("Content-Security-Policy", self.csp_header or default_csp)
+        if self._is_secure_request():
+            self.send_header("Strict-Transport-Security", "max-age=31536000")
         self.send_header("X-Content-Type-Options", "nosniff")
         # same-origin (not no-referrer): with no-referrer, browsers send
         # "Origin: null" on same-origin form POSTs, which breaks the CSRF check.
@@ -945,51 +1163,114 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-store")
         if headers:
             for k, v in headers.items():
-                self.send_header(k, str(v))
+                if isinstance(v, (list, tuple)):
+                    for item in v:
+                        self.send_header(k, str(item))
+                else:
+                    self.send_header(k, str(v))
         self.end_headers()
         self.wfile.write(body)
 
+    def _build_session_cookie(self, session_id: str) -> str:
+        if self._is_secure_request():
+            return (
+                f"__Host-family_session={session_id}; Path=/; Secure; HttpOnly; "
+                "SameSite=Strict; Max-Age=604800"
+            )
+        return f"family_session={session_id}; Path=/; HttpOnly; SameSite=Strict; Max-Age=604800"
+
+    def _clear_session_cookies(self) -> List[str]:
+        host_clear = (
+            "__Host-family_session=; Path=/; Secure; HttpOnly; SameSite=Strict; "
+            "Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT"
+        )
+        plain_clear = (
+            "family_session=; Path=/; HttpOnly; SameSite=Strict; "
+            "Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT"
+        )
+        if self._is_secure_request():
+            return [host_clear, plain_clear]
+        return [plain_clear, host_clear]
+
     def _get_session_id_from_cookie(self) -> Optional[str]:
-        """Extract __Host-family_session value from Cookie header."""
+        """Extract session ID from __Host-family_session or family_session cookie."""
         cookie_header = self.headers.get("Cookie", "")
+        host_val = None
+        plain_val = None
         for part in cookie_header.split(";"):
             part = part.strip()
-            if part.startswith("__Host-family_session="):
-                return part[len("__Host-family_session="):].strip()
-        return None
+            if part.startswith("__Host-family_session=") and host_val is None:
+                host_val = part[len("__Host-family_session="):].strip()
+            elif part.startswith("family_session=") and plain_val is None:
+                plain_val = part[len("family_session="):].strip()
+        if self.auth_mode == "google":
+            return host_val or None
+        if self._is_secure_request():
+            return host_val or plain_val or None
+        return plain_val or host_val or None
 
     def _get_current_session(self) -> Optional[Dict]:
         """Lookup active session in SQLite DB."""
+        if self.auth_mode == "none":
+            return None
         session_id = self._get_session_id_from_cookie()
         if not session_id:
             return None
         with db.get_connection(self.db_path) as conn:
             session = db.get_session(conn, session_id)
-            if session and self.admin_emails:
-                email = (session.get("email") or "").lower().strip()
-                if email not in self.admin_emails:
+            if not session:
+                return None
+            email = (session.get("email") or "").lower().strip()
+            if self.auth_mode == "google":
+                if self.admin_emails and email not in self.admin_emails:
                     # Email was removed from FAMILY_ADMIN_EMAILS: revoke the session.
                     db.delete_session(conn, session_id)
                     return None
+            elif self.auth_mode == "token":
+                if email != TOKEN_SESSION_EMAIL:
+                    return None
             return session
+
+    def _verify_dashboard_token(self, candidate: str) -> bool:
+        """Constant-time check of candidate against all configured dashboard tokens."""
+        if not candidate or not self.dashboard_tokens:
+            return False
+        cand_bytes = candidate.encode("utf-8")
+        matched = False
+        for expected in self.dashboard_tokens:
+            if hmac.compare_digest(cand_bytes, expected.encode("utf-8")):
+                matched = True
+        return matched
 
     def _check_csrf(self) -> bool:
         """Verify CSRF protections on POST requests.
-        
+
         Requires either:
-        - Origin matching FAMILY_PUBLIC_ORIGIN
+        - Origin matching FAMILY_PUBLIC_ORIGIN (or Host header when FAMILY_PUBLIC_ORIGIN is empty)
         - Sec-Fetch-Site: same-origin (when Origin is omitted, or is the opaque
           "null" that browsers send under a no-referrer policy)
         """
         origin = self.headers.get("Origin")
         if origin and origin != "null":
-            return origin.rstrip("/") == self.public_origin.rstrip("/")
+            if self.public_origin:
+                return origin.rstrip("/") == self.public_origin.rstrip("/")
+            host = (self.headers.get("Host") or "").strip()
+            if not host:
+                return False
+            parsed = urllib.parse.urlsplit(origin.strip())
+            return (
+                parsed.scheme.lower() in ("http", "https")
+                and parsed.netloc.lower() == host.lower()
+                and parsed.path in ("", "/")
+                and not parsed.query
+                and not parsed.fragment
+            )
         sec_fetch_site = self.headers.get("Sec-Fetch-Site")
         return sec_fetch_site == "same-origin"
 
     def _get_client_ip(self) -> str:
         """Get client IP for rate limiting.
-        
+
         CF-Connecting-IP is trustworthy only because the listener is reachable
         strictly via Cloudflare Tunnel on the internal Docker bridge network.
         """
@@ -998,15 +1279,177 @@ class DashboardHandler(BaseHTTPRequestHandler):
             return cf_ip.strip()
         return self.client_address[0]
 
+    def _handle_settings_get(self, user_email: Optional[str], is_authenticated: bool) -> None:
+        with db.get_connection(self.db_path) as conn:
+            current_settings = db.get_all_settings(conn)
+        saved = "saved=1" in self.path
+        agy_enabled, fav = self._page_antigravity_flags()
+        html_content = render_settings_html(
+            current_settings,
+            user_email=user_email,
+            saved=saved,
+            antigravity_enabled=agy_enabled,
+            favicon_href=fav,
+        )
+        self._send_response_with_headers(
+            HTTPStatus.OK,
+            "text/html; charset=utf-8",
+            html_content.encode("utf-8"),
+            is_authenticated=is_authenticated,
+        )
+
+    def _handle_settings_post(self, user_email: Optional[str], is_authenticated: bool) -> None:
+        accept = self.headers.get("Accept", "")
+        content_type = self.headers.get("Content-Type", "")
+        is_json_req = "application/json" in accept or "application/json" in content_type
+
+        MAX_SETTINGS_BYTES = 64 * 1024
+        cl_header = self.headers.get("Content-Length")
+        try:
+            cl = int(cl_header) if cl_header else 0
+        except ValueError:
+            cl = 0
+        if cl > MAX_SETTINGS_BYTES:
+            self._send_response_with_headers(
+                HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                "application/json; charset=utf-8" if is_json_req else "text/plain; charset=utf-8",
+                b'{"error":"Payload too large"}' if is_json_req else b"Payload too large",
+            )
+            return
+
+        body_bytes = self.rfile.read(cl) if cl > 0 else b""
+        body_str = body_bytes.decode("utf-8", errors="replace")
+
+        if "application/json" in content_type:
+            try:
+                payload = json.loads(body_str) if body_str else {}
+                day_raw = str(payload.get("cycle_anchor_day", "")).strip()
+                start_raw = str(payload.get("tracking_start", "") or "").strip()
+                tz_raw = str(payload.get("timezone", "") or "").strip()
+            except Exception:
+                self._send_response_with_headers(
+                    HTTPStatus.BAD_REQUEST,
+                    "application/json; charset=utf-8",
+                    b'{"error":"Invalid JSON"}',
+                )
+                return
+        else:
+            qs = urllib.parse.parse_qs(body_str)
+            day_raw = qs.get("cycle_anchor_day", [""])[0].strip()
+            start_raw = qs.get("tracking_start", [""])[0].strip()
+            tz_raw = qs.get("timezone", [""])[0].strip()
+
+        form_data = {
+            "cycle_anchor_day": day_raw,
+            "tracking_start": start_raw,
+            "timezone": tz_raw,
+        }
+
+        val_err = None
+        day_val = None
+        try:
+            day_val = int(day_raw)
+            if not (1 <= day_val <= 31):
+                val_err = "计费周期起始日必须在 1 至 31 之间"
+        except (ValueError, TypeError):
+            val_err = "计费周期起始日必须为 1 至 31 之间的整数"
+
+        start_val = None
+        if not val_err and start_raw:
+            try:
+                parsed_dt = datetime.strptime(start_raw, "%Y-%m-%d")
+                if parsed_dt.strftime("%Y-%m-%d") != start_raw:
+                    val_err = "统计起始日期格式无效，必须为 YYYY-MM-DD"
+                else:
+                    start_val = start_raw
+            except ValueError:
+                val_err = "统计起始日期格式无效，必须为 YYYY-MM-DD"
+
+        tz_val = tz_raw or os.environ.get("FAMILY_TIMEZONE") or "America/Toronto"
+        if not val_err:
+            try:
+                ZoneInfo(tz_val)
+            except Exception:
+                val_err = "时区名称无效，必须为有效的 IANA 时区（如 America/Toronto）"
+
+        if val_err:
+            if is_json_req:
+                self._send_response_with_headers(
+                    HTTPStatus.BAD_REQUEST,
+                    "application/json; charset=utf-8",
+                    json.dumps({"error": val_err}, ensure_ascii=False).encode("utf-8"),
+                )
+            else:
+                with db.get_connection(self.db_path) as conn:
+                    current_settings = db.get_all_settings(conn)
+                agy_enabled, fav = self._page_antigravity_flags()
+                html_content = render_settings_html(
+                    current_settings,
+                    user_email=user_email,
+                    error=val_err,
+                    form_data=form_data,
+                    antigravity_enabled=agy_enabled,
+                    favicon_href=fav,
+                )
+                self._send_response_with_headers(
+                    HTTPStatus.BAD_REQUEST,
+                    "text/html; charset=utf-8",
+                    html_content.encode("utf-8"),
+                    is_authenticated=is_authenticated,
+                )
+            return
+
+        with db.get_connection(self.db_path) as conn:
+            db.set_setting(conn, "cycle_anchor_day", str(day_val))
+            db.set_setting(conn, "tracking_start", start_val)
+            db.set_setting(conn, "timezone", tz_val)
+
+        logger.info(
+            "Settings updated: cycle_anchor_day=%d, tracking_start=%s, timezone=%s",
+            day_val,
+            start_val or "(none)",
+            tz_val,
+        )
+
+        if is_json_req:
+            resp_payload = {
+                "status": "ok",
+                "cycle_anchor_day": day_val,
+                "tracking_start": start_val,
+                "timezone": tz_val,
+            }
+            self._send_response_with_headers(
+                HTTPStatus.OK,
+                "application/json; charset=utf-8",
+                json.dumps(resp_payload, ensure_ascii=False).encode("utf-8"),
+            )
+        else:
+            self._send_response_with_headers(
+                HTTPStatus.SEE_OTHER,
+                "text/html; charset=utf-8",
+                b'<!DOCTYPE html><html><body>Redirecting to /settings?saved=1...</body></html>',
+                headers={"Location": "/settings?saved=1"},
+                is_authenticated=is_authenticated,
+            )
+
     def do_GET(self) -> None:
+        req_path = urllib.parse.urlsplit(self.path).path
+
         # 1. Health check
-        if self.path == "/healthz":
+        if req_path == "/healthz":
             payload = b'{"status":"ok"}'
             self._send_response_with_headers(HTTPStatus.OK, "application/json; charset=utf-8", payload)
             return
 
-        # 2. Public Firebase web config
-        if self.path == "/auth/config":
+        # 2. Public Firebase web config (google mode only)
+        if req_path == "/auth/config":
+            if self.auth_mode != "google":
+                self._send_response_with_headers(
+                    HTTPStatus.NOT_FOUND,
+                    "application/json; charset=utf-8",
+                    b'{"error":"Not Found"}',
+                )
+                return
             payload = json.dumps(self.firebase_config).encode("utf-8")
             self._send_response_with_headers(HTTPStatus.OK, "application/json; charset=utf-8", payload)
             return
@@ -1040,8 +1483,16 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 return
 
         # 4. Login page (/login)
-        if self.path == "/login" or self.path.startswith("/login?"):
-            # If user already has a valid session, redirect to dashboard
+        if req_path == "/login":
+            if self.auth_mode == "none":
+                self._send_response_with_headers(
+                    HTTPStatus.FOUND,
+                    "text/html; charset=utf-8",
+                    b'<!DOCTYPE html><html><body>Redirecting to <a href="/">/</a>...</body></html>',
+                    headers={"Location": "/"},
+                )
+                return
+
             session = self._get_current_session()
             if session:
                 self._send_response_with_headers(
@@ -1052,11 +1503,63 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 )
                 return
 
-            html_body = render_login_html(self.firebase_config).encode("utf-8")
+            agy_enabled, fav = self._page_antigravity_flags()
+            html_body = render_login_html(
+                self.firebase_config,
+                auth_mode=self.auth_mode,
+                antigravity_enabled=agy_enabled,
+                favicon_href=fav,
+            ).encode("utf-8")
             self._send_response_with_headers(HTTPStatus.OK, "text/html; charset=utf-8", html_body)
             return
 
-        # 5. Protected routes (requires valid session)
+        # 5. Auth-mode gate for dashboard & settings
+        if self.auth_mode == "none":
+            if req_path == "/":
+                query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                html_content = generate_dashboard_html(
+                    self.db_path,
+                    user_email=None,
+                    range_key=(query.get("range") or [None])[0],
+                    antigravity_mode=self.antigravity_mode,
+                    auth_mode="none",
+                    settings_enabled=self.allow_anonymous_settings,
+                )
+                self._send_response_with_headers(
+                    HTTPStatus.OK,
+                    "text/html; charset=utf-8",
+                    html_content.encode("utf-8"),
+                    is_authenticated=False,
+                )
+                return
+
+            if req_path == "/settings":
+                if not self.allow_anonymous_settings:
+                    accept = self.headers.get("Accept", "")
+                    if "application/json" in accept:
+                        self._send_response_with_headers(
+                            HTTPStatus.FORBIDDEN,
+                            "application/json; charset=utf-8",
+                            b'{"error":"Forbidden: Settings disabled in anonymous mode"}',
+                        )
+                    else:
+                        self._send_response_with_headers(
+                            HTTPStatus.FORBIDDEN,
+                            "text/html; charset=utf-8",
+                            b'<!DOCTYPE html><html><body><h1>403 Forbidden: Settings disabled in anonymous mode</h1></body></html>',
+                        )
+                    return
+                self._handle_settings_get(user_email=None, is_authenticated=False)
+                return
+
+            self._send_response_with_headers(
+                HTTPStatus.NOT_FOUND,
+                "text/html; charset=utf-8",
+                b'<!DOCTYPE html><html><body><h1>404 Not Found</h1></body></html>',
+            )
+            return
+
+        # 6. Protected routes (google / token modes require valid session)
         session = self._get_current_session()
         if not session:
             accept = self.headers.get("Accept", "")
@@ -1076,12 +1579,17 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 )
             return
 
-        if self.path == "/" or self.path.startswith("/?"):
+        user_email = session["email"] if self.auth_mode == "google" else None
+
+        if req_path == "/":
             query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
             html_content = generate_dashboard_html(
                 self.db_path,
-                user_email=session["email"],
+                user_email=user_email,
                 range_key=(query.get("range") or [None])[0],
+                antigravity_mode=self.antigravity_mode,
+                auth_mode=self.auth_mode,
+                settings_enabled=True,
             )
             self._send_response_with_headers(
                 HTTPStatus.OK,
@@ -1091,40 +1599,33 @@ class DashboardHandler(BaseHTTPRequestHandler):
             )
             return
 
-        if self.path == "/settings" or self.path.startswith("/settings?"):
-            user_email = session.get("email", "").lower().strip()
-            if self.admin_emails and user_email not in self.admin_emails:
-                self._send_response_with_headers(
-                    HTTPStatus.FORBIDDEN,
-                    "text/html; charset=utf-8",
-                    b'<!DOCTYPE html><html><body><h1>403 Forbidden: Admin access required</h1></body></html>',
-                    is_authenticated=True,
-                )
-                return
-
-            with db.get_connection(self.db_path) as conn:
-                current_settings = db.get_all_settings(conn)
-
-            saved = "saved=1" in self.path
-            html_content = render_settings_html(current_settings, user_email=user_email, saved=saved)
-            self._send_response_with_headers(
-                HTTPStatus.OK,
-                "text/html; charset=utf-8",
-                html_content.encode("utf-8"),
-                is_authenticated=True,
-            )
+        if req_path == "/settings":
+            if self.auth_mode == "google":
+                clean_email = (session.get("email") or "").lower().strip()
+                if self.admin_emails and clean_email not in self.admin_emails:
+                    self._send_response_with_headers(
+                        HTTPStatus.FORBIDDEN,
+                        "text/html; charset=utf-8",
+                        b'<!DOCTYPE html><html><body><h1>403 Forbidden: Admin access required</h1></body></html>',
+                        is_authenticated=True,
+                    )
+                    return
+                self._handle_settings_get(user_email=clean_email, is_authenticated=True)
+            else:
+                self._handle_settings_get(user_email=None, is_authenticated=True)
             return
 
         # 404 for unknown authenticated paths
-        not_found = b'<!DOCTYPE html><html><body><h1>404 Not Found</h1></body></html>'
         self._send_response_with_headers(
             HTTPStatus.NOT_FOUND,
             "text/html; charset=utf-8",
-            not_found,
+            b'<!DOCTYPE html><html><body><h1>404 Not Found</h1></body></html>',
             is_authenticated=True,
         )
 
     def do_POST(self) -> None:
+        req_path = urllib.parse.urlsplit(self.path).path
+
         # 1. CSRF validation on all dashboard POSTs
         if not self._check_csrf():
             logger.warning("CSRF check failed on dashboard POST")
@@ -1136,35 +1637,48 @@ class DashboardHandler(BaseHTTPRequestHandler):
             return
 
         # 2. Logout (/auth/logout)
-        if self.path == "/auth/logout":
+        if req_path == "/auth/logout":
+            if self.auth_mode == "none":
+                self._send_response_with_headers(
+                    HTTPStatus.NOT_FOUND,
+                    "application/json; charset=utf-8",
+                    b'{"error":"Not Found"}',
+                )
+                return
+
             cookie_id = self._get_session_id_from_cookie()
             if cookie_id:
                 with db.get_connection(self.db_path) as conn:
                     db.delete_session(conn, cookie_id)
 
-            clear_cookie = (
-                "__Host-family_session=; Path=/; Secure; HttpOnly; SameSite=Strict; "
-                "Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT"
-            )
+            clear_cookies = self._clear_session_cookies()
             accept = self.headers.get("Accept", "")
             if "application/json" in accept:
                 self._send_response_with_headers(
                     HTTPStatus.OK,
                     "application/json; charset=utf-8",
                     b'{"status":"ok"}',
-                    headers={"Set-Cookie": clear_cookie},
+                    headers={"Set-Cookie": clear_cookies},
                 )
             else:
                 self._send_response_with_headers(
                     HTTPStatus.SEE_OTHER,
                     "text/html; charset=utf-8",
                     b'<!DOCTYPE html><html><body>Logged out. <a href="/login">Login</a></body></html>',
-                    headers={"Location": "/login", "Set-Cookie": clear_cookie},
+                    headers={"Location": "/login", "Set-Cookie": clear_cookies},
                 )
             return
 
         # 3. Session creation (/auth/session)
-        if self.path == "/auth/session":
+        if req_path == "/auth/session":
+            if self.auth_mode == "none":
+                self._send_response_with_headers(
+                    HTTPStatus.NOT_FOUND,
+                    "application/json; charset=utf-8",
+                    b'{"error":"Not Found"}',
+                )
+                return
+
             MAX_SESSION_BYTES = 64 * 1024  # 64 KB limit
             cl_header = self.headers.get("Content-Length")
             if cl_header:
@@ -1178,7 +1692,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     )
                     return
                 if content_length < 0:
-                    self._send_response_with_headers(HTTPStatus.BAD_REQUEST, "application/json; charset=utf-8", b'{"error":"Invalid Content-Length"}')
+                    self._send_response_with_headers(
+                        HTTPStatus.BAD_REQUEST,
+                        "application/json; charset=utf-8",
+                        b'{"error":"Invalid Content-Length"}',
+                    )
                     return
                 if content_length > MAX_SESSION_BYTES:
                     self._send_response_with_headers(
@@ -1188,14 +1706,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     )
                     return
             else:
-                self._send_response_with_headers(HTTPStatus.LENGTH_REQUIRED, "application/json; charset=utf-8", b'{"error":"Content-Length required"}')
+                self._send_response_with_headers(
+                    HTTPStatus.LENGTH_REQUIRED,
+                    "application/json; charset=utf-8",
+                    b'{"error":"Content-Length required"}',
+                )
                 return
 
-            if content_length is not None:
-                body_bytes = self.rfile.read(content_length)
-            else:
-                body_bytes = self.rfile.read(MAX_SESSION_BYTES + 1)
-
+            body_bytes = self.rfile.read(content_length)
             if len(body_bytes) > MAX_SESSION_BYTES:
                 self._send_response_with_headers(
                     HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
@@ -1223,7 +1741,71 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     )
                     return
 
-            # Parse JSON body
+            if self.auth_mode == "token":
+                accept = self.headers.get("Accept", "")
+                content_type = self.headers.get("Content-Type", "")
+                is_json_body = "application/json" in content_type
+                wants_json = is_json_body or "application/json" in accept
+
+                if is_json_body:
+                    try:
+                        data = json.loads(body_bytes.decode("utf-8"))
+                        if not isinstance(data, dict):
+                            raise ValueError("Expected object")
+                        token_candidate = data.get("token")
+                        if not isinstance(token_candidate, str):
+                            raise ValueError("Missing or invalid token")
+                    except Exception:
+                        self._send_response_with_headers(
+                            HTTPStatus.BAD_REQUEST,
+                            "application/json; charset=utf-8",
+                            b'{"error":"Invalid request payload"}',
+                        )
+                        return
+                else:
+                    qs = urllib.parse.parse_qs(
+                        body_bytes.decode("utf-8", errors="replace"),
+                        keep_blank_values=True,
+                    )
+                    token_candidate = qs.get("token", [""])[0]
+
+                if not self._verify_dashboard_token(token_candidate):
+                    logger.warning("Token authentication rejected for IP %s", client_ip)
+                    if wants_json:
+                        self._send_response_with_headers(
+                            HTTPStatus.UNAUTHORIZED,
+                            "application/json; charset=utf-8",
+                            b'{"error":"Unauthorized: Invalid token"}',
+                        )
+                    else:
+                        self._send_response_with_headers(
+                            HTTPStatus.UNAUTHORIZED,
+                            "text/html; charset=utf-8",
+                            b'<!DOCTYPE html><html><body><h1>401 Unauthorized: Invalid token</h1><p><a href="/login">Back to login</a></p></body></html>',
+                        )
+                    return
+
+                with db.get_connection(self.db_path) as conn:
+                    session_id = db.create_session(conn, TOKEN_SESSION_EMAIL)
+                cookie_header = self._build_session_cookie(session_id)
+                logger.info("Token session established from IP %s", client_ip)
+                if wants_json:
+                    self._send_response_with_headers(
+                        HTTPStatus.OK,
+                        "application/json; charset=utf-8",
+                        b'{"status":"ok"}',
+                        headers={"Set-Cookie": cookie_header},
+                    )
+                else:
+                    self._send_response_with_headers(
+                        HTTPStatus.SEE_OTHER,
+                        "text/html; charset=utf-8",
+                        b'<!DOCTYPE html><html><body>Redirecting to <a href="/">/</a>...</body></html>',
+                        headers={"Location": "/", "Set-Cookie": cookie_header},
+                    )
+                return
+
+            # Google Firebase ID token mode
             try:
                 data = json.loads(body_bytes.decode("utf-8"))
                 id_token = data.get("idToken")
@@ -1237,7 +1819,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 )
                 return
 
-            # Verify Firebase ID token
             ok, err_msg, claims = auth.verify_firebase_id_token(
                 id_token=id_token,
                 project_id=self.project_id,
@@ -1245,7 +1826,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 jwk_manager=self.jwk_manager,
             )
             if not ok:
-                # Log reason without the token
                 logger.warning("Session authentication rejected for IP %s", client_ip)
                 if claims and "not in authorized admin emails" in err_msg:
                     status_code = HTTPStatus.FORBIDDEN
@@ -1257,14 +1837,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self._send_response_with_headers(status_code, "application/json; charset=utf-8", resp_body)
                 return
 
-            # Success: create server session in SQLite
             email = claims.get("email", "").lower().strip()
             with db.get_connection(self.db_path) as conn:
                 session_id = db.create_session(conn, email)
 
-            cookie_header = (
-                f"__Host-family_session={session_id}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=604800"
-            )
+            cookie_header = self._build_session_cookie(session_id)
             logger.info("Session established for '%s' from IP %s", email, client_ip)
             self._send_response_with_headers(
                 HTTPStatus.OK,
@@ -1275,12 +1852,30 @@ class DashboardHandler(BaseHTTPRequestHandler):
             return
 
         # 4. Settings update (/settings)
-        if self.path == "/settings":
-            session = self._get_current_session()
+        if req_path == "/settings":
             accept = self.headers.get("Accept", "")
             content_type = self.headers.get("Content-Type", "")
             is_json_req = "application/json" in accept or "application/json" in content_type
 
+            if self.auth_mode == "none":
+                if not self.allow_anonymous_settings:
+                    if is_json_req:
+                        self._send_response_with_headers(
+                            HTTPStatus.FORBIDDEN,
+                            "application/json; charset=utf-8",
+                            b'{"error":"Forbidden: Settings disabled in anonymous mode"}',
+                        )
+                    else:
+                        self._send_response_with_headers(
+                            HTTPStatus.FORBIDDEN,
+                            "text/html; charset=utf-8",
+                            b'<!DOCTYPE html><html><body><h1>403 Forbidden: Settings disabled in anonymous mode</h1></body></html>',
+                        )
+                    return
+                self._handle_settings_post(user_email=None, is_authenticated=False)
+                return
+
+            session = self._get_current_session()
             if not session:
                 if is_json_req:
                     self._send_response_with_headers(
@@ -1297,154 +1892,25 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     )
                 return
 
-            user_email = session.get("email", "").lower().strip()
-            if self.admin_emails and user_email not in self.admin_emails:
-                if is_json_req:
-                    self._send_response_with_headers(
-                        HTTPStatus.FORBIDDEN,
-                        "application/json; charset=utf-8",
-                        b'{"error":"Forbidden: Admin access required"}',
-                    )
-                else:
-                    self._send_response_with_headers(
-                        HTTPStatus.FORBIDDEN,
-                        "text/html; charset=utf-8",
-                        b'<!DOCTYPE html><html><body><h1>403 Forbidden: Admin access required</h1></body></html>',
-                    )
-                return
-
-            MAX_SETTINGS_BYTES = 64 * 1024
-            cl_header = self.headers.get("Content-Length")
-            try:
-                cl = int(cl_header) if cl_header else 0
-            except ValueError:
-                cl = 0
-            if cl > MAX_SETTINGS_BYTES:
-                self._send_response_with_headers(
-                    HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
-                    "application/json; charset=utf-8" if is_json_req else "text/plain; charset=utf-8",
-                    b'{"error":"Payload too large"}' if is_json_req else b"Payload too large",
-                )
-                return
-
-            body_bytes = self.rfile.read(cl) if cl > 0 else b""
-            body_str = body_bytes.decode("utf-8", errors="replace")
-
-            day_raw = ""
-            start_raw = ""
-            tz_raw = ""
-
-            if "application/json" in content_type:
-                try:
-                    payload = json.loads(body_str) if body_str else {}
-                    day_raw = str(payload.get("cycle_anchor_day", "")).strip()
-                    start_raw = str(payload.get("tracking_start", "") or "").strip()
-                    tz_raw = str(payload.get("timezone", "") or "").strip()
-                except Exception:
-                    self._send_response_with_headers(
-                        HTTPStatus.BAD_REQUEST,
-                        "application/json; charset=utf-8",
-                        b'{"error":"Invalid JSON"}',
-                    )
-                    return
-            else:
-                qs = urllib.parse.parse_qs(body_str)
-                day_raw = qs.get("cycle_anchor_day", [""])[0].strip()
-                start_raw = qs.get("tracking_start", [""])[0].strip()
-                tz_raw = qs.get("timezone", [""])[0].strip()
-
-            form_data = {
-                "cycle_anchor_day": day_raw,
-                "tracking_start": start_raw,
-                "timezone": tz_raw,
-            }
-
-            # Validation
-            val_err = None
-            day_val = None
-            try:
-                day_val = int(day_raw)
-                if not (1 <= day_val <= 31):
-                    val_err = "计费周期起始日必须在 1 至 31 之间"
-            except (ValueError, TypeError):
-                val_err = "计费周期起始日必须为 1 至 31 之间的整数"
-
-            start_val = None
-            if not val_err and start_raw:
-                try:
-                    parsed_dt = datetime.strptime(start_raw, "%Y-%m-%d")
-                    if parsed_dt.strftime("%Y-%m-%d") != start_raw:
-                        val_err = "统计起始日期格式无效，必须为 YYYY-MM-DD"
+            if self.auth_mode == "google":
+                user_email = session.get("email", "").lower().strip()
+                if self.admin_emails and user_email not in self.admin_emails:
+                    if is_json_req:
+                        self._send_response_with_headers(
+                            HTTPStatus.FORBIDDEN,
+                            "application/json; charset=utf-8",
+                            b'{"error":"Forbidden: Admin access required"}',
+                        )
                     else:
-                        start_val = start_raw
-                except ValueError:
-                    val_err = "统计起始日期格式无效，必须为 YYYY-MM-DD"
-
-            tz_val = tz_raw or os.environ.get("FAMILY_TIMEZONE") or "America/Toronto"
-            if not val_err:
-                try:
-                    ZoneInfo(tz_val)
-                except Exception:
-                    val_err = "时区名称无效，必须为有效的 IANA 时区（如 America/Toronto）"
-
-            if val_err:
-                if is_json_req:
-                    self._send_response_with_headers(
-                        HTTPStatus.BAD_REQUEST,
-                        "application/json; charset=utf-8",
-                        json.dumps({"error": val_err}, ensure_ascii=False).encode("utf-8"),
-                    )
-                else:
-                    with db.get_connection(self.db_path) as conn:
-                        current_settings = db.get_all_settings(conn)
-                    html_content = render_settings_html(
-                        current_settings,
-                        user_email=user_email,
-                        error=val_err,
-                        form_data=form_data,
-                    )
-                    self._send_response_with_headers(
-                        HTTPStatus.BAD_REQUEST,
-                        "text/html; charset=utf-8",
-                        html_content.encode("utf-8"),
-                        is_authenticated=True,
-                    )
-                return
-
-            # Save settings
-            with db.get_connection(self.db_path) as conn:
-                db.set_setting(conn, "cycle_anchor_day", str(day_val))
-                db.set_setting(conn, "tracking_start", start_val)
-                db.set_setting(conn, "timezone", tz_val)
-
-            # Log changes without PII
-            logger.info(
-                "Settings updated: cycle_anchor_day=%d, tracking_start=%s, timezone=%s",
-                day_val,
-                start_val or "(none)",
-                tz_val,
-            )
-
-            if is_json_req:
-                resp_payload = {
-                    "status": "ok",
-                    "cycle_anchor_day": day_val,
-                    "tracking_start": start_val,
-                    "timezone": tz_val,
-                }
-                self._send_response_with_headers(
-                    HTTPStatus.OK,
-                    "application/json; charset=utf-8",
-                    json.dumps(resp_payload, ensure_ascii=False).encode("utf-8"),
-                )
+                        self._send_response_with_headers(
+                            HTTPStatus.FORBIDDEN,
+                            "text/html; charset=utf-8",
+                            b'<!DOCTYPE html><html><body><h1>403 Forbidden: Admin access required</h1></body></html>',
+                        )
+                    return
+                self._handle_settings_post(user_email=user_email, is_authenticated=True)
             else:
-                self._send_response_with_headers(
-                    HTTPStatus.SEE_OTHER,
-                    "text/html; charset=utf-8",
-                    b'<!DOCTYPE html><html><body>Redirecting to /settings?saved=1...</body></html>',
-                    headers={"Location": "/settings?saved=1"},
-                    is_authenticated=True,
-                )
+                self._handle_settings_post(user_email=None, is_authenticated=True)
             return
 
         # 5. Any other POST is 404
@@ -1463,17 +1929,51 @@ def make_dashboard_handler(
     public_origin: Optional[str] = None,
     session_rate_limiter: Optional[RateLimiter] = None,
     jwk_manager: Optional[auth.JWKManager] = None,
+    auth_mode: Optional[str] = None,
+    dashboard_tokens: Optional[Sequence[str]] = None,
+    allow_anonymous_settings: Optional[bool] = None,
+    antigravity_mode: Optional[str] = None,
 ):
     """Factory to create a DashboardHandler bound to configuration and db_path."""
-    if firebase_config is None:
-        firebase_config = load_firebase_config()
+    raw_auth_mode = auth_mode if auth_mode is not None else os.environ.get("FAMILY_AUTH_MODE")
+    eff_auth_mode = normalize_auth_mode(raw_auth_mode)
+    if eff_auth_mode is None:
+        raise ValueError(f"Invalid auth_mode: {raw_auth_mode!r}")
 
-    if project_id is None:
-        project_id = os.environ.get("FIREBASE_PROJECT_ID") or (firebase_config.get("projectId") if firebase_config else "") or ""
+    raw_agy_mode = antigravity_mode if antigravity_mode is not None else os.environ.get("FAMILY_ANTIGRAVITY")
+    eff_agy_mode = normalize_antigravity_mode(raw_agy_mode)
+    if eff_agy_mode is None:
+        raise ValueError(f"Invalid antigravity_mode: {raw_agy_mode!r}")
 
-    if admin_emails is None:
-        raw_emails = os.environ.get("FAMILY_ADMIN_EMAILS", "")
-        admin_emails = {e.strip().lower() for e in raw_emails.split(",") if e.strip()}
+    if dashboard_tokens is None:
+        eff_tokens = tuple(parse_dashboard_tokens(os.environ.get("FAMILY_DASHBOARD_TOKEN")))
+    else:
+        eff_tokens = tuple(t.strip() for t in dashboard_tokens if isinstance(t, str) and t.strip())
+
+    if allow_anonymous_settings is None:
+        raw_anon = os.environ.get("FAMILY_ALLOW_ANONYMOUS_SETTINGS")
+        eff_anon = parse_bool_flag(raw_anon, default=False)
+        if eff_anon is None:
+            raise ValueError(f"Invalid FAMILY_ALLOW_ANONYMOUS_SETTINGS: {raw_anon!r}")
+    else:
+        eff_anon = bool(allow_anonymous_settings)
+
+    if eff_auth_mode == "google":
+        if firebase_config is None:
+            firebase_config = load_firebase_config()
+        if project_id is None:
+            project_id = (
+                os.environ.get("FIREBASE_PROJECT_ID")
+                or (firebase_config.get("projectId") if firebase_config else "")
+                or ""
+            )
+        if admin_emails is None:
+            raw_emails = os.environ.get("FAMILY_ADMIN_EMAILS", "")
+            admin_emails = {e.strip().lower() for e in raw_emails.split(",") if e.strip()}
+    else:
+        firebase_config = firebase_config or {}
+        project_id = project_id or ""
+        admin_emails = admin_emails or set()
 
     if public_origin is None:
         public_origin = os.environ.get("FAMILY_PUBLIC_ORIGIN", "")
@@ -1484,26 +1984,28 @@ def make_dashboard_handler(
     if jwk_manager is None:
         jwk_manager = auth.get_default_jwk_manager()
 
-    auth_domain = (firebase_config.get("authDomain") or "") if firebase_config else ""
-    if auth_domain:
-        from .validation import validate_auth_domain
-        if not validate_auth_domain(auth_domain):
-            raise ValueError(f"Invalid authDomain in firebase_config: {auth_domain!r}")
-        frame_src = f"https://{auth_domain}"
-    else:
-        frame_src = "'none'"
+    if eff_auth_mode == "google":
+        auth_domain = (firebase_config.get("authDomain") or "") if firebase_config else ""
+        if auth_domain:
+            if not validate_auth_domain(auth_domain):
+                raise ValueError(f"Invalid authDomain in firebase_config: {auth_domain!r}")
+            frame_src = f"https://{auth_domain}"
+        else:
+            frame_src = "'none'"
 
-    csp_header = (
-        "default-src 'self'; "
-        "script-src 'self' https://apis.google.com https://www.gstatic.com; "
-        "connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; "
-        f"frame-src {frame_src}; "
-        "img-src 'self' data: https://lh3.googleusercontent.com; "
-        "style-src 'self' 'unsafe-inline'; "
-        "base-uri 'none'; "
-        "form-action 'self'; "
-        "frame-ancestors 'none'"
-    )
+        csp_header = (
+            "default-src 'self'; "
+            "script-src 'self' https://apis.google.com https://www.gstatic.com; "
+            "connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; "
+            f"frame-src {frame_src}; "
+            "img-src 'self' data: https://lh3.googleusercontent.com; "
+            "style-src 'self' 'unsafe-inline'; "
+            "base-uri 'none'; "
+            "form-action 'self'; "
+            "frame-ancestors 'none'"
+        )
+    else:
+        csp_header = TIGHT_CSP
 
     class BoundDashboardHandler(DashboardHandler):
         pass
@@ -1516,4 +2018,8 @@ def make_dashboard_handler(
     BoundDashboardHandler.csp_header = csp_header
     BoundDashboardHandler.session_rate_limiter = session_rate_limiter
     BoundDashboardHandler.jwk_manager = jwk_manager
+    BoundDashboardHandler.auth_mode = eff_auth_mode
+    BoundDashboardHandler.dashboard_tokens = eff_tokens
+    BoundDashboardHandler.allow_anonymous_settings = eff_anon
+    BoundDashboardHandler.antigravity_mode = eff_agy_mode
     return BoundDashboardHandler

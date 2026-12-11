@@ -109,9 +109,6 @@ class TestServerConfig(unittest.TestCase):
                     )
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 class TestListenerDefaults(unittest.TestCase):
     def test_server_listeners_default_to_loopback(self):
         import inspect
@@ -119,3 +116,128 @@ class TestListenerDefaults(unittest.TestCase):
         defaults = inspect.signature(start_servers).parameters
         self.assertEqual(defaults['api_host'].default, '127.0.0.1')
         self.assertEqual(defaults['dashboard_host'].default, '127.0.0.1')
+
+
+class TestOptionalConfigAndSettingsCLI(unittest.TestCase):
+    def test_validate_serve_env_token_mode(self):
+        # Missing token fails
+        errors, cfg = validate_serve_env(auth_mode="token", dashboard_token=None)
+        self.assertEqual(cfg, {})
+        self.assertEqual(len(errors), 1)
+        self.assertIn("FAMILY_DASHBOARD_TOKEN", errors[0])
+
+        # Token set without public_origin succeeds
+        errors, cfg = validate_serve_env(
+            auth_mode="token",
+            dashboard_token="super-secret-token-1234",
+        )
+        self.assertEqual(errors, [])
+
+        # Invalid public_origin in token mode still fails
+        errors, _ = validate_serve_env(
+            auth_mode="token",
+            dashboard_token="super-secret-token-1234",
+            public_origin="ftp://bad.local",
+        )
+        self.assertEqual(len(errors), 1)
+        self.assertIn("FAMILY_PUBLIC_ORIGIN", errors[0])
+
+    def test_validate_serve_env_none_mode_and_invalid_flags(self):
+        errors, cfg = validate_serve_env(auth_mode="none")
+        self.assertEqual(errors, [])
+        self.assertEqual(cfg, {})
+
+        errors, _ = validate_serve_env(
+            auth_mode="bogus",
+            antigravity="maybe",
+            allow_anonymous_settings="nope",
+        )
+        joined = "\n".join(errors)
+        self.assertIn("FAMILY_AUTH_MODE", joined)
+        self.assertIn("FAMILY_ANTIGRAVITY", joined)
+        self.assertIn("FAMILY_ALLOW_ANONYMOUS_SETTINGS", joined)
+
+    def test_antigravity_aliases_and_token_parsing(self):
+        from family_server.validation import normalize_antigravity_mode, parse_dashboard_tokens
+
+        self.assertEqual(normalize_antigravity_mode(None), "auto")
+        self.assertEqual(normalize_antigravity_mode("auto"), "auto")
+        for val in ("on", "1", "true", "TRUE", "yes"):
+            self.assertEqual(normalize_antigravity_mode(val), "on")
+        for val in ("off", "0", "false", "FALSE", "no"):
+            self.assertEqual(normalize_antigravity_mode(val), "off")
+        self.assertIsNone(normalize_antigravity_mode("invalid"))
+
+        self.assertEqual(parse_dashboard_tokens(" tok1 , tok2 ,, "), ["tok1", "tok2"])
+        self.assertEqual(parse_dashboard_tokens(""), [])
+
+    def test_cli_serve_token_missing_fails(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            db_path = os.path.join(tmp_dir, "test.db")
+            captured_err = io.StringIO()
+            with patch.dict(os.environ, {"FAMILY_AUTH_MODE": "token"}, clear=True), \
+                 patch("sys.stderr", captured_err):
+                with self.assertRaises(SystemExit) as ctx:
+                    main(["--db", db_path, "serve"])
+                self.assertNotEqual(ctx.exception.code, 0)
+                self.assertIn("FAMILY_DASHBOARD_TOKEN", captured_err.getvalue())
+
+    def test_settings_cli_get_and_set(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            db_path = os.path.join(tmp_dir, "settings_cli.db")
+
+            def run_settings(args):
+                out = io.StringIO()
+                err = io.StringIO()
+                with patch.dict(os.environ, {}, clear=True), \
+                     patch.object(sys, "stdout", out), \
+                     patch.object(sys, "stderr", err):
+                    code = main(["--db", db_path] + args)
+                return code, out.getvalue(), err.getvalue()
+
+            # 1. Get defaults
+            code, out, _ = run_settings(["settings", "get"])
+            self.assertEqual(code, 0)
+            self.assertIn("cycle_anchor_day: (not set)", out)
+            self.assertIn("tracking_start: (not set)", out)
+
+            # 2. Set valid values
+            code, out, _ = run_settings([
+                "settings", "set",
+                "--cycle-anchor-day", "15",
+                "--tracking-start", "2026-11-09",
+                "--timezone", "Asia/Shanghai",
+            ])
+            self.assertEqual(code, 0)
+            self.assertIn("cycle_anchor_day: 15", out)
+            self.assertIn("tracking_start: 2026-11-09", out)
+            self.assertIn("timezone: Asia/Shanghai", out)
+
+            # 3. Get reflects persisted settings
+            code, out, _ = run_settings(["settings", "get"])
+            self.assertEqual(code, 0)
+            self.assertIn("cycle_anchor_day: 15", out)
+            self.assertIn("tracking_start: 2026-11-09", out)
+            self.assertIn("timezone: Asia/Shanghai", out)
+
+            # 4. Clear tracking_start
+            code, out, _ = run_settings(["settings", "set", "--clear-tracking-start"])
+            self.assertEqual(code, 0)
+            self.assertIn("tracking_start: (not set)", out)
+
+            # 5. Validation failures
+            code, _, err = run_settings(["settings", "set"])
+            self.assertEqual(code, 1)
+            self.assertIn("at least one setting", err)
+
+            code, _, err = run_settings(["settings", "set", "--cycle-anchor-day", "32"])
+            self.assertEqual(code, 1)
+            self.assertIn("1 and 31", err)
+
+            code, _, err = run_settings(["settings", "set", "--tracking-start", "2026-13-40"])
+            self.assertEqual(code, 1)
+            self.assertIn("YYYY-MM-DD", err)
+
+            code, _, err = run_settings(["settings", "set", "--timezone", "Mars/Olympus"])
+            self.assertEqual(code, 1)
+            self.assertIn("invalid IANA timezone", err)

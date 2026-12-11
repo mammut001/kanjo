@@ -36,9 +36,17 @@ SERIES_PALETTE = ["#6366f1", "#14b8a6", "#e11d48", "#eab308", "#0ea5e9", "#a855f
 OTHER_COLOR = "#94a3b8"
 
 
-def parse_range_key(raw: Optional[str]) -> str:
+def range_order(antigravity_enabled: bool = True) -> Tuple[str, ...]:
+    """Return ordered range keys; omits 'since_reset' when Antigravity is disabled."""
+    if antigravity_enabled:
+        return RANGE_ORDER
+    return tuple(k for k in RANGE_ORDER if k != "since_reset")
+
+
+def parse_range_key(raw: Optional[str], allowed: Optional[Tuple[str, ...]] = None) -> str:
     """Valid range key from a query value; anything else falls back to the default."""
-    if isinstance(raw, str) and raw in RANGE_LABELS:
+    valid = set(allowed) if allowed is not None else RANGE_LABELS
+    if isinstance(raw, str) and raw in valid:
         return raw
     return DEFAULT_RANGE
 
@@ -350,6 +358,7 @@ def build_ranges(
     tracking_start: Optional[date] = None,
     pool: Optional[dict] = None,
     tz: Optional[ZoneInfo] = None,
+    antigravity_enabled: bool = True,
 ) -> dict:
     """Aggregate every range for the dashboard.
 
@@ -359,26 +368,27 @@ def build_ranges(
     "weekly_pct": float or None} for the Google AI Ultra pool.
     Returns {"ranges": {key: range dict or None}, "heatmap": {...}}.
     """
+    effective_pool = pool if antigravity_enabled else None
     window_start = today - timedelta(days=DAY_WINDOW - 1)
     reset_day = None
     reset_window_days = 7
-    if pool and pool.get("reset_start") is not None:
-        rs = pool["reset_start"]
+    if effective_pool and effective_pool.get("reset_start") is not None:
+        rs = effective_pool["reset_start"]
         reset_day = (rs.astimezone(tz) if tz is not None else rs).date()
-        reset_window_days = max(1, int(round((_as_float(pool.get("window_hours")) or 168.0) / 24.0)))
+        reset_window_days = max(1, int(round((_as_float(effective_pool.get("window_hours")) or 168.0) / 24.0)))
 
     member_days = [_valid_days(m.get("summary"), tracking_start) for m in members]
     device_days = [[_valid_days(s, tracking_start) for s in (m.get("devices") or [])] for m in members]
 
     ranges: Dict[str, Optional[dict]] = {}
-    for key in RANGE_ORDER:
+    for key in range_order(antigravity_enabled):
         bounds = range_bounds(key, today, cycle, reset_day, reset_window_days)
         if bounds is None:
             ranges[key] = None
             continue
         if bounds["bucket"] == "day":
             ranges[key] = _build_day_range(
-                key, bounds, members, member_days, device_days, today, window_start, tracking_start, pool, now)
+                key, bounds, members, member_days, device_days, today, window_start, tracking_start, effective_pool, now)
         else:
             ranges[key] = _build_all_range(members, today, window_start, tracking_start)
 

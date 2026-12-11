@@ -684,9 +684,6 @@ class TestFirebaseAuth(unittest.TestCase):
         self.assertEqual(json.loads(body.decode("utf-8")), {"status": "ok"})
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 class TestJWKLogging(unittest.TestCase):
     def test_unknown_key_id_is_not_logged(self):
         from family_server.auth import JWKManager
@@ -697,3 +694,178 @@ class TestJWKLogging(unittest.TestCase):
         with self.assertLogs('family_server.auth', level='INFO') as logs:
             manager.get_jwk('private-token-value')
         self.assertNotIn('private-token-value', '\n'.join(logs.output))
+
+
+class TestTokenAuthMode(unittest.TestCase):
+    def setUp(self):
+        self.tmp_dir = tempfile.TemporaryDirectory()
+        self.db_path = os.path.join(self.tmp_dir.name, "token_auth_test.db")
+        db.init_db(self.db_path)
+        self.tokens = ["first-secret-token-1234", "second-secret-token-5678"]
+        self.session_rate_limiter = RateLimiter(window_seconds=60.0, max_requests=10)
+
+        self.log_stream = io.StringIO()
+        self.log_handler = logging.StreamHandler(self.log_stream)
+        self.logger = logging.getLogger("family_server")
+        self.logger.addHandler(self.log_handler)
+        self.logger.setLevel(logging.INFO)
+
+        self.api_server, self.dash_server, self.api_port, self.dash_port = start_servers(
+            db_path=self.db_path,
+            api_host="127.0.0.1",
+            api_port=0,
+            dashboard_host="127.0.0.1",
+            dashboard_port=0,
+            session_rate_limiter=self.session_rate_limiter,
+            auth_mode="token",
+            dashboard_tokens=self.tokens,
+        )
+
+    def tearDown(self):
+        stop_servers(self.api_server, self.dash_server)
+        self.logger.removeHandler(self.log_handler)
+        self.tmp_dir.cleanup()
+
+    def _request(self, method: str, path: str, data: bytes = None, headers: dict = None):
+        url = f"http://127.0.0.1:{self.dash_port}{path}"
+        req_headers = headers.copy() if headers else {}
+        req = urllib.request.Request(url, data=data, headers=req_headers, method=method)
+
+        class NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, req, fp, code, msg, headers, newurl):
+                return None
+
+        opener = urllib.request.build_opener(NoRedirectHandler)
+        try:
+            with opener.open(req) as resp:
+                return resp.status, resp.read(), resp.headers
+        except urllib.error.HTTPError as e:
+            return e.code, e.read(), e.headers
+
+    def test_token_login_json_and_form_and_logout(self):
+        # 1. Unauthenticated / redirects to /login; /auth/config is 404
+        st, _, hdrs = self._request("GET", "/")
+        self.assertEqual(st, 302)
+        self.assertEqual(hdrs.get("Location"), "/login")
+
+        st, _, _ = self._request("GET", "/auth/config")
+        self.assertEqual(st, 404)
+
+        st, body, hdrs = self._request("GET", "/login")
+        self.assertEqual(st, 200)
+        self.assertIn("/auth/session", body.decode("utf-8"))
+        # Tight CSP without Google/Firebase hosts
+        csp = hdrs.get("Content-Security-Policy", "")
+        self.assertNotIn("googleapis.com", csp)
+        self.assertIn("frame-src 'none'", csp)
+
+        # 2. Invalid token -> 401 and token never logged
+        bad_secret = "wrong-token-never-logged"
+        st, _, _ = self._request(
+            "POST",
+            "/auth/session",
+            data=json.dumps({"token": bad_secret}).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Sec-Fetch-Site": "same-origin"},
+        )
+        self.assertEqual(st, 401)
+
+        # 3. Valid JSON login with second comma-separated token -> 200 + family_session cookie
+        st, body, hdrs = self._request(
+            "POST",
+            "/auth/session",
+            data=json.dumps({"token": self.tokens[1]}).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Sec-Fetch-Site": "same-origin"},
+        )
+        self.assertEqual(st, 200)
+        self.assertEqual(json.loads(body.decode("utf-8")), {"status": "ok"})
+        cookie = hdrs.get("Set-Cookie", "")
+        self.assertTrue(cookie.startswith("family_session="))
+        self.assertNotIn("Secure", cookie)
+        sess_id = cookie.split("family_session=")[1].split(";")[0]
+
+        with db.get_connection(self.db_path) as conn:
+            row = db.get_session(conn, sess_id)
+            self.assertIsNotNone(row)
+            self.assertEqual(row["email"], "__token__")
+
+        # 4. Authenticated / and /settings succeed; /login redirects to /
+        st, _, hdrs = self._request("GET", "/login", headers={"Cookie": f"family_session={sess_id}"})
+        self.assertEqual(st, 302)
+        self.assertEqual(hdrs.get("Location"), "/")
+
+        st, body, _ = self._request("GET", "/", headers={"Cookie": f"family_session={sess_id}"})
+        self.assertEqual(st, 200)
+        self.assertIn("家庭用量汇总", body.decode("utf-8"))
+
+        st, body, _ = self._request("GET", "/settings", headers={"Cookie": f"family_session={sess_id}"})
+        self.assertEqual(st, 200)
+        self.assertIn("计费周期与管理设置", body.decode("utf-8"))
+
+        # 5. Form POST login with first token -> 303 /
+        import urllib.parse
+        form_data = urllib.parse.urlencode({"token": self.tokens[0]}).encode("utf-8")
+        st, _, hdrs = self._request(
+            "POST",
+            "/auth/session",
+            data=form_data,
+            headers={"Content-Type": "application/x-www-form-urlencoded", "Sec-Fetch-Site": "same-origin"},
+        )
+        self.assertEqual(st, 303)
+        self.assertEqual(hdrs.get("Location"), "/")
+
+        # 6. Logout clears both cookie names and revokes session
+        st, _, hdrs = self._request(
+            "POST",
+            "/auth/logout",
+            headers={"Cookie": f"family_session={sess_id}", "Sec-Fetch-Site": "same-origin"},
+        )
+        self.assertEqual(st, 303)
+        all_cookies = hdrs.get_all("Set-Cookie") or []
+        joined = "\n".join(all_cookies)
+        self.assertIn("family_session=;", joined)
+        self.assertIn("__Host-family_session=;", joined)
+
+        with db.get_connection(self.db_path) as conn:
+            self.assertIsNone(db.get_session(conn, sess_id))
+
+        logs = self.log_stream.getvalue()
+        self.assertNotIn(self.tokens[0], logs)
+        self.assertNotIn(self.tokens[1], logs)
+        self.assertNotIn(bad_secret, logs)
+
+    def test_token_session_rate_limited(self):
+        payload = json.dumps({"token": "wrong"}).encode("utf-8")
+        for _ in range(10):
+            st, _, _ = self._request(
+                "POST",
+                "/auth/session",
+                data=payload,
+                headers={"Content-Type": "application/json", "Sec-Fetch-Site": "same-origin"},
+            )
+            self.assertEqual(st, 401)
+        st, _, hdrs = self._request(
+            "POST",
+            "/auth/session",
+            data=payload,
+            headers={"Content-Type": "application/json", "Sec-Fetch-Site": "same-origin"},
+        )
+        self.assertEqual(st, 429)
+        self.assertIn("Retry-After", hdrs)
+
+    def test_short_token_warns_without_logging_secret(self):
+        short_secret = "short123"
+        with tempfile.TemporaryDirectory() as td:
+            dbp = os.path.join(td, "short.db")
+            with self.assertLogs("family_server.server", level="WARNING") as logs:
+                api, dash, _, _ = start_servers(
+                    db_path=dbp, api_port=0, dashboard_port=0,
+                    auth_mode="token", dashboard_tokens=[short_secret],
+                )
+            stop_servers(api, dash)
+            joined = "\n".join(logs.output)
+            self.assertIn("<16 chars", joined)
+            self.assertNotIn(short_secret, joined)
+
+
+if __name__ == "__main__":
+    unittest.main()
