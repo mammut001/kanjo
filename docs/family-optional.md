@@ -1,8 +1,9 @@
-# 家庭用量 · 改成可选功能（规则草案）
+# 家庭用量 · 可选功能、可选 Antigravity 与内网部署说明
 
-> 目标：Kanjo 的普通用户默认完全看不到、也不会触发家庭上报；想用的人打开开关后，App 告诉他两条路：
-> 加入别人的家庭，或者自己部署服务器。我们家的地址和配置不再写进代码里当默认值。
-> 先确认规则再写码。
+> 目标：
+> 1. Kanjo 的普通用户默认完全看不到、也不会触发家庭上报；想用的人打开开关后可加入别人或自己部署服务器。
+> 2. **可选 Antigravity**：不依赖 Antigravity / Google AI Ultra 的团队或家庭，可在客户端排除 Antigravity（`all,-antigravity` 或 `all`），服务端自动隐藏 Antigravity 额度池卡片与相关文案。
+> 3. **可选 Google 登录 / 内网部署**：无需公网域名与 Firebase 项目，即可在内网部署共享令牌（`FAMILY_AUTH_MODE=token`）或受信任内网免登录（`FAMILY_AUTH_MODE=none`）的家庭用量服务器。
 
 ## 现状（要改的原因）
 
@@ -61,6 +62,56 @@
 - 服务端：缺少必填环境变量时启动失败；CSP 按 authDomain 生成。
 - Windows CI：带 `-Server` 能装好；`-NoPrompt` 且没给 `-Server` 时退出码非 0。
 - 上线后：用我们的 VPS 跑一次部署，Google 登录和成员上报都正常。
+
+## 7. 可选 Antigravity 追踪（客户端与服务端）
+
+对不使用 Google AI Ultra / Antigravity、只想汇总 Claude Code / Codex / Cursor 等其他编程工具用量的家庭或团队：
+
+### 客户端统计范围（`--agents` 与设置选择器）
+
+- **CLI**（向后兼容：未配置 `family.agents` 时默认仍为 `["antigravity"]`）：
+  - 支持 `all,-<agent>` 排除语法：
+    - `kanjo report-family --url https://usage.example.com --agents all,-antigravity`（上报除 Antigravity 外的全部 agent）
+    - `kanjo report-family --url https://usage.example.com --agents all`（上报全部 agent）
+    - `kanjo export --family-report --agents all,-antigravity`
+  - 持久化配置：`kanjo config set family.agents "all,-antigravity"`（或在 `attribution.toml` 中配置 `[family] agents = ["all", "-antigravity"]`）。
+- **macOS 与 Windows 桌面端设置**：
+  - 「统计 Agent」选择器提供 3 个预设选项：
+    1. **仅 Antigravity**（`antigravity`）
+    2. **全部 agent（不含 Antigravity）**（`all,-antigravity`）
+    3. **全部 agent**（`all`）
+  - 若用户此前通过 CLI 配置了自定义 agent 列表，界面会保留展示而不覆盖。
+- **Linux / Windows 安装脚本**：
+  - Linux：`scripts/install-family-linux.sh --agents all,-antigravity`（交互安装时也可选范围；排除 `antigravity` 时自动跳过 `~/.gemini` 缺失警告，并将 `KANJO_FAMILY_AGENTS` 写入 `~/.config/kanjo-family/report.env`）。
+  - Windows：`scripts/install-family-windows.ps1 -Server https://usage.example.com -Agents "all,-antigravity"`（交互安装时可选择范围，并传递给计划任务与首次上报）。
+
+### 服务端展示控制（`FAMILY_ANTIGRAVITY`）
+
+- **`FAMILY_ANTIGRAVITY=auto`（默认）**：自动检测活跃成员报文。只要任意成员上报了 `quota_windows.antigravity`、`plans` 含 `antigravity`、`by_agent` 含 Antigravity 用量或 `scope.agents` 显式列出 `antigravity`，即展示额度池卡片与 `since_reset`（「本周期重置以来」）周期；否则自动隐藏额度池与预测提示，改用 Kanjo 中性文案与 `/static/kanjo-favicon.svg`。
+- **`FAMILY_ANTIGRAVITY=on` / `off`**：强制一直开启或一直关闭 Antigravity 专属 UI。
+
+---
+
+## 8. 内网共享令牌与无隧道部署（`NO_TUNNEL=1`）
+
+当服务器运行在公司内网、家庭局域网或 Tailscale 私网，不方便申请公网域名或配置 Firebase Google 登录时：
+
+1. **共享访问令牌模式（`FAMILY_AUTH_MODE=token`）**：
+   - 在 `family.env` 中设置 `NO_TUNNEL=1`、`FAMILY_AUTH_MODE=token` 与 `FAMILY_DASHBOARD_TOKEN=<随机长令牌>`（支持逗号分隔多令牌，建议 ≥ 16 位）。
+   - 无需 `FIREBASE_WEB_CONFIG_JSON`、`FAMILY_ADMIN_EMAILS` 与 `TUNNEL_ID`；`FAMILY_PUBLIC_ORIGIN` 可选。
+   - `/login` 自动切换为纯本地令牌输入框（零 Google/Firebase 外部脚本）。若通过局域网纯 HTTP（`http://192.168.x.x:8787`）访问面板，服务端自动改用 `family_session` Cookie（不加 `Secure`）、省略 HSTS，并按请求 `Host` 校验 CSRF。
+2. **受信任内网免登录只读模式（`FAMILY_AUTH_MODE=none`）**：
+   - 无需任何登录配置直接打开面板浏览；`/settings` 默认返回 `403` 防止匿名修改周期，管理员通过 CLI 管理配置：
+     ```bash
+     docker exec family-app python -m family_server settings get
+     docker exec family-app python -m family_server settings set --cycle-anchor-day 15 --timezone Asia/Shanghai
+     ```
+   - 仅在完全受信任的单人/封闭内网时，才可选设置 `FAMILY_ALLOW_ANONYMOUS_SETTINGS=1`。
+3. **内网端口与客户端 HTTPS 注意事项**：
+   - `deploy.sh` 在 `NO_TUNNEL=1` 时跳过 `cloudflared`，可配合 `PUBLISH_LAN=1` / `PUBLISH_BIND` / `PUBLISH_TAILSCALE=1` 直接暴露端口，或保持默认 `127.0.0.1` 绑定并在前端挂 `tailscale serve` / Caddy `tls internal`。
+   - **客户端仍要求 HTTPS**：Mac、Windows 与 CLI 上报地址仅允许 `https://`（本地 `127.0.0.1`/`localhost` 除外），且 `POST /api/report` 仍严格校验每位成员的独立 Bearer 令牌。
+
+---
 
 ## 不做
 

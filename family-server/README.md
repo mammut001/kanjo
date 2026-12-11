@@ -1,52 +1,58 @@
 # Kanjo Family Usage Server
 
-Self-hosted report receiver and public dashboard behind Firebase Authentication (Google Sign-In) for Google AI Ultra / AI family usage tracking.
+Self-hosted usage report receiver and web dashboard for Kanjo family/team AI usage tracking. Supports public HTTPS deployment behind Firebase Google Sign-In, intranet shared-token authentication, or read-only trusted LAN mode, with optional Antigravity quota-pool tracking.
 
 > [!TIP]
-> For a comprehensive, step-by-step first-time deployment guide, see **[DEPLOY.md](DEPLOY.md)** (available in English and 简体中文).
+> For a comprehensive, step-by-step first-time deployment guide (both **Cloudflare Tunnel + Google Sign-In** and **Intranet / Token / Non-Antigravity** setups), see **[DEPLOY.md](DEPLOY.md)** (English & 简体中文).
 
 ## Architecture
 
-- **Public unified ingress (`https://usage.example.com`)**:
-  - Accessible via Cloudflare Tunnel (`family-cloudflared`).
-  - Routes:
+- **Ingress Modes**:
+  - **Cloudflare Tunnel (`NO_TUNNEL=0`, default)** (`https://usage.example.com`):
     - `POST /api/report` and `GET /healthz` → `http://family-app:8788` (report intake API)
-    - All other paths for hostname `usage.example.com` → `http://family-app:8787` (public dashboard behind Firebase Google Sign-In)
-    - Unmatched requests return HTTP 404.
-  - Neither port (8788 or 8787) is published on public network interfaces.
-  - Port 8787 can optionally be published on Tailscale IP via `PUBLISH_TAILSCALE=1`.
-- **Authentication & Security**:
-  - Dashboard routes protected by Firebase Authentication with Google Sign-In.
-  - Pure-Python RSASSA-PKCS1-v1_5 SHA-256 ID token verification against Google JWKs.
-  - Access restricted to allowlisted emails in `FAMILY_ADMIN_EMAILS`.
-  - Secure server-side sessions stored in SQLite with `__Host-family_session` cookie (`Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=604800`).
-  - Comprehensive hardening: strict CSP, HSTS, X-Content-Type-Options, Referrer-Policy, COOP, CSRF checks on all POSTs, client IP rate limiting (10/min), and 64 KB payload limit.
+    - All other paths for `usage.example.com` → `http://family-app:8787` (web dashboard)
+    - Unmatched requests return HTTP 404. Neither port is published on public interfaces (port 8787 can optionally be published to Tailscale via `PUBLISH_TAILSCALE=1`).
+  - **Intranet / Direct / Reverse Proxy (`NO_TUNNEL=1`)**:
+    - Skips `family-cloudflared` and publishes ports `8787` (dashboard) and `8788` (API) according to `PUBLISH_BIND`, `PUBLISH_TAILSCALE=1`, `PUBLISH_LAN=1` (`0.0.0.0`), or `127.0.0.1` (default when `NO_TUNNEL=1`, for a local TLS reverse proxy such as Caddy, Nginx, or `tailscale serve`).
+    - **Client HTTPS note**: Kanjo clients (CLI, macOS, Windows) require `https://` for reporting URLs (except `http://127.0.0.1` / `http://localhost`). For multi-machine LAN reporting, place a TLS reverse proxy in front of port `8788` (even if admins browse `:8787` over plain LAN HTTP).
+- **Dashboard Authentication Modes (`FAMILY_AUTH_MODE`)**:
+  - **`google` (default)**: Protected by Firebase Authentication (Google Sign-In) + `FAMILY_ADMIN_EMAILS` allowlist. Uses pure-Python RSASSA-PKCS1-v1_5 SHA-256 JWT verification against Google JWKs, `__Host-family_session` cookie (`Secure; HttpOnly; SameSite=Strict; Max-Age=604800`), HSTS, and strict CSP for Firebase origins.
+  - **`token` (intranet shared access token)**: Protected by `FAMILY_DASHBOARD_TOKEN` (single token or comma-separated tokens, verified via `hmac.compare_digest`). No Firebase or Google account needed; `FAMILY_PUBLIC_ORIGIN` is optional. Tightens CSP (`script-src 'self'`) by dropping all Google/Firebase origins. Automatically adapts cookies/HSTS for plain HTTP LAN (`family_session` without `Secure` and no HSTS) vs HTTPS (`__Host-family_session` + HSTS) and falls back to same-host `Origin` / `Sec-Fetch-Site: same-origin` CSRF checks when `FAMILY_PUBLIC_ORIGIN` is unset.
+  - **`none` (read-only trusted LAN / VPN)**: Serves `GET /` without login (`GET /login` redirects `302 -> /`; `/auth/*` returns `404`), logs a loud startup warning, and **disables `/settings` (`403`) by default** so viewers cannot modify cycle settings. Admins configure settings via the `settings get/set` CLI, or can opt in with `FAMILY_ALLOW_ANONYMOUS_SETTINGS=1`.
+- **Report Ingest Security (`POST /api/report` on `:8788`)**:
+  - Unchanged across all dashboard auth modes: strictly requires a per-member `Authorization: Bearer <token>` (stored as SHA-256 hashes), enforces per-device and per-token rate limits, 2 MB limit, and privacy backstop checks (rejects emails, `/Users/`, `/home/`, Windows paths, or forbidden keys).
+- **Optional Antigravity Tracking (`FAMILY_ANTIGRAVITY`)**:
+  - **`auto` (default)**: Enables the Antigravity quota pool card, `since_reset` range tab, projection insight, and Antigravity favicon only when at least one active (non-merged) member has reported Antigravity data (`quota_windows.antigravity`, `"antigravity"` in `plans`, `antigravity` usage in `by_agent`, or `"antigravity"` in `scope.agents`). Otherwise hides Antigravity-specific UI and uses neutral Kanjo branding (`/static/kanjo-favicon.svg`).
+  - **`on`**: Always shows Antigravity quota pool UI, `since_reset`, and Antigravity branding.
+  - **`off`**: Always hides Antigravity quota pool UI, `since_reset`, and projection insight; uses neutral Kanjo branding.
 - **Storage**:
-  - SQLite database stored at `/opt/family-usage/data/family.db` (inside container: `/data/family.db`).
-  - Members, SHA-256 hashed bearer tokens, 7-day server sessions, daily historical reports (90-day retention), and server settings (`settings(key, value)` table).
+  - SQLite database at `/opt/family-usage/data/family.db` (inside container: `/data/family.db`) with members, SHA-256 hashed bearer tokens, 7-day server sessions, 90-day daily historical reports, and `settings(key, value)`.
 
 ---
 
 ## Configuration (`/opt/family-usage/family.env`)
 
-Server configuration is read by `deploy.sh` from `/opt/family-usage/family.env`. The file is passed directly to Docker via `--env-file`.
+Server configuration is read by `deploy.sh` from `/opt/family-usage/family.env` and passed to Docker via `--env-file`.
 
 > [!IMPORTANT]
-> - Never commit real admin emails or credentials to git. Use placeholders in documentation.
-> - **Values in `family.env` are literal (no shell quoting)**: Docker reads `--env-file` literally without shell quote stripping. Do not wrap values in quotes (e.g. write `FIREBASE_PROJECT_ID=your-family-usage` and `FIREBASE_WEB_CONFIG_JSON={"apiKey":...}` rather than `'{"apiKey":...}'`).
+> - Never commit real admin emails, tokens, or credentials to git. Use placeholders in documentation.
+> - **Values in `family.env` are literal (no shell quoting)**: Docker reads `--env-file` literally without shell quote stripping. Do not wrap values in quotes (e.g. write `FIREBASE_WEB_CONFIG_JSON={"apiKey":...}` rather than `'{"apiKey":...}'`).
 
-Example `/opt/family-usage/family.env`:
+### Option A: Public Cloudflare Tunnel + Google Sign-In (`FAMILY_AUTH_MODE=google`, default)
 
 ```bash
-# Firebase Project Configuration (public web config - literal values, no shell quotes)
+FAMILY_AUTH_MODE=google
+FAMILY_ANTIGRAVITY=auto
+
+# Public Origin for CSRF enforcement (required in google mode)
+FAMILY_PUBLIC_ORIGIN=https://usage.example.com
+
+# Firebase Project Configuration (compact JSON on a single line, no surrounding quotes)
 FIREBASE_PROJECT_ID=your-family-usage
 FIREBASE_WEB_CONFIG_JSON={"apiKey":"AIzaSy...","authDomain":"your-project-id.firebaseapp.com","projectId":"your-project-id","appId":"1:...:web:...","messagingSenderId":"..."}
 
 # Allowed Admin Emails (comma-separated, case-insensitive)
 FAMILY_ADMIN_EMAILS=admin@example.com,user@example.com
-
-# Public Origin for CSRF enforcement
-FAMILY_PUBLIC_ORIGIN=https://usage.example.com
 
 # Server timezone for billing cycle calculations (default: America/Toronto)
 FAMILY_TIMEZONE=America/Toronto
@@ -55,170 +61,171 @@ FAMILY_TIMEZONE=America/Toronto
 PUBLISH_TAILSCALE=0
 ```
 
+### Option B: Intranet Shared-Token Auth without Cloudflare Tunnel (`FAMILY_AUTH_MODE=token`)
+
+```bash
+NO_TUNNEL=1
+FAMILY_AUTH_MODE=token
+FAMILY_ANTIGRAVITY=auto
+
+# Single token or comma-separated tokens (recommended >= 16 characters; e.g. openssl rand -hex 24)
+FAMILY_DASHBOARD_TOKEN=replace-with-strong-random-token
+
+# Optional: set when behind a fixed reverse proxy origin (omit for direct LAN IP access)
+# FAMILY_PUBLIC_ORIGIN=https://usage.lan
+
+# Port publishing when NO_TUNNEL=1:
+# - PUBLISH_LAN=1 publishes 0.0.0.0:8787 & 8788
+# - PUBLISH_BIND=<ip> publishes <ip>:8787 & 8788
+# - PUBLISH_TAILSCALE=1 (with TAILSCALE_IP) publishes <tailscale-ip>:8787 & 8788
+# - Omit all three to bind 127.0.0.1:8787 & 8788 for a local TLS reverse proxy
+PUBLISH_LAN=1
+
+FAMILY_TIMEZONE=Asia/Shanghai
+```
+
+### Option C: Read-Only Trusted LAN (`FAMILY_AUTH_MODE=none`)
+
+```bash
+NO_TUNNEL=1
+FAMILY_AUTH_MODE=none
+FAMILY_ANTIGRAVITY=auto
+PUBLISH_LAN=1
+
+# Keep /settings disabled (403) in anonymous mode; configure via CLI `settings set`.
+# Set to 1 ONLY on a single-user / fully trusted LAN if you want web /settings writable:
+FAMILY_ALLOW_ANONYMOUS_SETTINGS=0
+```
+
 ---
 
 ## Deployment Steps
 
-### 1. Prerequisites on VPS (`/opt/family-usage`)
+### 1. Prerequisites (`/opt/family-usage`)
 
-- Docker running on Ubuntu 22.04 / 24.04 (no docker-compose needed).
-- Cloudflare Tunnel credentials JSON placed in `/opt/family-usage/cloudflared/<TUNNEL_ID>.json`.
-- Environment configuration file placed in `/opt/family-usage/family.env`.
+- Docker running on Linux (no `docker-compose` needed).
+- For Cloudflare Tunnel (`NO_TUNNEL=0`): Tunnel credentials JSON in `/opt/family-usage/cloudflared/<TUNNEL_ID>.json`.
+- Configuration file `/opt/family-usage/family.env` (or environment variables when using `NO_TUNNEL=1`).
 
 ### 2. Run Deployment Script
 
 ```bash
 cd /opt/family-usage
-export TUNNEL_ID="12345678-xxxx-xxxx-xxxx-xxxxxxxxxxxx"  # or auto-detected from cloudflared/*.json
-
+# Cloudflare Tunnel mode (TUNNEL_ID auto-detected from cloudflared/*.json, or exported):
 ./deploy.sh
+
+# Or intranet non-tunnel mode (when NO_TUNNEL=1 is set in family.env or shell):
+NO_TUNNEL=1 ./deploy.sh
 ```
 
-The script is fully idempotent. It:
-1. Sources `/opt/family-usage/family.env` if present (for TUNNEL_ID / TAILSCALE_IP / PUBLISH_TAILSCALE) and passes it to Docker via `--env-file`.
-2. Renders `cloudflared/config.yml` from `cloudflared/config.yml.template`.
+The script is idempotent. It:
+1. Sources `/opt/family-usage/family.env` if present and validates `FAMILY_AUTH_MODE` / `FAMILY_DASHBOARD_TOKEN` / `TUNNEL_ID` (when `NO_TUNNEL=0`).
+2. Renders `cloudflared/config.yml` from `cloudflared/config.yml.template` (skipped when `NO_TUNNEL=1`).
 3. Creates Docker network `family-net` if missing.
 4. Builds the `family-usage-app` image (`python:3.14-slim`, non-root user).
-5. Starts `family-app` connected to `family-net` with environment variables.
-6. Starts `family-cloudflared` container connected to `family-net`.
+5. Starts `family-app` connected to `family-net` with the configured port bindings and environment variables.
+6. Starts `family-cloudflared` (or removes any stale `family-cloudflared` container when `NO_TUNNEL=1`).
 
 ### 3. Verify Deployment
 
 ```bash
-# Public health check via Cloudflare Tunnel
+# Public health check (via Cloudflare Tunnel) or local/intranet check
 curl -i https://usage.example.com/healthz
-# Expected: HTTP/2 200 {"status":"ok"}
+# Expected: HTTP 200 {"status":"ok"}
 
-# Unauthenticated access to dashboard redirects to /login
+# Unauthenticated access to dashboard:
+# - google / token mode: HTTP 302 Found -> /login
+# - none mode: HTTP 200 OK (dashboard HTML directly)
 curl -i https://usage.example.com/
-# Expected: HTTP/2 302 Found, Location: /login
-
-# Open in browser: https://usage.example.com/
-# Sign in with authorized Google account -> dashboard renders with metrics
 ```
 
 ---
 
-## Member Management Commands
+## CLI Reference (`python -m family_server`)
 
-Run the CLI inside the running `family-app` container:
+Run commands inside the running `family-app` container via `docker exec family-app python -m family_server ...`:
 
-### 1. Add a Member
+### Server Flags (`serve`)
+
+In addition to environment variables, `python -m family_server serve` accepts:
+- `--auth-mode {google,token,none}` (env: `FAMILY_AUTH_MODE`)
+- `--dashboard-token TOKEN` (env: `FAMILY_DASHBOARD_TOKEN`)
+- `--allow-anonymous-settings` (env: `FAMILY_ALLOW_ANONYMOUS_SETTINGS`)
+- `--antigravity {auto,on,off}` (env: `FAMILY_ANTIGRAVITY`)
+- `--public-origin URL`, `--admin-emails LIST`, `--firebase-project-id ID`
+- `--api-host`, `--api-port`, `--dashboard-host`, `--dashboard-port`, `--db`
+
+### Member & Device Management
 
 ```bash
+# Add a member (prints the bearer token once)
 docker exec family-app python -m family_server member add "Alice"
-```
-Output:
-```text
-Successfully added member 'Alice' (ID: 1).
-Token: <GENERATED_TOKEN>
 
-IMPORTANT: Store this token now. It will NEVER be shown again.
-```
-*Give this token to the member to configure in their Kanjo client.*
-
-### 2. List Members
-
-```bash
+# List / revoke members
 docker exec family-app python -m family_server member list
-```
-Output:
-```text
-ID   Name                 Created At                 Status
------------------------------------------------------------------
-1    Alice                2026-11-09T18:00:00        Active
-2    Bob                  2026-11-09T18:15:00        Revoked (2026-11-09T19:00:00)
-```
-
-### 3. Revoke a Member
-
-```bash
 docker exec family-app python -m family_server member revoke "Bob"
-```
-Output:
-```text
-Successfully revoked token for member 'Bob'.
-```
 
-### 4. Manual Prune
-
-Reports older than 90 days and intermediate reports on the same day are automatically pruned hourly upon report intake. You can also run it manually:
-
-```bash
-docker exec family-app python -m family_server prune
-```
-
-### 5. Multiple Computers per Member
-
-Each member receives **one token** and can use that same token on any number of computers (Mac, Linux, Windows). Kanjo attaches a stable, privacy-preserving `device` identity (`sha256` prefix of machine ID + OS user, plus a short sanitized device name) to every report, and the dashboard sums each computer's latest snapshot per member.
-
-When a computer is retired or replaced, list and remove its reports so its old usage is no longer counted:
-
-```bash
-# List devices currently reporting under a member
+# List / remove a retired computer for a member
 docker exec family-app python -m family_server device list --member "Alice"
-
-# Remove all reports for a retired device
 docker exec family-app python -m family_server device remove --member "Alice" --device <16-hex-id>
-```
 
-### 6. Merge Two Members (One Person, Several Computers)
-
-If one person already configured different tokens on two computers (for example `"Windows VM"` and `"Payton Mac"`), merge them on the server without re-entering tokens on either computer:
-
-```bash
+# Merge two members (keeps both tokens active under target member)
 docker exec family-app python -m family_server member merge --from "Windows VM" --into "Payton Mac"
-```
-
-This moves all active tokens and historical reports from `"Windows VM"` onto `"Payton Mac"`, marks `"Windows VM"` as merged (so it disappears from the dashboard), and keeps `"Windows VM"`'s existing token working for future reports. To inspect a member's tokens (showing only 8-character hash prefixes):
-
-```bash
 docker exec family-app python -m family_server member tokens --member "Payton Mac"
+
+# Manual prune (auto-prunes hourly on report intake)
+docker exec family-app python -m family_server prune
 ```
 
 ---
 
 ## Billing Cycle & Admin Settings
 
-The family manager sets the billing cycle anchor day and optional tracking start date via the admin web interface.
+The family manager configures the billing cycle anchor day, optional tracking start date, and timezone via `/settings` (in `google` or `token` mode) or via the CLI (in any mode, including read-only `none` mode).
 
-### Settings (`/settings`)
+### Web Settings (`/settings`)
 
 - **Routes**:
-  - `GET /settings`: Admin-only page (requires valid session in `FAMILY_ADMIN_EMAILS`). Displays settings form with properly escaped values.
-  - `POST /settings`: Saves settings, validates inputs, and redirects to `/settings?saved=1`. Changes are logged without PII.
-- **Configurable Settings (Stored in `settings` SQLite table)**:
-  - `cycle_anchor_day`: Renewal day (1–31) of the Google AI Ultra family plan.
-    - If a month does not have that day (e.g. day 31 in February or April), the cycle automatically starts on the last day of the month (e.g. Feb 28/29, Apr 30).
-    - If unset, the dashboard prompts the admin with a banner and defaults to calendar month (anchor = 1).
-  - `tracking_start`: Optional start date (`YYYY-MM-DD`). Usage before this date is ignored everywhere on the dashboard (cycle metrics, previous cycle, pool rankings, and chart).
-  - `timezone`: IANA timezone name (e.g. `America/Toronto`). Defaults to `FAMILY_TIMEZONE` env variable, or `America/Toronto`. Validated using standard library `zoneinfo`.
-- **Dashboard Display**:
-  - Current cycle interval `[start, next_start)` shown as `本周期 MM/DD – MM/DD · 剩余 X 天`.
-  - Per-member cards show: current cycle tokens / cost, previous cycle tokens / % change, and days remaining until cycle reset.
-  - "本周期谁用掉了额度池" ranks member usage within the current cycle.
+  - `GET /settings`: Available in `google` (requires allowlisted session) and `token` (requires valid token session) modes; returns `403 Forbidden` in `none` mode unless `FAMILY_ALLOW_ANONYMOUS_SETTINGS=1`.
+  - `POST /settings`: Validates inputs and CSRF origin, saves to SQLite `settings`, and redirects to `/settings?saved=1` (changes logged without PII).
+- **Configurable Settings**:
+  - `cycle_anchor_day`: Billing cycle anchor day (1–31). Shorter months clamp to the last day of the month (e.g. Feb 28/29, Apr 30). Defaults to calendar month (1) if unset.
+  - `tracking_start`: Optional `YYYY-MM-DD` start date. Reports before this date are excluded everywhere on the dashboard.
+  - `timezone`: IANA timezone name (e.g. `America/Toronto`, `Asia/Shanghai`). Defaults to `FAMILY_TIMEZONE` or `America/Toronto`.
+
+### CLI Settings (`settings get` / `settings set`)
+
+Ideal for `FAMILY_AUTH_MODE=none` (read-only dashboard) or automated provisioning:
+
+```bash
+# Inspect current settings
+docker exec family-app python -m family_server settings get
+
+# Update cycle anchor day, tracking start date, and timezone
+docker exec family-app python -m family_server settings set \
+  --cycle-anchor-day 15 \
+  --tracking-start 2026-11-01 \
+  --timezone Asia/Shanghai
+
+# Clear tracking_start
+docker exec family-app python -m family_server settings set --clear-tracking-start
+```
 
 ---
 
 ## Database Backup
 
-SQLite supports online non-blocking backups via the `.backup` command:
-
-### Manual Backup
+SQLite supports online non-blocking backups via `.backup`:
 
 ```bash
 sqlite3 /opt/family-usage/data/family.db ".backup '/opt/family-usage/data/family-backup-$(date +%Y%m%d%H%M%S).db'"
 ```
 
-### Automated Daily Cron Job
-
-Add the following entry to root crontab (`crontab -e`):
+Automated daily backup cron (`crontab -e`):
 
 ```cron
 # Daily backup of Kanjo family usage database at 03:00 UTC
 0 3 * * * mkdir -p /opt/family-usage/backups && /usr/bin/sqlite3 /opt/family-usage/data/family.db ".backup '/opt/family-usage/backups/family-\$(date +\%Y\%m\%d).db'" && find /opt/family-usage/backups -name "family-*.db" -mtime +30 -delete
 ```
 
-This backs up the database daily and removes backups older than 30 days.
-
-When running directly on a host, both listeners bind to 127.0.0.1 by default. Set `FAMILY_API_HOST` and `FAMILY_DASHBOARD_HOST` explicitly to expose them. The container image binds to its private container network for the tunnel.
+When running directly on a host without Docker, both listeners bind to `127.0.0.1` by default. Set `FAMILY_API_HOST` and `FAMILY_DASHBOARD_HOST` explicitly to expose them.
