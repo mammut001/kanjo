@@ -218,10 +218,12 @@
 "settings.family.scope.label" = "Scope: %@";
 "settings.family.scope.since_date" = "Since %@";
 "settings.family.scope.all_time" = "All time";
-"settings.family.scope.agents_antigravity" = "Antigravity only";
-"settings.family.scope.agents_all_except_antigravity" = "All agents except Antigravity";
 "settings.family.scope.agents_all" = "All agents";
+"settings.family.scope.agents_all_except_antigravity" = "All agents except Antigravity";
+"settings.family.scope.agents_antigravity" = "Antigravity only";
+"settings.family.scope.agents_custom_picker" = "Custom selection…";
 "settings.family.scope.agents_custom" = "Custom (%@)";
+"settings.family.scope.custom_hint" = "Select at least one agent to include in family reports.";
 "settings.family.scope.start_date" = "Start date";
 "settings.family.scope.agents_choice" = "Agents";
 "settings.family.scope.clear_date" = "Clear start date";

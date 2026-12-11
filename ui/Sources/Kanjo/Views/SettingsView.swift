@@ -42,8 +42,17 @@ struct SettingsView: View {
     @StateObject private var updates = UpdateController.shared
     @State private var showingTokenPopover = false
     @State private var tokenInput = ""
+    @State private var editingCustomFamilyAgents = false
+    @State private var selectedCustomFamilyAgents: Set<String> = []
+    @State private var pendingFamilyScopeChoice: FamilyScopeChoice?
+    @State private var pendingFamilyAgentsWrite: String?? = nil
+    @State private var isWritingFamilyAgents = false
 
     private let intervals = [0, 15, 30, 60]
+
+    private static let familyCoreAgents = [
+        "claude", "codex", "antigravity", "grok", "opencode", "copilot", "qwen", "minimax",
+    ]
 
     private static let scopeDateFormatter: DateFormatter = {
         let df = DateFormatter()
@@ -53,9 +62,9 @@ struct SettingsView: View {
     }()
 
     private enum FamilyScopeChoice: Hashable {
-        case antigravity
-        case allExceptAntigravity
         case all
+        case allExceptAntigravity
+        case antigravity
         case custom
     }
 
@@ -73,14 +82,86 @@ struct SettingsView: View {
         return .custom
     }
 
+    private static func familyDetectedAgents(report: UsageReport?) -> [String] {
+        guard let report else { return [] }
+        return RangeContext(report: report, raw: TimeRange.all.rawValue).agentOrder
+    }
+
+    private static func familySelectableAgents(report: UsageReport?, configuredAgents: [String]?) -> [String] {
+        var result: [String] = []
+        var seen = Set<String>()
+        for agent in familyDetectedAgents(report: report) where seen.insert(agent).inserted {
+            result.append(agent)
+        }
+        for raw in configuredAgents ?? [] {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty || trimmed.lowercased() == "all" || trimmed.hasPrefix("-") {
+                continue
+            }
+            if seen.insert(trimmed).inserted {
+                result.append(trimmed)
+            }
+        }
+        for agent in familyCoreAgents where seen.insert(agent).inserted {
+            result.append(agent)
+        }
+        return result
+    }
+
+    private static func initialCustomFamilyAgents(
+        configuredAgents: [String]?,
+        selectableAgents: [String],
+        detectedAgents: [String]
+    ) -> Set<String> {
+        let base = detectedAgents.isEmpty ? selectableAgents : detectedAgents
+        let list = configuredAgents ?? ["antigravity"]
+        if list.isEmpty || list == ["antigravity"] {
+            return ["antigravity"]
+        }
+        if list.contains(where: { $0.lowercased() == "all" }) {
+            let excluded = Set(list.compactMap { entry -> String? in
+                guard entry.hasPrefix("-") else { return nil }
+                return String(entry.dropFirst()).trimmingCharacters(in: .whitespacesAndNewlines)
+            })
+            let fromBase = base.filter { !excluded.contains($0) }
+            if !fromBase.isEmpty {
+                return Set(fromBase)
+            }
+            let fromSelectable = selectableAgents.filter { !excluded.contains($0) }
+            if !fromSelectable.isEmpty {
+                return Set(fromSelectable)
+            }
+            return Set(selectableAgents.prefix(1))
+        }
+        let explicit = list
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && $0.lowercased() != "all" && !$0.hasPrefix("-") }
+        if !explicit.isEmpty {
+            return Set(explicit)
+        }
+        return Set(base.isEmpty ? Array(selectableAgents.prefix(1)) : base)
+    }
+
+    private static func orderedCustomFamilyAgents(_ selected: Set<String>, selectableAgents: [String]) -> [String] {
+        var ordered: [String] = []
+        var seen = Set<String>()
+        for agent in selectableAgents where selected.contains(agent) && seen.insert(agent).inserted {
+            ordered.append(agent)
+        }
+        for agent in selected.sorted() where seen.insert(agent).inserted {
+            ordered.append(agent)
+        }
+        return ordered
+    }
+
     private static func familyScopeAgentsText(for agents: [String]?) -> String {
         switch familyScopeChoice(for: agents) {
-        case .antigravity:
-            return L10n.tr("settings.family.scope.agents_antigravity")
-        case .allExceptAntigravity:
-            return L10n.tr("settings.family.scope.agents_all_except_antigravity")
         case .all:
             return L10n.tr("settings.family.scope.agents_all")
+        case .allExceptAntigravity:
+            return L10n.tr("settings.family.scope.agents_all_except_antigravity")
+        case .antigravity:
+            return L10n.tr("settings.family.scope.agents_antigravity")
         case .custom:
             let list = agents ?? []
             return L10n.tr("settings.family.scope.agents_custom", list.joined(separator: ", "))
@@ -90,11 +171,61 @@ struct SettingsView: View {
     private var currentFamilyScopeText: String {
         let familyCfg = store.report?.config.family
         let currentSince = familyCfg?.since
-        let agentsStr = Self.familyScopeAgentsText(for: familyCfg?.agents)
+        let effectiveAgents: [String]?
+        if editingCustomFamilyAgents && !selectedCustomFamilyAgents.isEmpty {
+            let selectable = Self.familySelectableAgents(report: store.report, configuredAgents: familyCfg?.agents)
+            effectiveAgents = Self.orderedCustomFamilyAgents(selectedCustomFamilyAgents, selectableAgents: selectable)
+        } else if let pending = pendingFamilyScopeChoice {
+            switch pending {
+            case .all: effectiveAgents = ["all"]
+            case .allExceptAntigravity: effectiveAgents = ["all", "-antigravity"]
+            case .antigravity: effectiveAgents = ["antigravity"]
+            case .custom: effectiveAgents = familyCfg?.agents
+            }
+        } else {
+            effectiveAgents = familyCfg?.agents
+        }
+        let agentsStr = Self.familyScopeAgentsText(for: effectiveAgents)
         if let since = currentSince, !since.isEmpty {
             return "\(agentsStr) · \(L10n.tr("settings.family.scope.since_date", since))"
         }
         return agentsStr
+    }
+
+    private func enqueueFamilyAgentsWrite(_ value: String?) {
+        pendingFamilyAgentsWrite = .some(value)
+        guard !isWritingFamilyAgents else { return }
+        isWritingFamilyAgents = true
+        Task {
+            while let next = pendingFamilyAgentsWrite {
+                pendingFamilyAgentsWrite = nil
+                try? await store.setFamilyAgents(next)
+            }
+            isWritingFamilyAgents = false
+            pendingFamilyScopeChoice = nil
+        }
+    }
+
+    private func toggleCustomFamilyAgent(
+        _ agent: String,
+        isSelected: Bool,
+        selectableAgents: [String],
+        currentSelected: Set<String>
+    ) {
+        guard store.canEditSubscriptions else { return }
+        var next = currentSelected
+        if isSelected {
+            next.insert(agent)
+        } else {
+            guard next.count > 1 || !next.contains(agent) else { return }
+            next.remove(agent)
+        }
+        guard !next.isEmpty else { return }
+        editingCustomFamilyAgents = true
+        selectedCustomFamilyAgents = next
+        pendingFamilyScopeChoice = nil
+        let ordered = Self.orderedCustomFamilyAgents(next, selectableAgents: selectableAgents)
+        enqueueFamilyAgentsWrite(ordered.joined(separator: ","))
     }
 
     /// 底部「Current source」：截图模式只露 `--data` 文件名，正常运行仍用完整描述。
@@ -408,37 +539,112 @@ struct SettingsView: View {
                                     .foregroundStyle(.secondary)
 
                                 let currentAgents = store.report?.config.family?.agents
-                                let currentChoice = Self.familyScopeChoice(for: currentAgents)
+                                let detectedAgents = Self.familyDetectedAgents(report: store.report)
+                                let selectableAgents = Self.familySelectableAgents(report: store.report, configuredAgents: currentAgents)
+                                let configChoice = Self.familyScopeChoice(for: currentAgents)
+                                let effectiveChoice: FamilyScopeChoice = editingCustomFamilyAgents
+                                    ? .custom
+                                    : (pendingFamilyScopeChoice ?? configChoice)
+                                let activeCustomSelection: Set<String> = editingCustomFamilyAgents && !selectedCustomFamilyAgents.isEmpty
+                                    ? selectedCustomFamilyAgents
+                                    : Self.initialCustomFamilyAgents(
+                                        configuredAgents: currentAgents,
+                                        selectableAgents: selectableAgents,
+                                        detectedAgents: detectedAgents
+                                    )
                                 Picker(
                                     L10n.tr("settings.family.scope.agents_choice"),
                                     selection: Binding(
-                                        get: { currentChoice },
+                                        get: { effectiveChoice },
                                         set: { choice in
-                                            guard choice != currentChoice else { return }
-                                            Task {
-                                                switch choice {
-                                                case .antigravity:
-                                                    try? await store.setFamilyAgents(nil)
-                                                case .allExceptAntigravity:
-                                                    try? await store.setFamilyAgents("all,-antigravity")
-                                                case .all:
-                                                    try? await store.setFamilyAgents("all")
-                                                case .custom:
-                                                    break
-                                                }
+                                            guard choice != effectiveChoice else { return }
+                                            switch choice {
+                                            case .all:
+                                                editingCustomFamilyAgents = false
+                                                selectedCustomFamilyAgents = []
+                                                pendingFamilyScopeChoice = .all
+                                                enqueueFamilyAgentsWrite("all")
+                                            case .allExceptAntigravity:
+                                                editingCustomFamilyAgents = false
+                                                selectedCustomFamilyAgents = []
+                                                pendingFamilyScopeChoice = .allExceptAntigravity
+                                                enqueueFamilyAgentsWrite("all,-antigravity")
+                                            case .antigravity:
+                                                editingCustomFamilyAgents = false
+                                                selectedCustomFamilyAgents = []
+                                                pendingFamilyScopeChoice = .antigravity
+                                                enqueueFamilyAgentsWrite(nil)
+                                            case .custom:
+                                                pendingFamilyScopeChoice = nil
+                                                selectedCustomFamilyAgents = Self.initialCustomFamilyAgents(
+                                                    configuredAgents: currentAgents,
+                                                    selectableAgents: selectableAgents,
+                                                    detectedAgents: detectedAgents
+                                                )
+                                                editingCustomFamilyAgents = true
                                             }
                                         }
                                     )
                                 ) {
-                                    Text(L10n.tr("settings.family.scope.agents_antigravity")).tag(FamilyScopeChoice.antigravity)
-                                    Text(L10n.tr("settings.family.scope.agents_all_except_antigravity")).tag(FamilyScopeChoice.allExceptAntigravity)
                                     Text(L10n.tr("settings.family.scope.agents_all")).tag(FamilyScopeChoice.all)
-                                    if currentChoice == .custom {
-                                        Text(Self.familyScopeAgentsText(for: currentAgents)).tag(FamilyScopeChoice.custom)
-                                    }
+                                    Text(L10n.tr("settings.family.scope.agents_all_except_antigravity")).tag(FamilyScopeChoice.allExceptAntigravity)
+                                    Text(L10n.tr("settings.family.scope.agents_antigravity")).tag(FamilyScopeChoice.antigravity)
+                                    Text(L10n.tr("settings.family.scope.agents_custom_picker")).tag(FamilyScopeChoice.custom)
                                 }
                                 .font(.system(size: 11))
                                 .disabled(!store.canEditSubscriptions)
+
+                                if effectiveChoice == .custom {
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        LazyVGrid(
+                                            columns: [
+                                                GridItem(.flexible(), spacing: 8, alignment: .leading),
+                                                GridItem(.flexible(), spacing: 8, alignment: .leading),
+                                            ],
+                                            alignment: .leading,
+                                            spacing: 6
+                                        ) {
+                                            ForEach(selectableAgents, id: \.self) { agent in
+                                                let isChecked = activeCustomSelection.contains(agent)
+                                                let label = store.report?.agentLabels[agent] ?? AgentColors.defaultLabels[agent] ?? agent
+                                                Toggle(
+                                                    isOn: Binding(
+                                                        get: { isChecked },
+                                                        set: { newValue in
+                                                            toggleCustomFamilyAgent(
+                                                                agent,
+                                                                isSelected: newValue,
+                                                                selectableAgents: selectableAgents,
+                                                                currentSelected: activeCustomSelection
+                                                            )
+                                                        }
+                                                    )
+                                                ) {
+                                                    HStack(spacing: 5) {
+                                                        AgentDot(agent: agent, size: 6)
+                                                        Text(label)
+                                                            .font(.system(size: 11))
+                                                            .lineLimit(1)
+                                                            .truncationMode(.tail)
+                                                    }
+                                                }
+                                                .toggleStyle(.checkbox)
+                                                .controlSize(.small)
+                                                .disabled(!store.canEditSubscriptions || (isChecked && activeCustomSelection.count <= 1))
+                                            }
+                                        }
+                                        .padding(8)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                                .fill(Color.primary.opacity(0.035))
+                                        )
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+                                        )
+                                        note(L10n.tr("settings.family.scope.custom_hint"))
+                                    }
+                                }
 
                                 DisclosureGroup(L10n.tr("settings.family.scope.advanced")) {
                                     VStack(alignment: .leading, spacing: 6) {

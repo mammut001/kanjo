@@ -198,6 +198,69 @@ class FamilyReportExportTest(unittest.TestCase):
         self.assertEqual(days[0]["period"], expected_first_day)
         self.assertEqual(export.check_family_report_invariants(doc), [])
 
+    def test_family_report_by_agent_models_sorted_and_capped(self):
+        from datetime import datetime, timezone
+        from kanjo.config import Config
+        from kanjo.sources.base import Message, Session
+
+        ts = datetime(2026, 11, 10, 12, 0, 0, tzinfo=timezone.utc).timestamp()
+        # Claude uses 10 distinct models; verify sorted by tokens desc and capped at 8
+        claude_msgs = [
+            Message(ts=ts + i, model=f"claude-test-model-{i:02d}", input=(i + 1) * 100, output=50)
+            for i in range(10)
+        ]
+        # Duplicate model usage should aggregate tokens rather than duplicating model names
+        claude_msgs.append(Message(ts=ts + 20, model="claude-test-model-00", input=5000, output=500))
+
+        codex_msgs = [
+            Message(ts=ts, model="gpt-5.4", input=300, output=100),
+            Message(ts=ts + 1, model="o3", input=900, output=100),
+        ]
+        scan_res = export.ScanResult(
+            sessions=[
+                Session(id="s-claude", agent="claude", file="/Users/alice/secret-project/log.jsonl", messages=claude_msgs),
+                Session(id="s-codex", agent="codex", file="/Users/alice/secret-project/codex.jsonl", messages=codex_msgs),
+            ],
+            failed_files=[],
+            stats={},
+        )
+
+        doc = export.build_family_report(config=Config(family_agents="all"), scan_result=scan_res)
+        self.assertEqual(export.check_family_report_invariants(doc), [])
+        self.assertIsNone(validate_report_payload(doc))
+        raw_bytes = json.dumps(doc, ensure_ascii=False).encode("utf-8")
+        self.assertIsNone(check_privacy_backstop(raw_bytes))
+        self.assertNotIn("secret-project", raw_bytes.decode("utf-8"))
+
+        for period in (
+            doc["summary"]["all_time"],
+            doc["summary"]["months"][0],
+            doc["summary"]["weeks"][0],
+            doc["summary"]["days"][0],
+        ):
+            by_agent = {a["agent"]: a for a in period["by_agent"]}
+            self.assertIn("claude", by_agent)
+            self.assertIn("codex", by_agent)
+
+            claude_models = by_agent["claude"]["models"]
+            self.assertEqual(len(claude_models), 8)
+            self.assertEqual(len(claude_models), len(set(claude_models)))
+            # model-00 got 150 + 5500 = 5650 tokens, followed by 09..03
+            self.assertEqual(
+                claude_models,
+                [
+                    "claude-test-model-00",
+                    "claude-test-model-09",
+                    "claude-test-model-08",
+                    "claude-test-model-07",
+                    "claude-test-model-06",
+                    "claude-test-model-05",
+                    "claude-test-model-04",
+                    "claude-test-model-03",
+                ],
+            )
+            self.assertEqual(by_agent["codex"]["models"], ["o3", "gpt-5.4"])
+
 
 class MockFamilyServerHandler(BaseHTTPRequestHandler):
     received_requests = []

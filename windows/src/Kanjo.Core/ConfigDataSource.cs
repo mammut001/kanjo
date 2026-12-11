@@ -190,15 +190,21 @@ public static class SettingsAgentList
 
 public enum FamilyScopeChoice
 {
-    Antigravity = 0,
+    All = 0,
     AllExceptAntigravity = 1,
-    All = 2,
+    Antigravity = 2,
     Custom = 3,
 }
 
 /// <summary>家庭上报的当前范围描述（SettingsView.currentFamilyScopeText）。</summary>
 public static class FamilyScopeText
 {
+    /// <summary>自定义多选的核心 agent 集合（和 Swift 的 familyCoreAgents 一字不差）。</summary>
+    public static readonly IReadOnlyList<string> CoreAgents =
+    [
+        "claude", "codex", "antigravity", "grok", "opencode", "copilot", "qwen", "minimax",
+    ];
+
     public static FamilyScopeChoice Choice(IReadOnlyList<string>? agents)
     {
         if (agents is null || agents.Count == 0 || (agents.Count == 1 && agents[0] == "antigravity"))
@@ -210,14 +216,141 @@ public static class FamilyScopeText
         return FamilyScopeChoice.Custom;
     }
 
+    public static IReadOnlyList<string> DetectedAgents(UsageReport? report) =>
+        report is null ? Array.Empty<string>() : RangeCaptionBuilder.AgentOrder(report);
+
+    /// <summary>
+    /// 本地报告检测到的 agent ∪ 已配置的显式 agent ∪ 核心 agent 集合（去重、保持清晰顺序）。
+    /// 与 Mac 版 <c>SettingsView.familySelectableAgents</c> 逐条对应。
+    /// </summary>
+    public static List<string> SelectableAgents(UsageReport? report, IReadOnlyList<string>? configuredAgents = null)
+    {
+        var result = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var agent in DetectedAgents(report))
+        {
+            if (seen.Add(agent)) result.Add(agent);
+        }
+        if (configuredAgents is not null)
+        {
+            foreach (var raw in configuredAgents)
+            {
+                var trimmed = raw.Trim();
+                if (trimmed.Length == 0 ||
+                    string.Equals(trimmed, "all", StringComparison.OrdinalIgnoreCase) ||
+                    trimmed.StartsWith('-'))
+                {
+                    continue;
+                }
+                if (seen.Add(trimmed)) result.Add(trimmed);
+            }
+        }
+        foreach (var agent in CoreAgents)
+        {
+            if (seen.Add(agent)) result.Add(agent);
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// 从预设切到「自定义选择…」时的初始勾选集合（永不为空）。
+    /// 与 Mac 版 <c>SettingsView.initialCustomFamilyAgents</c> 逐条对应。
+    /// </summary>
+    public static HashSet<string> InitialCustomSelection(
+        IReadOnlyList<string>? configuredAgents,
+        IReadOnlyList<string> selectableAgents,
+        IReadOnlyList<string> detectedAgents)
+    {
+        var baseAgents = detectedAgents.Count > 0 ? detectedAgents : selectableAgents;
+        if (configuredAgents is null || configuredAgents.Count == 0 ||
+            (configuredAgents.Count == 1 && configuredAgents[0] == "antigravity"))
+        {
+            return new HashSet<string>(StringComparer.Ordinal) { "antigravity" };
+        }
+        if (configuredAgents.Any(a => string.Equals(a, "all", StringComparison.OrdinalIgnoreCase)))
+        {
+            var excluded = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var entry in configuredAgents)
+            {
+                if (entry.StartsWith('-'))
+                {
+                    var key = entry[1..].Trim();
+                    if (key.Length > 0) excluded.Add(key);
+                }
+            }
+            var fromBase = baseAgents.Where(a => !excluded.Contains(a)).ToList();
+            if (fromBase.Count > 0) return new HashSet<string>(fromBase, StringComparer.Ordinal);
+
+            var fromSelectable = selectableAgents.Where(a => !excluded.Contains(a)).ToList();
+            if (fromSelectable.Count > 0) return new HashSet<string>(fromSelectable, StringComparer.Ordinal);
+
+            return selectableAgents.Count > 0
+                ? new HashSet<string>(StringComparer.Ordinal) { selectableAgents[0] }
+                : new HashSet<string>(StringComparer.Ordinal) { "claude" };
+        }
+
+        var explicitAgents = configuredAgents
+            .Select(a => a.Trim())
+            .Where(a => a.Length > 0 &&
+                        !string.Equals(a, "all", StringComparison.OrdinalIgnoreCase) &&
+                        !a.StartsWith('-'))
+            .ToList();
+        if (explicitAgents.Count > 0)
+        {
+            return new HashSet<string>(explicitAgents, StringComparer.Ordinal);
+        }
+        if (baseAgents.Count > 0) return new HashSet<string>(baseAgents, StringComparer.Ordinal);
+        return selectableAgents.Count > 0
+            ? new HashSet<string>(StringComparer.Ordinal) { selectableAgents[0] }
+            : new HashSet<string>(StringComparer.Ordinal) { "claude" };
+    }
+
+    public static List<string> OrderedCustomAgents(
+        IReadOnlySet<string> selected,
+        IReadOnlyList<string> selectableAgents)
+    {
+        var ordered = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var agent in selectableAgents)
+        {
+            if (selected.Contains(agent) && seen.Add(agent)) ordered.Add(agent);
+        }
+        foreach (var agent in selected.OrderBy(a => a, StringComparer.Ordinal))
+        {
+            if (seen.Add(agent)) ordered.Add(agent);
+        }
+        return ordered;
+    }
+
+    /// <summary>
+    /// 勾选 / 取消勾选自定义集合里的一个 agent；试图取消最后一个已选 agent 时返回 null（阻止清空）。
+    /// </summary>
+    public static HashSet<string>? ToggleCustomAgent(
+        IReadOnlySet<string> current,
+        string agent,
+        bool isSelected)
+    {
+        var next = new HashSet<string>(current, StringComparer.Ordinal);
+        if (isSelected)
+        {
+            next.Add(agent);
+        }
+        else
+        {
+            if (next.Contains(agent) && next.Count <= 1) return null;
+            next.Remove(agent);
+        }
+        return next.Count > 0 ? next : null;
+    }
+
     public static string AgentsText(IReadOnlyList<string>? agents, string? language = null)
     {
         var lang = language ?? L10n.CurrentLanguage;
         return Choice(agents) switch
         {
-            FamilyScopeChoice.Antigravity => L10n.TrL(lang, "settings.family.scope.agents_antigravity"),
-            FamilyScopeChoice.AllExceptAntigravity => L10n.TrL(lang, "settings.family.scope.agents_all_except_antigravity"),
             FamilyScopeChoice.All => L10n.TrL(lang, "settings.family.scope.agents_all"),
+            FamilyScopeChoice.AllExceptAntigravity => L10n.TrL(lang, "settings.family.scope.agents_all_except_antigravity"),
+            FamilyScopeChoice.Antigravity => L10n.TrL(lang, "settings.family.scope.agents_antigravity"),
             FamilyScopeChoice.Custom => L10n.TrL(lang, "settings.family.scope.agents_custom",
                 string.Join(", ", agents ?? Array.Empty<string>())),
             _ => L10n.TrL(lang, "settings.family.scope.agents_antigravity"),
@@ -226,9 +359,9 @@ public static class FamilyScopeText
 
     public static string? ConfigArgumentForChoice(FamilyScopeChoice choice) => choice switch
     {
-        FamilyScopeChoice.Antigravity => null,
-        FamilyScopeChoice.AllExceptAntigravity => "all,-antigravity",
         FamilyScopeChoice.All => "all",
+        FamilyScopeChoice.AllExceptAntigravity => "all,-antigravity",
+        FamilyScopeChoice.Antigravity => null,
         _ => null,
     };
 

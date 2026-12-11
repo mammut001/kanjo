@@ -127,6 +127,21 @@ final class ConfigCommandTests: KanjoTestCase {
             L10n.tr("settings.family.scope.agents_custom", language: "zh-Hans", "claude, codex"),
             "自定义（claude, codex）"
         )
+        XCTAssertEqual(
+            L10n.tr("settings.family.scope.agents_custom_picker", language: "en"),
+            "Custom selection…"
+        )
+        XCTAssertEqual(
+            L10n.tr("settings.family.scope.agents_custom_picker", language: "zh-Hans"),
+            "自定义选择…"
+        )
+        XCTAssertEqual(
+            L10n.tr("settings.family.scope.agents_custom_picker", language: "fr"),
+            "Sélection personnalisée…"
+        )
+        XCTAssertFalse(L10n.tr("settings.family.scope.custom_hint", language: "en").isEmpty)
+        XCTAssertFalse(L10n.tr("settings.family.scope.custom_hint", language: "zh-Hans").isEmpty)
+        XCTAssertFalse(L10n.tr("settings.family.scope.custom_hint", language: "fr").isEmpty)
     }
 
     func testAntigravityAccountPlanArguments() throws {

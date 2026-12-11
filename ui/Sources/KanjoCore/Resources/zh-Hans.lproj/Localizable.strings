@@ -218,10 +218,12 @@
 "settings.family.scope.label" = "统计范围：%@";
 "settings.family.scope.since_date" = "自 %@ 起";
 "settings.family.scope.all_time" = "全部时间";
-"settings.family.scope.agents_antigravity" = "仅 Antigravity";
-"settings.family.scope.agents_all_except_antigravity" = "全部 agent（不含 Antigravity）";
 "settings.family.scope.agents_all" = "全部 agent";
+"settings.family.scope.agents_all_except_antigravity" = "全部 agent（不含 Antigravity）";
+"settings.family.scope.agents_antigravity" = "仅 Antigravity";
+"settings.family.scope.agents_custom_picker" = "自定义选择…";
 "settings.family.scope.agents_custom" = "自定义（%@）";
+"settings.family.scope.custom_hint" = "请至少选择一个要上报的 agent。";
 "settings.family.scope.start_date" = "统计起始日期";
 "settings.family.scope.agents_choice" = "统计 Agent";
 "settings.family.scope.clear_date" = "清除起始日期";

@@ -1747,6 +1747,7 @@ class PublicPeriodAgg:
         self.by_agent: Dict[str, dict] = defaultdict(lambda: {
             "tokens_total": 0,
             "cost": 0.0,
+            "models": defaultdict(lambda: {"tokens_total": 0, "cost": 0.0}),
         })
         self.by_model: Dict[str, dict] = defaultdict(lambda: {
             "tokens_total": 0,
@@ -1783,12 +1784,16 @@ class PublicPeriodAgg:
         pt["total"] += tot
         prov_entry["cost"] += cost
 
-        self.by_agent[agent]["tokens_total"] += tot
-        self.by_agent[agent]["cost"] += cost
+        agent_entry = self.by_agent[agent]
+        agent_entry["tokens_total"] += tot
+        agent_entry["cost"] += cost
 
         if model_name:
             prov_entry["models"][model_name]["tokens_total"] += tot
             prov_entry["models"][model_name]["cost"] += cost
+
+            agent_entry["models"][model_name]["tokens_total"] += tot
+            agent_entry["models"][model_name]["cost"] += cost
 
             me = self.by_model[model_name]
             me["provider"] = provider
@@ -1820,12 +1825,22 @@ class PublicPeriodAgg:
 
         agent_items = []
         for a, data in self.by_agent.items():
-            agent_items.append({
+            a_models = [
+                mod
+                for mod, _ in sorted(
+                    data["models"].items(),
+                    key=lambda kv: (-kv[1]["tokens_total"], -kv[1]["cost"], kv[0]),
+                )[:8]
+            ]
+            item = {
                 "agent": a,
                 "label": AGENT_LABELS.get(a, a),
                 "tokens_total": data["tokens_total"],
                 "cost_usd": round(data["cost"], 2),
-            })
+            }
+            if a_models:
+                item["models"] = a_models
+            agent_items.append(item)
         _reconcile_costs(agent_items, period_cost_usd, lambda x: x["tokens_total"])
         agent_items.sort(key=lambda x: (-x["tokens_total"], -x["cost_usd"], x["agent"]))
 
@@ -2277,6 +2292,15 @@ def check_family_report_invariants(doc: dict, tolerance: float = 0.01) -> List[s
                 if mod_tokens_sum > prov.get("tokens", {}).get("total", 0):
                     problems.append("%s: provider %s models tokens_total sum %d > tokens.total %d"
                                     % (pk, prov_name, mod_tokens_sum, prov.get("tokens", {}).get("total", 0)))
+
+        for ag in p.get("by_agent", []):
+            ag_name = ag.get("agent", "unknown")
+            ag_models = ag.get("models")
+            if ag_models is not None:
+                if not isinstance(ag_models, list) or any(not isinstance(m, str) for m in ag_models):
+                    problems.append("%s: agent %s models must be a list of strings" % (pk, ag_name))
+                elif len(ag_models) > 8:
+                    problems.append("%s: agent %s has %d models > 8" % (pk, ag_name, len(ag_models)))
 
     months = summary.get("months", [])
     all_time = summary.get("all_time", {})

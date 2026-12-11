@@ -201,12 +201,71 @@ public sealed class SettingsValidationTests : KanjoTestCase
         Assert.Equal(FamilyScopeChoice.Custom, FamilyScopeText.Choice(["claude", "codex"]));
         Assert.Equal(FamilyScopeChoice.Custom, FamilyScopeText.Choice(["all", "-codex"]));
 
+        Assert.Equal(0, (int)FamilyScopeChoice.All);
+        Assert.Equal(1, (int)FamilyScopeChoice.AllExceptAntigravity);
+        Assert.Equal(2, (int)FamilyScopeChoice.Antigravity);
+        Assert.Equal(3, (int)FamilyScopeChoice.Custom);
+
         Assert.Null(FamilyScopeText.ConfigArgumentForChoice(FamilyScopeChoice.Antigravity));
         Assert.Equal("all,-antigravity", FamilyScopeText.ConfigArgumentForChoice(FamilyScopeChoice.AllExceptAntigravity));
         Assert.Equal("all", FamilyScopeText.ConfigArgumentForChoice(FamilyScopeChoice.All));
         Assert.Null(FamilyScopeText.ConfigArgumentForChoice(FamilyScopeChoice.Custom));
         Assert.Equal(["config", "set", "family.agents", "all,-antigravity"],
             ConfigCommand.FamilyAgentsArguments("all,-antigravity"));
+    }
+
+    [Fact]
+    public void TestFamilyCustomSelectableAndToggle()
+    {
+        var report = LoadFixture();
+        var detected = FamilyScopeText.DetectedAgents(report);
+        Assert.NotEmpty(detected);
+
+        var selectable = FamilyScopeText.SelectableAgents(report, ["pi", "all", "-antigravity"]);
+        Assert.Equal(selectable.Count, selectable.Distinct(StringComparer.Ordinal).Count());
+        foreach (var core in FamilyScopeText.CoreAgents)
+        {
+            Assert.Contains(core, selectable);
+        }
+        Assert.Contains("pi", selectable);
+        Assert.DoesNotContain("all", selectable);
+        Assert.DoesNotContain("-antigravity", selectable);
+
+        // From "all": initializes from detected agents (non-empty)
+        var fromAll = FamilyScopeText.InitialCustomSelection(["all"], selectable, detected);
+        Assert.Equal(detected.ToHashSet(StringComparer.Ordinal), fromAll);
+
+        // From "all,-antigravity": excludes antigravity and stays non-empty
+        var fromAllExceptAgy = FamilyScopeText.InitialCustomSelection(["all", "-antigravity"], selectable, detected);
+        Assert.NotEmpty(fromAllExceptAgy);
+        Assert.DoesNotContain("antigravity", fromAllExceptAgy);
+
+        // From "all,-antigravity" when only antigravity was detected: falls back to core agents minus antigravity
+        var fromAgyOnlyDetected = FamilyScopeText.InitialCustomSelection(
+            ["all", "-antigravity"], selectable, ["antigravity"]);
+        Assert.NotEmpty(fromAgyOnlyDetected);
+        Assert.DoesNotContain("antigravity", fromAgyOnlyDetected);
+        Assert.Contains("claude", fromAgyOnlyDetected);
+
+        // From default/antigravity: initializes to antigravity
+        var fromDefault = FamilyScopeText.InitialCustomSelection(null, selectable, detected);
+        Assert.Equal(new HashSet<string>(StringComparer.Ordinal) { "antigravity" }, fromDefault);
+
+        // Guard against unchecking the last remaining agent
+        var single = new HashSet<string>(StringComparer.Ordinal) { "claude" };
+        Assert.Null(FamilyScopeText.ToggleCustomAgent(single, "claude", false));
+
+        var added = FamilyScopeText.ToggleCustomAgent(single, "codex", true);
+        Assert.NotNull(added);
+        Assert.Equal(["claude", "codex"], FamilyScopeText.OrderedCustomAgents(added!, selectable));
+
+        var removed = FamilyScopeText.ToggleCustomAgent(added!, "claude", false);
+        Assert.NotNull(removed);
+        Assert.Equal(["codex"], FamilyScopeText.OrderedCustomAgents(removed!, selectable));
+
+        Assert.Equal("Custom selection…", L10n.TrL("en", "settings.family.scope.agents_custom_picker"));
+        Assert.Equal("自定义选择…", L10n.TrL("zh-Hans", "settings.family.scope.agents_custom_picker"));
+        Assert.Equal("Sélection personnalisée…", L10n.TrL("fr", "settings.family.scope.agents_custom_picker"));
     }
 
     [Fact]
