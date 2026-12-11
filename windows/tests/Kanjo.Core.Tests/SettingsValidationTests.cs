@@ -178,6 +178,35 @@ public sealed class SettingsValidationTests : KanjoTestCase
             FamilyScopeText.Make(new FamilyConfig("2026-10-01", new RoList<string>(["all"]))));
         Assert.Equal("Antigravity only",
             FamilyScopeText.Make(new FamilyConfig(null, new RoList<string>(["antigravity"]))));
+        Assert.Equal("All agents except Antigravity",
+            FamilyScopeText.Make(new FamilyConfig(null, new RoList<string>(["all", "-antigravity"]))));
+        Assert.Equal("All agents except Antigravity · Since 2026-10-01",
+            FamilyScopeText.Make(new FamilyConfig("2026-10-01", new RoList<string>(["all", "-antigravity"]))));
+        Assert.Equal("Custom (claude, codex)",
+            FamilyScopeText.Make(new FamilyConfig(null, new RoList<string>(["claude", "codex"]))));
+
+        Assert.Equal("全部 agent（不含 Antigravity）",
+            FamilyScopeText.Make(new FamilyConfig(null, new RoList<string>(["all", "-antigravity"])), "zh-Hans"));
+        Assert.Equal("Tous les agents sauf Antigravity",
+            FamilyScopeText.Make(new FamilyConfig(null, new RoList<string>(["all", "-antigravity"])), "fr"));
+        Assert.Equal("自定义（claude, codex）",
+            FamilyScopeText.Make(new FamilyConfig(null, new RoList<string>(["claude", "codex"])), "zh-Hans"));
+
+        Assert.Equal(FamilyScopeChoice.Antigravity, FamilyScopeText.Choice(null));
+        Assert.Equal(FamilyScopeChoice.Antigravity, FamilyScopeText.Choice([]));
+        Assert.Equal(FamilyScopeChoice.Antigravity, FamilyScopeText.Choice(["antigravity"]));
+        Assert.Equal(FamilyScopeChoice.AllExceptAntigravity, FamilyScopeText.Choice(["all", "-antigravity"]));
+        Assert.Equal(FamilyScopeChoice.AllExceptAntigravity, FamilyScopeText.Choice(["-antigravity", "all"]));
+        Assert.Equal(FamilyScopeChoice.All, FamilyScopeText.Choice(["all"]));
+        Assert.Equal(FamilyScopeChoice.Custom, FamilyScopeText.Choice(["claude", "codex"]));
+        Assert.Equal(FamilyScopeChoice.Custom, FamilyScopeText.Choice(["all", "-codex"]));
+
+        Assert.Null(FamilyScopeText.ConfigArgumentForChoice(FamilyScopeChoice.Antigravity));
+        Assert.Equal("all,-antigravity", FamilyScopeText.ConfigArgumentForChoice(FamilyScopeChoice.AllExceptAntigravity));
+        Assert.Equal("all", FamilyScopeText.ConfigArgumentForChoice(FamilyScopeChoice.All));
+        Assert.Null(FamilyScopeText.ConfigArgumentForChoice(FamilyScopeChoice.Custom));
+        Assert.Equal(["config", "set", "family.agents", "all,-antigravity"],
+            ConfigCommand.FamilyAgentsArguments("all,-antigravity"));
     }
 
     [Fact]

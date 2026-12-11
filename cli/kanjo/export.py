@@ -19,7 +19,7 @@ from typing import Callable, Dict, List, Optional, Set, Tuple
 from . import attribution as attr
 from . import perf as perf_mod
 from . import quota
-from .config import Config, default_config_paths
+from .config import Config, default_config_paths, family_scope, normalize_family_agents
 from .cache import _cache_dir, _dump_session, _load_session, _signature, _FILE_LIKE, source_path
 from .device import build_device_info
 from .ledger import Ledger, ScanScope, entry_key, marker_key
@@ -1325,10 +1325,7 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
             "no_network": getattr(config, "no_network", False),
             "family": {
                 "since": config.family_since,
-                "agents": (
-                    ["all"] if config.family_agents == "all" or config.family_agents == ["all"]
-                    else (list(config.family_agents) if config.family_agents is not None else ["antigravity"])
-                ),
+                "agents": normalize_family_agents(config.family_agents),
             },
         },
         "quota_windows": quota.quota_windows(config.quota_windows, tokei_dir, now.timestamp(),
@@ -1983,15 +1980,13 @@ def build_family_report(config: Optional[Config] = None, dirs: Optional[Dict[str
                         member_label: Optional[str] = None, tokei_dir: Optional[str] = None,
                         device_name: Optional[str] = None) -> dict:
     config = config or Config()
-    if config.family_agents is None:
-        included_agents = {"antigravity"}
-        scope_agents = ["antigravity"]
-    elif config.family_agents == "all" or config.family_agents == ["all"]:
-        included_agents = set(SOURCES.keys())
-        scope_agents = ["all"]
+    scope_dict = family_scope(config)
+    scope_agents = scope_dict["agents"]
+    if scope_agents[0] == "all":
+        excluded = {a[1:] for a in scope_agents[1:] if a.startswith("-")}
+        included_agents = set(SOURCES.keys()) - excluded
     else:
-        included_agents = set(config.family_agents)
-        scope_agents = list(config.family_agents)
+        included_agents = set(scope_agents)
 
     tz_name = local_timezone_name()
     tz = local_zone(tz_name)
@@ -2087,11 +2082,7 @@ def build_family_report(config: Optional[Config] = None, dirs: Optional[Dict[str
         "timezone": tz_name,
         "generated_by": "kanjo " + __version__,
         "cost_note": COST_NOTE,
-        "scope": {
-            "agents": scope_agents,
-            "since": config.family_since if config.family_since else None,
-            "accounts_filter": len(config.family_accounts) if config.family_accounts is not None else None,
-        },
+        "scope": scope_dict,
         "plans": plans,
         "quota_windows": qw_clean,
         "summary": {

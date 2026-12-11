@@ -219,7 +219,9 @@
 "settings.family.scope.since_date" = "Depuis le %@";
 "settings.family.scope.all_time" = "Tout le temps";
 "settings.family.scope.agents_antigravity" = "Antigravity uniquement";
+"settings.family.scope.agents_all_except_antigravity" = "Tous les agents sauf Antigravity";
 "settings.family.scope.agents_all" = "Tous les agents";
+"settings.family.scope.agents_custom" = "Personnalisé (%@)";
 "settings.family.scope.start_date" = "Date de début";
 "settings.family.scope.agents_choice" = "Agents";
 "settings.family.scope.clear_date" = "Effacer la date de début";

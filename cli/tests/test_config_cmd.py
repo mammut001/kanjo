@@ -413,22 +413,39 @@ class ConfigCommandTest(unittest.TestCase):
         self.assertEqual(self.read_overrides()["family"]["agents"], ["antigravity", "codex"])
         self.assert_line(("set", "family.agents", "all"), 'family.agents = "all" (overrides)')
         self.assert_line(("get", "family.agents"), 'family.agents = "all" (overrides)')
+        self.assert_line(("set", "family.agents", "all,-antigravity"),
+                         'family.agents = ["all", "-antigravity"] (overrides)')
+        self.assert_line(("get", "family.agents"),
+                         'family.agents = ["all", "-antigravity"] (overrides)')
+        self.assertEqual(self.read_overrides()["family"]["agents"], ["all", "-antigravity"])
+        self.assert_line(("set", "family.agents", "-antigravity, all, -antigravity"),
+                         'family.agents = ["all", "-antigravity"] (overrides)')
         self.assert_line(("unset", "family.agents"), 'family.agents = ["antigravity"] (default)')
 
         # TOML Precedence
-        self.write_toml('[family]\nsince = "2026-11-01"\nagents = ["claude"]\n')
+        self.write_toml('[family]\nsince = "2026-11-01"\nagents = ["all", "-antigravity", "-codex"]\n')
         self.assert_line(("get", "family.since"), 'family.since = "2026-11-01" (toml)')
-        self.assert_line(("get", "family.agents"), 'family.agents = ["claude"] (toml)')
+        self.assert_line(("get", "family.agents"), 'family.agents = ["all", "-antigravity", "-codex"] (toml)')
         self.assert_line(("set", "family.since", "2026-11-09"), 'family.since = "2026-11-09" (overrides)')
         self.assert_line(("get", "family.since"), 'family.since = "2026-11-09" (overrides)')
         self.assert_line(("unset", "family.since"), 'family.since = "2026-11-01" (toml)')
 
         # Validation errors
+        from kanjo.sources.base import AGENT_LABELS
+        exclude_every = "all," + ",".join(f"-{a}" for a in AGENT_LABELS)
+        for bad_spec in ("-antigravity", ["-antigravity"], [123]):
+            with self.assertRaises(config.ConfigError):
+                config._validate_family_agents(bad_spec)
         for bad_args in (
             ("set", "family.since", "not-a-date"),
             ("set", "family.since", "2026-99-99"),
             ("set", "family.agents", "unknown_agent"),
             ("set", "family.agents", "antigravity, fake_agent"),
+            ("set", "family.agents", "all,-unknown_agent"),
+            ("set", "family.agents", "all,-"),
+            ("set", "family.agents", "claude,-antigravity"),
+            ("set", "family.agents", "all,claude"),
+            ("set", "family.agents", exclude_every),
             ("set", "family.bad_field", "value"),
             ("get", "family.bad_field"),
             ("unset", "family.bad_field"),

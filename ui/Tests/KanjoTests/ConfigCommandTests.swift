@@ -84,12 +84,49 @@ final class ConfigCommandTests: KanjoTestCase {
 
         XCTAssertEqual(ConfigCommand.familyAgentsArguments(agents: "all"),
                        ["config", "set", "family.agents", "all"])
+        XCTAssertEqual(ConfigCommand.familyAgentsArguments(agents: "all,-antigravity"),
+                       ["config", "set", "family.agents", "all,-antigravity"])
+        XCTAssertEqual(ConfigCommand.familyAgentsArguments(agents: "claude,codex"),
+                       ["config", "set", "family.agents", "claude,codex"])
         XCTAssertEqual(ConfigCommand.familyAgentsArguments(agents: "antigravity"),
                        ["config", "set", "family.agents", "antigravity"])
         XCTAssertEqual(ConfigCommand.familyAgentsArguments(agents: nil),
                        ["config", "unset", "family.agents"])
         XCTAssertEqual(ConfigCommand.familyAgentsArguments(agents: "   "),
                        ["config", "unset", "family.agents"])
+    }
+
+    func testFamilyScopeDecodingAndLocalization() throws {
+        let exclData = Data(#"{"since":"2026-11-09","agents":["all","-antigravity"]}"#.utf8)
+        let exclCfg = try JSONDecoder().decode(FamilyConfig.self, from: exclData)
+        XCTAssertEqual(exclCfg.since, "2026-11-09")
+        XCTAssertEqual(exclCfg.agents, ["all", "-antigravity"])
+
+        let customData = Data(#"{"agents":["claude","codex"]}"#.utf8)
+        let customCfg = try JSONDecoder().decode(FamilyConfig.self, from: customData)
+        XCTAssertNil(customCfg.since)
+        XCTAssertEqual(customCfg.agents, ["claude", "codex"])
+
+        XCTAssertEqual(
+            L10n.tr("settings.family.scope.agents_all_except_antigravity", language: "en"),
+            "All agents except Antigravity"
+        )
+        XCTAssertEqual(
+            L10n.tr("settings.family.scope.agents_all_except_antigravity", language: "zh-Hans"),
+            "全部 agent（不含 Antigravity）"
+        )
+        XCTAssertEqual(
+            L10n.tr("settings.family.scope.agents_all_except_antigravity", language: "fr"),
+            "Tous les agents sauf Antigravity"
+        )
+        XCTAssertEqual(
+            L10n.tr("settings.family.scope.agents_custom", language: "en", "claude, codex"),
+            "Custom (claude, codex)"
+        )
+        XCTAssertEqual(
+            L10n.tr("settings.family.scope.agents_custom", language: "zh-Hans", "claude, codex"),
+            "自定义（claude, codex）"
+        )
     }
 
     func testAntigravityAccountPlanArguments() throws {

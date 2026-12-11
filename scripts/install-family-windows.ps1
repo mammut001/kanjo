@@ -2,6 +2,7 @@
 [CmdletBinding()]
 param(
     [string]$Server = "",
+    [string]$Agents = "",
     [switch]$Uninstall,
     [string]$Version = "latest",
     [switch]$SkipReport,
@@ -318,12 +319,42 @@ if ($Interactive -and -not $SkipReport) {
 }
 Write-Host "  成员显示名: $MemberLabel"
 
+$Agents = $Agents.Trim()
+if ([string]::IsNullOrWhiteSpace($Agents) -and $Interactive -and -not $SkipReport) {
+    Write-Host "  统计 Agent 范围 / Agent scope:"
+    Write-Host "    1) 仅 Antigravity / Antigravity only [默认 / default]"
+    Write-Host "    2) 全部 agent（不含 Antigravity）/ All agents except Antigravity (all,-antigravity)"
+    Write-Host "    3) 全部 agent / All agents (all)"
+    $scopeInput = Read-Host "  请选择 (1/2/3 或自定义如 claude,codex) [默认: 1]"
+    if (-not [string]::IsNullOrWhiteSpace($scopeInput)) {
+        switch ($scopeInput.Trim()) {
+            "1" { $Agents = "antigravity" }
+            "2" { $Agents = "all,-antigravity" }
+            "3" { $Agents = "all" }
+            default { $Agents = $scopeInput.Trim() }
+        }
+    }
+}
+if (-not [string]::IsNullOrWhiteSpace($Agents)) {
+    & $SelectedPython -c "import sys; from kanjo.config import _validate_family_agents; _validate_family_agents(sys.argv[1])" "$Agents" 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "无效的 -Agents 范围 (Invalid -Agents scope): $Agents"
+        exit 1
+    }
+    Write-Host "  统计 Agent 范围 / Agent scope: $Agents"
+}
+
+$taskArgs = "`"$Launcher`" report-family --url `"$Server`" --member-label `"$MemberLabel`""
+if (-not [string]::IsNullOrWhiteSpace($Agents)) {
+    $taskArgs += " --agents `"$Agents`""
+}
+
 if (-not $NoSchedule) {
     $scheduledOk = $false
     # 1. Try Register-ScheduledTask (built-in Windows PowerShell)
     if (Get-Command Register-ScheduledTask -ErrorAction SilentlyContinue) {
         try {
-            $taskAction = New-ScheduledTaskAction -Execute $PythonwExe -Argument "`"$Launcher`" report-family --url `"$Server`" --member-label `"$MemberLabel`"" -WorkingDirectory $CliDir
+            $taskAction = New-ScheduledTaskAction -Execute $PythonwExe -Argument $taskArgs -WorkingDirectory $CliDir
             $taskTrigger = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 30)
             $taskSettings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable:$false -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
             Register-ScheduledTask -TaskName $TaskName -Action $taskAction -Trigger $taskTrigger -Settings $taskSettings -Force | Out-Null
@@ -337,7 +368,7 @@ if (-not $NoSchedule) {
     # 2. Fallback to schtasks.exe
     if (-not $scheduledOk) {
         try {
-            $tr = "`"$PythonwExe`" `"$Launcher`" report-family --url `"$Server`" --member-label `"$MemberLabel`""
+            $tr = "`"$PythonwExe`" $taskArgs"
             $schOut = & schtasks.exe /create /tn "$TaskName" /tr "$tr" /sc minute /mo 30 /f 2>&1
             if ($LASTEXITCODE -eq 0) {
                 $scheduledOk = $true
@@ -360,7 +391,11 @@ if (-not $NoSchedule) {
 if (-not $SkipReport) {
     Write-Host "`n[5/5] 执行首次上报 / Performing immediate first report..." -ForegroundColor Cyan
     try {
-        $repOut = & $SelectedPython -m kanjo report-family --url "$Server" --member-label "$MemberLabel" 2>&1
+        $reportArgs = @("-m", "kanjo", "report-family", "--url", $Server, "--member-label", $MemberLabel)
+        if (-not [string]::IsNullOrWhiteSpace($Agents)) {
+            $reportArgs += @("--agents", $Agents)
+        }
+        $repOut = & $SelectedPython @reportArgs 2>&1
         Write-Host "  上报输出: $repOut"
     } catch {
         Write-Warning "  首次上报遇到问题: $_"

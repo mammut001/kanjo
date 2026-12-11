@@ -510,6 +510,37 @@ class TestFamilyReportScope(unittest.TestCase):
         cached = export.load_fast_family_report(fp, directory=self.cache_dir, scope=wrong_scope)
         self.assertIsNone(cached)
 
+    def test_scope_all_except_antigravity_and_cli_agents_override(self):
+        self._run_cli("config", "set", "subscriptions.antigravity.plan", "google_ai_ultra")
+        self._run_cli("config", "set", "subscriptions.claude.plan", "pro")
+        code, _, err = self._run_cli("config", "set", "family.agents", "all,-antigravity")
+        self.assertEqual(code, 0, err)
+
+        code, out, err = self._run_cli("export", "--family-report")
+        self.assertEqual(code, 0, err)
+        doc = json.loads(out)
+        self.assertEqual(doc["scope"], {"agents": ["all", "-antigravity"], "since": None, "accounts_filter": None})
+        self.assertEqual(export.check_family_report_invariants(doc), [])
+        self.assertIsNone(validate_report_payload(doc))
+        self.assertNotIn("antigravity", doc.get("plans", {}))
+        self.assertIn("claude", doc.get("plans", {}))
+        self.assertNotIn("antigravity", doc.get("quota_windows", {}))
+        agents = [a["agent"] for a in doc["summary"]["all_time"]["by_agent"]]
+        self.assertNotIn("antigravity", agents)
+        self.assertIn("claude", agents)
+
+        # --agents CLI override bypasses cached scope and updates fast cache
+        code, out2, err = self._run_cli("export", "--family-report", "--agents", "claude")
+        self.assertEqual(code, 0, err)
+        doc2 = json.loads(out2)
+        self.assertEqual(doc2["scope"], {"agents": ["claude"], "since": None, "accounts_filter": None})
+        self.assertEqual([a["agent"] for a in doc2["summary"]["all_time"]["by_agent"]], ["claude"])
+
+        # Invalid --agents returns exit code 2
+        code, _, err = self._run_cli("export", "--family-report", "--agents", "all,-unknown")
+        self.assertEqual(code, 2)
+        self.assertTrue(len(err) > 0)
+
 
 class TestFamilyReportAccountsFilter(unittest.TestCase):
     def setUp(self):
@@ -920,6 +951,35 @@ class TestFamilyReportDevice(unittest.TestCase):
             self.assertEqual(code, 0, err)
             doc3 = json.loads(out3)
             self.assertNotEqual(doc3["device"]["id"], doc2["device"]["id"])
+
+    def test_report_family_cli_agents_flag_and_fast_cache(self):
+        for agents_spec, expected in (("all,-antigravity", ["all", "-antigravity"]), ("claude", ["claude"])):
+            MockFamilyServerHandler.received_requests = []
+            MockFamilyServerHandler.response_status = 200
+            MockFamilyServerHandler.response_body = {"status": "ok", "received_at": "2026-11-09T19:00:00Z"}
+            server = HTTPServer(("127.0.0.1", 0), MockFamilyServerHandler)
+            port = server.server_address[1]
+            thread = threading.Thread(target=server.handle_request)
+            thread.daemon = True
+            thread.start()
+            try:
+                with mock.patch("kanjo.device._machine_id", return_value="mid-1"), \
+                     mock.patch("kanjo.device._os_username", return_value="u1"):
+                    code, out, err = self._run_cli(
+                        "report-family",
+                        "--url", f"http://127.0.0.1:{port}",
+                        "--agents", agents_spec,
+                        extra_env={"KANJO_FAMILY_TOKEN": "tok-123"},
+                    )
+            finally:
+                server.server_close()
+                thread.join(timeout=2)
+            self.assertEqual(code, 0, err)
+            req_body = MockFamilyServerHandler.received_requests[0]["body"]
+            sent_doc = json.loads(req_body.decode("utf-8"))
+            self.assertEqual(sent_doc["scope"]["agents"], expected)
+            self.assertIsNone(validate_report_payload(sent_doc))
+            self.assertIsNone(check_privacy_backstop(req_body))
 
 
 if __name__ == "__main__":

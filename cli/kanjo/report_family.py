@@ -16,7 +16,7 @@ from typing import Optional
 from . import __version__, winsupport
 from .device import build_device_info
 from .net import cert_hint, ssl_context
-from .config import Config, ConfigError, load as load_config
+from .config import Config, ConfigError, apply_family_cli_overrides, family_scope, load as load_config
 from .export import (
     build_family_report,
     load_fast_family_report,
@@ -78,25 +78,14 @@ def cmd_report_family(args) -> int:
 
     # 3. Build family report document
     cfg = _config(args)
-    raw_accounts = getattr(args, "accounts", None)
-    if raw_accounts:
-        from .config import _validate_family_accounts
-        cfg.family_accounts = _validate_family_accounts(raw_accounts)
-        cfg.family_origins["accounts"] = "cli"
+    apply_family_cli_overrides(cfg, args)
 
     doc = None
     fp = None
     member_label = getattr(args, "member_label", None)
     device_name = getattr(args, "device_name", None)
     use_cache = not getattr(args, "no_cache", False)
-    expected_scope = {
-        "agents": (
-            ["all"] if cfg.family_agents == "all" or cfg.family_agents == ["all"]
-            else (list(cfg.family_agents) if cfg.family_agents is not None else ["antigravity"])
-        ),
-        "since": cfg.family_since or None,
-        "accounts_filter": len(cfg.family_accounts) if cfg.family_accounts is not None else None,
-    }
+    expected_scope = family_scope(cfg)
     expected_device = build_device_info(device_name=device_name, config=cfg) if use_cache else None
     if use_cache:
         fp = source_fingerprint(config=cfg)

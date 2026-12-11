@@ -188,17 +188,54 @@ public static class SettingsAgentList
             .ToList();
 }
 
+public enum FamilyScopeChoice
+{
+    Antigravity = 0,
+    AllExceptAntigravity = 1,
+    All = 2,
+    Custom = 3,
+}
+
 /// <summary>家庭上报的当前范围描述（SettingsView.currentFamilyScopeText）。</summary>
 public static class FamilyScopeText
 {
+    public static FamilyScopeChoice Choice(IReadOnlyList<string>? agents)
+    {
+        if (agents is null || agents.Count == 0 || (agents.Count == 1 && agents[0] == "antigravity"))
+            return FamilyScopeChoice.Antigravity;
+        if (agents.Count == 1 && agents[0] == "all")
+            return FamilyScopeChoice.All;
+        if (agents.Count == 2 && agents.Contains("all") && agents.Contains("-antigravity"))
+            return FamilyScopeChoice.AllExceptAntigravity;
+        return FamilyScopeChoice.Custom;
+    }
+
+    public static string AgentsText(IReadOnlyList<string>? agents, string? language = null)
+    {
+        var lang = language ?? L10n.CurrentLanguage;
+        return Choice(agents) switch
+        {
+            FamilyScopeChoice.Antigravity => L10n.TrL(lang, "settings.family.scope.agents_antigravity"),
+            FamilyScopeChoice.AllExceptAntigravity => L10n.TrL(lang, "settings.family.scope.agents_all_except_antigravity"),
+            FamilyScopeChoice.All => L10n.TrL(lang, "settings.family.scope.agents_all"),
+            FamilyScopeChoice.Custom => L10n.TrL(lang, "settings.family.scope.agents_custom",
+                string.Join(", ", agents ?? Array.Empty<string>())),
+            _ => L10n.TrL(lang, "settings.family.scope.agents_antigravity"),
+        };
+    }
+
+    public static string? ConfigArgumentForChoice(FamilyScopeChoice choice) => choice switch
+    {
+        FamilyScopeChoice.Antigravity => null,
+        FamilyScopeChoice.AllExceptAntigravity => "all,-antigravity",
+        FamilyScopeChoice.All => "all",
+        _ => null,
+    };
+
     public static string Make(FamilyConfig? config, string? language = null)
     {
         var lang = language ?? L10n.CurrentLanguage;
-        var agents = config?.Agents?.ToList() ?? ["antigravity"];
-        var isAll = agents.Count == 1 ? agents[0] == "all" : agents.Contains("all");
-        var agentsText = isAll
-            ? L10n.TrL(lang, "settings.family.scope.agents_all")
-            : L10n.TrL(lang, "settings.family.scope.agents_antigravity");
+        var agentsText = AgentsText(config?.Agents, lang);
         var since = config?.Since;
         if (!string.IsNullOrEmpty(since))
         {

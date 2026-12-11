@@ -52,12 +52,45 @@ struct SettingsView: View {
         return df
     }()
 
+    private enum FamilyScopeChoice: Hashable {
+        case antigravity
+        case allExceptAntigravity
+        case all
+        case custom
+    }
+
+    private static func familyScopeChoice(for agents: [String]?) -> FamilyScopeChoice {
+        let list = agents ?? ["antigravity"]
+        if list.isEmpty || list == ["antigravity"] {
+            return .antigravity
+        }
+        if list == ["all"] {
+            return .all
+        }
+        if list.count == 2 && list.contains("all") && list.contains("-antigravity") {
+            return .allExceptAntigravity
+        }
+        return .custom
+    }
+
+    private static func familyScopeAgentsText(for agents: [String]?) -> String {
+        switch familyScopeChoice(for: agents) {
+        case .antigravity:
+            return L10n.tr("settings.family.scope.agents_antigravity")
+        case .allExceptAntigravity:
+            return L10n.tr("settings.family.scope.agents_all_except_antigravity")
+        case .all:
+            return L10n.tr("settings.family.scope.agents_all")
+        case .custom:
+            let list = agents ?? []
+            return L10n.tr("settings.family.scope.agents_custom", list.joined(separator: ", "))
+        }
+    }
+
     private var currentFamilyScopeText: String {
         let familyCfg = store.report?.config.family
         let currentSince = familyCfg?.since
-        let currentAgents = familyCfg?.agents ?? ["antigravity"]
-        let isAll = currentAgents == ["all"] || currentAgents.contains("all")
-        let agentsStr = isAll ? L10n.tr("settings.family.scope.agents_all") : L10n.tr("settings.family.scope.agents_antigravity")
+        let agentsStr = Self.familyScopeAgentsText(for: familyCfg?.agents)
         if let since = currentSince, !since.isEmpty {
             return "\(agentsStr) · \(L10n.tr("settings.family.scope.since_date", since))"
         }
@@ -374,26 +407,35 @@ struct SettingsView: View {
                                     .font(.system(size: 11))
                                     .foregroundStyle(.secondary)
 
+                                let currentAgents = store.report?.config.family?.agents
+                                let currentChoice = Self.familyScopeChoice(for: currentAgents)
                                 Picker(
                                     L10n.tr("settings.family.scope.agents_choice"),
                                     selection: Binding(
-                                        get: {
-                                            let agents = store.report?.config.family?.agents ?? ["antigravity"]
-                                            return (agents == ["all"] || agents.contains("all")) ? "all" : "antigravity"
-                                        },
+                                        get: { currentChoice },
                                         set: { choice in
+                                            guard choice != currentChoice else { return }
                                             Task {
-                                                if choice == "all" {
-                                                    try? await store.setFamilyAgents("all")
-                                                } else {
+                                                switch choice {
+                                                case .antigravity:
                                                     try? await store.setFamilyAgents(nil)
+                                                case .allExceptAntigravity:
+                                                    try? await store.setFamilyAgents("all,-antigravity")
+                                                case .all:
+                                                    try? await store.setFamilyAgents("all")
+                                                case .custom:
+                                                    break
                                                 }
                                             }
                                         }
                                     )
                                 ) {
-                                    Text(L10n.tr("settings.family.scope.agents_antigravity")).tag("antigravity")
-                                    Text(L10n.tr("settings.family.scope.agents_all")).tag("all")
+                                    Text(L10n.tr("settings.family.scope.agents_antigravity")).tag(FamilyScopeChoice.antigravity)
+                                    Text(L10n.tr("settings.family.scope.agents_all_except_antigravity")).tag(FamilyScopeChoice.allExceptAntigravity)
+                                    Text(L10n.tr("settings.family.scope.agents_all")).tag(FamilyScopeChoice.all)
+                                    if currentChoice == .custom {
+                                        Text(Self.familyScopeAgentsText(for: currentAgents)).tag(FamilyScopeChoice.custom)
+                                    }
                                 }
                                 .font(.system(size: 11))
                                 .disabled(!store.canEditSubscriptions)

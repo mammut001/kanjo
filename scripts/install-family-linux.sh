@@ -10,6 +10,7 @@
 # Options:
 #   --server URL     family server URL (asked when omitted)
 #   --label NAME     member display name (default: hostname)
+#   --agents SPEC    agent scope (e.g. antigravity, all,-antigravity, all)
 #   --cli-zip PATH   install from a local kanjo-cli.zip instead of downloading
 #   --no-schedule    do not set up the 30-minute schedule
 #   --skip-report    do not send the first report
@@ -32,6 +33,7 @@ UNIT_NAME="kanjo-family-report"
 
 SERVER=""
 LABEL=""
+AGENTS=""
 CLI_ZIP=""
 NO_SCHEDULE=0
 SKIP_REPORT=0
@@ -48,12 +50,14 @@ while [ $# -gt 0 ]; do
     --server=*) SERVER="${1#*=}"; shift ;;
     --label) LABEL="${2:-}"; shift 2 ;;
     --label=*) LABEL="${1#*=}"; shift ;;
+    --agents) AGENTS="${2:-}"; shift 2 ;;
+    --agents=*) AGENTS="${1#*=}"; shift ;;
     --cli-zip) CLI_ZIP="${2:-}"; shift 2 ;;
     --cli-zip=*) CLI_ZIP="${1#*=}"; shift ;;
     --no-schedule) NO_SCHEDULE=1; shift ;;
     --skip-report) SKIP_REPORT=1; shift ;;
     --uninstall) UNINSTALL=1; shift ;;
-    -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "未知参数 / Unknown option: $1" ;;
   esac
 done
@@ -121,11 +125,12 @@ if [ "$UNINSTALL" = 1 ]; then
 fi
 
 # Existing settings are kept when re-running (e.g. to update the CLI).
-OLD_TOKEN=""; OLD_URL=""; OLD_LABEL=""
+OLD_TOKEN=""; OLD_URL=""; OLD_LABEL=""; OLD_AGENTS=""
 if [ -f "$ENV_FILE" ]; then
   OLD_TOKEN="$(sed -n 's/^KANJO_FAMILY_TOKEN=//p' "$ENV_FILE" | head -n1)"
   OLD_URL="$(sed -n 's/^KANJO_FAMILY_URL=//p' "$ENV_FILE" | head -n1)"
   OLD_LABEL="$(sed -n 's/^KANJO_FAMILY_LABEL=//p' "$ENV_FILE" | head -n1)"
+  OLD_AGENTS="$(sed -n 's/^KANJO_FAMILY_AGENTS=//p' "$ENV_FILE" | head -n1)"
 fi
 
 # 1. Python
@@ -207,6 +212,37 @@ fi
 case "$LABEL" in *[$'\n\r=']*) die "显示名不能含换行或等号 / Label cannot contain newlines or '='" ;; esac
 ok "显示名 / Label: $LABEL"
 
+if [ -z "$AGENTS" ]; then
+  if [ -n "$TTY" ]; then
+    default_scope="1"
+    case "$OLD_AGENTS" in
+      all,-antigravity) default_scope="2" ;;
+      all) default_scope="3" ;;
+      ""|antigravity) default_scope="1" ;;
+      *) default_scope="$OLD_AGENTS" ;;
+    esac
+    info "统计 Agent 范围 / Agent scope:"
+    info "  1) 仅 Antigravity / Antigravity only"
+    info "  2) 全部 agent（不含 Antigravity）/ All agents except Antigravity (all,-antigravity)"
+    info "  3) 全部 agent / All agents (all)"
+    scope_choice="$(ask "  选择 (1/2/3 或自定义如 claude,codex) [$default_scope]: " "$default_scope")"
+    case "$scope_choice" in
+      1) AGENTS="antigravity" ;;
+      2) AGENTS="all,-antigravity" ;;
+      3) AGENTS="all" ;;
+      *) AGENTS="$scope_choice" ;;
+    esac
+  elif [ -n "$OLD_AGENTS" ]; then
+    AGENTS="$OLD_AGENTS"
+  fi
+fi
+case "$AGENTS" in *[$'\n\r=']*) die "Agent 范围不能含换行或等号 / Agent scope cannot contain newlines or '='" ;; esac
+if [ -n "$AGENTS" ]; then
+  ( cd "$DATA_DIR/cli" && PYTHONPATH=. "$PYTHON" -c 'import sys; from kanjo.config import _validate_family_agents; _validate_family_agents(sys.argv[1])' "$AGENTS" ) \
+    || die "无效的 --agents 范围: $AGENTS / Invalid --agents scope: $AGENTS"
+  ok "Agent 范围 / Scope: $AGENTS"
+fi
+
 mkdir -p "$CONF_DIR"
 chmod 700 "$CONF_DIR"
 ( umask 077
@@ -214,6 +250,7 @@ chmod 700 "$CONF_DIR"
     printf 'KANJO_FAMILY_TOKEN=%s\n' "$TOKEN"
     printf 'KANJO_FAMILY_URL=%s\n' "$SERVER"
     printf 'KANJO_FAMILY_LABEL=%s\n' "$LABEL"
+    printf 'KANJO_FAMILY_AGENTS=%s\n' "$AGENTS"
   } >"$ENV_FILE.tmp"
 )
 mv "$ENV_FILE.tmp" "$ENV_FILE"
@@ -228,9 +265,11 @@ ENV_FILE="$ENV_FILE"
 TOKEN="\$(sed -n 's/^KANJO_FAMILY_TOKEN=//p' "\$ENV_FILE" | head -n1)"
 URL="\$(sed -n 's/^KANJO_FAMILY_URL=//p' "\$ENV_FILE" | head -n1)"
 LABEL="\$(sed -n 's/^KANJO_FAMILY_LABEL=//p' "\$ENV_FILE" | head -n1)"
+AGENTS="\$(sed -n 's/^KANJO_FAMILY_AGENTS=//p' "\$ENV_FILE" | head -n1)"
 cd "$DATA_DIR/cli" || exit 1
 set -- report-family --url "\$URL"
 [ -n "\$LABEL" ] && set -- "\$@" --member-label "\$LABEL"
+[ -n "\$AGENTS" ] && set -- "\$@" --agents "\$AGENTS"
 KANJO_FAMILY_TOKEN="\$TOKEN" PYTHONPATH=. exec "$PYTHON" -m kanjo "\$@"
 EOF
 chmod 700 "$RUNNER"
@@ -290,7 +329,13 @@ step "5/5" "首次上报 / First report"
 if [ "$SKIP_REPORT" = 1 ]; then
   info "已跳过 (--skip-report) / Skipped"
 else
-  if [ ! -d "$HOME/.gemini" ]; then
+  ag_included=1
+  case ",$AGENTS," in
+    *,-antigravity,*) ag_included=0 ;;
+    ,,|*,all,*|*,antigravity,*) ag_included=1 ;;
+    *) ag_included=0 ;;
+  esac
+  if [ "$ag_included" = 1 ] && [ ! -d "$HOME/.gemini" ]; then
     info "[!] 没找到 ~/.gemini，这个用户可能没用过 Antigravity，上报会是 0。"
     info "    ~/.gemini not found: this user may not have used Antigravity yet."
   fi

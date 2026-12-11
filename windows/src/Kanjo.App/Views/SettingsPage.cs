@@ -974,20 +974,24 @@ public sealed class SettingsPage : ScrollPage
                 Type.CaptionSize, null, Palette.Secondary, wrap: true)),
         };
 
-        var agents = config?.Agents?.ToList() ?? ["antigravity"];
-        var isAll = agents.Count > 0 && (agents[0] == "all" || agents.Contains("all"));
+        var choice = FamilyScopeText.Choice(config?.Agents);
         var options = new List<string>
         {
             L10n.Tr("settings.family.scope.agents_antigravity"),
+            L10n.Tr("settings.family.scope.agents_all_except_antigravity"),
             L10n.Tr("settings.family.scope.agents_all"),
         };
-        var picker = Picker.Make(options, isAll ? 1 : 0, index =>
+        if (choice == FamilyScopeChoice.Custom)
         {
-            RunConfig(() =>
-            {
-                if (index == 1) _services.Config.SetFamilyAgents("all");
-                else _services.Config.SetFamilyAgents(null);
-            });
+            options.Add(FamilyScopeText.AgentsText(config?.Agents));
+        }
+        var selectedIndex = (int)choice;
+        var picker = Picker.Make(options, selectedIndex, index =>
+        {
+            if (index == selectedIndex) return;
+            var picked = (FamilyScopeChoice)index;
+            if (picked == FamilyScopeChoice.Custom) return;
+            RunConfig(() => _services.Config.SetFamilyAgents(FamilyScopeText.ConfigArgumentForChoice(picked)));
         }, enabled: _services.CanEditSubscriptions);
         rows.Add(RowControl(L10n.Tr("settings.family.scope.agents_choice"), null, picker));
 
