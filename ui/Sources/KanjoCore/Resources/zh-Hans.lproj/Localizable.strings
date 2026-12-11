@@ -224,6 +224,8 @@
 "settings.family.scope.agents_custom_picker" = "自定义选择…";
 "settings.family.scope.agents_custom" = "自定义（%@）";
 "settings.family.scope.custom_hint" = "请至少选择一个要上报的 agent。";
+"settings.family.scope.show_all_agents" = "显示全部 %d 个 agent";
+"settings.family.scope.show_fewer_agents" = "收起其他 agent";
 "settings.family.scope.start_date" = "统计起始日期";
 "settings.family.scope.agents_choice" = "统计 Agent";
 "settings.family.scope.clear_date" = "清除起始日期";

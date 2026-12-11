@@ -21,10 +21,14 @@ Self-hosted usage report receiver and web dashboard for Kanjo family/team AI usa
   - **`none` (read-only trusted LAN / VPN)**: Serves `GET /` without login (`GET /login` redirects `302 -> /`; `/auth/*` returns `404`), logs a loud startup warning, and **disables `/settings` (`403`) by default** so viewers cannot modify cycle settings. Admins configure settings via the `settings get/set` CLI, or can opt in with `FAMILY_ALLOW_ANONYMOUS_SETTINGS=1`.
 - **Report Ingest Security (`POST /api/report` on `:8788`)**:
   - Unchanged across all dashboard auth modes: strictly requires a per-member `Authorization: Bearer <token>` (stored as SHA-256 hashes), enforces per-device and per-token rate limits, 2 MB limit, and privacy backstop checks (rejects emails, `/Users/`, `/home/`, Windows paths, or forbidden keys).
-- **Optional Antigravity Tracking (`FAMILY_ANTIGRAVITY`)**:
+- **Optional Antigravity Tracking (`FAMILY_ANTIGRAVITY`) & Multi-Agent Quotas**:
   - **`auto` (default)**: Enables the Antigravity quota pool card, `since_reset` range tab, projection insight, and Antigravity favicon only when at least one active (non-merged) member has reported Antigravity data (`quota_windows.antigravity`, `"antigravity"` in `plans`, `antigravity` usage in `by_agent`, or `"antigravity"` in `scope.agents`). Otherwise hides Antigravity-specific UI and uses neutral Kanjo branding (`/static/kanjo-favicon.svg`).
   - **`on`**: Always shows Antigravity quota pool UI, `since_reset`, and Antigravity branding.
   - **`off`**: Always hides Antigravity quota pool UI, `since_reset`, and projection insight; uses neutral Kanjo branding.
+  - **Non-Antigravity member quotas & plans**: Member cards automatically display reported non-Antigravity quota windows (`quota_windows`, e.g. Claude Code, Codex CLI, Copilot CLI, Grok, Qwen, etc.) and subscription plan badges (`plans`) alongside the optional Antigravity pool (and whenever Antigravity UI is hidden).
+- **Client Onboarding Defaults & Custom 31-Agent Selection**:
+  - **New-user default = `all`**: Fresh runs of `scripts/install-family-linux.sh` and `scripts/install-family-windows.ps1` (option `[1]` in interactive mode or non-interactive default when `--agents` / `-Agents` is omitted) and toggling Family Usage OFF → ON in the macOS or Windows desktop app when `family.agents` has never been set automatically persist `all` agents. Existing configs without `family.agents` remain backward-compatible (`antigravity`) and Linux re-runs preserve existing `KANJO_FAMILY_AGENTS`.
+  - **All 31 Kanjo agents**: Both macOS and Windows desktop settings provide a custom multi-agent checklist with a compact default view (local detected ∪ configured ∪ core 8 agents) and a **Show all 31 agents / Show fewer agents** toggle covering all 31 Kanjo agents with brand color dots.
 - **Storage**:
   - SQLite database at `/opt/family-usage/data/family.db` (inside container: `/data/family.db`) with members, SHA-256 hashed bearer tokens, 7-day server sessions, 90-day daily historical reports, and `settings(key, value)`.
 

@@ -319,20 +319,26 @@ if ($Interactive -and -not $SkipReport) {
 }
 Write-Host "  成员显示名: $MemberLabel"
 
-$Agents = $Agents.Trim()
-if ([string]::IsNullOrWhiteSpace($Agents) -and $Interactive -and -not $SkipReport) {
-    Write-Host "  统计 Agent 范围 / Agent scope:"
-    Write-Host "    1) 仅 Antigravity / Antigravity only [默认 / default]"
-    Write-Host "    2) 全部 agent（不含 Antigravity）/ All agents except Antigravity (all,-antigravity)"
-    Write-Host "    3) 全部 agent / All agents (all)"
-    $scopeInput = Read-Host "  请选择 (1/2/3 或自定义如 claude,codex) [默认: 1]"
-    if (-not [string]::IsNullOrWhiteSpace($scopeInput)) {
-        switch ($scopeInput.Trim()) {
-            "1" { $Agents = "antigravity" }
-            "2" { $Agents = "all,-antigravity" }
-            "3" { $Agents = "all" }
-            default { $Agents = $scopeInput.Trim() }
+$Agents = if ($null -eq $Agents) { "" } else { $Agents.Trim() }
+if ([string]::IsNullOrWhiteSpace($Agents)) {
+    if ($Interactive -and -not $SkipReport) {
+        Write-Host "  统计 Agent 范围 / Agent scope:"
+        Write-Host "    1) 全部 agent（默认）/ All agents (all, default)"
+        Write-Host "    2) 全部 agent（不含 Antigravity）/ All agents except Antigravity (all,-antigravity)"
+        Write-Host "    3) 仅 Antigravity / Antigravity only (antigravity)"
+        $scopeInput = Read-Host "  请选择 (1/2/3 或自定义如 claude,codex) [默认: 1]"
+        if ([string]::IsNullOrWhiteSpace($scopeInput)) {
+            $Agents = "all"
+        } else {
+            switch ($scopeInput.Trim()) {
+                "1" { $Agents = "all" }
+                "2" { $Agents = "all,-antigravity" }
+                "3" { $Agents = "antigravity" }
+                default { $Agents = $scopeInput.Trim() }
+            }
         }
+    } else {
+        $Agents = "all"
     }
 }
 if (-not [string]::IsNullOrWhiteSpace($Agents)) {

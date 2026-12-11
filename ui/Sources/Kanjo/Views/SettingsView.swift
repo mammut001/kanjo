@@ -44,6 +44,7 @@ struct SettingsView: View {
     @State private var tokenInput = ""
     @State private var editingCustomFamilyAgents = false
     @State private var selectedCustomFamilyAgents: Set<String> = []
+    @State private var showAllCustomAgents = false
     @State private var pendingFamilyScopeChoice: FamilyScopeChoice?
     @State private var pendingFamilyAgentsWrite: String?? = nil
     @State private var isWritingFamilyAgents = false
@@ -53,6 +54,14 @@ struct SettingsView: View {
     private static let familyCoreAgents = [
         "claude", "codex", "antigravity", "grok", "opencode", "copilot", "qwen", "minimax",
     ]
+
+    private static let allKnownFamilyAgents: [String] = AgentColors.defaultLabels
+        .sorted { lhs, rhs in
+            let cmp = lhs.value.localizedCaseInsensitiveCompare(rhs.value)
+            if cmp != .orderedSame { return cmp == .orderedAscending }
+            return lhs.key < rhs.key
+        }
+        .map(\.key)
 
     private static let scopeDateFormatter: DateFormatter = {
         let df = DateFormatter()
@@ -87,7 +96,11 @@ struct SettingsView: View {
         return RangeContext(report: report, raw: TimeRange.all.rawValue).agentOrder
     }
 
-    private static func familySelectableAgents(report: UsageReport?, configuredAgents: [String]?) -> [String] {
+    private static func familySelectableAgents(
+        report: UsageReport?,
+        configuredAgents: [String]?,
+        includeAll: Bool = false
+    ) -> [String] {
         var result: [String] = []
         var seen = Set<String>()
         for agent in familyDetectedAgents(report: report) where seen.insert(agent).inserted {
@@ -104,6 +117,11 @@ struct SettingsView: View {
         }
         for agent in familyCoreAgents where seen.insert(agent).inserted {
             result.append(agent)
+        }
+        if includeAll {
+            for agent in allKnownFamilyAgents where seen.insert(agent).inserted {
+                result.append(agent)
+            }
         }
         return result
     }
@@ -173,7 +191,11 @@ struct SettingsView: View {
         let currentSince = familyCfg?.since
         let effectiveAgents: [String]?
         if editingCustomFamilyAgents && !selectedCustomFamilyAgents.isEmpty {
-            let selectable = Self.familySelectableAgents(report: store.report, configuredAgents: familyCfg?.agents)
+            let selectable = Self.familySelectableAgents(
+                report: store.report,
+                configuredAgents: familyCfg?.agents,
+                includeAll: true
+            )
             effectiveAgents = Self.orderedCustomFamilyAgents(selectedCustomFamilyAgents, selectableAgents: selectable)
         } else if let pending = pendingFamilyScopeChoice {
             switch pending {
@@ -432,6 +454,18 @@ struct SettingsView: View {
                 PanelSection(L10n.tr("settings.section.family"), inset: true) {
                     Toggle(L10n.tr("settings.family.enable"), isOn: $familyReportEnabled)
                         .font(.system(size: 12))
+                        .onChange(of: familyReportEnabled) { newValue in
+                            guard newValue,
+                                  store.canEditSubscriptions,
+                                  let report = store.report,
+                                  report.config.family?.agents == nil
+                            else { return }
+                            editingCustomFamilyAgents = false
+                            selectedCustomFamilyAgents = []
+                            showAllCustomAgents = false
+                            pendingFamilyScopeChoice = .all
+                            enqueueFamilyAgentsWrite("all")
+                        }
                     if familyReportEnabled {
                         Picker("", selection: $familyReportMode) {
                             Text(L10n.tr("settings.family.mode.join")).tag("join")
@@ -540,7 +574,19 @@ struct SettingsView: View {
 
                                 let currentAgents = store.report?.config.family?.agents
                                 let detectedAgents = Self.familyDetectedAgents(report: store.report)
-                                let selectableAgents = Self.familySelectableAgents(report: store.report, configuredAgents: currentAgents)
+                                let explicitForChecklist = (currentAgents ?? [])
+                                    + (editingCustomFamilyAgents ? selectedCustomFamilyAgents.sorted() : [])
+                                let compactSelectableAgents = Self.familySelectableAgents(
+                                    report: store.report,
+                                    configuredAgents: explicitForChecklist,
+                                    includeAll: false
+                                )
+                                let allSelectableAgents = Self.familySelectableAgents(
+                                    report: store.report,
+                                    configuredAgents: explicitForChecklist,
+                                    includeAll: true
+                                )
+                                let displayedSelectableAgents = showAllCustomAgents ? allSelectableAgents : compactSelectableAgents
                                 let configChoice = Self.familyScopeChoice(for: currentAgents)
                                 let effectiveChoice: FamilyScopeChoice = editingCustomFamilyAgents
                                     ? .custom
@@ -549,7 +595,7 @@ struct SettingsView: View {
                                     ? selectedCustomFamilyAgents
                                     : Self.initialCustomFamilyAgents(
                                         configuredAgents: currentAgents,
-                                        selectableAgents: selectableAgents,
+                                        selectableAgents: compactSelectableAgents,
                                         detectedAgents: detectedAgents
                                     )
                                 Picker(
@@ -562,23 +608,26 @@ struct SettingsView: View {
                                             case .all:
                                                 editingCustomFamilyAgents = false
                                                 selectedCustomFamilyAgents = []
+                                                showAllCustomAgents = false
                                                 pendingFamilyScopeChoice = .all
                                                 enqueueFamilyAgentsWrite("all")
                                             case .allExceptAntigravity:
                                                 editingCustomFamilyAgents = false
                                                 selectedCustomFamilyAgents = []
+                                                showAllCustomAgents = false
                                                 pendingFamilyScopeChoice = .allExceptAntigravity
                                                 enqueueFamilyAgentsWrite("all,-antigravity")
                                             case .antigravity:
                                                 editingCustomFamilyAgents = false
                                                 selectedCustomFamilyAgents = []
+                                                showAllCustomAgents = false
                                                 pendingFamilyScopeChoice = .antigravity
                                                 enqueueFamilyAgentsWrite(nil)
                                             case .custom:
                                                 pendingFamilyScopeChoice = nil
                                                 selectedCustomFamilyAgents = Self.initialCustomFamilyAgents(
                                                     configuredAgents: currentAgents,
-                                                    selectableAgents: selectableAgents,
+                                                    selectableAgents: compactSelectableAgents,
                                                     detectedAgents: detectedAgents
                                                 )
                                                 editingCustomFamilyAgents = true
@@ -604,7 +653,7 @@ struct SettingsView: View {
                                             alignment: .leading,
                                             spacing: 6
                                         ) {
-                                            ForEach(selectableAgents, id: \.self) { agent in
+                                            ForEach(displayedSelectableAgents, id: \.self) { agent in
                                                 let isChecked = activeCustomSelection.contains(agent)
                                                 let label = store.report?.agentLabels[agent] ?? AgentColors.defaultLabels[agent] ?? agent
                                                 Toggle(
@@ -614,7 +663,7 @@ struct SettingsView: View {
                                                             toggleCustomFamilyAgent(
                                                                 agent,
                                                                 isSelected: newValue,
-                                                                selectableAgents: selectableAgents,
+                                                                selectableAgents: allSelectableAgents,
                                                                 currentSelected: activeCustomSelection
                                                             )
                                                         }
@@ -642,6 +691,22 @@ struct SettingsView: View {
                                             RoundedRectangle(cornerRadius: 6, style: .continuous)
                                                 .stroke(Color.primary.opacity(0.08), lineWidth: 1)
                                         )
+                                        if allSelectableAgents.count > compactSelectableAgents.count {
+                                            Button {
+                                                showAllCustomAgents.toggle()
+                                            } label: {
+                                                HStack(spacing: 4) {
+                                                    Image(systemName: showAllCustomAgents ? "chevron.up" : "chevron.down")
+                                                        .font(.system(size: 9, weight: .semibold))
+                                                    Text(showAllCustomAgents
+                                                        ? L10n.tr("settings.family.scope.show_fewer_agents")
+                                                        : L10n.tr("settings.family.scope.show_all_agents", allSelectableAgents.count))
+                                                        .font(.system(size: 11))
+                                                }
+                                                .foregroundStyle(Color.accentColor)
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
                                         note(L10n.tr("settings.family.scope.custom_hint"))
                                     }
                                 }

@@ -10,7 +10,7 @@
 # Options:
 #   --server URL     family server URL (asked when omitted)
 #   --label NAME     member display name (default: hostname)
-#   --agents SPEC    agent scope (e.g. antigravity, all,-antigravity, all)
+#   --agents SPEC    agent scope (default: all; e.g. all, all,-antigravity, antigravity, claude,codex)
 #   --cli-zip PATH   install from a local kanjo-cli.zip instead of downloading
 #   --no-schedule    do not set up the 30-minute schedule
 #   --skip-report    do not send the first report
@@ -216,24 +216,26 @@ if [ -z "$AGENTS" ]; then
   if [ -n "$TTY" ]; then
     default_scope="1"
     case "$OLD_AGENTS" in
+      ""|all) default_scope="1" ;;
       all,-antigravity) default_scope="2" ;;
-      all) default_scope="3" ;;
-      ""|antigravity) default_scope="1" ;;
+      antigravity) default_scope="3" ;;
       *) default_scope="$OLD_AGENTS" ;;
     esac
     info "统计 Agent 范围 / Agent scope:"
-    info "  1) 仅 Antigravity / Antigravity only"
+    info "  1) 全部 agent（默认）/ All agents (all, default)"
     info "  2) 全部 agent（不含 Antigravity）/ All agents except Antigravity (all,-antigravity)"
-    info "  3) 全部 agent / All agents (all)"
+    info "  3) 仅 Antigravity / Antigravity only (antigravity)"
     scope_choice="$(ask "  选择 (1/2/3 或自定义如 claude,codex) [$default_scope]: " "$default_scope")"
     case "$scope_choice" in
-      1) AGENTS="antigravity" ;;
+      1) AGENTS="all" ;;
       2) AGENTS="all,-antigravity" ;;
-      3) AGENTS="all" ;;
+      3) AGENTS="antigravity" ;;
       *) AGENTS="$scope_choice" ;;
     esac
   elif [ -n "$OLD_AGENTS" ]; then
     AGENTS="$OLD_AGENTS"
+  else
+    AGENTS="all"
   fi
 fi
 case "$AGENTS" in *[$'\n\r=']*) die "Agent 范围不能含换行或等号 / Agent scope cannot contain newlines or '='" ;; esac
@@ -329,16 +331,14 @@ step "5/5" "首次上报 / First report"
 if [ "$SKIP_REPORT" = 1 ]; then
   info "已跳过 (--skip-report) / Skipped"
 else
-  ag_included=1
-  case ",$AGENTS," in
-    *,-antigravity,*) ag_included=0 ;;
-    ,,|*,all,*|*,antigravity,*) ag_included=1 ;;
-    *) ag_included=0 ;;
+  case "$AGENTS" in
+    ""|antigravity)
+      if [ ! -d "$HOME/.gemini" ]; then
+        info "[!] 没找到 ~/.gemini，这个用户可能没用过 Antigravity，上报会是 0。"
+        info "    ~/.gemini not found: this user may not have used Antigravity yet."
+      fi
+      ;;
   esac
-  if [ "$ag_included" = 1 ] && [ ! -d "$HOME/.gemini" ]; then
-    info "[!] 没找到 ~/.gemini，这个用户可能没用过 Antigravity，上报会是 0。"
-    info "    ~/.gemini not found: this user may not have used Antigravity yet."
-  fi
   out="$("$RUNNER" 2>&1 || true)"
   printf '%s\n' "$out" >>"$LOG_FILE"
   if printf '%s' "$out" | grep -q '"status": *"sent"'; then

@@ -47,7 +47,7 @@
   - `summary`：现有公开汇总的结构（`all_time` / `months` / `weeks`），外加 `days`（最近 62 天，结构同 Period，`period` 为 `YYYY-MM-DD`，便于服务端计算当前与上一计费周期）
   - `quota_windows`：Kanjo 现有的额度窗口原样上报（Antigravity 周窗口 / 5 小时窗口 / extra_windows 等，各 agent 都带）
   - `plans`：各 agent 的订阅档位标签（如 "Google AI Ultra"），**不带 account 字段**
-  - `scope`：上报统计范围（向后兼容默认仅包含 Antigravity；支持配置或通过 `--agents` 指定 `all`、`all,-antigravity`（排除 Antigravity，仅报其他 agent）或指定 agent 列表；自定起始日可选）
+  - `scope`：上报统计范围。现有未配置 `family.agents` 的老配置文件保持向后兼容（默认仅 Antigravity）；全新运行 Linux/Windows 安装脚本或在 Mac/Windows 桌面端首次打开家庭用量开关时，会自动默认配置为 `all`（全部 agent）；支持配置或通过 `--agents` 指定 `all`、`all,-antigravity`（排除 Antigravity，仅报其他 agent）、`antigravity`，或在全部 31 个 Kanjo 支持的 agent 中自定义多选；自定起始日可选
 - Kanjo CLI 新命令输出这份文档：`kanjo export --family-report`（与 `--mobile`、`--public-summary` 互斥）。CONTRACT.md 新增一节写结构。
 
 ## 3. 服务器（第一批）
@@ -100,8 +100,8 @@
   - 限流：每个令牌的每台电脑（device.id）每分钟最多 1 次，同一令牌合计每分钟最多 10 次，超了 429。
   - 成功 → 200 `{"status":"ok","received_at":...}`。
 - **面板** `GET /`：中文界面，服务端渲染一页 HTML，不引前端框架。
-  1. 顶部：计费周期状态徽章（如 `本周期 11/09 – 12/08 · 剩余 29 天`）；若尚未设置计费周期起始日，展示提示 Banner 引导管理员配置并回退至自然月。Google AI Ultra 额度池——各成员最近一次上报的 Antigravity 周窗口已用百分比和重置时间。如果是共享池，大家报上来的数字应该接近；不一致时并列显示，不猜。
-  2. 每个成员一张卡：本周期 token/折算金额、上周期 token/环比变化（%）、距离下次重置的剩余天数，按模型列前 5（统计周期内聚合），最近一次上报时间（超过 24 小时标「未更新」），展示成员上报的 scope 统计范围。
+  1. 顶部：计费周期状态徽章（如 `本周期 11/09 – 12/08 · 剩余 29 天`）；若尚未设置计费周期起始日，展示提示 Banner 引导管理员配置并回退至自然月。若启用了 Antigravity 追踪，展示 Google AI Ultra 额度池——各成员最近一次上报的 Antigravity 周窗口已用百分比和重置时间（共享池不一致时并列显示，不猜）。
+  2. 每个成员一张卡：本周期 token/折算金额、上周期 token/环比变化（%）、距离下次重置的剩余天数，按模型列前 5（统计周期内聚合），最近一次上报时间（超过 24 小时标「未更新」），展示成员上报的 scope 统计范围；同时**自动展示非 Antigravity 成员的实时额度窗口（`quota_windows`，如 Claude Code / Codex / Copilot / Grok / Qwen 等 5 小时/周窗口）与订阅档位（`plans`）**，与可选的 Antigravity 共享额度池并行呈现。
   3. 本周期「谁用掉了额度池」：按 Antigravity（Google 模型）本周期 token 排名，显示额度池消耗占比。
   4. 近 30 天按人分色的每日柱状图（SVG 手写）。
   - 所有聚合均已按 `tracking_start` 严格过滤（早于该日期的数据全部排除）。
@@ -119,10 +119,10 @@
   - `kanjo export --family-report`：输出第 2 节的文档。支持 `--account EMAIL`（可重复）过滤 Antigravity 账号，以及 `--agents SPEC`（如 `all`、`all,-antigravity`、`claude,codex`）临时覆盖要统计的 agent 范围。
   - `kanjo report-family --url URL`：生成报文并 POST。令牌从环境变量 `KANJO_FAMILY_TOKEN` 读，**不走命令行参数**（避免出现在进程列表里）。支持 `--account EMAIL`（可重复）与 `--agents SPEC`（覆盖 `family.agents` 并同步写入缓存指纹）。输出一行 JSON 状态（`sent` / `error` + message）。只用标准库 `urllib`，超时 30 秒，失败不重试（由 App 调度）。
 - **统计范围与排除语法（CLI / 安装脚本 / 配置文件）**：
-  - 在 `attribution.toml` 中配置 `[family] agents = ["all", "-antigravity"]`（或 `kanjo config set family.agents "all,-antigravity"`）；未配置时保持默认 `["antigravity"]` 以兼容原有 Ultra 家庭。
-  - 支持 `all,-<agent>` 排除语法（例如 `all,-antigravity` 表示上报除 Antigravity 外的全部 agent）。
-  - Linux 安装脚本 `scripts/install-family-linux.sh` 支持 `--agents SPEC`（及交互式范围选择，将 `KANJO_FAMILY_AGENTS` 持久化写入 `report.env`，且在排除 `antigravity` 时跳过 `~/.gemini` 缺失警告）。
-  - Windows 安装脚本 `scripts/install-family-windows.ps1` 支持 `-Agents "..."` 参数（及交互式选择），并将 `--agents` 写入计划任务与首次上报。
+  - 在 `attribution.toml` 中配置 `[family] agents = ["all", "-antigravity"]`（或 `kanjo config set family.agents "all,-antigravity"`）；未显式配置的老配置文件保持向后兼容（默认 `["antigravity"]`）。
+  - 支持 `all`、`all,-<agent>` 排除语法（例如 `all,-antigravity` 表示上报除 Antigravity 外的全部 agent），以及全部 31 个 Kanjo agent 的任意显式逗号列表（如 `claude,codex,trae,qoder_ide`）。
+  - Linux 安装脚本 `scripts/install-family-linux.sh` 全新安装默认上报 `all`（交互式选项 `[1]` 为「全部 agent（默认）」，非交互模式下未传 `--agents` 且 `report.env` 无既有配置时也默认为 `all`）；重复运行时自动保留已保存的 `KANJO_FAMILY_AGENTS`，并始终优先采用显式 `--agents SPEC`（仅在纯 Antigravity 范围时提示 `~/.gemini` 缺失）。
+  - Windows 安装脚本 `scripts/install-family-windows.ps1` 与 Linux 保持一致：全新安装默认上报 `all`（交互式选项 `[1]` 为「全部 agent（默认）」），并支持显式 `-Agents "..."` 覆盖写入计划任务与首次上报。
 - **账号过滤配置（多人共享 Ultra 账号场景）**：
   - 在 `attribution.toml` 中配置：
     ```toml
@@ -140,7 +140,11 @@
   - 服务器地址（默认空）
   - 令牌：存 **macOS 钥匙串**，不存 UserDefaults；界面上只显示「已设置 / 未设置」和「更换」
   - 显示名（可选）
-  - 统计范围（3 项选择器：默认 `仅 Antigravity` / `全部 agent（不含 Antigravity）`即 `all,-antigravity` / `全部 agent`即 `all`；若通过 CLI 设置了自定义 agent 列表则保留显示而不覆盖；自定起始日期选择器放入「高级」折叠面板中，并附说明「通常不需要设置；周期由家庭管理员在面板上设定」）。Windows 桌面端设置页同步提供相同的三选一作用域选择器。
+  - 统计范围（Mac 与 Windows 桌面端完全一致）：
+    - 新用户首次将「启用家庭用量上报」开关从关切到开且 `family.agents` 尚未显式配置时，自动持久化写入 `all`（全部 agent）；已开启或已显式配置过的老用户保持原配置不变。
+    - 提供 4 项选择器：`全部 agent`（`all`）/ `全部 agent（不含 Antigravity）`（`all,-antigravity`）/ `仅 Antigravity`（`antigravity`）/ `自定义选择…`。
+    - 选择「自定义选择…」后显示双列复选框清单：默认精简展示本机检测到的 agent ∪ 已配置显式 agent ∪ 核心 8 个 agent，下方提供「显示全部 31 个 agent / 收起其他 agent」展开按钮，覆盖全部 31 个 Kanjo 支持的 agent（含 Qoder、Trae、Trae CN、WorkBuddy、CodeBuddy、Kimi Code、ZCode、Devin、Pi 等）及各自品牌色点，勾选即时持久化并禁止取消最后一个已选 agent。
+    - 自定起始日期选择器放入「高级」折叠面板中，并附说明「通常不需要设置；周期由家庭管理员在面板上设定」。
   - 状态行：上次上报时间或错误信息；「立即上报」按钮
   - 一句说明：会上报哪些数字、不会上报项目名和路径
 - **调度**：每次刷新完成后，开关打开且距上次成功超过 15 分钟才上报；后台 QoS；同一时间只跑一个；失败后至少等 30 分钟再自动重试；`no_network` 时不上报。逻辑写成 KanjoCore 纯函数 + 测试（参照 PublishSchedule）。

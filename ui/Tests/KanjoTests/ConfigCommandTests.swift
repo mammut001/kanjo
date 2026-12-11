@@ -142,6 +142,69 @@ final class ConfigCommandTests: KanjoTestCase {
         XCTAssertFalse(L10n.tr("settings.family.scope.custom_hint", language: "en").isEmpty)
         XCTAssertFalse(L10n.tr("settings.family.scope.custom_hint", language: "zh-Hans").isEmpty)
         XCTAssertFalse(L10n.tr("settings.family.scope.custom_hint", language: "fr").isEmpty)
+        XCTAssertEqual(
+            L10n.tr("settings.family.scope.show_all_agents", language: "en", 31),
+            "Show all 31 agents"
+        )
+        XCTAssertEqual(
+            L10n.tr("settings.family.scope.show_all_agents", language: "zh-Hans", 31),
+            "显示全部 31 个 agent"
+        )
+        XCTAssertEqual(
+            L10n.tr("settings.family.scope.show_all_agents", language: "fr", 31),
+            "Afficher les 31 agents"
+        )
+        XCTAssertEqual(
+            L10n.tr("settings.family.scope.show_fewer_agents", language: "en"),
+            "Show fewer agents"
+        )
+        XCTAssertEqual(
+            L10n.tr("settings.family.scope.show_fewer_agents", language: "zh-Hans"),
+            "收起其他 agent"
+        )
+        XCTAssertEqual(
+            L10n.tr("settings.family.scope.show_fewer_agents", language: "fr"),
+            "Masquer les autres agents"
+        )
+    }
+
+    func testFamilyAllKnown31AgentsAndExpandList() {
+        XCTAssertEqual(AgentColors.defaultLabels.count, 31)
+        XCTAssertEqual(Set(AgentColors.defaultLabels.keys), Set(AgentColors.all.keys))
+
+        let coreAgents = [
+            "claude", "codex", "antigravity", "grok", "opencode", "copilot", "qwen", "minimax",
+        ]
+        for core in coreAgents {
+            XCTAssertNotNil(AgentColors.defaultLabels[core], "Missing core agent \(core)")
+        }
+
+        let extraAgents = [
+            "qoder_ide", "qodercli", "qodercli_cn", "qoderwork",
+            "trae", "trae_cn", "workbuddy", "workbuddy_ai",
+            "codebuddy", "kimicode", "zcode", "devin", "pi",
+        ]
+        for extra in extraAgents {
+            XCTAssertNotNil(AgentColors.defaultLabels[extra], "Missing extra agent \(extra)")
+            XCTAssertNotNil(AgentColors.all[extra], "Missing brand color for \(extra)")
+        }
+
+        let sortedAll = AgentColors.defaultLabels
+            .sorted { lhs, rhs in
+                let cmp = lhs.value.localizedCaseInsensitiveCompare(rhs.value)
+                if cmp != .orderedSame { return cmp == .orderedAscending }
+                return lhs.key < rhs.key
+            }
+            .map(\.key)
+        XCTAssertEqual(sortedAll.count, 31)
+        XCTAssertEqual(Set(sortedAll).count, 31)
+
+        // Expanded custom agent selection persists cleanly via ConfigCommand.
+        let spec = extraAgents.joined(separator: ",")
+        XCTAssertEqual(
+            ConfigCommand.familyAgentsArguments(agents: spec),
+            ["config", "set", "family.agents", spec]
+        )
     }
 
     func testAntigravityAccountPlanArguments() throws {

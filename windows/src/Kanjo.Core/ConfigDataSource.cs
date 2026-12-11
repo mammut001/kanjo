@@ -136,6 +136,23 @@ public sealed class ConfigDataSource
 
     public void SetAntigravityAccountPlan(string email, string? plan) =>
         Execute(ConfigCommand.AntigravityAccountPlanArguments(email, plan));
+
+    /// <summary>Kanjo 支持的全部 31 个已知 agent（按显示名称排序，与 Mac 版 AgentColors.defaultLabels 一致）。</summary>
+    public static IReadOnlyList<string> AllKnownAgents { get; } = AgentColors.DefaultLabels
+        .OrderBy(kv => kv.Value, StringComparer.OrdinalIgnoreCase)
+        .ThenBy(kv => kv.Key, StringComparer.Ordinal)
+        .Select(kv => kv.Key)
+        .ToArray();
+
+    /// <summary>
+    /// 自定义家庭上报多选候选项：默认返回本地检测到 ∪ 已配置显式 ∪ 核心 8 个 agent；
+    /// <paramref name="includeAll"/> 为 true 时展开补齐全部 31 个已知 agent。
+    /// </summary>
+    public static List<string> CustomAgentOptions(
+        UsageReport? report,
+        IReadOnlyList<string>? configuredAgents = null,
+        bool includeAll = false) =>
+        FamilyScopeText.SelectableAgents(report, configuredAgents, includeAll);
 }
 
 /// <summary>
@@ -205,6 +222,16 @@ public static class FamilyScopeText
         "claude", "codex", "antigravity", "grok", "opencode", "copilot", "qwen", "minimax",
     ];
 
+    /// <summary>Kanjo 支持的全部 31 个已知 agent（按显示名称排序）。</summary>
+    public static IReadOnlyList<string> AllKnownAgents => ConfigDataSource.AllKnownAgents;
+
+    /// <summary>
+    /// 新用户首次将家庭上报开关从 OFF 切到 ON 且尚未显式配置 family.agents 时，默认写入 "all"。
+    /// 已有配置保持不变，向后兼容。
+    /// </summary>
+    public static bool ShouldDefaultAgentsToAllOnEnable(bool wasEnabled, bool isEnabled, UsageReport? report) =>
+        !wasEnabled && isEnabled && report is not null && report.Config.Family?.Agents is null;
+
     public static FamilyScopeChoice Choice(IReadOnlyList<string>? agents)
     {
         if (agents is null || agents.Count == 0 || (agents.Count == 1 && agents[0] == "antigravity"))
@@ -221,9 +248,13 @@ public static class FamilyScopeText
 
     /// <summary>
     /// 本地报告检测到的 agent ∪ 已配置的显式 agent ∪ 核心 agent 集合（去重、保持清晰顺序）。
+    /// 当 <paramref name="includeAll"/> 为 true 时，额外补齐全部 31 个已知 agent（按显示名称排序）。
     /// 与 Mac 版 <c>SettingsView.familySelectableAgents</c> 逐条对应。
     /// </summary>
-    public static List<string> SelectableAgents(UsageReport? report, IReadOnlyList<string>? configuredAgents = null)
+    public static List<string> SelectableAgents(
+        UsageReport? report,
+        IReadOnlyList<string>? configuredAgents = null,
+        bool includeAll = false)
     {
         var result = new List<string>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -248,6 +279,13 @@ public static class FamilyScopeText
         foreach (var agent in CoreAgents)
         {
             if (seen.Add(agent)) result.Add(agent);
+        }
+        if (includeAll)
+        {
+            foreach (var agent in AllKnownAgents)
+            {
+                if (seen.Add(agent)) result.Add(agent);
+            }
         }
         return result;
     }

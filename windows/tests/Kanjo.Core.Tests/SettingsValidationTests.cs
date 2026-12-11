@@ -269,6 +269,60 @@ public sealed class SettingsValidationTests : KanjoTestCase
     }
 
     [Fact]
+    public void TestFamilyAllKnown31AgentsAndExpandToggle()
+    {
+        var report = LoadFixture();
+
+        Assert.Equal(31, ConfigDataSource.AllKnownAgents.Count);
+        Assert.Equal(ConfigDataSource.AllKnownAgents.Count,
+            ConfigDataSource.AllKnownAgents.Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(AgentColors.DefaultLabels.Count, ConfigDataSource.AllKnownAgents.Count);
+
+        var compact = ConfigDataSource.CustomAgentOptions(report, includeAll: false);
+        var expanded = ConfigDataSource.CustomAgentOptions(report, includeAll: true);
+
+        Assert.True(expanded.Count >= 31);
+        Assert.True(expanded.Count > compact.Count);
+        Assert.Equal(expanded.Count, expanded.Distinct(StringComparer.Ordinal).Count());
+        // Compact entries appear as a prefix in the exact same order when expanded.
+        Assert.Equal(compact, expanded.Take(compact.Count).ToList());
+
+        foreach (var extra in new[]
+                 {
+                     "qoder_ide", "qodercli", "qodercli_cn", "qoderwork",
+                     "trae", "trae_cn", "workbuddy", "workbuddy_ai",
+                     "codebuddy", "kimicode", "zcode", "devin", "pi",
+                 })
+        {
+            Assert.Contains(extra, ConfigDataSource.AllKnownAgents);
+            Assert.Contains(extra, expanded);
+        }
+
+        // Toggle localization parity across en / zh-Hans / fr.
+        Assert.Equal("Show all 31 agents", L10n.TrL("en", "settings.family.scope.show_all_agents", 31));
+        Assert.Equal("显示全部 31 个 agent", L10n.TrL("zh-Hans", "settings.family.scope.show_all_agents", 31));
+        Assert.Equal("Afficher les 31 agents", L10n.TrL("fr", "settings.family.scope.show_all_agents", 31));
+        Assert.Equal("Show fewer agents", L10n.TrL("en", "settings.family.scope.show_fewer_agents"));
+        Assert.Equal("收起其他 agent", L10n.TrL("zh-Hans", "settings.family.scope.show_fewer_agents"));
+        Assert.Equal("Masquer les autres agents", L10n.TrL("fr", "settings.family.scope.show_fewer_agents"));
+
+        // New-user toggle OFF -> ON defaults to "all" only when family.agents was never explicitly set.
+        var unconfiguredReport = report with { Config = report.Config with { Family = null } };
+        var configuredReport = report with
+        {
+            Config = report.Config with
+            {
+                Family = new FamilyConfig(null, new RoList<string>(["antigravity"])),
+            },
+        };
+        Assert.True(FamilyScopeText.ShouldDefaultAgentsToAllOnEnable(false, true, unconfiguredReport));
+        Assert.False(FamilyScopeText.ShouldDefaultAgentsToAllOnEnable(true, true, unconfiguredReport));
+        Assert.False(FamilyScopeText.ShouldDefaultAgentsToAllOnEnable(false, false, unconfiguredReport));
+        Assert.False(FamilyScopeText.ShouldDefaultAgentsToAllOnEnable(false, true, configuredReport));
+        Assert.False(FamilyScopeText.ShouldDefaultAgentsToAllOnEnable(false, true, null));
+    }
+
+    [Fact]
     public void TestWeeklyResetParsing()
     {
         var quota = new QuotaWindow("2026-10-31T10:40:00Z", 168, 40, null, null, null, "live", null);

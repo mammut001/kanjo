@@ -224,6 +224,8 @@
 "settings.family.scope.agents_custom_picker" = "Sélection personnalisée…";
 "settings.family.scope.agents_custom" = "Personnalisé (%@)";
 "settings.family.scope.custom_hint" = "Sélectionnez au moins un agent à inclure dans les rapports familiaux.";
+"settings.family.scope.show_all_agents" = "Afficher les %d agents";
+"settings.family.scope.show_fewer_agents" = "Masquer les autres agents";
 "settings.family.scope.start_date" = "Date de début";
 "settings.family.scope.agents_choice" = "Agents";
 "settings.family.scope.clear_date" = "Effacer la date de début";

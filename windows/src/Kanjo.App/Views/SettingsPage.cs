@@ -40,6 +40,7 @@ public sealed class SettingsPage : ScrollPage
     private bool _familyAdvanced;
     private bool _editingCustomFamilyAgents;
     private HashSet<string> _selectedCustomFamilyAgents = new(StringComparer.Ordinal);
+    private bool _showAllCustomAgents;
     private FamilyScopeChoice? _pendingFamilyScopeChoice;
     private readonly object _familyAgentsWriteLock = new();
     private bool _hasPendingFamilyAgentsWrite;
@@ -769,7 +770,23 @@ public sealed class SettingsPage : ScrollPage
         {
             ToggleRow(L10n.Tr("settings.family.enable"),
                 enabled ? null : L10n.Tr("settings.family.off_note"), enabled,
-                value => Set(SettingsKeys.FamilyReportEnabled, value)),
+                value =>
+                {
+                    var shouldDefaultAll = _services.CanEditSubscriptions &&
+                        FamilyScopeText.ShouldDefaultAgentsToAllOnEnable(enabled, value, _services.Report);
+                    if (shouldDefaultAll)
+                    {
+                        _editingCustomFamilyAgents = false;
+                        _selectedCustomFamilyAgents.Clear();
+                        _showAllCustomAgents = false;
+                        _pendingFamilyScopeChoice = FamilyScopeChoice.All;
+                    }
+                    Set(SettingsKeys.FamilyReportEnabled, value);
+                    if (shouldDefaultAll)
+                    {
+                        EnqueueFamilyAgentsWrite("all");
+                    }
+                }),
         };
 
         if (enabled)
@@ -977,7 +994,19 @@ public sealed class SettingsPage : ScrollPage
         var report = _services.Report;
         var config = report?.Config.Family;
         var detectedAgents = FamilyScopeText.DetectedAgents(report);
-        var selectableAgents = FamilyScopeText.SelectableAgents(report, config?.Agents);
+        List<string>? explicitForChecklist = null;
+        if (config?.Agents is not null || (_editingCustomFamilyAgents && _selectedCustomFamilyAgents.Count > 0))
+        {
+            explicitForChecklist = new List<string>();
+            if (config?.Agents is not null) explicitForChecklist.AddRange(config.Agents);
+            if (_editingCustomFamilyAgents)
+            {
+                explicitForChecklist.AddRange(_selectedCustomFamilyAgents.OrderBy(a => a, StringComparer.Ordinal));
+            }
+        }
+        var compactSelectableAgents = ConfigDataSource.CustomAgentOptions(report, explicitForChecklist, includeAll: false);
+        var allSelectableAgents = ConfigDataSource.CustomAgentOptions(report, explicitForChecklist, includeAll: true);
+        var displayedSelectableAgents = _showAllCustomAgents ? allSelectableAgents : compactSelectableAgents;
         var configChoice = FamilyScopeText.Choice(config?.Agents);
         if (_pendingFamilyScopeChoice == configChoice)
         {
@@ -988,12 +1017,12 @@ public sealed class SettingsPage : ScrollPage
             : (_pendingFamilyScopeChoice ?? configChoice);
         var activeCustomSelection = _editingCustomFamilyAgents && _selectedCustomFamilyAgents.Count > 0
             ? _selectedCustomFamilyAgents
-            : FamilyScopeText.InitialCustomSelection(config?.Agents, selectableAgents, detectedAgents);
+            : FamilyScopeText.InitialCustomSelection(config?.Agents, compactSelectableAgents, detectedAgents);
 
         IReadOnlyList<string>? displayAgents = config?.Agents;
         if (_editingCustomFamilyAgents && _selectedCustomFamilyAgents.Count > 0)
         {
-            displayAgents = FamilyScopeText.OrderedCustomAgents(_selectedCustomFamilyAgents, selectableAgents);
+            displayAgents = FamilyScopeText.OrderedCustomAgents(_selectedCustomFamilyAgents, allSelectableAgents);
         }
         else if (_pendingFamilyScopeChoice is { } pendingChoice)
         {
@@ -1033,13 +1062,14 @@ public sealed class SettingsPage : ScrollPage
             {
                 _pendingFamilyScopeChoice = null;
                 _selectedCustomFamilyAgents = FamilyScopeText.InitialCustomSelection(
-                    config?.Agents, selectableAgents, detectedAgents);
+                    config?.Agents, compactSelectableAgents, detectedAgents);
                 _editingCustomFamilyAgents = true;
                 Rebuild();
                 return;
             }
             _editingCustomFamilyAgents = false;
             _selectedCustomFamilyAgents.Clear();
+            _showAllCustomAgents = false;
             _pendingFamilyScopeChoice = picked;
             Rebuild();
             EnqueueFamilyAgentsWrite(FamilyScopeText.ConfigArgumentForChoice(picked));
@@ -1050,14 +1080,14 @@ public sealed class SettingsPage : ScrollPage
         {
             var customBox = Ui.V(6);
             var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*") };
-            var rowCount = (selectableAgents.Count + 1) / 2;
+            var rowCount = (displayedSelectableAgents.Count + 1) / 2;
             for (var r = 0; r < rowCount; r++)
             {
                 grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
             }
-            for (var i = 0; i < selectableAgents.Count; i++)
+            for (var i = 0; i < displayedSelectableAgents.Count; i++)
             {
-                var agent = selectableAgents[i];
+                var agent = displayedSelectableAgents[i];
                 var isChecked = activeCustomSelection.Contains(agent);
                 var canToggle = _services.CanEditSubscriptions && !(isChecked && activeCustomSelection.Count <= 1);
                 var label = report?.AgentLabels().GetValueOrDefault(agent)
@@ -1077,7 +1107,7 @@ public sealed class SettingsPage : ScrollPage
                 };
                 check.IsCheckedChanged += (_, _) =>
                 {
-                    ToggleCustomFamilyAgent(agent, check.IsChecked == true, selectableAgents, activeCustomSelection);
+                    ToggleCustomFamilyAgent(agent, check.IsChecked == true, allSelectableAgents, activeCustomSelection);
                 };
 
                 var itemRow = new Grid
@@ -1100,7 +1130,7 @@ public sealed class SettingsPage : ScrollPage
                 if (canToggle)
                 {
                     var labelHit = new Clickable(text, () =>
-                        ToggleCustomFamilyAgent(agent, !isChecked, selectableAgents, activeCustomSelection),
+                        ToggleCustomFamilyAgent(agent, !isChecked, allSelectableAgents, activeCustomSelection),
                         radius: 4, hoverFill: false);
                     Grid.SetColumn(labelHit, 2);
                     itemRow.Children.Add(labelHit);
@@ -1125,6 +1155,19 @@ public sealed class SettingsPage : ScrollPage
                 CornerRadius = new CornerRadius(6),
                 Padding = new Thickness(10, 6, 10, 6),
             });
+            if (allSelectableAgents.Count > compactSelectableAgents.Count)
+            {
+                var toggleLabel = _showAllCustomAgents
+                    ? L10n.Tr("settings.family.scope.show_fewer_agents")
+                    : L10n.TrL(null, "settings.family.scope.show_all_agents", allSelectableAgents.Count);
+                var toggleLink = Ui.LinkButton(toggleLabel, () =>
+                {
+                    _showAllCustomAgents = !_showAllCustomAgents;
+                    Rebuild();
+                }, Type.CaptionSize);
+                toggleLink.HorizontalAlignment = HorizontalAlignment.Left;
+                customBox.Children.Add(toggleLink);
+            }
             customBox.Children.Add(Ui.Text(L10n.Tr("settings.family.scope.custom_hint"), Type.CaptionSize, null,
                 Palette.Secondary, wrap: true));
             rows.Add(new Border

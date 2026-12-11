@@ -224,6 +224,8 @@
 "settings.family.scope.agents_custom_picker" = "Custom selection…";
 "settings.family.scope.agents_custom" = "Custom (%@)";
 "settings.family.scope.custom_hint" = "Select at least one agent to include in family reports.";
+"settings.family.scope.show_all_agents" = "Show all %d agents";
+"settings.family.scope.show_fewer_agents" = "Show fewer agents";
 "settings.family.scope.start_date" = "Start date";
 "settings.family.scope.agents_choice" = "Agents";
 "settings.family.scope.clear_date" = "Clear start date";
