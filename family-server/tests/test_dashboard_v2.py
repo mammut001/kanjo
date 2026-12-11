@@ -522,6 +522,154 @@ class OptionalAuthAndAntigravityViewTests(unittest.TestCase):
         self.assertNotIn(HOSTILE, page)
         self.assertIn("&lt;/script&gt;&lt;img src=x onerror=alert(1)&gt;", page)
 
+    def test_member_quotas_card_and_expanded_plan_pills_non_agy_and_mixed(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        db_path = os.path.join(tmp.name, "mq.db")
+        db.init_db(db_path)
+        dashboard._cached_dashboard_merge.cache_clear()
+        with open(os.path.join(os.path.dirname(__file__), "fixtures", "report.json"), encoding="utf-8") as f:
+            base = json.load(f)
+
+        def make_report(agents_data, plans, quota_windows, dev_id, dev_name):
+            p = copy.deepcopy(base)
+            p["scope"] = {"agents": ["claude", "codex"], "since": "2026-11-01"}
+            p["plans"] = plans
+            p["quota_windows"] = quota_windows
+            p["device"] = {"id": dev_id, "name": dev_name, "os": "macos"}
+            tok = {"input": 8000, "output": 2000, "cache_read": 0, "cache_write": 0, "total": 10000}
+            day = {
+                "period": "2026-11-20", "first_day": "2026-11-20", "last_day": "2026-11-20",
+                "tokens": dict(tok), "cost_usd": 4.0,
+                "by_provider": [
+                    {"provider": "anthropic", "label": "Anthropic", "tokens": dict(tok), "cost_usd": 4.0,
+                     "models": [{"model": "claude-opus-4.6", "tokens_total": 10000, "cost_usd": 4.0}]},
+                ],
+                "by_agent": agents_data,
+                "top_models": [{"model": "claude-opus-4.6", "provider": "anthropic", "tokens_total": 10000, "cost_usd": 4.0}],
+            }
+            p["summary"] = {"all_time": dict(day, period="all"), "months": [], "weeks": [], "days": [day]}
+            return p
+
+        # Alice has two devices: newer laptop has Claude quota + empty Codex dict; older desktop has Codex + extra_windows.
+        alice_new = make_report(
+            [{"agent": "claude", "label": "Claude Code", "tokens_total": 10000, "cost_usd": 4.0}],
+            {"claude": "Claude Max ($200)"},
+            {
+                "claude": {
+                    "five_hour_used_percent": 22.5,
+                    "five_hour_resets_at": "2026-11-21T20:00:00Z",
+                    "weekly_used_percent": 41.0,
+                    "weekly_resets_at": "2026-11-26T12:00:00Z",
+                },
+                "codex": {},
+            },
+            "1111222233334444", "MacBook Pro",
+        )
+        alice_old = make_report(
+            [{"agent": "codex", "label": "Codex CLI", "tokens_total": 10000, "cost_usd": 4.0}],
+            {"codex": "ChatGPT Pro"},
+            {
+                "codex": {
+                    "five_hour_used_percent": 15.0,
+                    "five_hour_resets_at": "2026-11-21T16:00:00Z",  # expired relative to NOW (17:00Z)
+                    "weekly_used_percent": 82.0,
+                    "weekly_resets_at": "2026-11-25T00:00:00Z",
+                    "extra_windows": [
+                        {"id": "spark", "label": "Spark 额外额度", "used_percent": 96.0, "resets_at": "2026-11-22T00:00:00Z"},
+                    ],
+                },
+            },
+            "aaaa5555bbbb6666", "Linux Desktop",
+        )
+        with db.get_connection(db_path) as conn:
+            _, aid = db.add_member(conn, "Alice")
+            db.insert_report(conn, aid, alice_old["generated_at"], json.dumps(alice_old),
+                             received_at=(NOW - timedelta(hours=1)).isoformat(),
+                             device_id="aaaa5555bbbb6666", device_name="Linux Desktop")
+            db.insert_report(conn, aid, alice_new["generated_at"], json.dumps(alice_new),
+                             received_at=NOW.isoformat(),
+                             device_id="1111222233334444", device_name="MacBook Pro")
+
+        # Non-Antigravity mode (auto -> False): no pool card, 成员配额 is top quota card
+        page = dashboard.generate_dashboard_html(db_path, now=NOW, antigravity_mode="auto")
+        body = page[page.index("<body>"):page.index('<script type="application/json"')]
+        self.assertNotIn('<section class="card pool">', body)
+        self.assertIn('<section class="card member-quotas"', body)
+        self.assertLess(body.index('<section class="card member-quotas"'), body.index('<div id="view-overview">'))
+        self.assertIn("成员配额", body)
+        self.assertIn("各成员独立订阅的实时额度", body)
+        self.assertIn("Claude Code", body)
+        self.assertIn("Claude Max ($200)", body)
+        self.assertIn("Codex CLI", body)
+        self.assertIn("ChatGPT Pro", body)
+        self.assertIn("5 小时额度", body)
+        self.assertIn("周额度", body)
+        self.assertIn("Spark 额外额度", body)
+        self.assertIn("<strong>77.5%</strong> 剩余", body)
+        self.assertIn('data-reset-at="2026-11-21T20:00:00Z"', body)
+        self.assertIn('class="mq-window quota-expired"', body)
+        self.assertIn("MacBook Pro", body)
+        self.assertIn("Linux Desktop", body)
+        # Expanded ranking row has 订阅方案 pills + compact 实时配额 badges
+        self.assertIn('<span class="detail-plans-label">订阅方案</span>', body)
+        self.assertIn('<span class="detail-plans-label">实时配额</span>', body)
+        self.assertIn('class="plan-pill"', body)
+        self.assertIn('class="quota-pill"', body)
+        self.assertIn("余 78%", body)
+
+        # Embedded JSON has plans & quotas for CSR
+        data = _dash_json(page)
+        alice_meta = data["members"][0]
+        self.assertEqual([p["agent"] for p in alice_meta["plans"]], ["claude", "codex"])
+        self.assertEqual(alice_meta["plans"][0]["color"], "#d97757")
+        self.assertEqual(alice_meta["plans"][1]["color"], "#3e79d6")
+        self.assertEqual([q["agent"] for q in alice_meta["quotas"]], ["claude", "codex"])
+        self.assertEqual(alice_meta["quotas"][0]["device_name"], "MacBook Pro")
+        self.assertEqual(alice_meta["quotas"][1]["device_name"], "Linux Desktop")
+        self.assertEqual([w["label"] for w in alice_meta["quotas"][1]["windows"]],
+                         ["5 小时额度", "周额度", "Spark 额外额度"])
+
+        # Mixed mode (antigravity_mode="on"): pool renders above member-quotas
+        mixed = dashboard.generate_dashboard_html(db_path, now=NOW, antigravity_mode="on")
+        mixed_body = mixed[mixed.index("<body>"):mixed.index('<script type="application/json"')]
+        self.assertIn('<section class="card pool">', mixed_body)
+        self.assertIn('<section class="card member-quotas"', mixed_body)
+        self.assertLess(mixed_body.index('<section class="card pool">'),
+                        mixed_body.index('<section class="card member-quotas"'))
+
+    def test_member_quotas_card_omitted_when_empty_and_escapes_hostile_strings(self):
+        ctx_empty = self._minimal_ctx(member_quotas=[])
+        page_empty = dashboard_view.render_page(ctx_empty)
+        body_empty = page_empty[page_empty.index("<body>"):page_empty.index('<script type="application/json"')]
+        self.assertNotIn("member-quotas", body_empty)
+        self.assertNotIn("detail-plans", body_empty)
+
+        hostile_quota = [{
+            "member_id": 1, "member_name": HOSTILE, "member_color": "#3b82f6",
+            "agent": HOSTILE, "agent_label": HOSTILE, "agent_color": "#d97757",
+            "plan_label": HOSTILE, "device_name": HOSTILE, "received_at": NOW,
+            "windows": [{"label": HOSTILE, "used_percent": 33.0, "resets_at": None}],
+        }]
+        ctx_hostile = self._minimal_ctx(member_quotas=hostile_quota)
+        ctx_hostile["members"][0]["plans"] = [{"agent": "claude", "label": HOSTILE, "plan": HOSTILE, "color": "#d97757"}]
+        ctx_hostile["members"][0]["quotas"] = hostile_quota
+        page_hostile = dashboard_view.render_page(ctx_hostile)
+        self.assertNotIn(HOSTILE, page_hostile)
+        self.assertIn("&lt;/script&gt;&lt;img src=x onerror=alert(1)&gt;", page_hostile)
+
+    def test_dashboard_js_mirrors_31_agents_and_plan_pills(self):
+        js_path = os.path.join(os.path.dirname(__file__), "..", "family_server", "static", "dashboard.js")
+        with open(js_path, encoding="utf-8") as fh:
+            js_src = fh.read()
+        self.assertNotIn("innerHTML", js_src)
+        self.assertIn(".pool-window, .mq-window", js_src)
+        self.assertIn("detail-plans", js_src)
+        self.assertIn("plan-pill", js_src)
+        self.assertIn("quota-pill", js_src)
+        for key, hex_color in ranges.AGENT_COLORS.items():
+            self.assertIn(f'{key}: "{hex_color}"', js_src)
+
 
 if __name__ == "__main__":
     unittest.main()

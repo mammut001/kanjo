@@ -230,6 +230,51 @@ CSS = THEME_TOKENS_CSS + """
         .quota-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 0.6rem; margin-top: 0.6rem; }
         .quota-item { background: var(--panel); border: 1px solid var(--card-border); border-left-width: 4px; border-radius: 8px; padding: 0.65rem 0.75rem; }
 
+        /* Member quotas (individual non-Antigravity subscriptions) */
+        .mq-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 0.85rem; }
+        .mq-card {
+          background: var(--panel); border: 1px solid var(--card-border); border-radius: 10px;
+          padding: 0.85rem 0.95rem; display: flex; flex-direction: column; gap: 0.65rem; min-width: 0;
+        }
+        .mq-head { display: flex; justify-content: space-between; align-items: center; gap: 0.45rem 0.7rem; flex-wrap: wrap; }
+        .mq-agent { display: flex; align-items: center; gap: 0.42rem; flex-wrap: wrap; min-width: 0; }
+        .mq-dot { width: 9px; height: 9px; }
+        .mq-agent-name { font-size: 0.9rem; font-weight: 600; color: var(--text-primary); }
+        .mq-plan-pill {
+          display: inline-block; background: var(--pill-bg); color: var(--pill-text);
+          border: 1px solid var(--card-border); font-size: 0.72rem; font-weight: 500;
+          line-height: 1.35; padding: 0.1rem 0.48rem; border-radius: 999px;
+          white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+        }
+        .mq-member {
+          display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.8rem;
+          color: var(--text-secondary); white-space: nowrap; margin-left: auto;
+        }
+        .mq-member-dot { width: 7px; height: 7px; }
+        .mq-member-name { font-weight: 500; }
+        .mq-windows { display: flex; flex-direction: column; gap: 0.55rem; }
+        .mq-window {
+          background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 8px;
+          padding: 0.58rem 0.72rem; min-width: 0;
+        }
+        .mq-window.quota-expired .quota-stale { display: inline; }
+        .mq-win-top { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; margin-bottom: 0.32rem; }
+        .mq-win-label { font-size: 0.8rem; font-weight: 600; color: var(--text-secondary); overflow-wrap: anywhere; }
+        .mq-win-rem { font-size: 0.75rem; color: var(--text-secondary); white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .mq-win-rem strong { font-family: var(--font-mono); font-size: 0.95rem; font-weight: 700; color: var(--text-primary); }
+        .mq-bar { height: 6px; margin-bottom: 0.35rem; }
+        .mq-win-meta {
+          display: flex; justify-content: space-between; align-items: baseline; gap: 0.3rem 0.65rem;
+          flex-wrap: wrap; font-size: 0.74rem; color: var(--text-muted);
+        }
+        .mq-win-used strong { color: var(--text-secondary); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+        .mq-win-reset { font-variant-numeric: tabular-nums; }
+        .mq-win-reset .cd-value { font-size: 0.74rem; font-weight: 600; color: var(--text-secondary); }
+        .mq-foot {
+          display: flex; justify-content: space-between; align-items: center; gap: 0.35rem 0.75rem;
+          flex-wrap: wrap; font-size: 0.72rem; color: var(--text-muted); margin-top: auto;
+        }
+
         /* Trend */
         .mode-radio { position: absolute; opacity: 0; pointer-events: none; }
         .mode-switch { display: inline-flex; background: var(--badge-bg); border-radius: 8px; padding: 2px; }
@@ -313,6 +358,25 @@ CSS = THEME_TOKENS_CSS + """
         .rank-zero .rank-row:last-child { border-bottom: none; }
         .rank-detail { padding: 0.35rem 0.75rem 1rem 1.75rem; }
         .detail-meta { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; font-size: 0.78rem; color: var(--text-muted); margin-bottom: 0.6rem; }
+        .detail-plans {
+          display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem 1rem;
+          margin-bottom: 0.7rem; padding: 0.48rem 0.65rem;
+          background: var(--panel); border: 1px solid var(--card-border); border-radius: 8px;
+        }
+        .detail-strip-group { display: flex; align-items: center; flex-wrap: wrap; gap: 0.35rem 0.5rem; min-width: 0; }
+        .detail-plans-label { font-size: 0.74rem; font-weight: 600; color: var(--text-muted); white-space: nowrap; }
+        .detail-plan-pills { display: flex; flex-wrap: wrap; gap: 0.32rem 0.4rem; align-items: center; min-width: 0; }
+        .plan-pill, .quota-pill {
+          display: inline-flex; align-items: center; gap: 0.34rem; flex-wrap: wrap;
+          background: var(--card-bg); border: 1px solid var(--card-border); color: var(--text-primary);
+          font-size: 0.74rem; line-height: 1.35; border-radius: 999px; padding: 0.14rem 0.52rem;
+          max-width: 100%;
+        }
+        .plan-dot { width: 7px; height: 7px; }
+        .plan-agent, .quota-pill-agent { color: var(--text-secondary); font-weight: 500; }
+        .plan-name { font-weight: 600; color: var(--text-primary); }
+        .quota-pill-win { color: var(--text-muted); font-family: var(--font-mono); font-size: 0.72rem; font-variant-numeric: tabular-nums; }
+        .quota-pill-win strong { font-weight: 600; }
         .member-scope { overflow-wrap: anywhere; }
         .legacy-note { color: var(--amber); }
         .detail-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 1rem; }
@@ -410,6 +474,8 @@ CSS = THEME_TOKENS_CSS + """
           .stat { padding: 0.8rem 0.9rem; }
           .stat-value { font-size: 1.25rem; }
           .pool-window { padding: 0.55rem 0.65rem; }
+          .mq-grid { grid-template-columns: minmax(0, 1fr); gap: 0.65rem; }
+          .mq-card { padding: 0.75rem 0.8rem; }
           .reset-countdown { flex-wrap: nowrap; justify-content: space-between; gap: 0.35rem; }
           .insight-grid, .insight-grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
           .insight-value { font-size: 0.95rem; }
@@ -819,6 +885,14 @@ def render_mini_svg(values: List[int], color: str, buckets: Optional[List[str]] 
     return "".join(out)
 
 
+def _short_window_label(label: str) -> str:
+    if label == "5 小时额度":
+        return "5h"
+    if label == "周额度":
+        return "周"
+    return label
+
+
 def _rank_row(row: dict, meta: dict, rng: dict) -> str:
     text, cls = format_change(row["change_pct"], row["tokens"], row["prev_tokens"])
     change_sort = row["change_pct"] if row["change_pct"] is not None else (1e12 if text == "新增" else -1e12)
@@ -848,7 +922,45 @@ def _rank_row(row: dict, meta: dict, rng: dict) -> str:
         out.append(f'<span class="member-scope">{_e(meta["scope"])}</span>')
     if meta.get("legacy"):
         out.append(f'<span class="legacy-note">{meta["legacy"]} 台电脑使用旧版 Kanjo 未计入 — 请更新客户端以合并统计</span>')
-    out.append('</div><div class="detail-grid"><div class="detail-block"><h4>模型明细</h4>')
+    out.append('</div>')
+    plans = meta.get("plans") or []
+    quotas = meta.get("quotas") or []
+    if plans or quotas:
+        out.append('<div class="detail-plans">')
+        if plans:
+            out.append('<div class="detail-strip-group"><span class="detail-plans-label">订阅方案</span><div class="detail-plan-pills">')
+            for p in plans:
+                out.append(
+                    f'<span class="plan-pill"><span class="color-dot plan-dot" style="background: {_e(p["color"])};"></span>'
+                    f'<span class="plan-agent">{_e(p["label"])}</span>'
+                    f'<span class="plan-name">{_e(p["plan"])}</span></span>'
+                )
+            out.append('</div></div>')
+        if quotas:
+            out.append('<div class="detail-strip-group"><span class="detail-plans-label">实时配额</span><div class="detail-plan-pills">')
+            for q in quotas:
+                tip_parts = [q["agent_label"]]
+                if q.get("plan_label"):
+                    tip_parts.append(q["plan_label"])
+                if q.get("device_name"):
+                    tip_parts.append(q["device_name"])
+                out.append(
+                    f'<span class="quota-pill" title="{_e(" · ".join(tip_parts))}">'
+                    f'<span class="color-dot plan-dot" style="background: {_e(q["agent_color"])};"></span>'
+                    f'<span class="quota-pill-agent">{_e(q["agent_label"])}</span>'
+                )
+                for w in q.get("windows") or ():
+                    used = max(0.0, min(100.0, float(w["used_percent"])))
+                    rem = 100.0 - used
+                    short_lbl = _short_window_label(str(w["label"]))
+                    out.append(
+                        f'<span class="quota-pill-win">{_e(short_lbl)} '
+                        f'<strong style="color: {_pct_color(used)};">余 {rem:.0f}%</strong></span>'
+                    )
+                out.append('</span>')
+            out.append('</div></div>')
+        out.append('</div>')
+    out.append('<div class="detail-grid"><div class="detail-block"><h4>模型明细</h4>')
     if row["models"]:
         out.append('<table class="mini-table"><thead><tr><th>模型</th><th class="text-right">Token</th>'
                    '<th class="text-right">API 估算</th></tr></thead><tbody>')
@@ -1195,6 +1307,76 @@ def render_pool(ctx: dict) -> str:
     return "".join(out)
 
 
+def render_member_quotas(ctx: dict) -> str:
+    """Dedicated card for individual non-Antigravity member subscription quotas."""
+    entries = ctx.get("member_quotas") or []
+    if not entries:
+        return ""
+    tz, now = ctx["tz"], ctx["now"]
+    out = [
+        '<section class="card member-quotas" aria-label="成员配额">',
+        '<div class="section-head"><h2 class="section-title">成员配额</h2>'
+        '<span class="section-sub">各成员独立订阅的实时额度</span></div>',
+        '<div class="mq-grid">',
+    ]
+    for q in entries:
+        agent_label = str(q.get("agent_label") or q.get("agent") or "")
+        agent_color = str(q.get("agent_color") or ranges.agent_color(str(q.get("agent") or "")))
+        member_name = str(q.get("member_name") or "")
+        member_color = str(q.get("member_color") or "var(--accent)")
+        plan_label = q.get("plan_label")
+        out.append(f'<article class="mq-card" aria-label="{_e(member_name)} · {_e(agent_label)}">')
+        out.append('<div class="mq-head"><div class="mq-agent">')
+        out.append(f'<span class="color-dot mq-dot" style="background: {_e(agent_color)};"></span>')
+        out.append(f'<span class="mq-agent-name">{_e(agent_label)}</span>')
+        if plan_label:
+            out.append(f'<span class="mq-plan-pill" title="{_e(plan_label)}">{_e(plan_label)}</span>')
+        out.append('</div><div class="mq-member">')
+        out.append(f'<span class="color-dot mq-member-dot" style="background: {_e(member_color)};"></span>')
+        out.append(f'<span class="mq-member-name">{_e(member_name)}</span>')
+        out.append('</div></div><div class="mq-windows">')
+        for w in q.get("windows") or ():
+            used = max(0.0, min(100.0, float(w["used_percent"])))
+            remaining = 100.0 - used
+            reset = _window_reset(w)
+            expired = " quota-expired" if reset is not None and reset <= now else ""
+            if reset is None:
+                reset_html = '<span>重置时间未知</span>'
+            else:
+                reset_str = format_dt(reset, tz)
+                reset_html = (
+                    f'<span class="quota-fresh" title="重置时间 {_e(reset_str)}">距重置 '
+                    + _countdown_html(reset, now, "cd-value")
+                    + '</span>'
+                    + f'<span class="quota-stale">重置时间 {_e(reset_str)}</span>'
+                )
+            out.append(
+                f'<div class="mq-window{expired}">'
+                '<div class="mq-win-top">'
+                f'<span class="mq-win-label">{_e(w["label"])}</span>'
+                f'<span class="mq-win-rem quota-fresh"><strong>{remaining:.1f}%</strong> 剩余</span>'
+                '<span class="mq-win-rem quota-stale"><strong>待更新</strong></span>'
+                '</div>'
+                '<div class="progress-bar mq-bar quota-fresh" aria-hidden="true">'
+                f'<div class="progress-fill" style="width: {remaining:.1f}%; background: {_pct_color(used)};"></div>'
+                '</div>'
+                '<div class="mq-win-meta">'
+                f'<span class="mq-win-used quota-fresh">已用 <strong>{used:.1f}%</strong></span>'
+                f'<span class="mq-win-used quota-stale">上次剩余 {remaining:.1f}%</span>'
+                f'<span class="mq-win-reset">{reset_html}</span>'
+                '</div></div>'
+            )
+        out.append('</div><div class="mq-foot">')
+        if q.get("device_name"):
+            out.append(f'<span>{_e(q["device_name"])}</span>')
+        rec_at = q.get("received_at")
+        rec_str = format_dt(rec_at, tz) if isinstance(rec_at, datetime) else (str(rec_at) if rec_at else "—")
+        out.append(f'<span>更新于 {_e(rec_str)}</span>')
+        out.append('</div></article>')
+    out.append('</div></section>')
+    return "".join(out)
+
+
 def render_heatmap(heatmap: dict, today_iso: str) -> str:
     """Week columns (Monday on top) stretched to the card width, month labels above."""
     from datetime import date as _date
@@ -1272,6 +1454,34 @@ def member_meta_for(members: List[dict], tz) -> dict:
             "received_ts": int(rec.timestamp()) if rec else 0,
             "scope": m.get("scope_str"),
             "legacy": m.get("legacy_excluded_count") or 0,
+            "plans": [
+                {
+                    "agent": str(p["agent"]),
+                    "label": str(p["label"]),
+                    "plan": str(p["plan"]),
+                    "color": str(p["color"]),
+                }
+                for p in (m.get("plans") or [])
+            ],
+            "quotas": [
+                {
+                    "agent": str(q["agent"]),
+                    "agent_label": str(q.get("agent_label") or q["agent"]),
+                    "agent_color": str(q.get("agent_color") or ranges.agent_color(str(q["agent"]))),
+                    "plan_label": q.get("plan_label"),
+                    "device_name": q.get("device_name"),
+                    "received": format_dt(q["received_at"], tz) if isinstance(q.get("received_at"), datetime) else (str(q.get("received_at") or "—")),
+                    "windows": [
+                        {
+                            "label": str(w["label"]),
+                            "used_percent": float(w["used_percent"]),
+                            "resets_at": w.get("resets_at"),
+                        }
+                        for w in (q.get("windows") or [])
+                    ],
+                }
+                for q in (m.get("quotas") or [])
+            ],
             "devices": [
                 {
                     "name": str(d.get("device_name") or "—"),
@@ -1371,6 +1581,9 @@ def render_page(ctx: dict) -> str:
 
     if antigravity_enabled:
         doc.append(render_pool(ctx))
+    member_quotas_html = render_member_quotas(ctx)
+    if member_quotas_html:
+        doc.append(member_quotas_html)
 
     doc.append('    <div class="range-tabs-wrap"><nav class="range-tabs" aria-label="时间段">')
     for k in range_order:

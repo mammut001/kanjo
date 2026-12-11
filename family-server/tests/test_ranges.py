@@ -465,6 +465,63 @@ class AggregationTests(unittest.TestCase):
         self.assertEqual(ag_by_key["grok"]["members"], ["Carol"])
         self.assertEqual(ag_by_key["grok"]["users"], 1)
 
+    def test_all_31_kanjo_agent_colors_labels_and_expanded_providers(self):
+        expected_agents = {
+            "claude": ("#d97757", "Claude Code"),
+            "codex": ("#3e79d6", "Codex CLI"),
+            "antigravity": ("#7a6ad8", "Antigravity"),
+            "grok": ("#0c7e86", "Grok CLI"),
+            "minimax": ("#d63a8a", "MiniMax"),
+            "qwen": ("#082dff", "Qwen Code"),
+            "commandcode": ("#2e1b9c", "Command Code"),
+            "opencode": ("#b08a1e", "OpenCode"),
+            "copilot": ("#1f883d", "Copilot CLI"),
+            "pi": ("#c41e3a", "Pi"),
+            "workbuddy": ("#b662ca", "WorkBuddy"),
+            "workbuddy_ai": ("#005e52", "WorkBuddy Intl."),
+            "grok_bot": ("#dc3c00", "Grok Bot"),
+            "qoderwork": ("#823d44", "QoderWork"),
+            "qodercli": ("#6e7f15", "Qoder CLI"),
+            "qodercli_cn": ("#872b83", "Qoder CN"),
+            "zcode": ("#3c5a31", "ZCode"),
+            "kimicode": ("#985c26", "Kimi Code"),
+            "musecode": ("#c77c80", "Muse Code"),
+            "codebuddy": ("#00a097", "CodeBuddy"),
+            "qoder_ide": ("#248bb2", "Qoder IDE"),
+            "hermes": ("#a2a600", "Hermes"),
+            "openclaw": ("#a8005c", "OpenClaw"),
+            "devin": ("#006694", "Devin"),
+            "mimocode": ("#c27c38", "MiMo Code"),
+            "prime_agent": ("#8f32d0", "Prime Agent"),
+            "omp": ("#005462", "OMP"),
+            "deepseek_harness": ("#0044a0", "DeepSeek Harness"),
+            "qwenwork": ("#00a06b", "QwenWork"),
+            "trae": ("#22cc00", "Trae"),
+            "trae_cn": ("#ff88cc", "Trae CN"),
+        }
+        self.assertEqual(len(expected_agents), 31)
+        self.assertEqual(len(ranges.AGENT_COLORS), 31)
+        self.assertEqual(len(ranges.AGENT_LABELS), 31)
+        for key, (color, label) in expected_agents.items():
+            with self.subTest(agent=key):
+                self.assertEqual(ranges.AGENT_COLORS[key], color)
+                self.assertEqual(ranges.agent_color(key.upper()), color)
+                self.assertEqual(ranges.AGENT_LABELS[key], label)
+                self.assertEqual(ranges.agent_label(key.upper()), label)
+        self.assertEqual(ranges.agent_label("my_custom_agent"), "my_custom_agent")
+        self.assertEqual(ranges.agent_label(""), "")
+
+        expected_providers = {
+            "zhipu", "glm", "alibaba", "bytedance", "volcengine", "mistral", "cohere",
+            "meta", "groq", "perplexity", "together", "openrouter", "github", "cursor",
+            "trae", "qoder", "google", "anthropic", "xai", "openai", "deepseek",
+            "minimax", "qwen", "moonshot", "kimi", "other",
+        }
+        for prov in expected_providers:
+            with self.subTest(provider=prov):
+                self.assertIn(prov, ranges.PROVIDER_COLORS)
+                self.assertRegex(ranges.provider_color(prov), r"^#[0-9a-f]{6}$")
+
 
 if __name__ == "__main__":
     unittest.main()

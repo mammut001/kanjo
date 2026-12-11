@@ -306,6 +306,123 @@ def pool_windows_from_quota(qw: dict) -> List[dict]:
     return rows
 
 
+def member_windows_from_quota(qw: dict) -> List[dict]:
+    """Return non-Antigravity quota windows for an individual member subscription."""
+    rows: List[dict] = []
+    five = _as_float(qw.get("five_hour_used_percent"))
+    if five is not None:
+        rows.append({
+            "label": "5 小时额度",
+            "used_percent": five,
+            "resets_at": qw.get("five_hour_resets_at"),
+        })
+    weekly = _as_float(qw.get("weekly_used_percent"))
+    if weekly is not None:
+        rows.append({
+            "label": "周额度",
+            "used_percent": weekly,
+            "resets_at": qw.get("weekly_resets_at"),
+        })
+    extra = qw.get("extra_windows")
+    if isinstance(extra, list):
+        for w in extra:
+            if not isinstance(w, dict):
+                continue
+            pct = _as_float(w.get("used_percent"))
+            if pct is None:
+                continue
+            raw_label = w.get("label") if isinstance(w.get("label"), str) and w.get("label").strip() else None
+            raw_id = w.get("id") if isinstance(w.get("id"), str) and w.get("id").strip() else None
+            label = ((raw_label or raw_id or "其他额度").strip())[:60]
+            rows.append({
+                "label": label,
+                "used_percent": pct,
+                "resets_at": w.get("resets_at"),
+            })
+    return rows
+
+
+def _extract_member_plans(raw_plans: Any, *, antigravity_enabled: bool) -> List[dict]:
+    """Normalized sorted list of subscription plans for a member."""
+    if not isinstance(raw_plans, dict):
+        return []
+    seen: Dict[str, str] = {}
+    for k, v in raw_plans.items():
+        if not isinstance(k, str) or not isinstance(v, str):
+            continue
+        agent = k.strip().lower()
+        plan = v.strip()
+        if not agent or not plan:
+            continue
+        if not antigravity_enabled and agent == "antigravity":
+            continue
+        seen[agent] = plan
+    out: List[dict] = []
+    for idx, agent in enumerate(sorted(seen.keys())):
+        out.append({
+            "agent": agent,
+            "label": ranges.agent_label(agent),
+            "plan": seen[agent],
+            "color": ranges.agent_color(agent, idx),
+        })
+    return out
+
+
+def _plan_lookup(plans_dict: Any, agent_key: str, agent_norm: str) -> Optional[str]:
+    if not isinstance(plans_dict, dict):
+        return None
+    for candidate in (agent_key, agent_norm):
+        val = plans_dict.get(candidate)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    for k, v in plans_dict.items():
+        if isinstance(k, str) and k.strip().lower() == agent_norm and isinstance(v, str) and v.strip():
+            return v.strip()
+    return None
+
+
+def _extract_member_quotas(
+    member_id: int,
+    member_name: str,
+    member_color: str,
+    devices: List[dict],
+    merged_plans: Any,
+    fallback_received_at: Optional[datetime],
+) -> List[dict]:
+    """Select the freshest non-empty quota windows per non-Antigravity agent across a member's active devices."""
+    oldest = datetime.min.replace(tzinfo=timezone.utc)
+    ordered_devices = sorted(devices or (), key=lambda d: d.get("received_at") or oldest, reverse=True)
+    picked: Dict[str, dict] = {}
+    for dev in ordered_devices:
+        qw = dev.get("quota_windows")
+        if not isinstance(qw, dict):
+            continue
+        dev_plans = dev.get("plans")
+        for agent_key, agent_qw in qw.items():
+            if not isinstance(agent_key, str) or not isinstance(agent_qw, dict):
+                continue
+            agent = agent_key.strip().lower()
+            if not agent or agent == "antigravity" or agent in picked:
+                continue
+            windows = member_windows_from_quota(agent_qw)
+            if not windows:
+                continue
+            plan_label = _plan_lookup(dev_plans, agent_key, agent) or _plan_lookup(merged_plans, agent_key, agent)
+            picked[agent] = {
+                "member_id": member_id,
+                "member_name": member_name,
+                "member_color": member_color,
+                "agent": agent,
+                "agent_label": ranges.agent_label(agent),
+                "agent_color": ranges.agent_color(agent, len(picked)),
+                "plan_label": plan_label,
+                "device_name": dev.get("device_name") if not dev.get("is_legacy") else None,
+                "received_at": dev.get("received_at") or fallback_received_at,
+                "windows": windows,
+            }
+    return [picked[a] for a in sorted(picked.keys())]
+
+
 _OS_LABELS = {
     "macos": "macOS",
     "linux": "Linux",
@@ -458,6 +575,9 @@ def generate_dashboard_html(
             "device_summaries": [],
             "summary": None,
             "legacy_excluded_count": 0,
+            "raw_plans": {},
+            "plans": [],
+            "quotas": [],
         }
 
         merged = _cached_dashboard_merge(
@@ -478,6 +598,7 @@ def generate_dashboard_html(
             member_info["label"] = merged.get("member_label")
             member_info["scope_str"] = format_scope(merged.get("scope"))
             member_info["devices"] = meta.get("devices", [])
+            member_info["raw_plans"] = merged.get("plans") if isinstance(merged.get("plans"), dict) else {}
             member_info["legacy_excluded_count"] = int(
                 meta.get("legacy_excluded_count") or (1 if meta.get("legacy_excluded") else 0)
             )
@@ -527,6 +648,15 @@ def generate_dashboard_html(
                         "received_at": dev.get("received_at") or rec_dt,
                     })
 
+            member_info["quotas"] = _extract_member_quotas(
+                m["id"],
+                m["name"],
+                color,
+                member_info["devices"],
+                member_info["raw_plans"],
+                rec_dt,
+            )
+
             for d in summary.get("days", []):
                 if not isinstance(d, dict):
                     continue
@@ -547,6 +677,14 @@ def generate_dashboard_html(
         antigravity_enabled = False
     else:
         antigravity_enabled = has_antigravity_data
+
+    member_quotas: List[dict] = []
+    for member_info in members_processed:
+        member_info["plans"] = _extract_member_plans(
+            member_info.pop("raw_plans", {}),
+            antigravity_enabled=antigravity_enabled,
+        )
+        member_quotas.extend(member_info["quotas"])
 
     pool_windows = {}
     pool_info = None
@@ -660,6 +798,7 @@ def generate_dashboard_html(
         "pool_week_users": pool_week_users,
         "pool_week_total": pool_week_total,
         "show_per_member": show_per_member,
+        "member_quotas": member_quotas,
     })
 
 

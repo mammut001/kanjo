@@ -25,7 +25,7 @@
       var at = Date.parse(els[i].getAttribute("data-reset-at"));
       if (isNaN(at)) continue;
       els[i].textContent = countdownText(at - now);
-      var quota = els[i].closest(".pool-window");
+      var quota = els[i].closest(".pool-window, .mq-window");
       if (quota) quota.classList.toggle("quota-expired", at <= now);
     }
   }
@@ -184,12 +184,21 @@
   var PROVIDER_COLORS = {
     anthropic: "#d97706", google: "#3b82f6", xai: "#8b5cf6", openai: "#10b981",
     deepseek: "#06b6d4", minimax: "#ec4899", qwen: "#6366f1", moonshot: "#f59e0b",
-    kimi: "#f59e0b", other: "#64748b"
+    kimi: "#f59e0b", zhipu: "#2563eb", glm: "#2563eb", alibaba: "#ea580c",
+    bytedance: "#0284c7", volcengine: "#0284c7", mistral: "#f97316", cohere: "#14b8a6",
+    meta: "#1d4ed8", groq: "#dc2626", perplexity: "#0d9488", together: "#4f46e5",
+    openrouter: "#7c3aed", github: "#1f883d", cursor: "#334155", trae: "#22cc00",
+    qoder: "#248bb2", other: "#64748b"
   };
   var AGENT_COLORS = {
     claude: "#d97757", codex: "#3e79d6", antigravity: "#7a6ad8", grok: "#0c7e86",
-    minimax: "#d63a8a", qwen: "#082dff", opencode: "#b08a1e", copilot: "#1f883d",
-    pi: "#c41e3a", workbuddy: "#b662ca", trae: "#22cc00"
+    minimax: "#d63a8a", qwen: "#082dff", commandcode: "#2e1b9c", opencode: "#b08a1e",
+    copilot: "#1f883d", pi: "#c41e3a", workbuddy: "#b662ca", workbuddy_ai: "#005e52",
+    grok_bot: "#dc3c00", qoderwork: "#823d44", qodercli: "#6e7f15", qodercli_cn: "#872b83",
+    zcode: "#3c5a31", kimicode: "#985c26", musecode: "#c77c80", codebuddy: "#00a097",
+    qoder_ide: "#248bb2", hermes: "#a2a600", openclaw: "#a8005c", devin: "#006694",
+    mimocode: "#c27c38", prime_agent: "#8f32d0", omp: "#005462", deepseek_harness: "#0044a0",
+    qwenwork: "#00a06b", trae: "#22cc00", trae_cn: "#ff88cc"
   };
 
   function breakdownColor(kind, row, idx) {
@@ -502,6 +511,19 @@
     return wrap;
   }
 
+  function pctColor(pct) {
+    if (pct === null || pct === undefined || isNaN(pct)) return "var(--text-muted)";
+    if (pct >= 95) return "var(--red)";
+    if (pct >= 80) return "var(--amber)";
+    return "var(--green)";
+  }
+
+  function shortWindowLabel(label) {
+    if (label === "5 小时额度") return "5h";
+    if (label === "周额度") return "周";
+    return String(label || "");
+  }
+
   function rankRow(row, meta, r) {
     var ch = formatChange(row.change_pct, row.tokens, row.prev_tokens);
     var changeSort = row.change_pct !== null ? row.change_pct : (ch[0] === "新增" ? 1e12 : -1e12);
@@ -536,6 +558,53 @@
     if (meta.scope) metaLine.appendChild(h("span", "member-scope", meta.scope));
     if (meta.legacy) metaLine.appendChild(h("span", "legacy-note", meta.legacy + " 台电脑使用旧版 Kanjo 未计入 — 请更新客户端以合并统计"));
     detail.appendChild(metaLine);
+
+    var plans = Array.isArray(meta.plans) ? meta.plans : [];
+    var quotas = Array.isArray(meta.quotas) ? meta.quotas : [];
+    if (plans.length || quotas.length) {
+      var strip = h("div", "detail-plans");
+      if (plans.length) {
+        var planGroup = h("div", "detail-strip-group");
+        planGroup.appendChild(h("span", "detail-plans-label", "订阅方案"));
+        var planPills = h("div", "detail-plan-pills");
+        plans.forEach(function (p) {
+          var pd = h("span", "color-dot plan-dot");
+          pd.style.background = p.color;
+          add(planPills, add(h("span", "plan-pill"), pd, h("span", "plan-agent", p.label), h("span", "plan-name", p.plan)));
+        });
+        planGroup.appendChild(planPills);
+        strip.appendChild(planGroup);
+      }
+      if (quotas.length) {
+        var quotaGroup = h("div", "detail-strip-group");
+        quotaGroup.appendChild(h("span", "detail-plans-label", "实时配额"));
+        var quotaPills = h("div", "detail-plan-pills");
+        quotas.forEach(function (q) {
+          var tipParts = [q.agent_label || q.agent || ""];
+          if (q.plan_label) tipParts.push(q.plan_label);
+          if (q.device_name) tipParts.push(q.device_name);
+          var pill = h("span", "quota-pill");
+          pill.title = tipParts.join(" · ");
+          var qd = h("span", "color-dot plan-dot");
+          qd.style.background = q.agent_color || "var(--accent)";
+          add(pill, qd, h("span", "quota-pill-agent", q.agent_label || q.agent || ""));
+          (q.windows || []).forEach(function (w) {
+            var used = Math.max(0, Math.min(100, Number(w.used_percent || 0)));
+            var rem = 100 - used;
+            var winEl = h("span", "quota-pill-win");
+            winEl.appendChild(document.createTextNode(shortWindowLabel(w.label) + " "));
+            var strong = h("strong", null, "余 " + rem.toFixed(0) + "%");
+            strong.style.color = pctColor(used);
+            winEl.appendChild(strong);
+            pill.appendChild(winEl);
+          });
+          quotaPills.appendChild(pill);
+        });
+        quotaGroup.appendChild(quotaPills);
+        strip.appendChild(quotaGroup);
+      }
+      detail.appendChild(strip);
+    }
 
     var grid = h("div", "detail-grid");
     var models = add(h("div", "detail-block"), h("h4", null, "模型明细"));

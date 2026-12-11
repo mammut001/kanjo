@@ -419,6 +419,34 @@ class TestOptionalAntigravityAndScope(unittest.TestCase):
             if rng:
                 self.assertFalse(any(i["key"] == "projection" for i in rng["insights"]))
 
+    def test_non_agy_quotas_and_plans_when_antigravity_disabled(self):
+        # Mixed payload containing both antigravity and claude/codex plans & quotas
+        p = self._non_agy_payload()
+        p["plans"] = {"antigravity": "Google AI Ultra", "claude": "Claude Max", "codex": "ChatGPT Pro"}
+        p["quota_windows"] = {
+            "antigravity": {"weekly_used_percent": 40.0, "weekly_resets_at": "2026-11-26T00:00:00Z"},
+            "claude": {"five_hour_used_percent": 25.0, "five_hour_resets_at": "2026-11-21T21:00:00Z"},
+            "codex": {"weekly_used_percent": 50.0, "weekly_resets_at": "2026-11-25T00:00:00Z"},
+        }
+        self._insert_member_report("MultiUser", p)
+
+        # antigravity_mode="off": antigravity plan & pool omitted; claude & codex plans & quotas rendered!
+        html_off = dashboard.generate_dashboard_html(self.db_path, now=NOW, antigravity_mode="off")
+        body_off = html_off[html_off.index("<body>"):html_off.index('<script type="application/json"')]
+        self.assertNotIn("Google AI Ultra", body_off)
+        self.assertIn("成员配额", body_off)
+        self.assertIn("Claude Max", body_off)
+        self.assertIn("ChatGPT Pro", body_off)
+        data_off = _dash_json(html_off)
+        self.assertEqual([pl["agent"] for pl in data_off["members"][0]["plans"]], ["claude", "codex"])
+        self.assertEqual([q["agent"] for q in data_off["members"][0]["quotas"]], ["claude", "codex"])
+
+        # antigravity_mode="auto" (detected True because of AGY plan/quota): all 3 plans present, AGY pool + member quotas both rendered
+        html_auto = dashboard.generate_dashboard_html(self.db_path, now=NOW, antigravity_mode="auto")
+        data_auto = _dash_json(html_auto)
+        self.assertEqual([pl["agent"] for pl in data_auto["members"][0]["plans"]], ["antigravity", "claude", "codex"])
+        self.assertEqual([q["agent"] for q in data_auto["members"][0]["quotas"]], ["claude", "codex"])
+
 
 if __name__ == "__main__":
     unittest.main()

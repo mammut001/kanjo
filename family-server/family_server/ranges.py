@@ -45,9 +45,26 @@ PROVIDER_COLORS = {
     "qwen": "#6366f1",
     "moonshot": "#f59e0b",
     "kimi": "#f59e0b",
+    "zhipu": "#2563eb",
+    "glm": "#2563eb",
+    "alibaba": "#ea580c",
+    "bytedance": "#0284c7",
+    "volcengine": "#0284c7",
+    "mistral": "#f97316",
+    "cohere": "#14b8a6",
+    "meta": "#1d4ed8",
+    "groq": "#dc2626",
+    "perplexity": "#0d9488",
+    "together": "#4f46e5",
+    "openrouter": "#7c3aed",
+    "github": "#1f883d",
+    "cursor": "#334155",
+    "trae": "#22cc00",
+    "qoder": "#248bb2",
     "other": "#64748b",
 }
 
+# All 31 Kanjo agents synced with ui/Sources/KanjoCore/AgentColors.swift (light hex values).
 AGENT_COLORS = {
     "claude": "#d97757",
     "codex": "#3e79d6",
@@ -55,11 +72,65 @@ AGENT_COLORS = {
     "grok": "#0c7e86",
     "minimax": "#d63a8a",
     "qwen": "#082dff",
+    "commandcode": "#2e1b9c",
     "opencode": "#b08a1e",
     "copilot": "#1f883d",
     "pi": "#c41e3a",
     "workbuddy": "#b662ca",
+    "workbuddy_ai": "#005e52",
+    "grok_bot": "#dc3c00",
+    "qoderwork": "#823d44",
+    "qodercli": "#6e7f15",
+    "qodercli_cn": "#872b83",
+    "zcode": "#3c5a31",
+    "kimicode": "#985c26",
+    "musecode": "#c77c80",
+    "codebuddy": "#00a097",
+    "qoder_ide": "#248bb2",
+    "hermes": "#a2a600",
+    "openclaw": "#a8005c",
+    "devin": "#006694",
+    "mimocode": "#c27c38",
+    "prime_agent": "#8f32d0",
+    "omp": "#005462",
+    "deepseek_harness": "#0044a0",
+    "qwenwork": "#00a06b",
     "trae": "#22cc00",
+    "trae_cn": "#ff88cc",
+}
+
+AGENT_LABELS = {
+    "claude": "Claude Code",
+    "antigravity": "Antigravity",
+    "codex": "Codex CLI",
+    "grok": "Grok CLI",
+    "qwen": "Qwen Code",
+    "commandcode": "Command Code",
+    "minimax": "MiniMax",
+    "opencode": "OpenCode",
+    "copilot": "Copilot CLI",
+    "pi": "Pi",
+    "workbuddy": "WorkBuddy",
+    "workbuddy_ai": "WorkBuddy Intl.",
+    "grok_bot": "Grok Bot",
+    "qoderwork": "QoderWork",
+    "qodercli": "Qoder CLI",
+    "qodercli_cn": "Qoder CN",
+    "zcode": "ZCode",
+    "kimicode": "Kimi Code",
+    "musecode": "Muse Code",
+    "codebuddy": "CodeBuddy",
+    "qoder_ide": "Qoder IDE",
+    "hermes": "Hermes",
+    "openclaw": "OpenClaw",
+    "devin": "Devin",
+    "mimocode": "MiMo Code",
+    "prime_agent": "Prime Agent",
+    "omp": "OMP",
+    "deepseek_harness": "DeepSeek Harness",
+    "qwenwork": "QwenWork",
+    "trae": "Trae",
+    "trae_cn": "Trae CN",
 }
 
 
@@ -77,6 +148,14 @@ def agent_color(key: str, fallback_index: int = 0) -> str:
     if k in AGENT_COLORS:
         return AGENT_COLORS[k]
     return SERIES_PALETTE[fallback_index % len(SERIES_PALETTE)]
+
+
+def agent_label(key: str) -> str:
+    """Display label for a Kanjo agent, falling back to the raw key."""
+    raw = (key or "").strip()
+    if not raw:
+        return ""
+    return AGENT_LABELS.get(raw.lower(), raw)
 
 
 def range_order(antigravity_enabled: bool = True) -> Tuple[str, ...]:
@@ -239,7 +318,7 @@ class _Acc:
             if not isinstance(a, dict) or not isinstance(a.get("agent"), str) or not a["agent"]:
                 continue
             akey = a["agent"]
-            label = a.get("label") if isinstance(a.get("label"), str) and a.get("label") else akey
+            label = a.get("label") if isinstance(a.get("label"), str) and a.get("label") else agent_label(akey)
             e = self.agents.setdefault(akey, {"label": label, "tokens": 0, "cost": 0.0, "models": {}})
             atok = _as_int(a.get("tokens_total"))
             acost = _as_float(a.get("cost_usd"))
