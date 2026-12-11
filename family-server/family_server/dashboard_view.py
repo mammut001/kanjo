@@ -17,59 +17,15 @@ from typing import List, Optional
 
 from . import ranges
 from .dashboard import COST_NOTE, format_cost, format_dt, format_os, format_tokens, parse_iso
+from .pages_view import THEME_TOKENS_CSS, favicon_link_tag, kanjo_mark_svg
 
 STATUS_TEXT = {"ok": "正常", "stale": "超过 2 小时未上报", "never": "从未上报"}
 STATUS_CLASS = {"ok": "badge badge-active", "stale": "badge badge-stale", "never": "badge badge-stale badge-never"}
 TREND_MODES = (("person", "按人"), ("model", "按模型"), ("agent", "按代理"))
 
-CSS = """
-        :root {
-          --bg: #f4f6fa;
-          --card-bg: #ffffff;
-          --card-border: #e2e8f0;
-          --panel: #f8fafc;
-          --text-primary: #0f172a;
-          --text-secondary: #475569;
-          --text-muted: #64748b;
-          --accent: #2563eb;
-          --accent-soft: #dbeafe;
-          --bar-grid: #e2e8f0;
-          --badge-bg: #f1f5f9;
-          --green: #16a34a;
-          --amber: #d97706;
-          --red: #dc2626;
-          --heat-0: #eef2f7;
-          --heat-1: #bfdbfe;
-          --heat-2: #60a5fa;
-          --heat-3: #2563eb;
-          --heat-4: #1e3a8a;
-          --shadow: 0 1px 3px 0 rgb(0 0 0 / 0.08), 0 1px 2px -1px rgb(0 0 0 / 0.08);
-        }
-        @media (prefers-color-scheme: dark) {
-          :root {
-            --bg: #0b1120;
-            --card-bg: #172033;
-            --card-border: #2b3850;
-            --panel: #1f2a40;
-            --text-primary: #f1f5f9;
-            --text-secondary: #cbd5e1;
-            --text-muted: #8b9ab3;
-            --accent: #60a5fa;
-            --accent-soft: #1e3a5f;
-            --bar-grid: #2b3850;
-            --badge-bg: #26324a;
-            --green: #22c55e;
-            --amber: #f59e0b;
-            --red: #f87171;
-            --heat-0: #1f2a40;
-            --heat-1: #1e3a8a;
-            --heat-2: #2563eb;
-            --heat-3: #60a5fa;
-            --heat-4: #bfdbfe;
-            --shadow: none;
-          }
-        }
+CSS = THEME_TOKENS_CSS + """
         * { box-sizing: border-box; margin: 0; padding: 0; }
+        [hidden] { display: none !important; }
         html { -webkit-text-size-adjust: 100%; }
         body {
           font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
@@ -80,47 +36,65 @@ CSS = """
           overflow-x: hidden;
         }
         .container { max-width: 1100px; margin: 0 auto; }
-        header { margin-bottom: 1.25rem; }
-        .header-title-row { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 1rem; }
-        h1 { font-size: 1.75rem; font-weight: 700; margin-bottom: 0.25rem; }
-        .meta-time { font-size: 0.82rem; color: var(--text-muted); }
-        .cost-notice, .scope-notice { font-size: 0.82rem; color: var(--text-muted); margin-top: 0.25rem; }
+        header { margin-bottom: 1rem; }
+        .header-title-row { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 0.75rem 1rem; }
+        .header-left { min-width: 0; flex: 1 1 360px; }
+        .title-wrap { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.35rem; }
+        .header-logo { border-radius: 7px; flex-shrink: 0; }
+        h1 { font-size: 1.7rem; font-weight: 700; line-height: 1.2; letter-spacing: -0.01em; }
+        .header-meta-row { display: flex; align-items: center; flex-wrap: wrap; gap: 0.35rem 0.75rem; }
+        .meta-time { font-size: 0.8rem; color: var(--text-muted); }
+        .cost-notice, .scope-notice { font-size: 0.82rem; color: var(--text-muted); margin-top: 0.35rem; }
         .cost-notice { margin-top: 0.65rem; }
-        .header-right { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
-        .user-email { font-size: 0.82rem; color: var(--text-secondary); background: var(--badge-bg); padding: 0.2rem 0.5rem; border-radius: 4px; overflow-wrap: anywhere; }
+        .header-right { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; padding-top: 0.2rem; }
+        .user-email { font-size: 0.8rem; color: var(--text-secondary); background: var(--badge-bg); border: 1px solid var(--card-border); padding: 0.25rem 0.55rem; border-radius: 6px; overflow-wrap: anywhere; }
         .logout-form { margin: 0; display: inline; }
-        .logout-btn { background: transparent; border: 1px solid var(--card-border); color: var(--text-secondary); padding: 0.25rem 0.6rem; border-radius: 6px; font-size: 0.8rem; cursor: pointer; }
+        .logout-btn { background: var(--card-bg); border: 1px solid var(--card-border); color: var(--text-secondary); padding: 0.28rem 0.65rem; border-radius: 6px; font-size: 0.8rem; cursor: pointer; transition: background 0.15s, color 0.15s; }
         .logout-btn:hover { background: var(--badge-bg); color: var(--text-primary); }
         .settings-btn {
-          background: transparent; border: 1px solid var(--card-border); color: var(--text-secondary);
-          padding: 0.25rem 0.6rem; border-radius: 6px; font-size: 0.8rem; text-decoration: none;
-          display: inline-flex; align-items: center;
+          background: var(--card-bg); border: 1px solid var(--card-border); color: var(--text-secondary);
+          padding: 0.28rem 0.65rem; border-radius: 6px; font-size: 0.8rem; text-decoration: none;
+          display: inline-flex; align-items: center; transition: background 0.15s, color 0.15s;
         }
         .settings-btn:hover { background: var(--badge-bg); color: var(--text-primary); }
+        .logout-btn:focus-visible, .settings-btn:focus-visible, .range-tab:focus-visible, .settings-prompt-link:focus-visible {
+          outline: 2px solid var(--accent); outline-offset: 2px;
+        }
         .cycle-pill {
-          display: inline-block; font-size: 0.85rem; font-weight: 600; color: var(--accent);
-          background: var(--badge-bg); padding: 0.2rem 0.6rem; border-radius: 6px; margin-top: 0.35rem;
+          display: inline-block; font-size: 0.84rem; font-weight: 600; color: var(--accent);
+          background: var(--badge-bg); padding: 0.2rem 0.6rem; border-radius: 6px;
           border: 1px solid var(--card-border);
         }
         .settings-prompt-banner {
           background: var(--card-bg); border: 1px solid var(--card-border); border-left: 4px solid var(--amber);
-          border-radius: 12px; padding: 1rem 1.25rem; margin-bottom: 1rem;
+          border-radius: 12px; padding: 0.9rem 1.25rem; margin-bottom: 1rem;
           display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem;
+          box-shadow: var(--shadow);
         }
         .settings-prompt-link {
-          background: var(--accent); color: #ffffff; padding: 0.35rem 0.85rem; border-radius: 6px;
+          background: var(--accent); color: #ffffff; padding: 0.38rem 0.85rem; border-radius: 6px;
           font-size: 0.82rem; font-weight: 600; text-decoration: none; white-space: nowrap;
         }
+        .settings-prompt-link:hover { background: var(--accent-hover); }
 
         /* Range tabs */
+        .range-tabs-wrap {
+          position: sticky; top: 0; z-index: 5;
+          background: var(--bg);
+          background: color-mix(in srgb, var(--bg) 88%, transparent);
+          backdrop-filter: blur(8px);
+          -webkit-backdrop-filter: blur(8px);
+          border-bottom: 1px solid var(--card-border);
+          margin-bottom: 0.9rem;
+        }
         .range-tabs {
-          position: sticky; top: 0; z-index: 5; background: var(--bg);
-          display: flex; flex-wrap: wrap; gap: 0.35rem; padding: 0.5rem 0; margin-bottom: 0.75rem;
+          display: flex; flex-wrap: wrap; gap: 0.38rem; padding: 0.55rem 0;
         }
         .range-tab {
           font-size: 0.85rem; text-decoration: none; color: var(--text-secondary);
           background: var(--card-bg); border: 1px solid var(--card-border);
-          padding: 0.3rem 0.75rem; border-radius: 999px; white-space: nowrap;
+          padding: 0.3rem 0.78rem; border-radius: 999px; white-space: nowrap;
+          transition: border-color 0.15s, color 0.15s, background 0.15s;
         }
         .range-tab:hover { color: var(--text-primary); border-color: var(--accent); }
         .range-tab[aria-current="page"] { background: var(--accent); border-color: var(--accent); color: #ffffff; font-weight: 600; }
@@ -129,7 +103,7 @@ CSS = """
           background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 12px;
           padding: 1.25rem 1.5rem; margin-bottom: 1.25rem; box-shadow: var(--shadow); min-width: 0;
         }
-        .section-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 0.5rem 1rem; margin-bottom: 1rem; }
+        .section-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 0.4rem 1rem; margin-bottom: 1rem; }
         .section-title { font-size: 1.1rem; font-weight: 600; }
         .section-sub { font-size: 0.8rem; color: var(--text-muted); }
         .sub-title { font-size: 0.92rem; font-weight: 600; margin: 1.1rem 0 0.6rem 0; }
@@ -146,10 +120,14 @@ CSS = """
         .stat-sub { font-size: 0.78rem; color: var(--text-secondary); overflow-wrap: anywhere; }
         .up { color: var(--red); }
         .down { color: var(--green); }
+        .warn { color: var(--amber); }
+        .stat-value.up::before, .c-change.up::before { content: "▲ "; font-size: 0.68em; vertical-align: 0.06em; }
+        .stat-value.down::before, .c-change.down::before { content: "▼ "; font-size: 0.68em; vertical-align: 0.06em; }
         .range-note { font-size: 0.78rem; color: var(--amber); }
 
         /* Pool */
         .pool-source { font-size: 0.78rem; color: var(--text-secondary); margin-bottom: 0.5rem; overflow-wrap: anywhere; }
+        .pool-source-head { margin-bottom: 0; color: var(--text-muted); }
         .pool-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 0.85rem; }
         .pool-group-title { font-size: 0.82rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 0.4rem; }
         .pool-windows { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 135px), 1fr)); gap: 0.6rem; }
@@ -173,8 +151,10 @@ CSS = """
         .cd-value { font-size: 0.82rem; font-weight: 600; color: var(--text-primary); font-variant-numeric: tabular-nums; }
         .quota-footer { display: flex; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; font-size: 0.78rem; color: var(--text-secondary); }
         .seg-bar { display: flex; width: 100%; height: 14px; border-radius: 7px; overflow: hidden; background: var(--badge-bg); }
-        .seg { height: 100%; min-width: 2px; }
+        .seg { height: 100%; min-width: 2px; cursor: pointer; transition: filter 0.12s; }
         .seg + .seg { border-left: 2px solid var(--card-bg); }
+        .seg:hover, .seg:focus-visible, .seg.on { filter: brightness(1.12); outline: none; }
+        .seg:focus-visible { box-shadow: inset 0 0 0 2px var(--text-primary); }
         .seg-legend { display: flex; flex-wrap: wrap; gap: 0.35rem 1.1rem; margin-top: 0.55rem; font-size: 0.82rem; }
         .seg-legend span { display: inline-flex; align-items: center; gap: 0.35rem; }
         .pool-note { font-size: 0.75rem; color: var(--text-muted); margin-top: 0.4rem; }
@@ -204,26 +184,33 @@ CSS = """
         .chart-svg .hit:hover, .chart-svg .hit.on, .chart-svg .hit:focus-visible { fill: var(--text-muted); fill-opacity: 0.12; }
         .chart-svg .hit:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
         .chart-tooltip {
-          position: fixed; z-index: 10; pointer-events: none; width: 14rem; max-width: calc(100vw - 1rem);
+          position: fixed; z-index: 20; pointer-events: none; width: 14.5rem; max-width: calc(100vw - 1rem);
           padding: 0.65rem 0.75rem; border: 1px solid var(--card-border); border-radius: 10px;
-          background: var(--card-bg); color: var(--text-primary); box-shadow: 0 8px 24px rgb(0 0 0 / 0.2);
+          background: var(--card-bg); color: var(--text-primary); box-shadow: 0 8px 24px rgb(0 0 0 / 0.22);
           font-size: 0.8rem; line-height: 1.4; overflow-wrap: anywhere;
         }
         .tooltip-date { font-weight: 600; color: var(--text-secondary); }
-        .tooltip-row { display: flex; align-items: baseline; justify-content: space-between; gap: 0.6rem; margin-top: 0.25rem; }
+        .tooltip-row { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; margin-top: 0.28rem; }
         .tooltip-row strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
         .tooltip-total { margin-bottom: 0.4rem; padding-bottom: 0.4rem; border-bottom: 1px solid var(--card-border); }
-        .tooltip-label { display: flex; align-items: baseline; gap: 0.35rem; min-width: 0; }
+        .tooltip-label { display: flex; align-items: center; gap: 0.38rem; min-width: 0; }
         .tooltip-label .color-dot { width: 7px; height: 7px; }
 
         /* Ranking */
+        .rank-mobile-sort { display: none; align-items: center; justify-content: flex-end; gap: 0.45rem; margin-bottom: 0.5rem; font-size: 0.78rem; color: var(--text-muted); }
+        .mobile-sort-select {
+          background: var(--panel); border: 1px solid var(--card-border); color: var(--text-primary);
+          border-radius: 6px; padding: 0.25rem 0.5rem; font-size: 0.78rem;
+        }
         .rank-table { font-size: 0.86rem; }
         .rank-line, .rank-head {
-          display: grid; align-items: center; gap: 0.5rem;
-          grid-template-columns: minmax(120px, 1.4fr) 76px 76px minmax(118px, 1fr) 64px minmax(96px, 1.1fr) 112px 128px;
+          display: grid; align-items: center; gap: 0.5rem 0.65rem;
+          grid-template-columns: minmax(120px, 1.4fr) 80px 92px minmax(118px, 1fr) 72px minmax(100px, 1.1fr) 112px 128px;
           padding: 0.55rem 0.5rem;
         }
         .rank-head { font-size: 0.75rem; color: var(--text-muted); border-bottom: 1px solid var(--card-border); padding-top: 0; }
+        .rank-head .c-share, .rank-line .c-share,
+        .rank-head .c-model, .rank-line .c-model { padding-left: 0.35rem; }
         .sort-btn { all: unset; cursor: pointer; white-space: nowrap; }
         .sort-btn:hover, .sort-btn[aria-sort] { color: var(--text-primary); }
         .sort-btn:focus-visible { outline: 2px solid var(--accent); border-radius: 3px; }
@@ -234,30 +221,30 @@ CSS = """
         .rank-row > summary::-webkit-details-marker { display: none; }
         .rank-row > summary:hover, .rank-row[open] > summary { background: var(--panel); }
         .rank-row > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+        .row-chevron {
+          font-size: 0.72rem; color: var(--text-muted); display: inline-block; flex-shrink: 0;
+          width: 0.85em; text-align: center; transition: transform 0.15s ease, color 0.15s ease;
+        }
+        .rank-row[open] > summary .row-chevron { transform: rotate(90deg); color: var(--text-primary); }
         .cell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .cell.share-cell { overflow: visible; }
-        .cell-name { display: flex; align-items: center; gap: 0.45rem; }
+        .cell-name { display: flex; align-items: center; gap: 0.42rem; }
         .member-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
         .member-label { font-size: 0.75rem; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; }
         .cell-num { text-align: right; font-variant-numeric: tabular-nums; }
         .share-cell { display: flex; align-items: center; gap: 0.4rem; }
-        .share-bar-bg { flex: 1; height: 6px; background: var(--badge-bg); border-radius: 3px; overflow: hidden; min-width: 30px; }
+        .share-bar-bg { flex: 1; height: 6px; background: var(--badge-bg); border-radius: 3px; overflow: hidden; min-width: 34px; }
         .share-bar-fill { height: 100%; border-radius: 3px; }
         .share-pct { font-size: 0.75rem; color: var(--text-secondary); min-width: 3.6em; flex-shrink: 0; white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
         .cell-small { font-size: 0.78rem; color: var(--text-secondary); }
         .badge { font-size: 0.72rem; padding: 0.15rem 0.45rem; border-radius: 4px; font-weight: 500; white-space: nowrap; }
-        .badge-active { background: #dcfce7; color: #15803d; }
-        .badge-stale { background: #fee2e2; color: #b91c1c; }
+        .badge-active { background: var(--green-bg); color: var(--green-text); }
+        .badge-stale { background: var(--red-bg); color: var(--red-text); }
         .badge-never { background: var(--badge-bg); color: var(--text-muted); }
-        @media (prefers-color-scheme: dark) {
-          .badge-active { background: #14532d; color: #86efac; }
-          .badge-stale { background: #7f1d1d; color: #fca5a5; }
-          .badge-never { background: var(--badge-bg); color: var(--text-muted); }
-        }
         .rank-zero { border-bottom: 1px solid var(--card-border); }
         .rank-zero > summary { cursor: pointer; padding: 0.6rem 0.5rem; font-size: 0.82rem; color: var(--text-muted); }
         .rank-zero .rank-row:last-child { border-bottom: none; }
-        .rank-detail { padding: 0.25rem 0.75rem 1rem 1.6rem; }
+        .rank-detail { padding: 0.35rem 0.75rem 1rem 1.75rem; }
         .detail-meta { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; font-size: 0.78rem; color: var(--text-muted); margin-bottom: 0.6rem; }
         .member-scope { overflow-wrap: anywhere; }
         .legacy-note { color: var(--amber); }
@@ -277,72 +264,95 @@ CSS = """
         .device-totals { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
         .device-item-meta { color: var(--text-muted); margin-top: 0.15rem; display: flex; flex-wrap: wrap; gap: 0.1rem 0.6rem; overflow-wrap: anywhere; }
         .mini-svg { display: block; width: 100%; height: 48px; }
+        .mini-axis { display: flex; justify-content: space-between; gap: 0.5rem; font-size: 0.7rem; color: var(--text-muted); margin-top: 0.2rem; font-variant-numeric: tabular-nums; }
 
         /* Analysis */
         .insight-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0.6rem; margin-bottom: 0.4rem; }
+        .insight-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
         .insight { background: var(--panel); border: 1px solid var(--card-border); border-radius: 10px; padding: 0.65rem 0.8rem; min-width: 0; }
         .insight-label { font-size: 0.75rem; color: var(--text-muted); }
-        .insight-value { font-size: 1.05rem; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+        .insight-value { font-size: 1.05rem; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
         .insight-detail { font-size: 0.75rem; color: var(--text-secondary); }
-        .bar-list { display: flex; flex-direction: column; gap: 0.1rem; font-size: 0.84rem; }
-        .bar-row {
-          display: grid; align-items: center; gap: 0.5rem; padding: 0.3rem 0;
-          grid-template-columns: minmax(120px, 1.6fr) 72px 72px minmax(90px, 1fr) 44px;
+        .bar-list { display: flex; flex-direction: column; font-size: 0.84rem; }
+        .bar-head, .bar-row {
+          display: grid; align-items: center; gap: 0.65rem; padding: 0.4rem 0.35rem;
+          grid-template-columns: minmax(140px, 1.15fr) 76px 84px minmax(110px, 1.35fr) 48px;
         }
-        .bar-list.compact .bar-row { grid-template-columns: minmax(90px, 1fr) 70px minmax(80px, 1.2fr); }
+        .bar-head { font-size: 0.72rem; color: var(--text-muted); border-bottom: 1px solid var(--card-border); padding-top: 0; padding-bottom: 0.35rem; }
+        .bar-row { border-bottom: 1px solid var(--card-border); border-radius: 4px; transition: background 0.12s; }
+        .bar-row:last-child { border-bottom: none; }
+        .bar-row:hover { background: var(--panel); }
+        .bar-list.compact .bar-head,
+        .bar-list.compact .bar-row { grid-template-columns: minmax(90px, 1fr) 72px minmax(90px, 1.2fr); }
         .bar-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .bar-name small { color: var(--text-muted); margin-left: 0.3rem; }
         .bar-row.other-row { color: var(--text-muted); }
         .split-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 0 1.5rem; }
 
         /* Heatmap */
-        .heat { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 8px; }
-        .heat-months { display: grid; gap: 4px; font-size: 0.72rem; color: var(--text-muted); }
+        .heat-wrap { max-width: 580px; }
+        .heat { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 8px; }
+        .heat-months { display: grid; gap: 5px; font-size: 0.72rem; color: var(--text-muted); }
         .heat-months span { white-space: nowrap; }
-        .heat-days { display: grid; align-items: center; grid-template-rows: repeat(7, 26px); gap: 4px; font-size: 0.68rem; color: var(--text-muted); }
-        .heat-grid { display: grid; grid-template-rows: repeat(7, 26px); grid-auto-flow: column; gap: 4px; }
-        .heat-cell { border-radius: 4px; background: var(--heat-0); }
+        .heat-days { display: grid; align-items: center; grid-template-rows: repeat(7, 30px); gap: 5px; font-size: 0.68rem; color: var(--text-muted); }
+        .heat-grid { display: grid; grid-template-rows: repeat(7, 30px); grid-auto-flow: column; gap: 5px; }
+        .heat-cell { border-radius: 5px; background: var(--heat-0); cursor: pointer; transition: transform 0.1s ease; }
+        .heat-cell:not(.blank):hover, .heat-cell:not(.blank):focus-visible, .heat-cell.on { transform: scale(1.06); outline: none; }
+        .heat-cell:not(.blank):focus-visible { box-shadow: 0 0 0 2px var(--accent); }
         .heat-cell.l1 { background: var(--heat-1); }
         .heat-cell.l2 { background: var(--heat-2); }
         .heat-cell.l3 { background: var(--heat-3); }
         .heat-cell.l4 { background: var(--heat-4); }
-        .heat-cell.blank { background: transparent; }
-        .heat-cell.today { outline: 2px solid var(--text-secondary); outline-offset: 1px; }
+        .heat-cell.blank { background: transparent; cursor: default; }
+        .heat-cell.today { box-shadow: 0 0 0 2px var(--card-bg), 0 0 0 4px var(--text-primary); }
         .heat-foot { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.4rem 1rem; margin-top: 0.75rem; }
         .heat-legend { display: flex; align-items: center; gap: 4px; font-size: 0.72rem; color: var(--text-muted); }
         .heat-summary { font-size: 0.78rem; color: var(--text-secondary); }
-        .heat-legend .heat-cell { width: 12px; height: 12px; display: inline-block; }
+        .heat-legend .heat-cell { width: 12px; height: 12px; display: inline-block; cursor: default; border-radius: 3px; }
 
         @media (max-width: 760px) {
           body { padding: 1rem 0.75rem 2.5rem 0.75rem; }
-          h1 { font-size: 1.4rem; }
-          .range-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-left: -0.75rem; margin-right: -0.75rem; padding-left: 0.75rem; padding-right: 0.75rem; }
+          h1 { font-size: 1.35rem; }
+          .header-right { width: 100%; justify-content: flex-start; padding-top: 0; }
+          .range-tabs-wrap { margin-left: -0.75rem; margin-right: -0.75rem; padding-left: 0.75rem; padding-right: 0.75rem; position: sticky; }
+          .range-tabs-wrap::after {
+            content: ""; position: absolute; right: 0; top: 0; bottom: 0; width: 28px;
+            background: linear-gradient(to right, transparent, var(--bg)); pointer-events: none;
+          }
+          .range-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-right: 1.5rem; }
           .range-tabs::-webkit-scrollbar { display: none; }
           .card { padding: 1rem; }
           .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+          .stat-grid .stat:first-child { grid-column: 1 / -1; }
           .stat-value { font-size: 1.2rem; }
-          .insight-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+          .pool-window { padding: 0.55rem 0.65rem; }
+          .reset-countdown { flex-wrap: nowrap; justify-content: space-between; gap: 0.35rem; }
+          .insight-grid, .insight-grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
           .insight-value { font-size: 0.95rem; }
-          .heat-days, .heat-grid { grid-template-rows: repeat(7, 16px); gap: 3px; }
+          .heat-wrap { max-width: 100%; }
+          .heat-days, .heat-grid { grid-template-rows: repeat(7, 22px); gap: 3px; }
           .heat-months { gap: 3px; }
-          .heat-cell { border-radius: 3px; }
+          .heat-cell { border-radius: 4px; }
+          .rank-mobile-sort { display: flex; }
           .rank-head { display: none; }
           .rank-line {
             grid-template-columns: minmax(0, 1fr) auto auto;
             grid-template-areas: "name tokens cost" "share change status";
-            row-gap: 0.3rem; padding: 0.6rem 0.25rem;
+            column-gap: 0.55rem; row-gap: 0.35rem; padding: 0.65rem 0.25rem;
           }
           .c-name { grid-area: name; }
-          .c-tokens { grid-area: tokens; }
+          .c-tokens { grid-area: tokens; font-weight: 600; }
           .c-cost { grid-area: cost; }
-          .rank-line .c-cost::before { content: "API 估算"; display: block; color: var(--text-muted); font-size: 0.68rem; }
-          .c-share { grid-area: share; }
+          .rank-line .c-cost::before { content: "估算 "; display: inline; color: var(--text-muted); font-size: 0.7rem; font-weight: 400; }
+          .c-share { grid-area: share; padding-left: 0 !important; }
           .c-change { grid-area: change; }
           .c-status { grid-area: status; text-align: right; }
+          .c-status .badge { font-size: 0.68rem; padding: 0.12rem 0.36rem; }
           .c-model, .c-last { display: none; }
           .rank-detail { padding: 0.25rem 0.25rem 0.9rem 0.25rem; }
           .detail-grid { grid-template-columns: minmax(0, 1fr); }
-          .bar-row { grid-template-columns: minmax(0, 1fr) 64px minmax(60px, 0.8fr); }
+          .bar-head, .bar-row { grid-template-columns: minmax(0, 1fr) 64px minmax(72px, 0.9fr); gap: 0.45rem; }
+          .bar-head .b-cost, .bar-head .b-users,
           .bar-row .b-cost, .bar-row .b-users, .bar-name small { display: none; }
         }
 """
@@ -402,11 +412,16 @@ def embed_json(obj) -> str:
 
 # ---------------------------------------------------------------- range view
 
-def render_overview(rng: Optional[dict], key: str) -> str:
+def render_overview(rng: Optional[dict], key: str, antigravity_enabled: bool = True) -> str:
     if rng is None:
+        empty_msg = (
+            "暂无 Google AI Ultra 额度重置时间，无法计算「重置以来」。"
+            if antigravity_enabled
+            else "暂无额度重置时间，无法计算「重置以来」。"
+        )
         return ('<section class="card"><div class="section-head"><h2 class="section-title">'
                 f'{_e(ranges.RANGE_LABELS[key])}</h2></div>'
-                '<div class="empty-state">暂无 Google AI Ultra 额度重置时间，无法计算「重置以来」。</div></section>')
+                f'<div class="empty-state">{empty_msg}</div></section>')
     tot = rng["total"]
     tokens = tot["tokens"]["total"]
     out = ['<section class="card">', '<div class="section-head">',
@@ -446,7 +461,25 @@ def _nice_max(value: int) -> int:
     return int(((value + magnitude - 1) // magnitude) * magnitude)
 
 
-def render_trend_svg(chart: dict, series: List[dict], bucket: str) -> str:
+def _top_rounded_clip_path(x: float, top_y: float, bot_y: float, bw: float, total_h: float) -> str:
+    r = min(3.0, bw / 2.0, total_h)
+    return (
+        f"M{x:.1f},{bot_y:.1f} L{x:.1f},{top_y + r:.1f} "
+        f"A{r:.1f},{r:.1f} 0 0 1 {x + r:.1f},{top_y:.1f} "
+        f"L{x + bw - r:.1f},{top_y:.1f} "
+        f"A{r:.1f},{r:.1f} 0 0 1 {x + bw:.1f},{top_y + r:.1f} "
+        f"L{x + bw:.1f},{bot_y:.1f} Z"
+    )
+
+
+def render_trend_svg(
+    chart: dict,
+    series: List[dict],
+    bucket: str,
+    mode: str = "person",
+    range_key: str = "",
+    today_iso: Optional[str] = None,
+) -> str:
     buckets = chart["buckets"]
     n = max(1, len(buckets))
     width = max(720, 70 + n * 24)
@@ -456,25 +489,60 @@ def render_trend_svg(chart: dict, series: List[dict], bucket: str) -> str:
     slot = pw / n
     bw = min(slot * 0.7, 48.0)
     y_max = _nice_max(max(chart["totals"] or [0]))
-    min_w = f' style="min-width: {n * 16 + 70}px;"' if n > 12 else ""
-    out = [f'<svg class="chart-svg" viewBox="0 0 {width} {height}" role="group" aria-label="用量趋势图"{min_w}>']
-    for frac in (0.0, 0.5, 1.0):
-        y = mt + ph * (1 - frac)
-        out.append(f'<line x1="{ml}" y1="{y:.1f}" x2="{width - mr}" y2="{y:.1f}" stroke="var(--bar-grid)" stroke-dasharray="3,3"/>')
-        out.append(f'<text x="{ml - 8}" y="{y + 4:.1f}" text-anchor="end" fill="var(--text-muted)" font-size="11">{_e(format_tokens(int(y_max * frac)))}</text>')
+    min_w = f' style="min-width: {max(520, n * 18 + 70)}px;"'
+
+    defs = []
+    bars = []
+    labels = []
     step = max(1, math.ceil(n / 12))
+    bot_y = mt + ph
+
     for i, b in enumerate(buckets):
         x = ml + i * slot + (slot - bw) / 2
-        y_cur = mt + ph
+        is_future = range_key == "this_week" and today_iso is not None and b > today_iso
+        segments = []
+        y_cur = bot_y
+        total_h = 0.0
         for s in series:
             v = s["values"][i]
             if v <= 0:
                 continue
             h = v / y_max * ph
             y_cur -= h
-            out.append(f'<rect x="{x:.1f}" y="{y_cur:.1f}" width="{bw:.1f}" height="{h:.1f}" fill="{_e(s["color"])}" rx="2"/>')
+            total_h += h
+            segments.append((y_cur, h, s["color"]))
+        if segments and total_h > 0:
+            clip_id = f"clip-{mode}-{i}"
+            d = _top_rounded_clip_path(x, bot_y - total_h, bot_y, bw, total_h)
+            defs.append(f'<clipPath id="{clip_id}"><path d="{d}"/></clipPath>')
+            bars.append(f'<g clip-path="url(#{clip_id})">')
+            for seg_y, seg_h, seg_color in segments:
+                bars.append(
+                    f'<rect x="{x:.1f}" y="{seg_y:.1f}" width="{bw:.1f}" height="{seg_h + 0.4:.1f}" fill="{_e(seg_color)}"/>'
+                )
+            bars.append('</g>')
+        elif is_future:
+            bars.append(
+                f'<line x1="{x + bw * 0.25:.1f}" y1="{bot_y - 1:.1f}" x2="{x + bw * 0.75:.1f}" '
+                f'y2="{bot_y - 1:.1f}" stroke="var(--bar-grid)" stroke-width="1.5" stroke-dasharray="2,2"/>'
+            )
+
         if i % step == 0 or i == n - 1:
-            out.append(f'<text x="{x + bw / 2:.1f}" y="{height - 9}" text-anchor="middle" fill="var(--text-muted)" font-size="10">{_e(_md(b))}</text>')
+            op = ' fill-opacity="0.42"' if is_future else ""
+            labels.append(
+                f'<text x="{x + bw / 2:.1f}" y="{height - 9}" text-anchor="middle" '
+                f'fill="var(--text-muted)" font-size="10"{op}>{_e(_md(b))}</text>'
+            )
+
+    out = [f'<svg class="chart-svg" viewBox="0 0 {width} {height}" role="group" aria-label="用量趋势图"{min_w}>']
+    if defs:
+        out.append('<defs>' + "".join(defs) + '</defs>')
+    for frac in (0.0, 0.5, 1.0):
+        y = mt + ph * (1 - frac)
+        out.append(f'<line x1="{ml}" y1="{y:.1f}" x2="{width - mr}" y2="{y:.1f}" stroke="var(--bar-grid)" stroke-dasharray="3,3"/>')
+        out.append(f'<text x="{ml - 8}" y="{y + 4:.1f}" text-anchor="end" fill="var(--text-muted)" font-size="11">{_e(format_tokens(int(y_max * frac)))}</text>')
+    out.extend(bars)
+    out.extend(labels)
     for i, b in enumerate(buckets):
         lines = [f'{b} 合计 {format_tokens(chart["totals"][i])} Token']
         for s in series:
@@ -487,7 +555,7 @@ def render_trend_svg(chart: dict, series: List[dict], bucket: str) -> str:
     return "".join(out)
 
 
-def render_trend(rng: dict, mode: str = "person") -> str:
+def render_trend(rng: dict, mode: str = "person", today_iso: Optional[str] = None) -> str:
     chart = rng["chart"]
     out = ['<section class="card trend">']
     for m, _ in TREND_MODES:
@@ -509,23 +577,30 @@ def render_trend(rng: dict, mode: str = "person") -> str:
         for s in series:
             out.append(f'<span class="legend-item"><span class="color-dot" style="background: {_e(s["color"])};"></span>{_e(s["label"])}</span>')
         out.append('</div><div class="chart-scroll">')
-        out.append(render_trend_svg(chart, series, rng["bucket"]))
+        out.append(render_trend_svg(chart, series, rng["bucket"], mode=m, range_key=rng.get("key", ""), today_iso=today_iso))
         out.append('</div></div>')
     out.append('</section>')
     return "".join(out)
 
 
-def render_mini_svg(values: List[int], color: str) -> str:
+def render_mini_svg(values: List[int], color: str, buckets: Optional[List[str]] = None) -> str:
     n = max(1, len(values))
-    vmax = max(values or [0]) or 1
+    vmax = max(values or [0])
+    denom = vmax or 1
     w = n * 10
     out = [f'<svg class="mini-svg" viewBox="0 0 {w} 48" preserveAspectRatio="none" role="img" aria-label="每日用量">']
     for i, v in enumerate(values):
         if v <= 0:
             continue
-        h = max(1.5, v / vmax * 46)
+        h = max(1.5, v / denom * 46)
         out.append(f'<rect x="{i * 10 + 1}" y="{48 - h:.1f}" width="8" height="{h:.1f}" fill="{_e(color)}" rx="1"/>')
     out.append('</svg>')
+    if buckets:
+        out.append(
+            f'<div class="mini-axis"><span>{_e(_md(buckets[0]))}</span>'
+            f'<span>峰值 {_e(format_tokens(vmax))}</span>'
+            f'<span>{_e(_md(buckets[-1]))}</span></div>'
+        )
     return "".join(out)
 
 
@@ -536,7 +611,8 @@ def _rank_row(row: dict, meta: dict, rng: dict) -> str:
            f'data-cost="{row["cost"]}" data-change="{change_sort}" data-model="{_e(row["top_model"] or "")}" '
            f'data-last="{meta["received_ts"]}">',
            '<summary class="rank-line">',
-           f'<div class="cell cell-name c-name"><span class="color-dot" style="background: {_e(meta["color"])};"></span>'
+           f'<div class="cell cell-name c-name"><span class="row-chevron" aria-hidden="true">▸</span>'
+           f'<span class="color-dot" style="background: {_e(meta["color"])};"></span>'
            f'<div class="cell"><div class="member-title">{_e(meta["name"])}</div>']
     if meta.get("label"):
         out.append(f'<div class="member-label">{_e(meta["label"])}</div>')
@@ -589,7 +665,7 @@ def _rank_row(row: dict, meta: dict, rng: dict) -> str:
     out.append('</div>')
     if rng["chart"]["buckets"]:
         out.append(f'<div class="detail-block detail-wide"><h4>{"每日" if rng["bucket"] == "day" else "每月"}用量</h4>')
-        out.append(render_mini_svg(row["series"], meta["color"]))
+        out.append(render_mini_svg(row["series"], meta["color"], rng["chart"]["buckets"]))
         out.append('</div>')
     out.append('</div></div></details>')
     return "".join(out)
@@ -606,6 +682,14 @@ RANK_COLUMNS = (
     (None, "状态", "c-status"),
 )
 
+MOBILE_SORT_OPTIONS = (
+    ("tokens:descending", "Token ↓"),
+    ("cost:descending", "API 估算 ↓"),
+    ("change:descending", "变化 ↓"),
+    ("name:ascending", "成员 A–Z"),
+    ("last:descending", "最近上报 ↓"),
+)
+
 
 def render_ranking(rng: dict, member_meta: dict) -> str:
     out = ['<section class="card ranking"><div class="section-head"><h2 class="section-title">成员排行</h2>'
@@ -614,6 +698,11 @@ def render_ranking(rng: dict, member_meta: dict) -> str:
     if not rows:
         out.append('<div class="empty-state">尚未添加任何成员</div></section>')
         return "".join(out)
+    out.append('<div class="rank-mobile-sort"><label for="mobile-sort-select">排序</label>'
+               '<select id="mobile-sort-select" class="mobile-sort-select" aria-label="排序方式">')
+    for val, lbl in MOBILE_SORT_OPTIONS:
+        out.append(f'<option value="{val}">{lbl}</option>')
+    out.append('</select></div>')
     out.append('<div class="rank-table"><div class="rank-head">')
     for sort_key, label, cls in RANK_COLUMNS:
         if sort_key is None:
@@ -641,6 +730,11 @@ def render_ranking(rng: dict, member_meta: dict) -> str:
 
 def _bar_list(rows: List[dict], compact: bool, colors: Optional[List[str]] = None) -> str:
     out = [f'<div class="bar-list{" compact" if compact else ""}">']
+    if compact:
+        out.append('<div class="bar-head"><div>名称</div><div class="cell-num">Token</div><div>占比</div></div>')
+    else:
+        out.append('<div class="bar-head"><div>模型</div><div class="cell-num">Token</div>'
+                   '<div class="cell-num b-cost">API 估算</div><div>占比</div><div class="b-users">人数</div></div>')
     for i, r in enumerate(rows):
         other = r.get("other")
         color = "var(--text-muted)" if other else (colors[i] if colors and i < len(colors) else "var(--heat-2)")
@@ -668,14 +762,32 @@ def _insight_value(ins: dict) -> tuple:
     return ins["value"], ins.get("detail") or ""
 
 
-def render_analysis(rng: dict) -> str:
+def _insight_value_cls(ins: dict) -> str:
+    if ins.get("key") != "projection":
+        return ""
+    raw = str(ins.get("value") or "").rstrip("%").strip()
+    try:
+        pct = float(raw)
+    except ValueError:
+        return ""
+    if pct >= 100.0:
+        return " up"
+    if pct >= 85.0:
+        return " warn"
+    return ""
+
+
+def render_analysis(rng: dict, antigravity_enabled: bool = True) -> str:
     out = ['<section class="card analysis"><div class="section-head"><h2 class="section-title">分析</h2></div>']
-    if rng["insights"]:
-        out.append('<div class="insight-grid">')
-        for ins in rng["insights"]:
+    insights = [ins for ins in rng["insights"] if antigravity_enabled or ins.get("key") != "projection"]
+    if insights:
+        grid_cls = "insight-grid insight-grid-3" if (len(insights) >= 6 and len(insights) % 3 == 0) else "insight-grid"
+        out.append(f'<div class="{grid_cls}">')
+        for ins in insights:
             value, detail = _insight_value(ins)
+            v_cls = _insight_value_cls(ins)
             out.append(f'<div class="insight"><div class="insight-label">{_e(ins["label"])}</div>'
-                       f'<div class="insight-value" title="{_e(value)}">{_e(value)}</div>'
+                       f'<div class="insight-value{v_cls}" title="{_e(value)}">{_e(value)}</div>'
                        f'<div class="insight-detail">{_e(detail)}</div></div>')
         out.append('</div>')
     out.append('<h3 class="sub-title">模型排行</h3>')
@@ -693,10 +805,20 @@ def render_analysis(rng: dict) -> str:
     return "".join(out)
 
 
-def render_main(rng: Optional[dict], member_meta: dict, mode: str = "person") -> str:
+def render_main(
+    rng: Optional[dict],
+    member_meta: dict,
+    mode: str = "person",
+    antigravity_enabled: bool = True,
+    today_iso: Optional[str] = None,
+) -> str:
     if rng is None:
         return ""
-    return render_trend(rng, mode) + render_ranking(rng, member_meta) + render_analysis(rng)
+    return (
+        render_trend(rng, mode, today_iso=today_iso)
+        + render_ranking(rng, member_meta)
+        + render_analysis(rng, antigravity_enabled=antigravity_enabled)
+    )
 
 
 # ---------------------------------------------------------------- static sections
@@ -781,13 +903,24 @@ def _render_quota_window(window: dict, period: str, tz, now: datetime, show_sour
 def render_pool(ctx: dict) -> str:
     tz, now = ctx["tz"], ctx["now"]
     entries = ctx["pool_entries"]
+    pool_windows = ctx["pool_windows"]
+    if not pool_windows:
+        return (
+            '<section class="card pool"><div class="section-head">'
+            '<h2 class="section-title">Google AI Ultra 额度池（全家共用）</h2></div>'
+            '<div class="empty-state">暂无成员上报 Google AI Ultra 额度数据</div></section>'
+        )
+
+    source_texts = {_quota_source_text(w["source"], tz) for w in pool_windows}
+    all_same_source = len(source_texts) == 1
     out = ['<section class="card pool"><div class="section-head">'
-           '<h2 class="section-title">Google AI Ultra 额度池（全家共用）</h2></div>']
-    if not ctx["pool_windows"]:
-        out.append('<div class="empty-state">暂无成员上报 Google AI Ultra 额度数据</div></section>')
-        return "".join(out)
+           '<h2 class="section-title">Google AI Ultra 额度池（全家共用）</h2>']
+    if all_same_source:
+        out.append(f'<span class="pool-source pool-source-head">{_e(next(iter(source_texts)))}</span>')
+    out.append('</div>')
+
     groups = {}
-    for w in ctx["pool_windows"]:
+    for w in pool_windows:
         group, _, period = w["label"].partition(" · ")
         group, period = (group, period) if period else ("其他额度", group)
         groups.setdefault(group, []).append((period, w))
@@ -796,11 +929,11 @@ def render_pool(ctx: dict) -> str:
         source = windows[0][1]["source"]
         shared_source = all(window["source"] is source for _, window in windows)
         out.append(f'<div><h3 class="pool-group-title">{_e(group)}</h3>')
-        if shared_source:
+        if not all_same_source and shared_source:
             out.append(f'<div class="pool-source">{_e(_quota_source_text(source, tz))}</div>')
         out.append('<div class="pool-windows">')
         for period, window in sorted(windows, key=lambda item: item[0] != "5 小时"):
-            out.append(_render_quota_window(window, period, tz, now, show_source=not shared_source))
+            out.append(_render_quota_window(window, period, tz, now, show_source=(not all_same_source and not shared_source)))
         out.append('</div></div>')
     out.append('</div>')
 
@@ -814,8 +947,14 @@ def render_pool(ctx: dict) -> str:
             out.append('<div class="seg-bar" role="img" aria-label="本额度周成员 Token 占比">')
             for u in users:
                 share = u["tokens"] / total * 100.0 if total > 0 else 0.0
-                out.append(f'<div class="seg" style="width: {share:.2f}%; background: {_e(u["color"])};" '
-                           f'title="{_e(u["name"])} {format_tokens(u["tokens"])} tokens ({share:.1f}%)"></div>')
+                val_text = f'{format_tokens(u["tokens"])} tokens ({share:.1f}%)'
+                name_text = f'{u["name"]} ({u["label"]})' if u.get("label") else u["name"]
+                out.append(
+                    f'<div class="seg" tabindex="0" style="width: {share:.2f}%; background: {_e(u["color"])};" '
+                    f'aria-label="{_e(name_text)} {_e(val_text)}" '
+                    f'data-tip-title="{_e(name_text)}" data-tip-value="{_e(val_text)}" '
+                    f'data-tip-color="{_e(u["color"])}"></div>'
+                )
             out.append('</div><div class="seg-legend">')
             for u in users:
                 share = u["tokens"] / total * 100.0 if total > 0 else 0.0
@@ -870,7 +1009,7 @@ def render_heatmap(heatmap: dict, today_iso: str) -> str:
                 months[-1] = (col, day.month)
             else:
                 months.append((col, day.month))
-    out.append('<div class="heat"><div></div>')
+    out.append('<div class="heat-wrap"><div class="heat"><div></div>')
     out.append(f'<div class="heat-months" style="{cols_style}">')
     for col, month in months:
         out.append(f'<span style="grid-column: {col + 1};">{month}月</span>')
@@ -888,8 +1027,13 @@ def render_heatmap(heatmap: dict, today_iso: str) -> str:
             active += 1
             level = min(4, max(1, math.ceil(d["tokens"] / vmax * 4)))
         cls = f"heat-cell l{level}" + (" today" if d["date"] == today_iso else "")
-        title = f'{d["date"]} · {format_tokens(d["tokens"])} tokens · {format_cost(d["cost"])}'
-        out.append(f'<div class="{cls}" title="{_e(title)}"></div>')
+        tok_str = format_tokens(d["tokens"])
+        cost_str = format_cost(d["cost"])
+        aria = f'{d["date"]} · {tok_str} tokens · {cost_str}'
+        out.append(
+            f'<div class="{cls}" tabindex="0" role="img" aria-label="{_e(aria)}" '
+            f'data-tip-date="{_e(d["date"])}" data-tip-tokens="{_e(tok_str)}" data-tip-cost="{_e(cost_str)}"></div>'
+        )
     out.append('</div></div><div class="heat-foot"><div class="heat-legend">少')
     for lv in range(5):
         out.append(f'<span class="heat-cell l{lv}"></span>')
@@ -898,7 +1042,7 @@ def render_heatmap(heatmap: dict, today_iso: str) -> str:
     if vmax > 0:
         peak = max(days, key=lambda d: d["tokens"])
         summary += f' · 最高 {_md(peak["date"])} {format_tokens(peak["tokens"])}'
-    out.append(f'<div class="heat-summary">{_e(summary)}</div></div></section>')
+    out.append(f'<div class="heat-summary">{_e(summary)}</div></div></div></section>')
     return "".join(out)
 
 
@@ -934,10 +1078,32 @@ def member_meta_for(members: List[dict], tz) -> dict:
 
 
 def render_page(ctx: dict) -> str:
+    features_in = ctx.get("features") or {}
+    antigravity_enabled = bool(features_in.get("antigravity_enabled", True))
+    auth_enabled = bool(features_in.get("auth_enabled", bool(ctx.get("user_email"))))
+    settings_enabled = bool(features_in.get("settings_enabled", True))
+    auth_mode = str(features_in.get("auth_mode") or "google")
+    features = {
+        "auth_mode": auth_mode,
+        "auth_enabled": auth_enabled,
+        "settings_enabled": settings_enabled,
+        "antigravity_enabled": antigravity_enabled,
+    }
+    range_order = tuple(
+        ctx.get("range_order")
+        or (ranges.RANGE_ORDER if antigravity_enabled else tuple(k for k in ranges.RANGE_ORDER if k != "since_reset"))
+    )
+    favicon_href = ctx.get("favicon_href") or (
+        "/static/antigravity-favicon.png" if antigravity_enabled else "/static/kanjo-favicon.svg"
+    )
+
     key = ctx["range_key"]
+    if key not in range_order and range_order:
+        key = ranges.DEFAULT_RANGE if ranges.DEFAULT_RANGE in range_order else range_order[0]
     tz = ctx["tz"]
     member_meta = member_meta_for(ctx["members"], tz)
     rng = ctx["ranges"].get(key)
+    today_iso = ctx["today"].isoformat()
 
     doc = [
         "<!DOCTYPE html>",
@@ -947,56 +1113,73 @@ def render_page(ctx: dict) -> str:
         '  <meta name="viewport" content="width=device-width, initial-scale=1.0">',
         '  <meta name="color-scheme" content="light dark">',
         "  <title>家庭用量面板 · Kanjo</title>",
-        '  <link rel="icon" type="image/png" sizes="276x276" href="/static/antigravity-favicon.png">',
+        f"  {favicon_link_tag(favicon_href)}",
         "  <style>" + CSS + "  </style>",
         "</head>",
         "<body>",
         '  <div class="container">',
         "    <header>",
         '      <div class="header-title-row">',
-        "        <div>",
-        "          <h1>家庭用量汇总</h1>",
-        f'          <div class="cycle-pill">{_e(ctx["cycle_range_str"])} · 剩余 {ctx["days_remaining"]} 天 · 至 {ctx["next_start"].strftime("%m/%d")} 重置</div>',
+        '        <div class="header-left">',
+        '          <div class="title-wrap">',
+        f'            {kanjo_mark_svg(28, "header-logo")}',
+        "            <h1>家庭用量汇总</h1>",
+        "          </div>",
+        '          <div class="header-meta-row">',
+        f'            <div class="cycle-pill">{_e(ctx["cycle_range_str"])} · 剩余 {ctx["days_remaining"]} 天 · 至 {ctx["next_start"].strftime("%m/%d")} 重置</div>',
+        f'            <span class="meta-time">刷新：{_e(format_dt(ctx["local_now"]))} ({_e(ctx["tz_name"])})</span>',
+        "          </div>",
     ]
     if ctx["top_scope_str"]:
         doc.append(f'          <div class="scope-notice">{_e(ctx["top_scope_str"])}</div>')
-    doc.extend([
-        "        </div>",
-        '        <div class="header-right">',
-        f'          <span class="meta-time">刷新时间：{_e(format_dt(ctx["local_now"]))} ({_e(ctx["tz_name"])})</span>',
-        '          <a href="/settings" class="settings-btn">设置</a>',
-    ])
-    if ctx["user_email"]:
-        doc.append(f'          <span class="user-email">{_e(ctx["user_email"])}</span>')
-        doc.append('          <form method="POST" action="/auth/logout" class="logout-form">')
-        doc.append('            <button type="submit" class="logout-btn">退出</button>')
-        doc.append('          </form>')
-    doc.extend(["        </div>", "      </div>", "    </header>"])
+    doc.append("        </div>")
 
-    if not ctx["has_cycle_setting"]:
+    if settings_enabled or auth_enabled:
+        doc.append('        <div class="header-right">')
+        if settings_enabled:
+            doc.append('          <a href="/settings" class="settings-btn">设置</a>')
+        if auth_enabled:
+            if ctx.get("user_email"):
+                doc.append(f'          <span class="user-email">{_e(ctx["user_email"])}</span>')
+            doc.append('          <form method="POST" action="/auth/logout" class="logout-form">')
+            doc.append('            <button type="submit" class="logout-btn">退出</button>')
+            doc.append('          </form>')
+        doc.append("        </div>")
+    doc.extend(["      </div>", "    </header>"])
+
+    if settings_enabled and not ctx["has_cycle_setting"]:
+        cycle_prompt = (
+            "尚未设置计费周期起始日，当前按自然月展示。请前往设置以匹配 Google AI Ultra 续费日。"
+            if antigravity_enabled
+            else "尚未设置计费周期起始日，当前按自然月展示。请前往设置以匹配订阅计费周期重置日。"
+        )
         doc.append('    <div class="settings-prompt-banner">')
-        doc.append('      <div class="prompt-text"><strong>提示：</strong>尚未设置计费周期起始日，当前按自然月展示。请前往设置以匹配 Google AI Ultra 续费日。</div>')
+        doc.append(f'      <div class="prompt-text"><strong>提示：</strong>{cycle_prompt}</div>')
         doc.append('      <a href="/settings" class="settings-prompt-link">设置周期起始日 →</a>')
         doc.append('    </div>')
 
-    doc.append(render_pool(ctx))
-    doc.append('    <nav class="range-tabs" aria-label="时间段">')
-    for k in ranges.RANGE_ORDER:
+    if antigravity_enabled:
+        doc.append(render_pool(ctx))
+
+    doc.append('    <div class="range-tabs-wrap"><nav class="range-tabs" aria-label="时间段">')
+    for k in range_order:
         current = ' aria-current="page"' if k == key else ""
         doc.append(f'      <a class="range-tab" href="?range={k}" data-range="{k}"{current}>{_e(ranges.RANGE_LABELS[k])}</a>')
-    doc.append('    </nav>')
+    doc.append('    </nav></div>')
 
-    doc.append(f'    <div id="view-overview">{render_overview(rng, key)}</div>')
-    doc.append(f'    <div id="view-main">{render_main(rng, member_meta)}</div>')
-    doc.append(render_heatmap(ctx["heatmap"], ctx["today"].isoformat()))
+    doc.append(f'    <div id="view-overview">{render_overview(rng, key, antigravity_enabled=antigravity_enabled)}</div>')
+    doc.append(f'    <div id="view-main">{render_main(rng, member_meta, antigravity_enabled=antigravity_enabled, today_iso=today_iso)}</div>')
+    doc.append(render_heatmap(ctx["heatmap"], today_iso))
 
     payload = {
         "range": key,
-        "order": [[k, ranges.RANGE_LABELS[k]] for k in ranges.RANGE_ORDER],
+        "order": [[k, ranges.RANGE_LABELS[k]] for k in range_order],
+        "features": features,
         "members": [member_meta[m["id"]] for m in ctx["members"]],
         "ranges": ctx["ranges"],
         "palette": ranges.SERIES_PALETTE,
         "cost_note": COST_NOTE,
+        "today": today_iso,
     }
     doc.append(f'    <script type="application/json" id="dash-data">{embed_json(payload)}</script>')
     doc.append('  </div>')

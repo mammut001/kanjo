@@ -1,5 +1,5 @@
 // Family dashboard v2: switches time ranges without a reload, sorts the ranking,
-// and shows chart readouts. Data comes from <script type="application/json" id="dash-data">
+// and shows chart/pool/heatmap readouts. Data comes from <script type="application/json" id="dash-data">
 // (never executed). The server already rendered the requested range; this file
 // re-renders the range-dependent sections with the same markup as dashboard_view.py.
 // All data is inserted with textContent / setAttribute, never parsed as HTML.
@@ -42,6 +42,8 @@
   }
 
   var SVG_NS = "http://www.w3.org/2000/svg";
+  var FEATURES = DATA.features || {};
+  var AGY_ENABLED = FEATURES.antigravity_enabled !== false;
   var LABELS = {};
   DATA.order.forEach(function (pair) { LABELS[pair[0]] = pair[1]; });
   var MEMBERS = {};
@@ -49,13 +51,20 @@
   var STATUS_TEXT = { ok: "正常", stale: "超过 2 小时未上报", never: "从未上报" };
   var STATUS_CLASS = { ok: "badge badge-active", stale: "badge badge-stale", never: "badge badge-stale badge-never" };
   var MODES = [["person", "按人"], ["model", "按模型"], ["agent", "按代理"]];
+  var MOBILE_SORT_OPTIONS = [
+    ["tokens:descending", "Token ↓"],
+    ["cost:descending", "API 估算 ↓"],
+    ["change:descending", "变化 ↓"],
+    ["name:ascending", "成员 A–Z"],
+    ["last:descending", "最近上报 ↓"]
+  ];
 
   var state = { range: DATA.range, sortKey: "tokens", sortDir: "descending" };
   var tooltip = h("div", "chart-tooltip");
   tooltip.setAttribute("role", "tooltip");
   tooltip.hidden = true;
   document.body.appendChild(tooltip);
-  var activeHit = null;
+  var activeTarget = null;
   var tooltipPinned = false;
 
   // ------------------------------------------------------------ formatting
@@ -64,10 +73,6 @@
     if (n >= 1e6) return (n / 1e6).toFixed(2) + "M";
     if (n >= 1e3) return (n / 1e3).toFixed(1) + "k";
     return String(n);
-  }
-  function fmtTokensInMillions(tokens) {
-    if (tokens > 0 && tokens < 10000) return "<0.01M";
-    return (tokens / 1e6).toLocaleString("en-US", { maximumFractionDigits: 2 }) + "M";
   }
   function fmtCost(c) {
     return "$" + Number(c).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -133,8 +138,11 @@
     var head = h("div", "section-head");
     sec.appendChild(head);
     if (!r) {
-      head.appendChild(h("h2", "section-title", LABELS[key]));
-      sec.appendChild(h("div", "empty-state", "暂无 Google AI Ultra 额度重置时间，无法计算「重置以来」。"));
+      head.appendChild(h("h2", "section-title", LABELS[key] || ""));
+      var emptyMsg = AGY_ENABLED
+        ? "暂无 Google AI Ultra 额度重置时间，无法计算「重置以来」。"
+        : "暂无额度重置时间，无法计算「重置以来」。";
+      sec.appendChild(h("div", "empty-state", emptyMsg));
       return sec;
     }
     head.appendChild(h("h2", "section-title", rangeTitle(r)));
@@ -170,7 +178,17 @@
     return Math.ceil(v / mag) * mag;
   }
 
-  function trendSvg(chart, series) {
+  function topRoundedClipPath(x, topY, botY, bw, totalH) {
+    var r = Math.min(3, bw / 2, totalH);
+    return "M" + x.toFixed(1) + "," + botY.toFixed(1) +
+      " L" + x.toFixed(1) + "," + (topY + r).toFixed(1) +
+      " A" + r.toFixed(1) + "," + r.toFixed(1) + " 0 0 1 " + (x + r).toFixed(1) + "," + topY.toFixed(1) +
+      " L" + (x + bw - r).toFixed(1) + "," + topY.toFixed(1) +
+      " A" + r.toFixed(1) + "," + r.toFixed(1) + " 0 0 1 " + (x + bw).toFixed(1) + "," + (topY + r).toFixed(1) +
+      " L" + (x + bw).toFixed(1) + "," + botY.toFixed(1) + " Z";
+  }
+
+  function trendSvg(chart, series, mode, rangeKey) {
     var buckets = chart.buckets;
     var n = Math.max(1, buckets.length);
     var width = Math.max(720, 70 + n * 24), height = 220;
@@ -179,7 +197,60 @@
     var slot = pw / n, bw = Math.min(slot * 0.7, 48);
     var yMax = niceMax(Math.max.apply(null, chart.totals.concat([0])));
     var root = svg("svg", { "class": "chart-svg", viewBox: "0 0 " + width + " " + height, role: "group", "aria-label": "用量趋势图" });
-    if (n > 12) root.style.minWidth = (n * 16 + 70) + "px";
+    root.style.minWidth = Math.max(520, n * 18 + 70) + "px";
+
+    var defs = svg("defs", {});
+    var barNodes = [];
+    var labelNodes = [];
+    var step = Math.max(1, Math.ceil(n / 12));
+    var botY = mt + ph;
+
+    buckets.forEach(function (b, i) {
+      var x = ml + i * slot + (slot - bw) / 2;
+      var isFuture = rangeKey === "this_week" && DATA.today && b > DATA.today;
+      var segments = [];
+      var yCur = botY;
+      var totalH = 0;
+      series.forEach(function (s) {
+        var v = s.values[i];
+        if (v <= 0) return;
+        var hgt = v / yMax * ph;
+        yCur -= hgt;
+        totalH += hgt;
+        segments.push([yCur, hgt, s.color]);
+      });
+
+      if (segments.length && totalH > 0) {
+        var clipId = "clip-" + mode + "-" + i;
+        var cp = svg("clipPath", { id: clipId });
+        cp.appendChild(svg("path", { d: topRoundedClipPath(x, botY - totalH, botY, bw, totalH) }));
+        defs.appendChild(cp);
+        var g = svg("g", { "clip-path": "url(#" + clipId + ")" });
+        segments.forEach(function (seg) {
+          g.appendChild(svg("rect", {
+            x: x.toFixed(1), y: seg[0].toFixed(1),
+            width: bw.toFixed(1), height: (seg[1] + 0.4).toFixed(1), fill: seg[2]
+          }));
+        });
+        barNodes.push(g);
+      } else if (isFuture) {
+        barNodes.push(svg("line", {
+          x1: (x + bw * 0.25).toFixed(1), y1: (botY - 1).toFixed(1),
+          x2: (x + bw * 0.75).toFixed(1), y2: (botY - 1).toFixed(1),
+          stroke: "var(--bar-grid)", "stroke-width": "1.5", "stroke-dasharray": "2,2"
+        }));
+      }
+
+      if (i % step === 0 || i === n - 1) {
+        var attrs = { x: (x + bw / 2).toFixed(1), y: height - 9, "text-anchor": "middle", fill: "var(--text-muted)", "font-size": "10" };
+        if (isFuture) attrs["fill-opacity"] = "0.42";
+        var t = svg("text", attrs);
+        t.textContent = md(b);
+        labelNodes.push(t);
+      }
+    });
+
+    if (defs.childNodes.length) root.appendChild(defs);
     [0, 0.5, 1].forEach(function (f) {
       var y = mt + ph * (1 - f);
       root.appendChild(svg("line", { x1: ml, y1: y.toFixed(1), x2: width - mr, y2: y.toFixed(1), stroke: "var(--bar-grid)", "stroke-dasharray": "3,3" }));
@@ -187,23 +258,9 @@
       t.textContent = fmtTokens(Math.floor(yMax * f));
       root.appendChild(t);
     });
-    var step = Math.max(1, Math.ceil(n / 12));
-    buckets.forEach(function (b, i) {
-      var x = ml + i * slot + (slot - bw) / 2;
-      var yCur = mt + ph;
-      series.forEach(function (s) {
-        var v = s.values[i];
-        if (v <= 0) return;
-        var hgt = v / yMax * ph;
-        yCur -= hgt;
-        root.appendChild(svg("rect", { x: x.toFixed(1), y: yCur.toFixed(1), width: bw.toFixed(1), height: hgt.toFixed(1), fill: s.color, rx: "2" }));
-      });
-      if (i % step === 0 || i === n - 1) {
-        var t = svg("text", { x: (x + bw / 2).toFixed(1), y: height - 9, "text-anchor": "middle", fill: "var(--text-muted)", "font-size": "10" });
-        t.textContent = md(b);
-        root.appendChild(t);
-      }
-    });
+    barNodes.forEach(function (node) { root.appendChild(node); });
+    labelNodes.forEach(function (node) { root.appendChild(node); });
+
     buckets.forEach(function (b, i) {
       root.appendChild(svg("rect", {
         "class": "hit", "data-i": i, "data-bar-width": bw.toFixed(1),
@@ -257,22 +314,31 @@
       series.forEach(function (s) {
         add(legend, add(h("span", "legend-item"), dot(s.color), document.createTextNode(s.label)));
       });
-      add(panel, legend, add(h("div", "chart-scroll"), trendSvg(r.chart, series)));
+      add(panel, legend, add(h("div", "chart-scroll"), trendSvg(r.chart, series, m[0], r.key)));
     });
     return sec;
   }
 
   // ------------------------------------------------------------ ranking
-  function miniSvg(values, color) {
+  function miniSvg(values, color, buckets) {
+    var wrap = document.createDocumentFragment();
     var n = Math.max(1, values.length);
-    var vmax = Math.max.apply(null, values.concat([0])) || 1;
+    var vmax = Math.max.apply(null, values.concat([0]));
+    var denom = vmax || 1;
     var root = svg("svg", { "class": "mini-svg", viewBox: "0 0 " + (n * 10) + " 48", preserveAspectRatio: "none", role: "img", "aria-label": "每日用量" });
     values.forEach(function (v, i) {
       if (v <= 0) return;
-      var hgt = Math.max(1.5, v / vmax * 46);
+      var hgt = Math.max(1.5, v / denom * 46);
       root.appendChild(svg("rect", { x: i * 10 + 1, y: (48 - hgt).toFixed(1), width: 8, height: hgt.toFixed(1), fill: color, rx: "1" }));
     });
-    return root;
+    wrap.appendChild(root);
+    if (buckets && buckets.length) {
+      wrap.appendChild(add(h("div", "mini-axis"),
+        h("span", null, md(buckets[0])),
+        h("span", null, "峰值 " + fmtTokens(vmax)),
+        h("span", null, md(buckets[buckets.length - 1]))));
+    }
+    return wrap;
   }
 
   function rankRow(row, meta, r) {
@@ -287,11 +353,13 @@
     det.setAttribute("data-last", meta.received_ts);
 
     var sum = h("summary", "rank-line");
+    var chev = h("span", "row-chevron", "▸");
+    chev.setAttribute("aria-hidden", "true");
     var nameBox = h("div", "cell");
     nameBox.appendChild(h("div", "member-title", meta.name));
     if (meta.label) nameBox.appendChild(h("div", "member-label", meta.label));
     add(sum,
-      add(h("div", "cell cell-name c-name"), dot(meta.color), nameBox),
+      add(h("div", "cell cell-name c-name"), chev, dot(meta.color), nameBox),
       h("div", "cell cell-num c-tokens", fmtTokens(row.tokens)),
       h("div", "cell cell-num c-cost", fmtCost(row.cost)),
       shareCell(row.share, meta.color, "cell c-share"),
@@ -350,7 +418,7 @@
     grid.appendChild(devBlock);
     if (r.chart.buckets.length) {
       grid.appendChild(add(h("div", "detail-block detail-wide"),
-        h("h4", null, (r.bucket === "day" ? "每日" : "每月") + "用量"), miniSvg(row.series, meta.color)));
+        h("h4", null, (r.bucket === "day" ? "每日" : "每月") + "用量"), miniSvg(row.series, meta.color, r.chart.buckets)));
     }
     detail.appendChild(grid);
     det.appendChild(detail);
@@ -371,6 +439,21 @@
       sec.appendChild(h("div", "empty-state", "尚未添加任何成员"));
       return sec;
     }
+
+    var mobileSort = h("div", "rank-mobile-sort");
+    var sortLab = h("label", null, "排序");
+    sortLab.htmlFor = "mobile-sort-select";
+    var sortSel = h("select", "mobile-sort-select");
+    sortSel.id = "mobile-sort-select";
+    sortSel.setAttribute("aria-label", "排序方式");
+    MOBILE_SORT_OPTIONS.forEach(function (opt) {
+      var o = h("option", null, opt[1]);
+      o.value = opt[0];
+      sortSel.appendChild(o);
+    });
+    add(mobileSort, sortLab, sortSel);
+    sec.appendChild(mobileSort);
+
     var table = h("div", "rank-table");
     var head = h("div", "rank-head");
     RANK_COLUMNS.forEach(function (col) {
@@ -407,6 +490,14 @@
   // ------------------------------------------------------------ analysis
   function barList(rows, compact) {
     var list = h("div", "bar-list" + (compact ? " compact" : ""));
+    var head = h("div", "bar-head");
+    if (compact) {
+      add(head, h("div", null, "名称"), h("div", "cell-num", "Token"), h("div", null, "占比"));
+    } else {
+      add(head, h("div", null, "模型"), h("div", "cell-num", "Token"), h("div", "cell-num b-cost", "API 估算"),
+        h("div", null, "占比"), h("div", "b-users", "人数"));
+    }
+    list.appendChild(head);
     rows.forEach(function (row, i) {
       var color = row.other ? "var(--text-muted)" : (i < DATA.palette.length ? DATA.palette[i] : "var(--heat-2)");
       var name = row.model !== undefined ? row.model : row.label;
@@ -423,15 +514,28 @@
     return list;
   }
 
+  function insightValueClass(ins) {
+    if (ins.key !== "projection") return "";
+    var pct = parseFloat(String(ins.value || "").replace("%", ""));
+    if (isNaN(pct)) return "";
+    if (pct >= 100) return " up";
+    if (pct >= 85) return " warn";
+    return "";
+  }
+
   function renderAnalysis(r) {
     var sec = h("section", "card analysis");
     add(sec, add(h("div", "section-head"), h("h2", "section-title", "分析")));
-    if (r.insights.length) {
-      var grid = h("div", "insight-grid");
-      r.insights.forEach(function (ins) {
+    var insights = (r.insights || []).filter(function (ins) {
+      return AGY_ENABLED || ins.key !== "projection";
+    });
+    if (insights.length) {
+      var cls = (insights.length >= 6 && insights.length % 3 === 0) ? "insight-grid insight-grid-3" : "insight-grid";
+      var grid = h("div", cls);
+      insights.forEach(function (ins) {
         var value = ins.key === "peak" ? md(ins.value) : ins.value;
         var detail = ins.key === "peak" ? fmtTokens(ins.tokens) : (ins.detail || "");
-        var v = h("div", "insight-value", value);
+        var v = h("div", "insight-value" + insightValueClass(ins), value);
         v.title = value;
         add(grid, add(h("div", "insight"), h("div", "insight-label", ins.label), v, h("div", "insight-detail", detail)));
       });
@@ -474,16 +578,27 @@
     state.sortKey = "tokens";
     state.sortDir = "descending";
     document.querySelectorAll(".range-tab").forEach(function (a) {
-      if (a.getAttribute("data-range") === key) a.setAttribute("aria-current", "page");
-      else a.removeAttribute("aria-current");
+      if (a.getAttribute("data-range") === key) {
+        a.setAttribute("aria-current", "page");
+        if (a.scrollIntoView) a.scrollIntoView({ inline: "nearest", block: "nearest" });
+      } else {
+        a.removeAttribute("aria-current");
+      }
     });
   }
 
-  function sortRows(key) {
+  function sortRows(key, explicitDir) {
     var body = document.querySelector("#view-main .rank-body");
     if (!body) return;
-    if (state.sortKey === key) state.sortDir = state.sortDir === "descending" ? "ascending" : "descending";
-    else { state.sortKey = key; state.sortDir = (key === "name" || key === "model") ? "ascending" : "descending"; }
+    if (explicitDir) {
+      state.sortKey = key;
+      state.sortDir = explicitDir;
+    } else if (state.sortKey === key) {
+      state.sortDir = state.sortDir === "descending" ? "ascending" : "descending";
+    } else {
+      state.sortKey = key;
+      state.sortDir = (key === "name" || key === "model") ? "ascending" : "descending";
+    }
     var dir = state.sortDir === "ascending" ? 1 : -1;
     var attr = "data-" + key;
     var rows = Array.prototype.slice.call(body.children);
@@ -507,18 +622,34 @@
       if (isLabel) btn.setAttribute("aria-sort", state.sortDir);
       else btn.removeAttribute("aria-sort");
     });
+    var sel = document.getElementById("mobile-sort-select");
+    if (sel) {
+      var pair = key + ":" + state.sortDir;
+      for (var i = 0; i < sel.options.length; i++) {
+        if (sel.options[i].value === pair) {
+          sel.selectedIndex = i;
+          break;
+        }
+      }
+    }
+  }
+
+  // ------------------------------------------------------------ unified tooltip
+  function tipTarget(node) {
+    if (!node || !node.closest) return null;
+    return node.closest(".hit, .seg[data-tip-title], .heat-cell[data-tip-date]");
   }
 
   function hideTooltip() {
-    if (activeHit) activeHit.classList.remove("on");
-    activeHit = null;
+    if (activeTarget) activeTarget.classList.remove("on");
+    activeTarget = null;
     tooltipPinned = false;
     tooltip.hidden = true;
   }
 
-  function positionTooltip(pointerY) {
-    var slot = activeHit.getBoundingClientRect();
-    var plot = activeHit.closest(".chart-scroll").getBoundingClientRect();
+  function positionHitTooltip(hit, pointerY) {
+    var slot = hit.getBoundingClientRect();
+    var plot = hit.closest(".chart-scroll").getBoundingClientRect();
     var viewportWidth = document.documentElement.clientWidth;
     var viewportHeight = document.documentElement.clientHeight;
     var visibleLeft = Math.max(0, slot.left, plot.left);
@@ -528,13 +659,11 @@
       return;
     }
     var center = Math.min(visibleRight, Math.max(visibleLeft, slot.left + slot.width / 2));
-    var halfBar = slot.width * Number(activeHit.getAttribute("data-bar-width")) /
-      Number(activeHit.getAttribute("width")) / 2;
+    var halfBar = slot.width * Number(hit.getAttribute("data-bar-width")) /
+      Number(hit.getAttribute("width")) / 2;
     var anchorY = pointerY === undefined ? slot.top + slot.height / 2 : pointerY;
-    var gap = 10;
-    var edge = 8;
-    var width = tooltip.offsetWidth;
-    var height = tooltip.offsetHeight;
+    var gap = 10, edge = 8;
+    var width = tooltip.offsetWidth, height = tooltip.offsetHeight;
     var left = Math.min(visibleRight, center + halfBar) + gap;
     var top = anchorY - height / 2;
     if (left + width > viewportWidth - edge) {
@@ -549,23 +678,66 @@
     tooltip.style.top = Math.max(edge, Math.min(viewportHeight - height - edge, top)) + "px";
   }
 
-  function showTooltip(hit, pointerY) {
-    if (hit !== activeHit) {
+  function positionBoxTooltip(el) {
+    var rect = el.getBoundingClientRect();
+    var viewportWidth = document.documentElement.clientWidth;
+    var viewportHeight = document.documentElement.clientHeight;
+    if (rect.bottom <= 0 || rect.top >= viewportHeight || rect.right <= 0 || rect.left >= viewportWidth) {
       hideTooltip();
-      var chart = DATA.ranges[state.range].chart;
-      var i = Number(hit.getAttribute("data-i"));
-      var date = h("div", "tooltip-date", chart.buckets[i]);
-      var total = add(h("div", "tooltip-row tooltip-total"),
-        h("span", null, "合计 Token"), h("strong", null, fmtTokensInMillions(chart.totals[i])));
-      tooltip.replaceChildren(date, total);
-      chart[currentMode()].forEach(function (series) {
-        var tokens = series.values[i];
-        if (tokens <= 0) return;
-        var label = add(h("span", "tooltip-label"), dot(series.color), h("span", null, series.label));
-        add(tooltip, add(h("div", "tooltip-row"), label, h("strong", null, fmtTokensInMillions(tokens))));
-      });
-      activeHit = hit;
-      activeHit.classList.add("on");
+      return;
+    }
+    var gap = 8, edge = 8;
+    var width = tooltip.offsetWidth, height = tooltip.offsetHeight;
+    var left = rect.left + rect.width / 2 - width / 2;
+    var top = rect.top - height - gap;
+    if (top < edge) top = rect.bottom + gap;
+    tooltip.style.left = Math.max(edge, Math.min(viewportWidth - width - edge, left)) + "px";
+    tooltip.style.top = Math.max(edge, Math.min(viewportHeight - height - edge, top)) + "px";
+  }
+
+  function positionTooltip(pointerY) {
+    if (!activeTarget) return;
+    if (activeTarget.classList.contains("hit")) positionHitTooltip(activeTarget, pointerY);
+    else positionBoxTooltip(activeTarget);
+  }
+
+  function showTooltip(target, pointerY) {
+    if (target !== activeTarget) {
+      hideTooltip();
+      if (target.classList.contains("hit")) {
+        var chart = DATA.ranges[state.range].chart;
+        var i = Number(target.getAttribute("data-i"));
+        var date = h("div", "tooltip-date", chart.buckets[i]);
+        var total = add(h("div", "tooltip-row tooltip-total"),
+          h("span", null, "合计 Token"), h("strong", null, fmtTokens(chart.totals[i])));
+        tooltip.replaceChildren(date, total);
+        chart[currentMode()].forEach(function (series) {
+          var tokens = series.values[i];
+          if (tokens <= 0) return;
+          var label = add(h("span", "tooltip-label"), dot(series.color), h("span", null, series.label));
+          add(tooltip, add(h("div", "tooltip-row"), label, h("strong", null, fmtTokens(tokens))));
+        });
+      } else if (target.classList.contains("seg")) {
+        var title = target.getAttribute("data-tip-title") || "";
+        var val = target.getAttribute("data-tip-value") || "";
+        var color = target.getAttribute("data-tip-color") || "var(--accent)";
+        var segLabel = add(h("span", "tooltip-label"), dot(color), h("span", null, title));
+        tooltip.replaceChildren(
+          h("div", "tooltip-date", "本额度周成员占比"),
+          add(h("div", "tooltip-row"), segLabel, h("strong", null, val))
+        );
+      } else if (target.classList.contains("heat-cell")) {
+        var hd = target.getAttribute("data-tip-date") || "";
+        var ht = target.getAttribute("data-tip-tokens") || "0";
+        var hc = target.getAttribute("data-tip-cost") || "$0.00";
+        tooltip.replaceChildren(
+          h("div", "tooltip-date", hd),
+          add(h("div", "tooltip-row"), h("span", null, "Token"), h("strong", null, ht)),
+          add(h("div", "tooltip-row"), h("span", null, "API 估算"), h("strong", null, hc))
+        );
+      }
+      activeTarget = target;
+      activeTarget.classList.add("on");
       tooltip.hidden = false;
     }
     positionTooltip(pointerY);
@@ -589,30 +761,31 @@
       sortRows(btn.getAttribute("data-sort"));
       return;
     }
-    var hit = ev.target.closest && ev.target.closest(".hit");
-    if (!hit || (hit === activeHit && tooltipPinned)) hideTooltip();
+    var target = tipTarget(ev.target);
+    if (!target || (target === activeTarget && tooltipPinned)) hideTooltip();
     else {
-      showTooltip(hit, ev.clientY);
-      tooltipPinned = activeHit !== null;
+      showTooltip(target, ev.clientY);
+      tooltipPinned = activeTarget !== null;
     }
   });
   document.addEventListener("pointerover", function (ev) {
-    var hit = ev.target.closest && ev.target.closest(".hit");
-    if (hit && !tooltipPinned && ev.pointerType !== "touch") showTooltip(hit, ev.clientY);
+    var target = tipTarget(ev.target);
+    if (target && !tooltipPinned && ev.pointerType !== "touch") showTooltip(target, ev.clientY);
   });
   document.addEventListener("pointerout", function (ev) {
-    if (activeHit && ev.target === activeHit && !tooltipPinned && document.activeElement !== activeHit) hideTooltip();
+    if (activeTarget && ev.target === activeTarget && !tooltipPinned && document.activeElement !== activeTarget) hideTooltip();
   });
   document.addEventListener("focusin", function (ev) {
-    if (ev.target.matches(".hit") && ev.target.matches(":focus-visible")) showTooltip(ev.target);
+    var target = tipTarget(ev.target);
+    if (target && target.matches(":focus-visible")) showTooltip(target);
   });
   document.addEventListener("focusout", function (ev) {
-    if (ev.target === activeHit && !tooltipPinned) hideTooltip();
+    if (ev.target === activeTarget && !tooltipPinned) hideTooltip();
   });
   document.addEventListener("keydown", function (ev) {
     if (ev.key === "Escape") hideTooltip();
     var hit = ev.target;
-    if (!hit.matches(".hit") || (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight")) return;
+    if (!hit.matches || !hit.matches(".hit") || (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight")) return;
     ev.preventDefault();
     var next = ev.key === "ArrowLeft" ? hit.previousElementSibling : hit.nextElementSibling;
     if (next && next.matches(".hit")) {
@@ -622,12 +795,12 @@
     }
   });
   document.addEventListener("scroll", function () {
-    if (!activeHit) return;
-    if (tooltipPinned || document.activeElement === activeHit) positionTooltip();
+    if (!activeTarget) return;
+    if (tooltipPinned || document.activeElement === activeTarget) positionTooltip();
     else hideTooltip();
   }, { capture: true, passive: true });
   window.addEventListener("resize", function () {
-    if (activeHit) positionTooltip();
+    if (activeTarget) positionTooltip();
   });
   window.addEventListener("popstate", function () {
     var params = new URLSearchParams(window.location.search);
@@ -638,9 +811,13 @@
   history.replaceState({ range: state.range }, "", window.location.href);
   scrollChartsToEnd();
   document.addEventListener("change", function (ev) {
-    if (ev.target && ev.target.name === "trend-mode") {
+    if (!ev.target) return;
+    if (ev.target.name === "trend-mode") {
       hideTooltip();
       scrollChartsToEnd();
+    } else if (ev.target.id === "mobile-sort-select") {
+      var parts = String(ev.target.value || "").split(":");
+      if (parts.length === 2) sortRows(parts[0], parts[1]);
     }
   });
 })();

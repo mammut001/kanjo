@@ -10,7 +10,7 @@ import unittest
 import urllib.error
 import urllib.request
 
-from family_server import dashboard, dashboard_view, db, ranges
+from family_server import dashboard, dashboard_view, db, pages_view, ranges
 from family_server.server import start_servers, stop_servers
 
 NOW = datetime(2026, 11, 21, 17, 0, tzinfo=timezone.utc)
@@ -288,6 +288,173 @@ class DashboardV2HttpTests(unittest.TestCase):
         status, _, body = self._get("/?range=all", auth=False)
         self.assertIn("使用 Google 账号登录", body)
         self.assertNotIn("dash-data", body)
+
+    def test_token_login_js_and_kanjo_favicon_served_safely(self):
+        status, headers, body = self._get("/static/token-login.js", auth=False)
+        self.assertEqual(status, 200)
+        self.assertEqual(headers["Content-Type"], "application/javascript; charset=utf-8")
+        self.assertEqual(headers["X-Content-Type-Options"], "nosniff")
+        self.assertIn("/auth/session", body)
+        self.assertNotIn("innerHTML", body)
+        self.assertNotIn("eval(", body)
+
+        status, headers, body = self._get("/static/kanjo-favicon.svg", auth=False)
+        self.assertEqual(status, 200)
+        self.assertIn("image/svg+xml", headers["Content-Type"])
+        self.assertIn("<svg", body)
+        self.assertIn("#D97757", body)
+
+
+class OptionalAuthAndAntigravityViewTests(unittest.TestCase):
+    def _minimal_ctx(self, **overrides):
+        today = NOW.date()
+        empty_range = {
+            "key": "this_week", "label": "本周", "bucket": "day",
+            "start": "2026-11-16", "end": "2026-11-22", "note": None,
+            "compare_label": "较上周同期", "compare_mode": "same_elapsed", "elapsed_days": 6,
+            "total": {"tokens": {"input": 1000, "output": 200, "cache_read": 0, "cache_write": 0, "total": 1200},
+                      "cost": 0.5, "prev_tokens": 1000, "prev_cost": 0.4, "change_pct": 20.0},
+            "active_members": 1, "member_count": 1, "daily_avg": 200,
+            "peak": {"key": "2026-11-20", "tokens": 1200},
+            "members": [{
+                "id": 1, "tokens": 1200, "cost": 0.5, "prev_tokens": 1000, "change_pct": 20.0,
+                "share": 100.0, "top_model": "claude-sonnet-4", "models": [], "devices": [],
+                "series": [0, 0, 0, 0, 1200, 0, 0],
+            }],
+            "chart": {
+                "buckets": [f"2026-11-{d}" for d in range(16, 23)],
+                "totals": [0, 0, 0, 0, 1200, 0, 0],
+                "person": [{"key": "1", "label": "Alice", "color": "#2563eb", "values": [0, 0, 0, 0, 1200, 0, 0]}],
+                "model": [{"key": "claude-sonnet-4", "label": "claude-sonnet-4", "color": "#6366f1", "values": [0, 0, 0, 0, 1200, 0, 0]}],
+                "agent": [{"key": "claude", "label": "Claude Code", "color": "#14b8a6", "values": [0, 0, 0, 0, 1200, 0, 0]}],
+            },
+            "models": [{"model": "claude-sonnet-4", "provider": "anthropic", "tokens": 1200, "cost": 0.5, "share": 100.0, "users": 1}],
+            "providers": [{"label": "Anthropic", "tokens": 1200, "cost": 0.5, "share": 100.0}],
+            "agents": [{"label": "Claude Code", "tokens": 1200, "cost": 0.5, "share": 100.0}],
+            "insights": [
+                {"key": "output", "label": "输出占比", "value": "16.7%", "detail": "输出 token ÷ 总 token"},
+                {"key": "projection", "label": "额度池预计用量", "value": "112%", "detail": "按当前速度，重置前会用完"},
+            ],
+        }
+        ctx = {
+            "range_key": "this_week",
+            "ranges": {"this_week": empty_range},
+            "heatmap": {"days": [{"date": "2026-11-20", "tokens": 1200, "cost": 0.5}], "max": 1200},
+            "members": [{
+                "id": 1, "name": "Alice", "label": None, "color": "#2563eb",
+                "status": "ok", "received_at": NOW, "scope_str": None,
+                "legacy_excluded_count": 0, "devices": [],
+            }],
+            "tz": timezone.utc,
+            "tz_name": "UTC",
+            "now": NOW,
+            "local_now": NOW,
+            "today": today,
+            "user_email": "admin@example.com",
+            "has_cycle_setting": False,
+            "cycle_range_str": "计费周期 11/01 – 11/30",
+            "days_remaining": 9,
+            "next_start": NOW,
+            "top_scope_str": None,
+            "pool_entries": [],
+            "pool_windows": [],
+            "pool_week_start": None,
+            "pool_week_users": [],
+            "pool_week_total": 0,
+            "show_per_member": False,
+        }
+        ctx.update(overrides)
+        return ctx
+
+    def test_token_login_html_omits_firebase_and_uses_token_js(self):
+        html = pages_view.render_login_html({}, auth_mode="token")
+        self.assertIn('id="token-login-form"', html)
+        self.assertIn('type="password"', html)
+        self.assertIn('id="toggle-token-vis"', html)
+        self.assertIn('/static/token-login.js', html)
+        self.assertIn('/static/kanjo-favicon.svg', html)
+        self.assertNotIn("firebase", html.lower())
+        self.assertNotIn("gstatic.com", html)
+        self.assertNotIn("/static/login.js", html)
+        self.assertNotIn("<script>", html)
+
+    def test_google_login_html_uses_css_spinner_and_login_js(self):
+        html = pages_view.render_login_html({"apiKey": "k"}, auth_mode="google")
+        self.assertIn("使用 Google 账号登录", html)
+        self.assertIn("/static/login.js", html)
+        self.assertIn('class="spinner"', html)
+        self.assertNotIn("⏳", html)
+        self.assertNotIn("<script>", html)
+
+    def test_settings_html_neutral_copy_and_inputs(self):
+        neutral = pages_view.render_settings_html({}, antigravity_enabled=False)
+        self.assertIn("订阅计费周期每月重置日", neutral)
+        self.assertNotIn("Google AI Ultra", neutral)
+        self.assertIn('type="date"', neutral)
+        self.assertIn('list="tz-suggestions"', neutral)
+        self.assertIn('/static/kanjo-favicon.svg', neutral)
+        self.assertIn("--text-muted: #8b9ab3;", neutral)
+
+        agy = pages_view.render_settings_html(
+            {}, user_email="admin@example.com", antigravity_enabled=True,
+            favicon_href="/static/antigravity-favicon.png",
+        )
+        self.assertIn("Google AI Ultra", agy)
+        self.assertIn("admin@example.com", agy)
+        self.assertIn("/static/antigravity-favicon.png", agy)
+
+    def test_render_page_token_mode_hides_user_email_keeps_logout(self):
+        ctx = self._minimal_ctx(
+            user_email=None,
+            features={"auth_mode": "token", "auth_enabled": True, "settings_enabled": True, "antigravity_enabled": True},
+        )
+        page = dashboard_view.render_page(ctx)
+        self.assertNotIn('class="user-email"', page)
+        self.assertIn('class="logout-form"', page)
+        self.assertIn('class="settings-btn"', page)
+        data = _dash_json(page)
+        self.assertEqual(data["features"]["auth_mode"], "token")
+        self.assertTrue(data["features"]["auth_enabled"])
+
+    def test_render_page_auth_and_antigravity_disabled(self):
+        order = tuple(k for k in ranges.RANGE_ORDER if k != "since_reset")
+        ctx = self._minimal_ctx(
+            user_email=None,
+            range_order=order,
+            favicon_href="/static/kanjo-favicon.svg",
+            features={"auth_mode": "none", "auth_enabled": False, "settings_enabled": False, "antigravity_enabled": False},
+        )
+        page = dashboard_view.render_page(ctx)
+        body_dom = page[page.index("<body>"):page.index('<script type="application/json"')]
+        self.assertNotIn('class="user-email"', body_dom)
+        self.assertNotIn('class="logout-form"', body_dom)
+        self.assertNotIn('class="settings-btn"', body_dom)
+        self.assertNotIn('class="settings-prompt-banner"', body_dom)
+        self.assertNotIn('<section class="card pool">', body_dom)
+        self.assertNotIn('data-range="since_reset"', body_dom)
+        self.assertNotIn("额度池预计用量", body_dom)
+        self.assertIn('/static/kanjo-favicon.svg', page)
+        data = _dash_json(page)
+        self.assertFalse(data["features"]["auth_enabled"])
+        self.assertFalse(data["features"]["antigravity_enabled"])
+        self.assertNotIn("since_reset", [item[0] for item in data["order"]])
+
+    def test_trend_svg_uses_clip_path_and_mobile_min_width_plus_dedup_pool_source(self):
+        src = {"member_name": "Alice", "device_name": "Mac-A", "received_at": NOW}
+        ctx = self._minimal_ctx(
+            pool_windows=[
+                {"label": "Gemini 模型 · 本周", "used_percent": 15.0, "resets_at": "2026-11-24T12:00:00Z", "source": src},
+                {"label": "Claude / GPT 模型 · 本周", "used_percent": 20.0, "resets_at": "2026-11-24T12:00:00Z", "source": src},
+            ],
+            features={"auth_mode": "google", "auth_enabled": True, "settings_enabled": True, "antigravity_enabled": True},
+        )
+        page = dashboard_view.render_page(ctx)
+        self.assertIn('clipPath id="clip-person-', page)
+        self.assertIn('style="min-width: 520px;"', page)
+        self.assertIn('class="insight-value up"', page)
+        self.assertEqual(page.count("数据来自 Alice 的最新上报（Mac-A）"), 1)
+        self.assertIn('class="pool-source pool-source-head"', page)
+        self.assertIn('class="row-chevron"', page)
 
 
 if __name__ == "__main__":

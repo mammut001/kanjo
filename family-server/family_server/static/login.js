@@ -47,6 +47,7 @@ async function main() {
 
   loginBtn.addEventListener("click", async () => {
     loginBtn.disabled = true;
+    loginBtn.setAttribute("aria-busy", "true");
     if (errBox) {
       errBox.style.display = "none";
       errBox.textContent = "";
@@ -107,6 +108,7 @@ async function main() {
       }
     } finally {
       loginBtn.disabled = false;
+      loginBtn.removeAttribute("aria-busy");
       if (btnText) btnText.textContent = "使用 Google 账号登录";
       if (btnSpinner) btnSpinner.style.display = "none";
     }
