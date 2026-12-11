@@ -178,6 +178,9 @@ def _validate_period(period_data: Any, context: str) -> Optional[str]:
                 for model in item.get("models", []):
                     if "model" in model and not isinstance(model["model"], str):
                         return f"{context}.by_provider contains an invalid model name"
+            elif key == "by_agent" and "models" in item and item["models"] is not None:
+                if not isinstance(item["models"], list) or any(not isinstance(m, str) for m in item["models"]):
+                    return f"{context}.by_agent contains invalid models"
     return None
 
 

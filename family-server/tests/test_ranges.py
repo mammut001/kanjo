@@ -317,6 +317,154 @@ class AggregationTests(unittest.TestCase):
         self.assertEqual(hm["days"][-1]["tokens"], 500)
         self.assertEqual(hm["max"], 500)
 
+    def test_provider_and_agent_brand_colors_models_and_members(self):
+        from family_server.validation import validate_report_payload
+
+        # Member 1: uses 2 agents with explicit by_agent.models across 2 devices (merged via aggregate)
+        dev1_day = {
+            "period": "2026-11-20", "first_day": "2026-11-20", "last_day": "2026-11-20",
+            "tokens": {"input": 10000, "output": 0, "cache_read": 0, "cache_write": 0, "total": 10000},
+            "cost_usd": 3.0,
+            "by_provider": [
+                {
+                    "provider": "anthropic", "label": "Anthropic",
+                    "tokens": {"input": 7000, "output": 0, "cache_read": 0, "cache_write": 0, "total": 7000},
+                    "cost_usd": 2.0,
+                    "models": [
+                        {"model": "claude-sonnet-4", "tokens_total": 5000, "cost_usd": 1.4},
+                        {"model": "claude-opus-4", "tokens_total": 2000, "cost_usd": 0.6},
+                    ],
+                },
+                {
+                    "provider": "openai", "label": "OpenAI",
+                    "tokens": {"input": 3000, "output": 0, "cache_read": 0, "cache_write": 0, "total": 3000},
+                    "cost_usd": 1.0,
+                    "models": [{"model": "gpt-5.4", "tokens_total": 3000, "cost_usd": 1.0}],
+                },
+            ],
+            "by_agent": [
+                {"agent": "claude", "label": "Claude Code", "tokens_total": 7000, "cost_usd": 2.0,
+                 "models": ["claude-sonnet-4", "claude-opus-4"]},
+                {"agent": "codex", "label": "Codex CLI", "tokens_total": 3000, "cost_usd": 1.0,
+                 "models": ["gpt-5.4"]},
+            ],
+            "top_models": [
+                {"model": "claude-sonnet-4", "provider": "anthropic", "tokens_total": 5000, "cost_usd": 1.4},
+                {"model": "gpt-5.4", "provider": "openai", "tokens_total": 3000, "cost_usd": 1.0},
+                {"model": "claude-opus-4", "provider": "anthropic", "tokens_total": 2000, "cost_usd": 0.6},
+            ],
+        }
+        dev2_day = {
+            "period": "2026-11-20", "first_day": "2026-11-20", "last_day": "2026-11-20",
+            "tokens": {"input": 4000, "output": 0, "cache_read": 0, "cache_write": 0, "total": 4000},
+            "cost_usd": 1.2,
+            "by_provider": [
+                {
+                    "provider": "anthropic", "label": "Anthropic",
+                    "tokens": {"input": 4000, "output": 0, "cache_read": 0, "cache_write": 0, "total": 4000},
+                    "cost_usd": 1.2,
+                    "models": [
+                        {"model": "claude-sonnet-4", "tokens_total": 1000, "cost_usd": 0.3},
+                        {"model": "claude-haiku-4", "tokens_total": 3000, "cost_usd": 0.9},
+                    ],
+                },
+            ],
+            "by_agent": [
+                {"agent": "claude", "label": "Claude Code", "tokens_total": 4000, "cost_usd": 1.2,
+                 "models": ["claude-sonnet-4", "claude-haiku-4"]},
+            ],
+            "top_models": [
+                {"model": "claude-haiku-4", "provider": "anthropic", "tokens_total": 3000, "cost_usd": 0.9},
+                {"model": "claude-sonnet-4", "provider": "anthropic", "tokens_total": 1000, "cost_usd": 0.3},
+            ],
+        }
+
+        # Validate by_agent.models schema
+        sample_payload = {
+            "kind": "kanjo-family-report", "schema_version": 1,
+            "generated_at": "2026-11-20T12:00:00Z", "timezone": "UTC", "generated_by": "kanjo 0.6.11",
+            "summary": {"all_time": dev1_day, "months": [], "weeks": [], "days": [dev1_day]},
+        }
+        self.assertIsNone(validate_report_payload(sample_payload))
+        bad_payload = {
+            **sample_payload,
+            "summary": {
+                "all_time": {**dev1_day, "by_agent": [{"agent": "claude", "label": "Claude", "tokens_total": 1, "cost_usd": 0.0, "models": [123]}]},
+                "months": [], "weeks": [], "days": [],
+            },
+        }
+        self.assertIn("by_agent contains invalid models", validate_report_payload(bad_payload))
+
+        merged_alice = merge_member_reports([
+            {"device_id": "1111222233334444", "received_at": "2026-11-20T10:00:00Z",
+             "payload": {"device": {"id": "1111222233334444", "name": "Mac"}, "summary": _summary([dev1_day])}},
+            {"device_id": "aaaa5555bbbb6666", "received_at": "2026-11-20T11:00:00Z",
+             "payload": {"device": {"id": "aaaa5555bbbb6666", "name": "Linux"}, "summary": _summary([dev2_day])}},
+        ])
+        # Merged by_agent dedupes models across devices (newest device first)
+        merged_claude = [a for a in merged_alice["summary"]["days"][0]["by_agent"] if a["agent"] == "claude"][0]
+        self.assertEqual(merged_claude["models"], ["claude-sonnet-4", "claude-haiku-4", "claude-opus-4"])
+
+        # Member 2 (Bob): single agent (antigravity) WITHOUT explicit by_agent.models -> inferred!
+        bob_summary = _summary([
+            _day("2026-11-20", 8000, 2.0, models=[("gemini-3.8-pro", 6000, 1.5), ("gemini-3.8-flash", 2000, 0.5)],
+                 agent="antigravity", provider="google"),
+        ])
+        # Member 3 (Carol): multi-agent day WITHOUT explicit by_agent.models -> no false inference, members populated
+        carol_day = {
+            "period": "2026-11-20", "first_day": "2026-11-20", "last_day": "2026-11-20",
+            "tokens": {"input": 2500, "output": 0, "cache_read": 0, "cache_write": 0, "total": 2500},
+            "cost_usd": 0.5,
+            "by_provider": [
+                {"provider": "xai", "label": "xAI",
+                 "tokens": {"input": 1500, "output": 0, "cache_read": 0, "cache_write": 0, "total": 1500},
+                 "cost_usd": 0.3, "models": [{"model": "grok-4.7", "tokens_total": 1500, "cost_usd": 0.3}]},
+                {"provider": "custom_vendor", "label": "Custom",
+                 "tokens": {"input": 1000, "output": 0, "cache_read": 0, "cache_write": 0, "total": 1000},
+                 "cost_usd": 0.2, "models": []},
+            ],
+            "by_agent": [
+                {"agent": "grok", "label": "Grok CLI", "tokens_total": 1500, "cost_usd": 0.3},
+                {"agent": "custom_agent", "label": "Custom Agent", "tokens_total": 1000, "cost_usd": 0.2},
+            ],
+            "top_models": [{"model": "grok-4.7", "provider": "xai", "tokens_total": 1500, "cost_usd": 0.3}],
+        }
+        r = _build([
+            _member(1, "Alice", merged_alice["summary"]),
+            _member(2, "Bob", bob_summary),
+            _member(3, "Carol", _summary([carol_day])),
+        ], self.today)["ranges"]["this_week"]
+
+        prov_by_key = {p["key"]: p for p in r["providers"]}
+        self.assertEqual(prov_by_key["anthropic"]["color"], "#d97706")
+        self.assertEqual(prov_by_key["google"]["color"], "#3b82f6")
+        self.assertEqual(prov_by_key["openai"]["color"], "#10b981")
+        self.assertEqual(prov_by_key["xai"]["color"], "#8b5cf6")
+        self.assertIn(prov_by_key["custom_vendor"]["color"], ranges.SERIES_PALETTE)
+        self.assertEqual(prov_by_key["anthropic"]["models"], ["claude-sonnet-4", "claude-haiku-4", "claude-opus-4"])
+        self.assertEqual(prov_by_key["anthropic"]["models_total"], 3)
+        self.assertEqual(prov_by_key["google"]["models"], ["gemini-3.8-pro", "gemini-3.8-flash"])
+
+        ag_by_key = {a["key"]: a for a in r["agents"]}
+        self.assertEqual(ag_by_key["claude"]["color"], "#d97757")
+        self.assertEqual(ag_by_key["antigravity"]["color"], "#7a6ad8")
+        self.assertEqual(ag_by_key["codex"]["color"], "#3e79d6")
+        self.assertEqual(ag_by_key["grok"]["color"], "#0c7e86")
+        self.assertIn(ag_by_key["custom_agent"]["color"], ranges.SERIES_PALETTE)
+        # Explicit models sorted by tokens desc
+        self.assertEqual(ag_by_key["claude"]["models"], ["claude-sonnet-4", "claude-haiku-4", "claude-opus-4"])
+        self.assertEqual(ag_by_key["claude"]["models_total"], 3)
+        self.assertEqual(ag_by_key["claude"]["members"], ["Alice"])
+        self.assertEqual(ag_by_key["claude"]["users"], 1)
+        # Single-agent inferred models for Bob's Antigravity
+        self.assertEqual(ag_by_key["antigravity"]["models"], ["gemini-3.8-pro", "gemini-3.8-flash"])
+        self.assertEqual(ag_by_key["antigravity"]["models_total"], 2)
+        self.assertEqual(ag_by_key["antigravity"]["members"], ["Bob"])
+        # Multi-agent Carol without explicit by_agent.models -> no false model guess, members still present
+        self.assertEqual(ag_by_key["grok"]["models"], [])
+        self.assertEqual(ag_by_key["grok"]["members"], ["Carol"])
+        self.assertEqual(ag_by_key["grok"]["users"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

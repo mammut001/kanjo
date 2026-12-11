@@ -456,6 +456,72 @@ class OptionalAuthAndAntigravityViewTests(unittest.TestCase):
         self.assertIn('class="pool-source pool-source-head"', page)
         self.assertIn('class="row-chevron"', page)
 
+    def test_cv_breakdown_bars_pills_overflow_and_zinc_theme(self):
+        ctx = self._minimal_ctx()
+        rng = ctx["ranges"]["this_week"]
+        rng["agents"] = [
+            {
+                "key": "claude", "label": "Claude Code", "tokens": 4_400_000_000, "cost": 1220.4,
+                "share": 84.1, "color": "#d97757",
+                "models": ["claude-sonnet-4.6", "claude-opus-4.6", "claude-haiku-4.5"],
+                "models_total": 3, "members": ["Payton", "Alice"], "users": 2,
+            },
+            {
+                "key": "opencode", "label": "OpenCode", "tokens": 100_000_000, "cost": 4.25,
+                "share": 15.9, "color": "#b08a1e",
+                "models": [], "models_total": 0,
+                "members": ["Payton", "Alice", "Bob", "Carol", "Dave"], "users": 5,
+            },
+        ]
+        rng["providers"] = [
+            {
+                "key": "google", "label": "Google", "tokens": 554_800_000, "cost": 260.0,
+                "share": 100.0, "color": "#3b82f6",
+                "models": ["gemini-4-pro", "gemini-4-flash", "gemini-3.8-pro", "gemini-3.8-flash", "gemini-3.5-pro", "gemini-2.5-lite"],
+                "models_total": 6,
+            },
+        ]
+        page = dashboard_view.render_page(ctx)
+        # Zinc light & dark palette tokens
+        self.assertIn("--bg: #fafafa;", page)
+        self.assertIn("--card-border: #e4e4e7;", page)
+        self.assertIn("--pill-bg: #f4f4f5;", page)
+        self.assertIn("--bg: #09090b;", page)
+        self.assertIn("--text-muted: #8b9ab3;", page)
+        # Full-width Agent & Provider segmented bars + tables (Agents before Providers)
+        ag_idx = page.index('data-breakdown="agents"')
+        pr_idx = page.index('data-breakdown="providers"')
+        self.assertLess(ag_idx, pr_idx)
+        self.assertIn("按代理 Token 分布", page)
+        self.assertIn("按服务商 Token 分布", page)
+        self.assertIn("#d97757", page)
+        self.assertIn("#3b82f6", page)
+        self.assertIn("≈ $1,220", page)
+        self.assertIn("≈ $4.25", page)
+        self.assertIn('data-tip-share="84.1%"', page)
+        # Model pills + overflow (+2 on Google with 6 models) + member pills fallback (+1 on OpenCode with 5 members)
+        self.assertIn('class="bd-pill" title="claude-sonnet-4.6">claude-sonnet-4.6</span>', page)
+        self.assertIn('<span class="bd-pill bd-pill-more">+2</span>', page)
+        self.assertIn('class="bd-pill bd-pill-member" title="Payton">Payton</span>', page)
+        self.assertIn('<span class="bd-pill bd-pill-more">+1</span>', page)
+        # Old cramped 2-column split-grid removed
+        self.assertNotIn('class="split-grid"', page)
+
+    def test_breakdown_escapes_hostile_pills_and_labels(self):
+        ctx = self._minimal_ctx()
+        rng = ctx["ranges"]["this_week"]
+        rng["agents"] = [{
+            "key": "x", "label": HOSTILE, "tokens": 500, "cost": 1.0, "share": 100.0,
+            "color": "#d97757", "models": [HOSTILE], "models_total": 1, "members": [HOSTILE], "users": 1,
+        }]
+        rng["providers"] = [{
+            "key": "y", "label": HOSTILE, "tokens": 500, "cost": 1.0, "share": 100.0,
+            "color": "#3b82f6", "models": [HOSTILE], "models_total": 1,
+        }]
+        page = dashboard_view.render_page(ctx)
+        self.assertNotIn(HOSTILE, page)
+        self.assertIn("&lt;/script&gt;&lt;img src=x onerror=alert(1)&gt;", page)
+
 
 if __name__ == "__main__":
     unittest.main()

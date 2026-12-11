@@ -16,18 +16,21 @@ from typing import Dict, Optional
 # Unified design-system tokens shared across dashboard, /login, and /settings.
 THEME_TOKENS_CSS = """
         :root {
-          --bg: #f4f6fa;
+          --bg: #fafafa;
           --card-bg: #ffffff;
-          --card-border: #e2e8f0;
-          --panel: #f8fafc;
-          --text-primary: #0f172a;
-          --text-secondary: #475569;
-          --text-muted: #64748b;
+          --card-border: #e4e4e7;
+          --panel: #f4f4f5;
+          --text-primary: #09090b;
+          --text-secondary: #52525b;
+          --text-muted: #71717a;
+          --pill-bg: #f4f4f5;
+          --pill-text: #3f3f46;
+          --track-bg: #f4f4f5;
           --accent: #2563eb;
           --accent-hover: #1d4ed8;
           --accent-soft: #dbeafe;
-          --bar-grid: #e2e8f0;
-          --badge-bg: #f1f5f9;
+          --bar-grid: #e4e4e7;
+          --badge-bg: #f4f4f5;
           --green: #16a34a;
           --green-bg: #dcfce7;
           --green-text: #15803d;
@@ -36,28 +39,32 @@ THEME_TOKENS_CSS = """
           --red-bg: #fee2e2;
           --red-text: #b91c1c;
           --red-border: #fecaca;
-          --heat-0: #eef2f7;
+          --heat-0: #f4f4f5;
           --heat-1: #bfdbfe;
           --heat-2: #60a5fa;
           --heat-3: #2563eb;
           --heat-4: #1e3a8a;
-          --shadow: 0 1px 3px 0 rgb(0 0 0 / 0.08), 0 1px 2px -1px rgb(0 0 0 / 0.08);
-          --shadow-lg: 0 12px 28px -6px rgb(15 23 42 / 0.12), 0 4px 10px -4px rgb(15 23 42 / 0.06);
+          --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+          --shadow: 0 1px 2px rgb(0 0 0 / 0.04);
+          --shadow-lg: 0 12px 28px -6px rgb(9 9 11 / 0.1), 0 4px 10px -4px rgb(9 9 11 / 0.05);
         }
         @media (prefers-color-scheme: dark) {
           :root {
-            --bg: #0b1120;
-            --card-bg: #172033;
-            --card-border: #2b3850;
-            --panel: #1f2a40;
-            --text-primary: #f1f5f9;
-            --text-secondary: #cbd5e1;
+            --bg: #09090b;
+            --card-bg: #111114;
+            --card-border: #27272a;
+            --panel: #18181b;
+            --text-primary: #fafafa;
+            --text-secondary: #a1a1aa;
             --text-muted: #8b9ab3;
+            --pill-bg: #1f1f23;
+            --pill-text: #d4d4d8;
+            --track-bg: #1f1f23;
             --accent: #60a5fa;
             --accent-hover: #3b82f6;
             --accent-soft: #1e3a5f;
-            --bar-grid: #2b3850;
-            --badge-bg: #26324a;
+            --bar-grid: #27272a;
+            --badge-bg: #1f1f23;
             --green: #22c55e;
             --green-bg: #14532d;
             --green-text: #86efac;
@@ -66,13 +73,13 @@ THEME_TOKENS_CSS = """
             --red-bg: #7f1d1d;
             --red-text: #fca5a5;
             --red-border: #991b1b;
-            --heat-0: #1f2a40;
+            --heat-0: #18181b;
             --heat-1: #1e3a8a;
             --heat-2: #2563eb;
             --heat-3: #60a5fa;
             --heat-4: #bfdbfe;
             --shadow: none;
-            --shadow-lg: 0 16px 36px -8px rgb(0 0 0 / 0.45);
+            --shadow-lg: 0 16px 36px -8px rgb(0 0 0 / 0.5);
           }
         }
 """

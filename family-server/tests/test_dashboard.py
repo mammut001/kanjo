@@ -581,6 +581,77 @@ class TestDashboard(unittest.TestCase):
         self.assertEqual(status2, 200)
         self.assertIn("2 台电脑使用旧版 Kanjo 未计入", html2)
 
+    def test_dashboard_renders_multi_agent_and_provider_breakdowns(self):
+        from zoneinfo import ZoneInfo
+
+        now = datetime.now(timezone.utc)
+        today_str = now.astimezone(ZoneInfo("America/Toronto")).date().isoformat()
+        payload = copy.deepcopy(self.fixture_data)
+        payload["quota_windows"] = {}
+        payload["summary"]["days"] = [
+            {
+                "period": today_str,
+                "first_day": today_str,
+                "last_day": today_str,
+                "tokens": {"input": 90000, "output": 10000, "cache_read": 0, "cache_write": 0, "total": 100000},
+                "cost_usd": 12.5,
+                "by_provider": [
+                    {
+                        "provider": "anthropic",
+                        "label": "Anthropic",
+                        "tokens": {"input": 70000, "output": 10000, "cache_read": 0, "cache_write": 0, "total": 80000},
+                        "cost_usd": 10.0,
+                        "models": [{"model": "claude-sonnet-4.6", "tokens_total": 80000, "cost_usd": 10.0}],
+                    },
+                    {
+                        "provider": "openai",
+                        "label": "OpenAI",
+                        "tokens": {"input": 20000, "output": 0, "cache_read": 0, "cache_write": 0, "total": 20000},
+                        "cost_usd": 2.5,
+                        "models": [{"model": "gpt-5.4", "tokens_total": 20000, "cost_usd": 2.5}],
+                    },
+                ],
+                "by_agent": [
+                    {
+                        "agent": "claude",
+                        "label": "Claude Code",
+                        "tokens_total": 80000,
+                        "cost_usd": 10.0,
+                        "models": ["claude-sonnet-4.6"],
+                    },
+                    {
+                        "agent": "codex",
+                        "label": "Codex CLI",
+                        "tokens_total": 20000,
+                        "cost_usd": 2.5,
+                        "models": ["gpt-5.4"],
+                    },
+                ],
+                "top_models": [
+                    {"model": "claude-sonnet-4.6", "provider": "anthropic", "tokens_total": 80000, "cost_usd": 10.0},
+                    {"model": "gpt-5.4", "provider": "openai", "tokens_total": 20000, "cost_usd": 2.5},
+                ],
+            }
+        ]
+        with db.get_connection(self.db_path) as conn:
+            _, mid = db.add_member(conn, "Payton")
+            db.insert_report(conn, mid, payload["generated_at"], json.dumps(payload), received_at=now.isoformat())
+
+        status, html = self._dash_request("/")
+        self.assertEqual(status, 200)
+        self.assertIn("按代理 Token 分布", html)
+        self.assertIn("按服务商 Token 分布", html)
+        self.assertIn("Claude Code", html)
+        self.assertIn("Codex CLI", html)
+        self.assertIn("#d97757", html)
+        self.assertIn("#3e79d6", html)
+        self.assertIn("#d97706", html)
+        self.assertIn("#10b981", html)
+        self.assertIn("claude-sonnet-4.6", html)
+        self.assertIn("gpt-5.4", html)
+        self.assertIn("≈ $10", html)
+        self.assertIn("≈ $2.50", html)
+
 
 if __name__ == "__main__":
     unittest.main()

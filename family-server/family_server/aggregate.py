@@ -117,12 +117,19 @@ def _merge_periods(periods: List[dict], default_period: str = "all") -> dict:
                     "label": ag.get("label") or akey,
                     "tokens_total": 0,
                     "cost_usd": 0.0,
+                    "models": [],
+                    "_model_set": set(),
                 },
             )
             if ag.get("label") and not ae["label"]:
                 ae["label"] = ag["label"]
             ae["tokens_total"] += _as_int(ag.get("tokens_total"))
             ae["cost_usd"] += _as_float(ag.get("cost_usd"))
+            if isinstance(ag.get("models"), list):
+                for mname in ag["models"]:
+                    if isinstance(mname, str) and mname and mname not in ae["_model_set"]:
+                        ae["_model_set"].add(mname)
+                        ae["models"].append(mname)
 
         for tm in p.get("top_models") or ():
             if not isinstance(tm, dict):
@@ -167,20 +174,22 @@ def _merge_periods(periods: List[dict], default_period: str = "all") -> dict:
                 "label": pe["label"],
                 "tokens": pe["tokens"],
                 "cost_usd": round(pe["cost_usd"], 2),
-                "models": p_models[:5],
+                "models": p_models[:12],
             }
         )
     by_provider.sort(key=lambda x: (-x["tokens"]["total"], -x["cost_usd"], x["provider"]))
 
-    by_agent = [
-        {
+    by_agent = []
+    for ae in agent_agg.values():
+        item: Dict[str, Any] = {
             "agent": ae["agent"],
             "label": ae["label"],
             "tokens_total": ae["tokens_total"],
             "cost_usd": round(ae["cost_usd"], 2),
         }
-        for ae in agent_agg.values()
-    ]
+        if ae["models"]:
+            item["models"] = ae["models"]
+        by_agent.append(item)
     by_agent.sort(key=lambda x: (-x["tokens_total"], -x["cost_usd"], x["agent"]))
 
     top_models = []
