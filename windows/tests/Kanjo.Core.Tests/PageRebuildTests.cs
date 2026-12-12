@@ -400,4 +400,74 @@ public sealed class PageRebuildTests : KanjoTestCase
             Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == tempHide);
         });
     }
+
+    /// <summary>
+    /// 切换 PanelViewMode（Projects ↔ Agents）能渲染 AgentsPage、展示 agent 行与 credits、
+    /// 支持原地展开详情并干净切回 OverviewPage。
+    /// </summary>
+    [Fact]
+    public void TestPanelViewModeSwitchesBetweenProjectsAndAgentsWithCredits()
+    {
+        OnUi(() =>
+        {
+            // 在测试报告中注入带 credits 的 agent，验证 AgentsPage 同时展示普通 agent 与 credits。
+            var json = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(FixturePath))!;
+            json["totals"]!["credits"] = 42.5;
+            var projects = json["projects"]!.AsArray();
+            var p0 = projects[0]!.AsObject();
+            p0["credits"] = 42.5;
+            p0["by_agent"]!.AsArray().Add(System.Text.Json.Nodes.JsonNode.Parse(
+                """{"agent":"qoder_ide","label":"Qoder IDE","cost":0,"credits":42.5,"tokens":{"input":1000,"output":500,"cache_read":500,"cache_write":0,"thinking":0,"total":2000},"sessions":1}"""));
+            p0["by_model"]!.AsArray().Add(System.Text.Json.Nodes.JsonNode.Parse(
+                """{"model":"qoder-pro","agent":"qoder_ide","cost":0,"credits":42.5,"tokens":{"input":1000,"output":500,"cache_read":500,"cache_write":0,"thinking":0,"total":2000},"estimated":false}"""));
+            var creditPath = Path.Combine(TempDir(), "report-credits.json");
+            File.WriteAllText(creditPath, json.ToJsonString());
+
+            var settings = AppSettings.InMemory();
+            settings.Set(SettingsKeys.AppLanguage, "en");
+            L10n.Store = settings;
+            L10n.ResetCache();
+            var services = new AppServices(settings, ["--snapshot", "--data", creditPath], TempDir(),
+                new FakeBackgroundScheduler(), new FakeLogWatcherFactory(), new FakePowerMonitor());
+            services.LoadQuietly();
+
+            // 默认保持 Projects → OverviewPage
+            var panel = Show(services, AppRoute.Overview);
+            Assert.Equal(PanelViewMode.Projects, services.PanelViewMode);
+            Assert.IsType<OverviewPage>(panel.CurrentPage);
+
+            // 通过 PanelModeHeader 点击切换到 Agents
+            Activate(FindClickableText(panel, L10n.Tr("view_mode.agents")));
+            Dispatcher.UIThread.RunJobs();
+            panel.UpdateLayout();
+
+            Assert.Equal(PanelViewMode.Agents, services.PanelViewMode);
+            var agentsPage = Assert.IsType<AgentsPage>(panel.CurrentPage);
+            var texts = agentsPage.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
+            Assert.Contains("Claude Code", texts);
+            Assert.Contains("Qoder IDE", texts);
+            Assert.Contains(L10n.TrL(null, "overview.credits_count", Fmt.Credits(42.5)), texts);
+
+            // 点击某一行原地展开详情（不重新构造 AgentsPage）
+            var agentsCount = AgentsPage.ConstructionCount;
+            var agyLabel = services.Report!.AgentLabels()["antigravity"];
+            Activate(FindClickableText(agentsPage, agyLabel));
+            Dispatcher.UIThread.RunJobs();
+            panel.UpdateLayout();
+            Assert.Same(agentsPage, panel.CurrentPage);
+            Assert.Equal(agentsCount, AgentsPage.ConstructionCount);
+            Assert.Equal("antigravity", agentsPage.ExpandedAgent);
+            var expandedTexts = agentsPage.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
+            Assert.Contains(L10n.Tr("agents.detail.by_account"), expandedTexts);
+            Assert.Contains(L10n.Tr("agents.detail.models"), expandedTexts);
+            Assert.Contains(L10n.Tr("agents.detail.where_money_went"), expandedTexts);
+
+            // 切回 Projects → OverviewPage
+            services.SetPanelViewMode(PanelViewMode.Projects);
+            Dispatcher.UIThread.RunJobs();
+            panel.UpdateLayout();
+            Assert.Equal(PanelViewMode.Projects, services.PanelViewMode);
+            Assert.IsType<OverviewPage>(panel.CurrentPage);
+        });
+    }
 }

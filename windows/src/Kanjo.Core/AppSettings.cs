@@ -300,4 +300,12 @@ public sealed class AppSettings : ILanguageSettings
         Set(key, value.UtcDateTime.ToString("o", CultureInfo.InvariantCulture));
 
     public DateTimeOffset? GetDate(string key) => ReportDates.ParseTimestamp(GetString(key));
+
+    /// <summary>面板主视图模式（projects / agents），默认 <see cref="PanelViewMode.Projects"/>。</summary>
+    public PanelViewMode PanelViewMode
+    {
+        get => PanelViewModes.Parse(Str(SettingsKeys.PanelViewMode, SettingsDefaults.PanelViewMode))
+               ?? PanelViewMode.Projects;
+        set => Set(SettingsKeys.PanelViewMode, value.RawValue());
+    }
 }

@@ -230,6 +230,15 @@ public sealed class AppServices
     public TimeRange Range =>
         TimeRanges.Parse(Settings.Str(SettingsKeys.TimeRange, SettingsDefaults.TimeRange)) ?? TimeRange.All;
 
+    public PanelViewMode PanelViewMode => Settings.PanelViewMode;
+
+    public void SetPanelViewMode(PanelViewMode mode)
+    {
+        var previous = Settings.PanelViewMode;
+        Settings.PanelViewMode = mode;
+        if (previous != mode) NotifyChanged();
+    }
+
     /// <summary>当前范围内的金额与 token（和总览 hero 同一个数）。</summary>
     public (double Cost, long Tokens, TimeRange Range) CurrentTotals()
     {

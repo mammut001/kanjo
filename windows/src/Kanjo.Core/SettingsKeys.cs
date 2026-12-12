@@ -19,6 +19,7 @@ public static class SettingsKeys
     public const string MenuBarMode = "menuBarMode";
     public const string HiddenProjects = "hiddenProjects";
     public const string PinnedProjects = "pinnedProjects";
+    public const string PanelViewMode = "panelViewMode";
     public const string TimeRange = "timeRange";
     public const string RenewalNudgeDismissed = "renewalNudgeDismissed";
     public const string SubscriptionOrder = "subscriptionOrder";
@@ -60,6 +61,7 @@ public static class SettingsDefaults
     public const string MenuBarMode = "cost";
     public const string HiddenProjects = "";
     public const string PinnedProjects = "";
+    public const string PanelViewMode = "projects";
     public const string TimeRange = "all";
     public const string RenewalNudgeDismissed = "";
     public const string SubscriptionOrder = "";
@@ -156,6 +158,30 @@ public static class MenuBarModes
         m == MenuBarMode.Cost ? L10n.Tr("settings.menubar.cost") : L10n.Tr("settings.menubar.tokens");
 
     public static IReadOnlyList<MenuBarMode> All { get; } = [MenuBarMode.Cost, MenuBarMode.Tokens];
+}
+
+/// <summary>面板主视图模式：项目列表或 Agent 列表。</summary>
+public enum PanelViewMode
+{
+    Projects,
+    Agents,
+}
+
+public static class PanelViewModes
+{
+    public static PanelViewMode? Parse(string? raw) => raw switch
+    {
+        "projects" => PanelViewMode.Projects,
+        "agents" => PanelViewMode.Agents,
+        _ => null,
+    };
+
+    public static string RawValue(this PanelViewMode m) => m == PanelViewMode.Agents ? "agents" : "projects";
+
+    public static string Label(this PanelViewMode m) =>
+        m == PanelViewMode.Agents ? L10n.Tr("view_mode.agents") : L10n.Tr("view_mode.projects");
+
+    public static IReadOnlyList<PanelViewMode> All { get; } = [PanelViewMode.Projects, PanelViewMode.Agents];
 }
 
 public enum AppLanguage
