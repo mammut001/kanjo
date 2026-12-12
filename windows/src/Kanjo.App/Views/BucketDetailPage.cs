@@ -37,6 +37,14 @@ public sealed class BucketDetailPage : ScrollPage
         }
         header.Children.Add(amountRow);
 
+        if (bucket.Credits > 0)
+        {
+            var credits = Ui.Text(L10n.Tr("overview.credits_count", Fmt.Credits(bucket.Credits)),
+                Type.CaptionSize, null, Palette.Secondary, maxLines: 1);
+            ToolTip.SetTip(credits, L10n.Tr("common.credits_help"));
+            header.Children.Add(credits);
+        }
+
         var usageText = bucket.FirstActive is null
             ? L10n.Tr("project.no_usage")
             : ShortDate.Range(bucket.FirstActive, bucket.LastActive);

@@ -174,6 +174,14 @@ public sealed class ProjectDetailPage : ScrollPage
         box.Children.Add(Ui.Text(
             ProjectSubtitleText.Make(ctx.Range, shown.Sessions, usageText), 12, null, Palette.Secondary));
 
+        if (shown.Credits > 0)
+        {
+            var credits = Ui.Text(L10n.Tr("overview.credits_count", Fmt.Credits(shown.Credits)),
+                Type.CaptionSize, null, Palette.Secondary, maxLines: 1);
+            ToolTip.SetTip(credits, L10n.Tr("common.credits_help"));
+            box.Children.Add(credits);
+        }
+
         if (ctx.CaptionResult is { } caption)
         {
             var line = new RangeCaptionLine(caption);
@@ -351,20 +359,29 @@ public sealed class ProjectDetailPage : ScrollPage
         }
         foreach (var agent in shown.ByAgent)
         {
+            // credits 不放进这一行：行宽有限，会把 agent 名挤成省略号。放进悬停提示和卡片。
             var detail = L10n.TrL(null, "project.agent_detail", agent.Sessions, Fmt.Tokens(agent.Tokens.Total),
                 Fmt.Percent(shown.Cost > 0 ? agent.Cost / shown.Cost : 0));
+            var creditsNote = agent.Credits > 0
+                ? " · " + L10n.Tr("overview.credits_count", Fmt.Credits(agent.Credits))
+                : "";
             var rows = new List<HoverCardRowItem>
             {
                 new(agent.Agent, agent.Label, agent.Cost, agent.Tokens.Total, 1.0),
             };
             var hoverId = $"project:{_projectIndex}:hover:agent:{agent.Agent}";
-            var subtitle = agent.Sessions == 1
+            var subtitle = (agent.Sessions == 1
                 ? L10n.TrL(null, "overview.count.session.singular", agent.Sessions)
-                : L10n.TrL(null, "overview.count.session.plural", agent.Sessions);
-            content.Children.Add(HBarRow(agent.Label, Palette.Agent(agent.Agent),
+                : L10n.TrL(null, "overview.count.session.plural", agent.Sessions)) + creditsNote;
+            var bar = HBarRow(agent.Label, Palette.Agent(agent.Agent),
                 maxCost > 0 ? agent.Cost / maxCost : 0, Fmt.Money(agent.Cost, Currency), detail, hoverId,
                 () => HoverCards.AgentRows(agent.Label, agent.Agent, agent.Cost, agent.Tokens.Total, Currency,
-                    rows, subtitle)));
+                    rows, subtitle));
+            if (agent.Credits > 0)
+            {
+                ToolTip.SetTip(bar, TooltipBuilder.AgentLine(agent.Label, agent.Cost, agent.Tokens.Total, Currency) + creditsNote);
+            }
+            content.Children.Add(bar);
         }
 
         if (shares.Count > 0)
@@ -449,8 +466,9 @@ public sealed class ProjectDetailPage : ScrollPage
     {
         // 和 Mac 一样：All 用 by_model 的原顺序，其余范围按范围内会话分摊（ModelAggregation）。
         var all = models.ToList();
+        var hasCredits = all.Any(m => m.Credits > 0);
         var content = Ui.V(6);
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto") };
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions(hasCredits ? "*,Auto,Auto,Auto" : "*,Auto,Auto") };
         var row = 0;
         grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
         var headerModel = Ui.Text(L10n.Tr("project.model"), 12, null, Palette.Tertiary);
@@ -463,6 +481,13 @@ public sealed class ProjectDetailPage : ScrollPage
         Grid.SetRow(headerModel, 0); Grid.SetColumn(headerModel, 0); grid.Children.Add(headerModel);
         Grid.SetRow(headerTokens, 0); Grid.SetColumn(headerTokens, 1); grid.Children.Add(headerTokens);
         Grid.SetRow(headerCost, 0); Grid.SetColumn(headerCost, 2); grid.Children.Add(headerCost);
+        if (hasCredits)
+        {
+            var headerCredits = Ui.Text(L10n.Tr("project.credits"), 12, null, Palette.Tertiary);
+            headerCredits.TextAlignment = TextAlignment.Right;
+            headerCredits.Margin = new Thickness(8, 0, 0, 0);
+            Grid.SetRow(headerCredits, 0); Grid.SetColumn(headerCredits, 3); grid.Children.Add(headerCredits);
+        }
 
         if (all.Count == 0)
         {
@@ -506,6 +531,19 @@ public sealed class ProjectDetailPage : ScrollPage
             cost.VerticalAlignment = VerticalAlignment.Center;
             Grid.SetRow(cost, row); Grid.SetColumn(cost, 2);
             grid.Children.Add(cost);
+
+            if (hasCredits)
+            {
+                // 不按 credits 计费的模型显示「—」，不写 0。
+                var credits = Ui.Text(model.Credits > 0 ? Fmt.Credits(model.Credits) : "—", 12, null,
+                    model.Credits > 0 ? Palette.Secondary : Palette.Tertiary);
+                credits.TextAlignment = TextAlignment.Right;
+                credits.Margin = new Thickness(8, 0, 0, 0);
+                credits.VerticalAlignment = VerticalAlignment.Center;
+                ToolTip.SetTip(credits, L10n.Tr("common.credits_help"));
+                Grid.SetRow(credits, row); Grid.SetColumn(credits, 3);
+                grid.Children.Add(credits);
+            }
             _ = hoverId;
         }
         content.Children.Add(grid);
