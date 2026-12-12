@@ -113,6 +113,47 @@ CSS = THEME_TOKENS_CSS + """
         .section-sub { font-size: 0.8rem; color: var(--text-muted); }
         .sub-title { font-size: 0.9rem; font-weight: 600; margin: 1.1rem 0 0.6rem 0; }
         .empty-state { text-align: center; color: var(--text-muted); padding: 1.5rem 1rem; font-size: 0.9rem; }
+        .onboarding-card {
+          background: var(--panel); border: 1px solid var(--card-border); border-radius: 10px;
+          padding: 1.15rem 1.25rem;
+        }
+        .onboarding-head { margin-bottom: 0.95rem; }
+        .onboarding-title { font-size: 0.96rem; font-weight: 700; color: var(--text-primary); }
+        .onboarding-sub { font-size: 0.82rem; color: var(--text-muted); margin-top: 0.2rem; }
+        .onboarding-steps {
+          display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.85rem;
+        }
+        .onboarding-step {
+          background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 10px;
+          padding: 0.95rem 1rem; display: flex; flex-direction: column; gap: 0.45rem;
+          box-shadow: var(--shadow);
+        }
+        .onboarding-step-head { display: flex; align-items: center; gap: 0.5rem; }
+        .onboarding-num {
+          width: 22px; height: 22px; border-radius: 999px; flex-shrink: 0;
+          display: inline-flex; align-items: center; justify-content: center;
+          background: var(--accent-soft); color: var(--accent);
+          font-family: var(--font-mono); font-size: 0.76rem; font-weight: 700;
+        }
+        .onboarding-step-title { font-size: 0.86rem; font-weight: 600; color: var(--text-primary); }
+        .onboarding-step-desc { font-size: 0.78rem; color: var(--text-secondary); line-height: 1.55; }
+        .onboarding-cta {
+          display: inline-flex; align-items: center; justify-content: center; align-self: flex-start;
+          margin-top: auto; padding: 0.38rem 0.8rem; border-radius: 7px;
+          background: var(--accent); color: #ffffff; text-decoration: none;
+          font-size: 0.78rem; font-weight: 600; transition: background 0.15s;
+        }
+        .onboarding-cta:hover { background: var(--accent-hover); }
+        .onboarding-cta:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+        .onboarding-cmd {
+          display: block; margin-top: auto; padding: 0.4rem 0.55rem; border-radius: 6px;
+          background: var(--panel); border: 1px solid var(--card-border);
+          font-family: var(--font-mono); font-size: 0.72rem; color: var(--text-primary);
+          overflow-x: auto; white-space: pre-wrap; word-break: break-all;
+        }
+        @media (max-width: 760px) {
+          .onboarding-steps { grid-template-columns: 1fr; }
+        }
         .muted { color: var(--text-muted); }
         .num { font-variant-numeric: tabular-nums; }
         .color-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
@@ -1340,12 +1381,40 @@ MOBILE_SORT_OPTIONS = (
 )
 
 
-def render_ranking(rng: dict, member_meta: dict) -> str:
+def render_ranking(rng: dict, member_meta: dict, *, settings_enabled: bool = True) -> str:
     out = ['<section class="card ranking"><div class="section-head"><h2 class="section-title">成员排行</h2>'
            '<span class="section-sub">点一行展开模型、电脑和每日用量</span></div>']
     rows = rng["members"]
     if not rows:
-        out.append('<div class="empty-state">尚未添加任何成员</div></section>')
+        if settings_enabled:
+            step1_action = '<a href="/settings#members" class="onboarding-cta">前往添加成员 →</a>'
+        else:
+            step1_action = '<code class="onboarding-cmd">python -m family_server member add "成员名"</code>'
+        out.append(
+            '<div class="onboarding-card" role="region" aria-label="3 步快速开始">'
+            '<div class="onboarding-head">'
+            '<h3 class="onboarding-title">3 步快速开始</h3>'
+            '<p class="onboarding-sub">尚未添加任何成员，按以下步骤即可接入全家设备并开始统计。</p>'
+            '</div>'
+            '<div class="onboarding-steps">'
+            '<div class="onboarding-step">'
+            '<div class="onboarding-step-head"><span class="onboarding-num">1</span>'
+            '<div class="onboarding-step-title">添加成员并生成上报令牌</div></div>'
+            '<p class="onboarding-step-desc">为每位家庭成员创建独立的上报令牌，用于标识设备和加密上报。</p>'
+            f'{step1_action}'
+            '</div>'
+            '<div class="onboarding-step">'
+            '<div class="onboarding-step-head"><span class="onboarding-num">2</span>'
+            '<div class="onboarding-step-title">在成员设备上配置地址与令牌</div></div>'
+            '<p class="onboarding-step-desc">在 Kanjo Mac / Windows 应用或 CLI 脚本中粘贴服务器地址与令牌，内网可直接使用局域网或 Tailscale 地址。</p>'
+            '</div>'
+            '<div class="onboarding-step">'
+            '<div class="onboarding-step-head"><span class="onboarding-num">3</span>'
+            '<div class="onboarding-step-title">完成上报并刷新看板</div></div>'
+            '<p class="onboarding-step-desc">首次上报完成后刷新本页，即可查看全家按代理、服务商、模型与成员维度的用量和实时配额。</p>'
+            '</div>'
+            '</div></div></section>'
+        )
         return "".join(out)
     out.append('<div class="rank-mobile-sort"><label for="mobile-sort-select">排序</label>'
                '<select id="mobile-sort-select" class="mobile-sort-select" aria-label="排序方式">')
@@ -1469,6 +1538,7 @@ def render_main(
     mode: str = "person",
     antigravity_enabled: bool = True,
     today_iso: Optional[str] = None,
+    settings_enabled: bool = True,
 ) -> str:
     if rng is None:
         return ""
@@ -1476,7 +1546,7 @@ def render_main(
         render_breakdown(rng, "agents")
         + render_breakdown(rng, "providers")
         + render_trend(rng, mode, today_iso=today_iso)
-        + render_ranking(rng, member_meta)
+        + render_ranking(rng, member_meta, settings_enabled=settings_enabled)
         + render_analysis(rng, antigravity_enabled=antigravity_enabled)
     )
 
@@ -1929,7 +1999,9 @@ def render_page(ctx: dict) -> str:
     doc.append('    </nav></div>')
 
     doc.append(f'    <div id="view-overview">{render_overview(rng, key, antigravity_enabled=antigravity_enabled)}</div>')
-    doc.append(f'    <div id="view-main">{render_main(rng, member_meta, antigravity_enabled=antigravity_enabled, today_iso=today_iso)}</div>')
+    doc.append(
+        f'    <div id="view-main">{render_main(rng, member_meta, antigravity_enabled=antigravity_enabled, today_iso=today_iso, settings_enabled=settings_enabled)}</div>'
+    )
     doc.append(render_heatmap(ctx["heatmap"], today_iso))
 
     payload = {

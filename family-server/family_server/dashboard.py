@@ -12,6 +12,7 @@ import logging
 import math
 import mimetypes
 import os
+import sqlite3
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple, Union
 import urllib.parse
 from zoneinfo import ZoneInfo
@@ -811,6 +812,12 @@ def render_settings_html(
     *,
     antigravity_enabled: bool = False,
     favicon_href: str = "/static/kanjo-favicon.svg",
+    members: Optional[Sequence[Dict]] = None,
+    created_token: Optional[Dict[str, str]] = None,
+    member_error: Optional[str] = None,
+    member_notice: Optional[str] = None,
+    report_url: Optional[str] = None,
+    auth_mode: str = "google",
 ) -> str:
     """Render the admin settings page HTML (delegates to pages_view when available)."""
     try:
@@ -823,6 +830,12 @@ def render_settings_html(
             form_data=form_data,
             antigravity_enabled=antigravity_enabled,
             favicon_href=favicon_href,
+            members=members,
+            created_token=created_token,
+            member_error=member_error,
+            member_notice=member_notice,
+            report_url=report_url,
+            auth_mode=auth_mode,
         )
     except ImportError:
         return _fallback_render_settings_html(
@@ -1298,7 +1311,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
         # "Origin: null" on same-origin form POSTs, which breaks the CSRF check.
         self.send_header("Referrer-Policy", "same-origin")
         self.send_header("Cross-Origin-Opener-Policy", "same-origin-allow-popups")
-        if is_authenticated:
+        has_cache_control = bool(
+            headers and any(k.lower() == "cache-control" for k in headers)
+        )
+        if is_authenticated and not has_cache_control:
             self.send_header("Cache-Control", "no-store")
         if headers:
             for k, v in headers.items():
@@ -1418,22 +1434,317 @@ class DashboardHandler(BaseHTTPRequestHandler):
             return cf_ip.strip()
         return self.client_address[0]
 
-    def _handle_settings_get(self, user_email: Optional[str], is_authenticated: bool) -> None:
+    def _derive_report_url(self) -> str:
+        """Derive the reporting API base URL for onboarding instructions."""
+        if self.public_origin and self.public_origin.strip():
+            return self.public_origin.strip().rstrip("/")
+        host = (self.headers.get("Host") or "").strip()
+        if not host or any(c in host for c in ("\r", "\n", " ", "\t", "/", "@", "?", "#")):
+            return "http://127.0.0.1:8788"
+        scheme = "https" if self._is_secure_request() else "http"
+        if host.endswith(":8787"):
+            host = host[:-5] + ":8788"
+        return f"{scheme}://{host}"
+
+    def _load_settings_context(self) -> Tuple[Dict[str, str], List[Dict]]:
+        """Load server settings and enriched non-merged member rows for /settings."""
         with db.get_connection(self.db_path) as conn:
             current_settings = db.get_all_settings(conn)
-        saved = "saved=1" in self.path
+            tz_name = current_settings.get("timezone") or os.environ.get("FAMILY_TIMEZONE", "America/Toronto")
+            try:
+                tz = ZoneInfo(tz_name)
+            except Exception:
+                tz = ZoneInfo("America/Toronto")
+            records = db.get_all_latest_device_reports(conn)
+
+        members_list: List[Dict] = []
+        for rec in records:
+            m = rec["member"]
+            reports = rec["reports"]
+            last_iso = reports[0]["received_at"] if reports else None
+            last_dt = parse_iso(last_iso) if last_iso else None
+            members_list.append({
+                "id": m["id"],
+                "name": m["name"],
+                "created_at": m["created_at"],
+                "revoked_at": m["revoked_at"],
+                "merged_into": m.get("merged_into"),
+                "is_revoked": m["revoked_at"] is not None,
+                "device_count": len(reports),
+                "last_report_at": last_iso,
+                "last_report_display": format_dt(last_dt, tz) if last_dt else "从未上报",
+            })
+        return current_settings, members_list
+
+    def _render_settings_response(
+        self,
+        *,
+        user_email: Optional[str],
+        is_authenticated: bool,
+        status: int = HTTPStatus.OK,
+        error: Optional[str] = None,
+        saved: bool = False,
+        form_data: Optional[Dict[str, str]] = None,
+        created_token: Optional[Dict[str, str]] = None,
+        member_error: Optional[str] = None,
+        member_notice: Optional[str] = None,
+    ) -> None:
+        current_settings, members_list = self._load_settings_context()
         agy_enabled, fav = self._page_antigravity_flags()
         html_content = render_settings_html(
             current_settings,
             user_email=user_email,
+            error=error,
             saved=saved,
+            form_data=form_data,
             antigravity_enabled=agy_enabled,
             favicon_href=fav,
+            members=members_list,
+            created_token=created_token,
+            member_error=member_error,
+            member_notice=member_notice,
+            report_url=self._derive_report_url(),
+            auth_mode=self.auth_mode,
         )
+        extra_headers: Optional[Dict[str, str]] = None
+        if created_token is not None:
+            extra_headers = {
+                "Cache-Control": "no-store",
+                "Pragma": "no-cache",
+            }
         self._send_response_with_headers(
-            HTTPStatus.OK,
+            status,
             "text/html; charset=utf-8",
             html_content.encode("utf-8"),
+            headers=extra_headers,
+            is_authenticated=is_authenticated,
+        )
+
+    def _authorize_settings_request(self, *, is_json_req: bool = False) -> Tuple[bool, Optional[str], bool]:
+        """Enforce admin auth for /settings and /settings/members/* routes."""
+        if self.auth_mode == "none":
+            if not self.allow_anonymous_settings:
+                if is_json_req:
+                    self._send_response_with_headers(
+                        HTTPStatus.FORBIDDEN,
+                        "application/json; charset=utf-8",
+                        b'{"error":"Forbidden: Settings disabled in anonymous mode"}',
+                    )
+                else:
+                    self._send_response_with_headers(
+                        HTTPStatus.FORBIDDEN,
+                        "text/html; charset=utf-8",
+                        b'<!DOCTYPE html><html><body><h1>403 Forbidden: Settings disabled in anonymous mode</h1></body></html>',
+                    )
+                return False, None, False
+            return True, None, False
+
+        session = self._get_current_session()
+        if not session:
+            if is_json_req:
+                self._send_response_with_headers(
+                    HTTPStatus.UNAUTHORIZED,
+                    "application/json; charset=utf-8",
+                    b'{"error":"Unauthorized"}',
+                )
+            else:
+                self._send_response_with_headers(
+                    HTTPStatus.FOUND,
+                    "text/html; charset=utf-8",
+                    b'<!DOCTYPE html><html><body>Redirecting to <a href="/login">/login</a>...</body></html>',
+                    headers={"Location": "/login"},
+                )
+            return False, None, False
+
+        if self.auth_mode == "google":
+            user_email = (session.get("email") or "").lower().strip()
+            if self.admin_emails and user_email not in self.admin_emails:
+                if is_json_req:
+                    self._send_response_with_headers(
+                        HTTPStatus.FORBIDDEN,
+                        "application/json; charset=utf-8",
+                        b'{"error":"Forbidden: Admin access required"}',
+                    )
+                else:
+                    self._send_response_with_headers(
+                        HTTPStatus.FORBIDDEN,
+                        "text/html; charset=utf-8",
+                        b'<!DOCTYPE html><html><body><h1>403 Forbidden: Admin access required</h1></body></html>',
+                        is_authenticated=True,
+                    )
+                return False, None, True
+            return True, user_email, True
+
+        return True, None, True
+
+    def _read_form_qs(self, max_bytes: int = 64 * 1024) -> Optional[Dict[str, List[str]]]:
+        cl_header = self.headers.get("Content-Length")
+        try:
+            cl = int(cl_header) if cl_header else 0
+        except ValueError:
+            cl = 0
+        if cl < 0 or cl > max_bytes:
+            self._send_response_with_headers(
+                HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                "text/plain; charset=utf-8",
+                b"Payload too large",
+            )
+            return None
+        body_bytes = self.rfile.read(cl) if cl > 0 else b""
+        body_str = body_bytes.decode("utf-8", errors="replace")
+        return urllib.parse.parse_qs(body_str, keep_blank_values=True)
+
+    def _handle_settings_get(self, user_email: Optional[str], is_authenticated: bool) -> None:
+        qs = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        saved = qs.get("saved", [""])[0] == "1"
+        member_msg = qs.get("member_msg", [""])[0]
+        member_notice = None
+        if member_msg == "revoked":
+            member_notice = "已撤销该成员的上报令牌，该成员将无法继续上报。"
+        self._render_settings_response(
+            user_email=user_email,
+            is_authenticated=is_authenticated,
+            saved=saved,
+            member_notice=member_notice,
+        )
+
+    def _handle_member_add(self, user_email: Optional[str], is_authenticated: bool) -> None:
+        qs = self._read_form_qs()
+        if qs is None:
+            return
+        name = qs.get("name", [""])[0].strip()
+        if not name or len(name) > 64:
+            self._render_settings_response(
+                user_email=user_email,
+                is_authenticated=is_authenticated,
+                status=HTTPStatus.BAD_REQUEST,
+                member_error="成员名称长度须在 1 至 64 个字符之间。",
+            )
+            return
+        if any(ord(ch) < 32 or ord(ch) == 127 for ch in name) or not name.isprintable():
+            self._render_settings_response(
+                user_email=user_email,
+                is_authenticated=is_authenticated,
+                status=HTTPStatus.BAD_REQUEST,
+                member_error="成员名称不能包含控制字符或不可打印字符。",
+            )
+            return
+
+        try:
+            with db.get_connection(self.db_path) as conn:
+                raw_token, member_id = db.add_member(conn, name)
+        except (ValueError, sqlite3.IntegrityError) as err:
+            err_lower = str(err).lower()
+            if "already exists" in err_lower or "unique" in err_lower:
+                msg = f"成员「{name}」已存在，请使用其他名称。"
+            else:
+                msg = f"无法添加成员：{err}"
+            self._render_settings_response(
+                user_email=user_email,
+                is_authenticated=is_authenticated,
+                status=HTTPStatus.BAD_REQUEST,
+                member_error=msg,
+            )
+            return
+
+        logger.info("Member added via web settings: id=%d name=%s", member_id, name)
+        self._render_settings_response(
+            user_email=user_email,
+            is_authenticated=is_authenticated,
+            status=HTTPStatus.OK,
+            created_token={"member_name": name, "token": raw_token, "action": "added"},
+        )
+
+    def _handle_member_rotate(self, user_email: Optional[str], is_authenticated: bool) -> None:
+        qs = self._read_form_qs()
+        if qs is None:
+            return
+        raw_id = qs.get("member_id", [""])[0].strip()
+        try:
+            member_id = int(raw_id)
+        except ValueError:
+            self._render_settings_response(
+                user_email=user_email,
+                is_authenticated=is_authenticated,
+                status=HTTPStatus.BAD_REQUEST,
+                member_error="无效的成员 ID。",
+            )
+            return
+
+        with db.get_connection(self.db_path) as conn:
+            members = db.list_members(conn, include_merged=True)
+            target = next((m for m in members if m["id"] == member_id), None)
+            if not target or target.get("merged_into") is not None or target.get("revoked_at") is not None:
+                self._render_settings_response(
+                    user_email=user_email,
+                    is_authenticated=is_authenticated,
+                    status=HTTPStatus.BAD_REQUEST,
+                    member_error="该成员不存在或已撤销，无法轮换令牌。",
+                )
+                return
+            try:
+                new_token = db.rotate_member_token(conn, member_id)
+            except ValueError as err:
+                self._render_settings_response(
+                    user_email=user_email,
+                    is_authenticated=is_authenticated,
+                    status=HTTPStatus.BAD_REQUEST,
+                    member_error=f"无法轮换令牌：{err}",
+                )
+                return
+
+        logger.info("Member token rotated via web settings: id=%d name=%s", member_id, target["name"])
+        self._render_settings_response(
+            user_email=user_email,
+            is_authenticated=is_authenticated,
+            status=HTTPStatus.OK,
+            created_token={"member_name": target["name"], "token": new_token, "action": "rotated"},
+        )
+
+    def _handle_member_revoke(self, user_email: Optional[str], is_authenticated: bool) -> None:
+        qs = self._read_form_qs()
+        if qs is None:
+            return
+        raw_id = qs.get("member_id", [""])[0].strip()
+        try:
+            member_id = int(raw_id)
+        except ValueError:
+            self._render_settings_response(
+                user_email=user_email,
+                is_authenticated=is_authenticated,
+                status=HTTPStatus.BAD_REQUEST,
+                member_error="无效的成员 ID。",
+            )
+            return
+
+        with db.get_connection(self.db_path) as conn:
+            members = db.list_members(conn, include_merged=True)
+            target = next((m for m in members if m["id"] == member_id), None)
+            if not target or target.get("merged_into") is not None:
+                self._render_settings_response(
+                    user_email=user_email,
+                    is_authenticated=is_authenticated,
+                    status=HTTPStatus.BAD_REQUEST,
+                    member_error="该成员不存在或已合并，无法撤销。",
+                )
+                return
+            try:
+                db.revoke_member(conn, target["name"])
+            except ValueError as err:
+                self._render_settings_response(
+                    user_email=user_email,
+                    is_authenticated=is_authenticated,
+                    status=HTTPStatus.BAD_REQUEST,
+                    member_error=f"无法撤销成员：{err}",
+                )
+                return
+
+        logger.info("Member revoked via web settings: id=%d name=%s", member_id, target["name"])
+        self._send_response_with_headers(
+            HTTPStatus.SEE_OTHER,
+            "text/html; charset=utf-8",
+            b'<!DOCTYPE html><html><body>Redirecting to /settings?member_msg=revoked...</body></html>',
+            headers={"Location": "/settings?member_msg=revoked"},
             is_authenticated=is_authenticated,
         )
 
@@ -1519,22 +1830,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     json.dumps({"error": val_err}, ensure_ascii=False).encode("utf-8"),
                 )
             else:
-                with db.get_connection(self.db_path) as conn:
-                    current_settings = db.get_all_settings(conn)
-                agy_enabled, fav = self._page_antigravity_flags()
-                html_content = render_settings_html(
-                    current_settings,
+                self._render_settings_response(
                     user_email=user_email,
+                    is_authenticated=is_authenticated,
+                    status=HTTPStatus.BAD_REQUEST,
                     error=val_err,
                     form_data=form_data,
-                    antigravity_enabled=agy_enabled,
-                    favicon_href=fav,
-                )
-                self._send_response_with_headers(
-                    HTTPStatus.BAD_REQUEST,
-                    "text/html; charset=utf-8",
-                    html_content.encode("utf-8"),
-                    is_authenticated=is_authenticated,
                 )
             return
 
@@ -1990,66 +2291,30 @@ class DashboardHandler(BaseHTTPRequestHandler):
             )
             return
 
-        # 4. Settings update (/settings)
+        # 4. Settings update (/settings) & member token management (/settings/members/*)
         if req_path == "/settings":
             accept = self.headers.get("Accept", "")
             content_type = self.headers.get("Content-Type", "")
             is_json_req = "application/json" in accept or "application/json" in content_type
-
-            if self.auth_mode == "none":
-                if not self.allow_anonymous_settings:
-                    if is_json_req:
-                        self._send_response_with_headers(
-                            HTTPStatus.FORBIDDEN,
-                            "application/json; charset=utf-8",
-                            b'{"error":"Forbidden: Settings disabled in anonymous mode"}',
-                        )
-                    else:
-                        self._send_response_with_headers(
-                            HTTPStatus.FORBIDDEN,
-                            "text/html; charset=utf-8",
-                            b'<!DOCTYPE html><html><body><h1>403 Forbidden: Settings disabled in anonymous mode</h1></body></html>',
-                        )
-                    return
-                self._handle_settings_post(user_email=None, is_authenticated=False)
+            ok, user_email, is_authenticated = self._authorize_settings_request(is_json_req=is_json_req)
+            if not ok:
                 return
+            self._handle_settings_post(user_email=user_email, is_authenticated=is_authenticated)
+            return
 
-            session = self._get_current_session()
-            if not session:
-                if is_json_req:
-                    self._send_response_with_headers(
-                        HTTPStatus.UNAUTHORIZED,
-                        "application/json; charset=utf-8",
-                        b'{"error":"Unauthorized"}',
-                    )
-                else:
-                    self._send_response_with_headers(
-                        HTTPStatus.FOUND,
-                        "text/html; charset=utf-8",
-                        b'<!DOCTYPE html><html><body>Redirecting to <a href="/login">/login</a>...</body></html>',
-                        headers={"Location": "/login"},
-                    )
+        if req_path in ("/settings/members/add", "/settings/members/rotate", "/settings/members/revoke"):
+            accept = self.headers.get("Accept", "")
+            content_type = self.headers.get("Content-Type", "")
+            is_json_req = "application/json" in accept or "application/json" in content_type
+            ok, user_email, is_authenticated = self._authorize_settings_request(is_json_req=is_json_req)
+            if not ok:
                 return
-
-            if self.auth_mode == "google":
-                user_email = session.get("email", "").lower().strip()
-                if self.admin_emails and user_email not in self.admin_emails:
-                    if is_json_req:
-                        self._send_response_with_headers(
-                            HTTPStatus.FORBIDDEN,
-                            "application/json; charset=utf-8",
-                            b'{"error":"Forbidden: Admin access required"}',
-                        )
-                    else:
-                        self._send_response_with_headers(
-                            HTTPStatus.FORBIDDEN,
-                            "text/html; charset=utf-8",
-                            b'<!DOCTYPE html><html><body><h1>403 Forbidden: Admin access required</h1></body></html>',
-                        )
-                    return
-                self._handle_settings_post(user_email=user_email, is_authenticated=True)
+            if req_path == "/settings/members/add":
+                self._handle_member_add(user_email=user_email, is_authenticated=is_authenticated)
+            elif req_path == "/settings/members/rotate":
+                self._handle_member_rotate(user_email=user_email, is_authenticated=is_authenticated)
             else:
-                self._handle_settings_post(user_email=None, is_authenticated=True)
+                self._handle_member_revoke(user_email=user_email, is_authenticated=is_authenticated)
             return
 
         # 5. Any other POST is 404
