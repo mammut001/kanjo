@@ -5,6 +5,20 @@ namespace Kanjo.Core.Tests;
 public sealed class FormattingTests : KanjoTestCase
 {
     [Fact]
+    public void TestCredits()
+    {
+        Assert.Equal("0", Fmt.Credits(0));
+        Assert.Equal("<0.01", Fmt.Credits(0.004));
+        Assert.Equal("-<0.01", Fmt.Credits(-0.004));
+        Assert.Equal("0.5", Fmt.Credits(0.5));
+        Assert.Equal("12.35", Fmt.Credits(12.345));
+        Assert.Equal("1,234.5", Fmt.Credits(1234.5));
+        Assert.Equal("1,000", Fmt.Credits(1000));
+        Assert.Equal("-1,234.5", Fmt.Credits(-1234.5));
+        Assert.Equal("—", Fmt.Credits(double.NaN));
+    }
+
+    [Fact]
     public void TestMoney()
     {
         Assert.Equal("$0.00", Fmt.Money(0));
@@ -60,20 +74,20 @@ public sealed class FormattingTests : KanjoTestCase
         Assert.Equal("$3,057", MenuBarText.Make(3056.88, "USD", TimeRange.SinceReset));
         Assert.Equal("$3,057", MenuBarText.Make(3056.88, "USD", TimeRange.BillingCycle));
 
-        // Token 模式：固定窗口有后缀，其余无后缀
-        Assert.Equal("23.5B", MenuBarText.Make(23_500_000_000, TimeRange.All));
-        Assert.Equal($"23.5B · {TimeRange.Today.MenuBarSuffix()}", MenuBarText.Make(23_500_000_000, TimeRange.Today));
-        Assert.Equal($"23.5B · {TimeRange.Days7.ShortLabel()}", MenuBarText.Make(23_500_000_000, TimeRange.Days7));
-        Assert.Equal($"23.5B · {TimeRange.Days30.ShortLabel()}", MenuBarText.Make(23_500_000_000, TimeRange.Days30));
-        Assert.Equal("23.5B", MenuBarText.Make(23_500_000_000, TimeRange.LastWeek));
-        Assert.Equal("23.5B", MenuBarText.Make(23_500_000_000, TimeRange.SinceReset));
-        Assert.Equal("23.5B", MenuBarText.Make(23_500_000_000, TimeRange.BillingCycle));
+        // Token 模式：数字带 tok 单位，固定窗口有后缀，其余无后缀
+        Assert.Equal("23.5B tok", MenuBarText.Make(23_500_000_000, TimeRange.All));
+        Assert.Equal($"23.5B tok · {TimeRange.Today.MenuBarSuffix()}", MenuBarText.Make(23_500_000_000, TimeRange.Today));
+        Assert.Equal($"23.5B tok · {TimeRange.Days7.ShortLabel()}", MenuBarText.Make(23_500_000_000, TimeRange.Days7));
+        Assert.Equal($"23.5B tok · {TimeRange.Days30.ShortLabel()}", MenuBarText.Make(23_500_000_000, TimeRange.Days30));
+        Assert.Equal("23.5B tok", MenuBarText.Make(23_500_000_000, TimeRange.LastWeek));
+        Assert.Equal("23.5B tok", MenuBarText.Make(23_500_000_000, TimeRange.SinceReset));
+        Assert.Equal("23.5B tok", MenuBarText.Make(23_500_000_000, TimeRange.BillingCycle));
 
         // 统一模式入口
         Assert.Equal("$100 · today", MenuBarText.Make(MenuBarMode.Cost, 100, 500, "USD", TimeRange.Today));
-        Assert.Equal("500 · today", MenuBarText.Make(MenuBarMode.Tokens, 100, 500, "USD", TimeRange.Today));
+        Assert.Equal("500 tok · today", MenuBarText.Make(MenuBarMode.Tokens, 100, 500, "USD", TimeRange.Today));
         Assert.Equal($"$100 · {TimeRange.Days7.ShortLabel()}", MenuBarText.Make(MenuBarMode.Cost, 100, 500, "USD", TimeRange.Days7));
-        Assert.Equal($"500 · {TimeRange.Days7.ShortLabel()}", MenuBarText.Make(MenuBarMode.Tokens, 100, 500, "USD", TimeRange.Days7));
+        Assert.Equal($"500 tok · {TimeRange.Days7.ShortLabel()}", MenuBarText.Make(MenuBarMode.Tokens, 100, 500, "USD", TimeRange.Days7));
     }
 
     [Fact]
@@ -141,7 +155,7 @@ public sealed class FormattingTests : KanjoTestCase
         Assert.Equal("9999", Fmt.Tokens(9999));
         Assert.Equal("1.2万", Fmt.Tokens(12_345));
         Assert.Equal("235亿", Fmt.Tokens(23_500_000_000));
-        Assert.Equal("235亿", MenuBarText.Make(23_500_000_000, TimeRange.All));
+        Assert.Equal("235亿 tok", MenuBarText.Make(23_500_000_000, TimeRange.All));
     }
 
     [Fact]
@@ -169,7 +183,7 @@ public sealed class FormattingTests : KanjoTestCase
         Assert.Equal("12,3k", Fmt.Tokens(12_345));
         Assert.Equal("188M", Fmt.Tokens(188_000_000));
         Assert.Equal("23,5Md", Fmt.Tokens(23_500_000_000));
-        Assert.Equal("23,5Md", MenuBarText.Make(23_500_000_000, TimeRange.All));
+        Assert.Equal("23,5Md tok", MenuBarText.Make(23_500_000_000, TimeRange.All));
     }
 
     [Fact]

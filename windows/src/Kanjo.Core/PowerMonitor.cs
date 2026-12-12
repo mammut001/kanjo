@@ -105,6 +105,7 @@ public sealed class WindowsPowerMonitor : IPowerMonitor
     private readonly PowerEventQueue _events = new();
     private System.Threading.Timer? _poll;
     private bool _started;
+    private bool _subscribedSystemEvents;
     private bool _isLowPower;
     private bool _disposed;
 
@@ -126,20 +127,59 @@ public sealed class WindowsPowerMonitor : IPowerMonitor
             if (_disposed || _started) return;
             _started = true;
         }
+
+        var subscribed = false;
         try
         {
             Microsoft.Win32.SystemEvents.PowerModeChanged += OnPowerModeChanged;
+            subscribed = true;
         }
         catch (Exception)
         {
             // 没有消息循环 / 权限：只剩节电模式轮询。
         }
-        _isLowPower = QueryLowPowerMode();
-        _poll = new System.Threading.Timer(_ => Poll(), null, PollInterval, PollInterval);
+
+        var initialLowPower = QueryLowPowerMode();
+        var timer = new System.Threading.Timer(_ => Poll(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        var disposedDuringStart = false;
+
+        lock (_lock)
+        {
+            if (_disposed)
+            {
+                disposedDuringStart = true;
+            }
+            else
+            {
+                _subscribedSystemEvents = subscribed;
+                _isLowPower = initialLowPower;
+                _poll = timer;
+            }
+        }
+
+        if (disposedDuringStart)
+        {
+            timer.Dispose();
+            if (subscribed) UnsubscribeSystemEvents();
+            return;
+        }
+
+        try
+        {
+            timer.Change(PollInterval, PollInterval);
+        }
+        catch (ObjectDisposedException)
+        {
+            // 刚被 Dispose 释放。
+        }
     }
 
     private void OnPowerModeChanged(object sender, Microsoft.Win32.PowerModeChangedEventArgs e)
     {
+        lock (_lock)
+        {
+            if (_disposed) return;
+        }
         switch (e.Mode)
         {
             // SystemEvents 经由订阅时（UI 线程）的 SynchronizationContext 回调：唤醒后的刷新会同步跑
@@ -165,6 +205,7 @@ public sealed class WindowsPowerMonitor : IPowerMonitor
         bool changed;
         lock (_lock)
         {
+            if (_disposed) return;
             changed = low != _isLowPower;
             _isLowPower = low;
         }
@@ -191,15 +232,24 @@ public sealed class WindowsPowerMonitor : IPowerMonitor
 
     public void Dispose()
     {
+        System.Threading.Timer? poll;
+        bool shouldUnsubscribe;
         lock (_lock)
         {
             if (_disposed) return;
             _disposed = true;
-            _poll?.Dispose();
-            _poll = null;
-            if (!_started) return;
             _started = false;
+            poll = _poll;
+            _poll = null;
+            shouldUnsubscribe = _subscribedSystemEvents;
+            _subscribedSystemEvents = false;
         }
+        poll?.Dispose();
+        if (shouldUnsubscribe) UnsubscribeSystemEvents();
+    }
+
+    private void UnsubscribeSystemEvents()
+    {
         try
         {
             Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPowerModeChanged;

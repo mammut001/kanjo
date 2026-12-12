@@ -11,8 +11,10 @@ public sealed class TrayTooltipTests : KanjoTestCase
             TrayTooltip.Build(true, false, true, MenuBarMode.Cost, 3056.88, 1_000, "USD", TimeRange.All));
         Assert.Equal("Kanjo · $3,057 · 30d",
             TrayTooltip.Build(true, false, true, MenuBarMode.Cost, 3056.88, 1_000, "USD", TimeRange.Days30));
-        Assert.Equal("Kanjo · 23.5B · 30d",
+        Assert.Equal("Kanjo · 23.5B tok · 30d",
             TrayTooltip.Build(true, false, true, MenuBarMode.Tokens, 3056.88, 23_500_000_000, "USD", TimeRange.Days30));
+        Assert.Equal("Kanjo · 23.5B tok",
+            TrayTooltip.Build(true, false, true, MenuBarMode.Tokens, 3056.88, 23_500_000_000, "USD", TimeRange.All));
         Assert.Equal("Kanjo · $3,057",
             TrayTooltip.Build(true, false, true, MenuBarMode.Cost, 3056.88, 1_000, "USD", TimeRange.SinceReset));
     }

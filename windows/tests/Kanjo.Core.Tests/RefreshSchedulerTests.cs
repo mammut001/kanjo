@@ -217,4 +217,47 @@ public sealed class RefreshSchedulerTests : KanjoTestCase
             Assert.True(interval <= TimeSpan.FromSeconds(190));
         }
     }
+
+    [Fact]
+    public void TestStaleScheduledTimerCallbackIsIgnoredAfterCancelOrReplace()
+    {
+        var timers = new FakeBackgroundScheduler();
+        var watchers = new FakeLogWatcherFactory();
+        var power = new FakePowerMonitor();
+        var now = At(1_000);
+        using var engine = new RefreshEngine(timers, () => now);
+        var refreshes = new List<RefreshTrigger>();
+        engine.RefreshRequested += trigger => refreshes.Add(trigger);
+        engine.Attach(watchers, power);
+        engine.StartWatcher(["/tmp/kanjo-logs"]);
+
+        // 1. 替换旧定时器后，即使旧回调因并发竞态晚到，也不能触发刷新或清空新定时器。
+        watchers.RaiseFileEvent();
+        var first = timers.LastPending!;
+        now = now.AddSeconds(10);
+        watchers.RaiseFileEvent();
+        var second = timers.LastPending!;
+        Assert.NotSame(first, second);
+
+        first.Callback();
+        Assert.Empty(refreshes);
+        Assert.True(engine.HasScheduledRefresh);
+
+        // 2. 进入睡眠后，即使已排队的旧定时器回调晚到，也不能触发刷新。
+        power.RaiseSuspend();
+        second.Callback();
+        Assert.Empty(refreshes);
+
+        // 3. 唤醒并安排新定时器后再开节电模式，晚到回调同样被忽略。
+        power.RaiseResume();
+        Assert.Equal([RefreshTrigger.Background], refreshes);
+        refreshes.Clear();
+
+        now = now.AddSeconds(5);
+        watchers.RaiseFileEvent();
+        var third = timers.LastPending!;
+        power.RaiseLowPowerMode(true);
+        third.Callback();
+        Assert.Empty(refreshes);
+    }
 }

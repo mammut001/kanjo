@@ -272,4 +272,33 @@ public sealed class ModelAggregationTests : KanjoTestCase
             new RangeSpec(TimeRange.All, TimeZoneInfo.Utc, null, null, new Dictionary<string, DateTimeOffset>()));
         Assert.Equal(allTime, all);
     }
+
+    [Fact]
+    public void TestCreditsAggregationAcrossAllDailyAndSessionPaths()
+    {
+        // 1. All 范围：合并同模型 credits。
+        var p1 = MakeProject("p1", [new ModelCost("gpt-5", "qodercli", 0, Tokens.Zero, false, Credits: 4.5)]);
+        var p2 = MakeProject("p2", [new ModelCost("gpt-5", "qodercli", 0, Tokens.Zero, false, Credits: 5.5)]);
+        var fp1 = new FilteredProject(p1, 0, 0, 0, [], [], [], null, null, Credits: 4.5);
+        var fp2 = new FilteredProject(p2, 0, 0, 0, [], [], [], null, null, Credits: 5.5);
+        var allResult = ModelAggregation.Aggregate(MakeFilteredReport([fp1, fp2], isAll: true));
+        var merged = Assert.Single(allResult);
+        Assert.Equal(10.0, merged.Credits, 9);
+
+        // 2. 非 All 范围（无 by_model_by_day）：按会话分摊 credits，含纯 credits 会话与多模型平分。
+        var session = new Session("s_credits", "qodercli", "Qoder CLI",
+            "2026-10-22T10:00:00Z", "2026-10-22T10:30:00Z", null, null, ["m1", "m2"], 0,
+            Tokens.Zero, 1, "dominant", 0, null, null, Credits: 12.0);
+        var fpRange = new FilteredProject(MakeProject("p_credits", []), 0, 0, 1,
+            [new AgentCost("qodercli", "Qoder CLI", 0, Tokens.Zero, 1, Credits: 12.0)],
+            [], [session], "2026-10-22", "2026-10-22", Credits: 12.0);
+        var rangeReport = new FilteredReport(
+            new RangeSpec(TimeRange.Days7, TimeZoneInfo.Utc, null, null, new Dictionary<string, DateTimeOffset>()),
+            [fpRange], new FilteredBucket(0, 0, 0, [], null, null), new FilteredBucket(0, 0, 0, [], null, null),
+            0, 0, 1, "2026-10-22", "2026-10-22", Credits: 12.0);
+        var ranged = ModelAggregation.Aggregate(rangeReport);
+        Assert.Equal(2, ranged.Count);
+        Assert.Equal(6.0, ranged.First(m => m.Model == "m1").Credits, 9);
+        Assert.Equal(6.0, ranged.First(m => m.Model == "m2").Credits, 9);
+    }
 }

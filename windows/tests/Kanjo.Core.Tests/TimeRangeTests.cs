@@ -480,6 +480,67 @@ public sealed class TimeRangeTests : KanjoTestCase
         Assert.Equal("s1", filteredBucket.SessionsDetail[0].Id);
     }
 
+    // MARK: - credits
+
+    /// <summary>Oct 18：claude 2 + codex 3 花费，credits 6 全来自 qodercli；Oct 22：只有 credits 10（cost / tokens 都是 0）。</summary>
+    private static Project CreditsProject()
+    {
+        RoList<DayCost> days =
+        [
+            new DayCost("2026-10-18", 5, 500,
+                new Dictionary<string, double> { ["claude"] = 2, ["codex"] = 3 },
+                new Dictionary<string, long> { ["claude"] = 200, ["codex"] = 300 },
+                Credits: 6),
+            new DayCost("2026-10-22", 0, 0, null, null, Credits: 10),
+        ];
+        RoList<AgentCost> agents =
+        [
+            new AgentCost("codex", "Codex", 3, Tokens.WithTotal(300), 0),
+            new AgentCost("claude", "Claude", 2, Tokens.WithTotal(200), 0),
+            new AgentCost("qodercli", "Qoder CLI", 0, Tokens.WithTotal(0), 0, Credits: 16),
+        ];
+        return new Project("pc", "pc", null, [], false, 5, Tokens.WithTotal(500), 0, null, null,
+            agents, [], days, [], [], Credits: 16);
+    }
+
+    [Fact]
+    public void TestCreditsFilter()
+    {
+        var p = CreditsProject();
+        Assert.Equal(16, RangeEngine.Filter(p, Spec(TimeRange.All), "claude").Credits, 9);
+
+        var f = RangeEngine.Filter(p, Spec(TimeRange.Days7), "claude");
+        Assert.Equal(16, f.Credits, 9);
+        Assert.Equal(16, f.ByAgent.First(a => a.Agent == "qodercli").Credits, 9);
+        Assert.Equal(16, f.Projected.Credits, 9);
+        Assert.True(f.HasUsage);
+
+        // lastWeek（Oct 12–Oct 18）：只有 Oct 18 的 6。
+        var lw = RangeEngine.Filter(p, Spec(TimeRange.LastWeek), "claude");
+        Assert.Equal(6, lw.Credits, 9);
+        Assert.Equal(6, lw.ByAgent.First(a => a.Agent == "qodercli").Credits, 9);
+
+        // sinceReset：只有 claude 有 quota，credits 属于 qodercli → 不计入。
+        var quota = new Dictionary<string, QuotaWindow>
+        {
+            ["claude"] = new QuotaWindow("2026-10-27T10:00:00Z", 168, null, null, null, null, "tokei", null),
+        };
+        var sr = RangeEngine.Filter(p, Spec(TimeRange.SinceReset, quota: quota), "claude");
+        Assert.Equal(0, sr.Credits, 9);
+    }
+
+    [Fact]
+    public void TestBucketCreditsInRange()
+    {
+        var s = new Session("s", "qodercli", "Qoder CLI",
+            "2026-10-24T02:00:00Z", "2026-10-24T03:00:00Z", null, null, [],
+            0, Tokens.WithTotal(0), 1, "dominant", 0, null, null, Credits: 4);
+        var bucket = new SessionBucket(0, Tokens.WithTotal(0), 1, null, null, [s], Credits: 4);
+        Assert.Equal(4, RangeEngine.Filter(bucket, Spec(TimeRange.All)).Credits, 9);
+        Assert.Equal(4, RangeEngine.Filter(bucket, Spec(TimeRange.Today)).Credits, 9);
+        Assert.Equal(0, RangeEngine.Filter(bucket, Spec(TimeRange.LastWeek)).Credits, 9);
+    }
+
     // MARK: - 夹具
 
     private static string Fallback(Project p) => DominantAgent.Of(p.ByAgent)?.Agent ?? "unknown";

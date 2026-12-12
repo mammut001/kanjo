@@ -758,10 +758,10 @@ public static class MenuBarText
         return string.IsNullOrEmpty(suffix) ? amount : $"{amount} · {suffix}";
     }
 
-    /// <summary>Token：Token 优先，固定窗口显示后缀（如 `23.5B · 30d`）；其他范围无后缀。</summary>
+    /// <summary>Token：数字带 `tok` 单位，固定窗口显示后缀（如 `23.5B tok · 30d`）；其他范围无后缀。</summary>
     public static string Make(long tokens, TimeRange range, string? language = null)
     {
-        var formatted = language is null ? Fmt.Tokens(tokens) : Fmt.Tokens(tokens, language);
+        var formatted = (language is null ? Fmt.Tokens(tokens) : Fmt.Tokens(tokens, language)) + " tok";
         var suffix = range.MenuBarSuffix();
         return string.IsNullOrEmpty(suffix) ? formatted : $"{formatted} · {suffix}";
     }

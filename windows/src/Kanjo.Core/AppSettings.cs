@@ -13,6 +13,8 @@ public sealed class AppSettings : ILanguageSettings
 {
     public const string PreviewSuiteName = "kanjo-preview";
 
+    private static readonly JsonSerializerOptions IndentedJsonOptions = new() { WriteIndented = true };
+
     private readonly object _lock = new();
     private Dictionary<string, JsonNode?> _values = new(StringComparer.Ordinal);
     private readonly string? _path;
@@ -146,7 +148,7 @@ public sealed class AppSettings : ILanguageSettings
                     obj[key] = value?.DeepClone();
                 }
                 if (File.Exists(_path) && !IsJsonObjectFile(_path)) Quarantine(_path);
-                AtomicFile.WriteAllText(_path, obj.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+                AtomicFile.WriteAllText(_path, obj.ToJsonString(IndentedJsonOptions));
             }
         }
         catch (Exception)
