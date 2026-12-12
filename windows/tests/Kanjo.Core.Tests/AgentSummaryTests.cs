@@ -52,7 +52,7 @@ public sealed class AgentSummaryTests : KanjoTestCase
         var summary = AgentSummary.Build(report, filtered);
 
         // claude 在 sample.json 中出现在超过 4 个项目中，应有 top 4 + others 且占比之和为 1
-        var claude = Assert.Single(summary.Rows.Where(r => r.Agent == "claude"));
+        var claude = Assert.Single(summary.Rows, r => r.Agent == "claude");
         Assert.Equal(4, claude.ProjectShares.Count);
         var others = claude.OthersProjectShare;
         Assert.NotNull(others);
@@ -85,12 +85,12 @@ public sealed class AgentSummaryTests : KanjoTestCase
         var filtered = RangeEngine.Filtered(report, spec, RangeContext.FallbackAgent);
         var summary = AgentSummary.Build(report, filtered);
 
-        var agy = Assert.Single(summary.Rows.Where(r => r.Agent == "antigravity"));
+        var agy = Assert.Single(summary.Rows, r => r.Agent == "antigravity");
         Assert.NotEmpty(agy.AntigravityAccountShares);
         Assert.Equal(1.0, agy.AntigravityAccountShares.Sum(a => a.Share), 9);
         Assert.Contains(agy.AntigravityAccountShares, a => a.IsUnattributed && a.Tokens > 0);
 
-        var claude = Assert.Single(summary.Rows.Where(r => r.Agent == "claude"));
+        var claude = Assert.Single(summary.Rows, r => r.Agent == "claude");
         Assert.Empty(claude.AntigravityAccountShares);
     }
 
@@ -150,7 +150,7 @@ public sealed class AgentSummaryTests : KanjoTestCase
         var filtered = RangeEngine.Filtered(modified, spec, RangeContext.FallbackAgent);
         var summary = AgentSummary.Build(modified, filtered);
 
-        var agy = Assert.Single(summary.Rows.Where(r => r.Agent == "antigravity"));
+        var agy = Assert.Single(summary.Rows, r => r.Agent == "antigravity");
         Assert.Equal(8, agy.Models.Count);
         Assert.Equal(Enumerable.Range(1, 8).Select(i => $"m-{i}").ToList(), agy.Models.Select(m => m.Model).ToList());
         var costs = agy.Models.Select(m => m.Cost).ToList();
@@ -163,7 +163,7 @@ public sealed class AgentSummaryTests : KanjoTestCase
         Assert.Equal(1.0 + 0.05, others.Cost, 9);
 
         // 不超过 8 个模型的 agent 没有 Others 行
-        var claude = Assert.Single(summary.Rows.Where(r => r.Agent == "claude"));
+        var claude = Assert.Single(summary.Rows, r => r.Agent == "claude");
         Assert.True(claude.Models.Count <= 8);
         Assert.Null(claude.OthersModel);
 
@@ -244,13 +244,13 @@ public sealed class AgentSummaryTests : KanjoTestCase
 
         Assert.Equal(23.75, summary.TotalCredits, 9);
 
-        var qoder = Assert.Single(summary.Rows.Where(r => r.Agent == "qoder_ide"));
+        var qoder = Assert.Single(summary.Rows, r => r.Agent == "qoder_ide");
         Assert.Equal("Qoder IDE", qoder.Label);
         Assert.Equal(3_500 + 750, qoder.Tokens);
         Assert.Equal(16.75, qoder.Credits, 9);
         Assert.Contains(qoder.Models, m => m.Model == "qoder-pro" && Math.Abs(m.Credits - 16.75) < 1e-9);
 
-        var trae = Assert.Single(summary.Rows.Where(r => r.Agent == "trae"));
+        var trae = Assert.Single(summary.Rows, r => r.Agent == "trae");
         Assert.Equal(0, trae.Tokens);
         Assert.Equal(7.0, trae.Credits, 9);
     }

@@ -529,7 +529,7 @@ public sealed class ReportStoresTests : KanjoTestCase
     }
 
     [Fact]
-    public void TestConcurrentPublishAndFamilyReportRunOnce()
+    public async Task TestConcurrentPublishAndFamilyReportRunOnce()
     {
         var settings = ConfiguredSettings();
 
@@ -539,7 +539,7 @@ public sealed class ReportStoresTests : KanjoTestCase
         Assert.True(publishRunner.Entered.Wait(TimeSpan.FromSeconds(5)));
         publishStore.PublishNow();
         publishRunner.Release.Set();
-        publishFirst.GetAwaiter().GetResult();
+        await publishFirst;
         Assert.Equal(1, publishRunner.PublishCalls);
         Assert.False(publishStore.Activity.IsBusy);
 
@@ -550,7 +550,7 @@ public sealed class ReportStoresTests : KanjoTestCase
         Assert.True(familyRunner.Entered.Wait(TimeSpan.FromSeconds(5)));
         familyStore.ReportNow();
         familyRunner.Release.Set();
-        familyFirst.GetAwaiter().GetResult();
+        await familyFirst;
         Assert.Equal(1, familyRunner.FamilyCalls);
         Assert.False(familyStore.Activity.IsBusy);
     }
