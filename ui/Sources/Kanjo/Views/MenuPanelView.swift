@@ -176,6 +176,10 @@ struct MenuPanelView: View {
         .panelBackground()
         .modifier(PanelAppearanceModifier(appAppearanceRaw: appAppearance, isSnapshotMode: isSnapshotMode))
         .environment(\.pinnedHoverId, activeAnchor)
+        .environment(
+            \.hoverCardRevision,
+            "\(store.report?.generatedAt ?? "")|\(rangeRaw)|\(appLanguage)|\(store.report?.currency ?? "")"
+        )
         .overlayPreferenceValue(HoverCardPreferenceKey.self) { payload in
             GeometryReader { rootGeo in
                 HoverCardOverlayHost(
@@ -402,6 +406,7 @@ struct MenuPanelView: View {
                 Image(systemName: "arrow.clockwise")
             }
             .buttonStyle(IconButtonStyle())
+            .accessibilityLabel(L10n.tr("menu.refresh_now"))
             .hoverTip(L10n.tr("menu.refresh_now"))
             .disabled(route == .disk ? disk.isLoading : store.isLoading)
 
@@ -420,6 +425,7 @@ struct MenuPanelView: View {
                     Image(systemName: copied ? "checkmark" : "photo.on.rectangle")
                 }
                 .buttonStyle(IconButtonStyle())
+                .accessibilityLabel(L10n.tr("menu.copy_usage_image"))
                 .hoverTip(L10n.tr("menu.copy_usage_image"))
             }
 
@@ -458,21 +464,25 @@ struct MenuPanelView: View {
                 let wasSettings = route == .settings
                 route = route == .disk ? .overview : .disk
                 overviewAnchor = nil
+                editingSubscriptionAgent = nil
                 if wasSettings { store.applySettings() }
             } label: {
                 Image(systemName: "internaldrive")
             }
             .buttonStyle(IconButtonStyle(active: route == .disk))
+            .accessibilityLabel(L10n.tr("menu.disk"))
             .hoverTip(L10n.tr("menu.disk"))
 
             Button {
                 overviewAnchor = nil
+                editingSubscriptionAgent = nil
                 route = route == .settings ? .overview : .settings
                 if route == .overview { store.applySettings() }
             } label: {
                 Image(systemName: "gearshape")
             }
-            .buttonStyle(IconButtonStyle())
+            .buttonStyle(IconButtonStyle(active: route == .settings))
+            .accessibilityLabel(L10n.tr("menu.settings"))
             .hoverTip(L10n.tr("menu.settings"))
 
             Button {
@@ -481,6 +491,7 @@ struct MenuPanelView: View {
                 Image(systemName: "power")
             }
             .buttonStyle(IconButtonStyle())
+            .accessibilityLabel(L10n.tr("menu.quit"))
             .hoverTip(L10n.tr("menu.quit"))
         }
         .padding(.horizontal, 5).padding(.vertical, 3)

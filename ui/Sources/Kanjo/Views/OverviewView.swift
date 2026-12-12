@@ -167,11 +167,10 @@ struct OverviewView: View {
             HStack(alignment: .center, spacing: 8) {
                 HStack(spacing: 4) {
                     Text(L10n.tr("overview.total_cost"))
-                    if let note = report.costNoteDisplayText {
+                    if report.costNoteDisplayText != nil {
                         Image(systemName: "info.circle")
                             .font(.system(size: 10))
                             .foregroundStyle(.secondary)
-                            .hoverTip(note)
                     }
                 }
                 .font(.system(size: 11))
@@ -432,8 +431,6 @@ private struct SubscriptionValueCard: View {
     var panelData: PanelData? = nil
     var pinnedQuotaAgent: String? = nil
     let onSetRenewalDay: (String) -> Void
-    @State private var hoveredAgent: String?
-    @State private var hoverTask: Task<Void, Never>?
     @State private var isExpanded = false
     @State private var targetedAgent: String?
     @State private var userPinnedAgent: String? = nil
@@ -650,10 +647,17 @@ private struct SubscriptionValueCard: View {
         let hasAgyAccounts = isAgy && report.antigravityAccounts != nil
         let hasContent = !quota.isEmpty || hasAgyAccounts
 
+        let agyKey: String = {
+            guard isAgy, let agy = report.antigravityAccounts else { return "" }
+            let accParts = agy.accounts.map { "\($0.email):\($0.tokens):\($0.costUsd)" }.joined(separator: ",")
+            return "\(agy.current ?? "")|\(agy.windowStart)|\(accParts)|\(agy.unknown.tokens)"
+        }()
+        let quotaKey = "\(report.generatedAt)|\(row.planLabel)|\(cur)|\(quota.map { "\($0.id):\($0.percent ?? -1):\($0.detail)" }.joined(separator: ","))|\(agyKey)"
+
         return Group {
             if hasContent {
                 content
-                    .hoverCard(id: quotaId, isPinned: isPinned, onDismiss: {
+                    .hoverCard(id: quotaId, isPinned: isPinned, contentKey: quotaKey, onDismiss: {
                         if userPinnedAgent == row.agent {
                             userPinnedAgent = nil
                         }

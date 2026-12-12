@@ -46,8 +46,13 @@ struct SettingsView: View {
     @State private var selectedCustomFamilyAgents: Set<String> = []
     @State private var showAllCustomAgents = false
     @State private var pendingFamilyScopeChoice: FamilyScopeChoice?
+    @State private var pendingCustomFamilyAgents: [String]? = nil
     @State private var pendingFamilyAgentsWrite: String?? = nil
     @State private var isWritingFamilyAgents = false
+    @State private var pendingFamilySince: String?? = nil
+    @State private var isWritingFamilySince = false
+    @State private var defaultScopeSinceDate: Date = Calendar.current.startOfDay(for: Date())
+    @State private var familyScopeError: String? = nil
 
     private let intervals = [0, 15, 30, 60]
 
@@ -65,6 +70,7 @@ struct SettingsView: View {
 
     private static let scopeDateFormatter: DateFormatter = {
         let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
         df.dateFormat = "yyyy-MM-dd"
         df.timeZone = TimeZone.current
         return df
@@ -97,13 +103,13 @@ struct SettingsView: View {
     }
 
     private static func familySelectableAgents(
-        report: UsageReport?,
+        detectedAgents: [String],
         configuredAgents: [String]?,
         includeAll: Bool = false
     ) -> [String] {
         var result: [String] = []
         var seen = Set<String>()
-        for agent in familyDetectedAgents(report: report) where seen.insert(agent).inserted {
+        for agent in detectedAgents where seen.insert(agent).inserted {
             result.append(agent)
         }
         for raw in configuredAgents ?? [] {
@@ -186,17 +192,22 @@ struct SettingsView: View {
         }
     }
 
+    private var effectiveFamilySince: String? {
+        let raw: String?
+        if let pending = pendingFamilySince {
+            raw = pending
+        } else {
+            raw = store.report?.config.family?.since
+        }
+        guard let raw, !raw.isEmpty else { return nil }
+        return raw
+    }
+
     private var currentFamilyScopeText: String {
         let familyCfg = store.report?.config.family
-        let currentSince = familyCfg?.since
         let effectiveAgents: [String]?
-        if editingCustomFamilyAgents && !selectedCustomFamilyAgents.isEmpty {
-            let selectable = Self.familySelectableAgents(
-                report: store.report,
-                configuredAgents: familyCfg?.agents,
-                includeAll: true
-            )
-            effectiveAgents = Self.orderedCustomFamilyAgents(selectedCustomFamilyAgents, selectableAgents: selectable)
+        if let pendingCustom = pendingCustomFamilyAgents, !pendingCustom.isEmpty {
+            effectiveAgents = pendingCustom
         } else if let pending = pendingFamilyScopeChoice {
             switch pending {
             case .all: effectiveAgents = ["all"]
@@ -208,23 +219,79 @@ struct SettingsView: View {
             effectiveAgents = familyCfg?.agents
         }
         let agentsStr = Self.familyScopeAgentsText(for: effectiveAgents)
-        if let since = currentSince, !since.isEmpty {
+        if let since = effectiveFamilySince {
             return "\(agentsStr) · \(L10n.tr("settings.family.scope.since_date", since))"
         }
         return agentsStr
     }
 
+    private func reconcilePendingFamilyScope(with report: UsageReport?) {
+        let familyCfg = report?.config.family
+        if !isWritingFamilyAgents {
+            if let pending = pendingFamilyScopeChoice,
+               Self.familyScopeChoice(for: familyCfg?.agents) == pending {
+                pendingFamilyScopeChoice = nil
+            }
+            if let pendingCustom = pendingCustomFamilyAgents,
+               familyCfg?.agents == pendingCustom {
+                pendingCustomFamilyAgents = nil
+            }
+        }
+        if !isWritingFamilySince, let pendingSince = pendingFamilySince {
+            let currentSince = familyCfg?.since
+            let normalizedCurrent = (currentSince?.isEmpty == true) ? nil : currentSince
+            let normalizedPending = (pendingSince?.isEmpty == true) ? nil : pendingSince
+            if normalizedCurrent == normalizedPending {
+                pendingFamilySince = nil
+            }
+        }
+    }
+
     private func enqueueFamilyAgentsWrite(_ value: String?) {
+        familyScopeError = nil
         pendingFamilyAgentsWrite = .some(value)
         guard !isWritingFamilyAgents else { return }
         isWritingFamilyAgents = true
         Task {
+            var failed = false
             while let next = pendingFamilyAgentsWrite {
                 pendingFamilyAgentsWrite = nil
-                try? await store.setFamilyAgents(next)
+                do {
+                    try await store.setFamilyAgents(next)
+                } catch {
+                    familyScopeError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                    pendingFamilyAgentsWrite = nil
+                    pendingFamilyScopeChoice = nil
+                    pendingCustomFamilyAgents = nil
+                    if editingCustomFamilyAgents {
+                        editingCustomFamilyAgents = false
+                        selectedCustomFamilyAgents = []
+                    }
+                    failed = true
+                    break
+                }
             }
             isWritingFamilyAgents = false
-            pendingFamilyScopeChoice = nil
+            if !failed {
+                reconcilePendingFamilyScope(with: store.report)
+            }
+        }
+    }
+
+    private func updateFamilySince(_ since: String?) {
+        familyScopeError = nil
+        pendingFamilySince = .some(since)
+        isWritingFamilySince = true
+        Task {
+            do {
+                try await store.setFamilySince(since)
+                isWritingFamilySince = false
+                reconcilePendingFamilyScope(with: store.report)
+            } catch {
+                familyScopeError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                pendingFamilySince = nil
+                isWritingFamilySince = false
+            }
         }
     }
 
@@ -247,6 +314,7 @@ struct SettingsView: View {
         selectedCustomFamilyAgents = next
         pendingFamilyScopeChoice = nil
         let ordered = Self.orderedCustomFamilyAgents(next, selectableAgents: selectableAgents)
+        pendingCustomFamilyAgents = ordered
         enqueueFamilyAgentsWrite(ordered.joined(separator: ","))
     }
 
@@ -259,6 +327,10 @@ struct SettingsView: View {
     }
 
     var body: some View {
+        let detectedAgents = Self.familyDetectedAgents(report: store.report)
+        let subscriptionAgents = store.report.map {
+            subscriptionAgentList(report: $0, detectedAgents: detectedAgents)
+        } ?? []
         ScrollViewReader { proxy in
         OptionalScrollView {
             VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
@@ -587,16 +659,15 @@ struct SettingsView: View {
                                     .foregroundStyle(.secondary)
 
                                 let currentAgents = store.report?.config.family?.agents
-                                let detectedAgents = Self.familyDetectedAgents(report: store.report)
                                 let explicitForChecklist = (currentAgents ?? [])
                                     + (editingCustomFamilyAgents ? selectedCustomFamilyAgents.sorted() : [])
                                 let compactSelectableAgents = Self.familySelectableAgents(
-                                    report: store.report,
+                                    detectedAgents: detectedAgents,
                                     configuredAgents: explicitForChecklist,
                                     includeAll: false
                                 )
                                 let allSelectableAgents = Self.familySelectableAgents(
-                                    report: store.report,
+                                    detectedAgents: detectedAgents,
                                     configuredAgents: explicitForChecklist,
                                     includeAll: true
                                 )
@@ -604,11 +675,11 @@ struct SettingsView: View {
                                 let configChoice = Self.familyScopeChoice(for: currentAgents)
                                 let effectiveChoice: FamilyScopeChoice = editingCustomFamilyAgents
                                     ? .custom
-                                    : (pendingFamilyScopeChoice ?? configChoice)
+                                    : (pendingFamilyScopeChoice ?? (pendingCustomFamilyAgents != nil ? .custom : configChoice))
                                 let activeCustomSelection: Set<String> = editingCustomFamilyAgents && !selectedCustomFamilyAgents.isEmpty
                                     ? selectedCustomFamilyAgents
                                     : Self.initialCustomFamilyAgents(
-                                        configuredAgents: currentAgents,
+                                        configuredAgents: pendingCustomFamilyAgents ?? currentAgents,
                                         selectableAgents: compactSelectableAgents,
                                         detectedAgents: detectedAgents
                                     )
@@ -622,25 +693,29 @@ struct SettingsView: View {
                                             case .all:
                                                 editingCustomFamilyAgents = false
                                                 selectedCustomFamilyAgents = []
+                                                pendingCustomFamilyAgents = nil
                                                 showAllCustomAgents = false
                                                 pendingFamilyScopeChoice = .all
                                                 enqueueFamilyAgentsWrite("all")
                                             case .allExceptAntigravity:
                                                 editingCustomFamilyAgents = false
                                                 selectedCustomFamilyAgents = []
+                                                pendingCustomFamilyAgents = nil
                                                 showAllCustomAgents = false
                                                 pendingFamilyScopeChoice = .allExceptAntigravity
                                                 enqueueFamilyAgentsWrite("all,-antigravity")
                                             case .antigravity:
                                                 editingCustomFamilyAgents = false
                                                 selectedCustomFamilyAgents = []
+                                                pendingCustomFamilyAgents = nil
                                                 showAllCustomAgents = false
                                                 pendingFamilyScopeChoice = .antigravity
                                                 enqueueFamilyAgentsWrite(nil)
                                             case .custom:
+                                                familyScopeError = nil
                                                 pendingFamilyScopeChoice = nil
                                                 selectedCustomFamilyAgents = Self.initialCustomFamilyAgents(
-                                                    configuredAgents: currentAgents,
+                                                    configuredAgents: pendingCustomFamilyAgents ?? currentAgents,
                                                     selectableAgents: compactSelectableAgents,
                                                     detectedAgents: detectedAgents
                                                 )
@@ -726,21 +801,23 @@ struct SettingsView: View {
                                 }
 
                                 DisclosureGroup(L10n.tr("settings.family.scope.advanced")) {
+                                    let currentSince = effectiveFamilySince
                                     VStack(alignment: .leading, spacing: 6) {
                                         HStack {
                                             DatePicker(
                                                 L10n.tr("settings.family.scope.start_date"),
                                                 selection: Binding(
                                                     get: {
-                                                        if let s = store.report?.config.family?.since,
+                                                        if let s = currentSince,
                                                            let d = Self.scopeDateFormatter.date(from: String(s.prefix(10))) {
                                                             return d
                                                         }
-                                                        return Date()
+                                                        return defaultScopeSinceDate
                                                     },
                                                     set: { newDate in
                                                         let dateStr = Self.scopeDateFormatter.string(from: newDate)
-                                                        Task { try? await store.setFamilySince(dateStr) }
+                                                        guard dateStr != currentSince else { return }
+                                                        updateFamilySince(dateStr)
                                                     }
                                                 ),
                                                 displayedComponents: [.date]
@@ -748,9 +825,9 @@ struct SettingsView: View {
                                             .font(.system(size: 11))
                                             .disabled(!store.canEditSubscriptions)
 
-                                            if store.report?.config.family?.since != nil {
+                                            if currentSince != nil {
                                                 Button(L10n.tr("settings.family.scope.clear_date")) {
-                                                    Task { try? await store.setFamilySince(nil) }
+                                                    updateFamilySince(nil)
                                                 }
                                                 .font(.system(size: 11))
                                                 .disabled(!store.canEditSubscriptions)
@@ -761,6 +838,13 @@ struct SettingsView: View {
                                     .padding(.top, 4)
                                 }
                                 .font(.system(size: 11))
+
+                                if let familyScopeError {
+                                    Text(familyScopeError)
+                                        .font(.system(size: 10.5))
+                                        .foregroundStyle(AgentPalette.bad)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
                             }
 
                             HStack {
@@ -815,8 +899,8 @@ struct SettingsView: View {
                     }
                 }
 
-                quotaSection
-                subscriptionsSection(proxy: proxy)
+                quotaSection(subscriptionAgents: subscriptionAgents)
+                subscriptionsSection(proxy: proxy, subscriptionAgents: subscriptionAgents)
 
                 VStack(alignment: .trailing, spacing: 8) {
                     Button(L10n.tr("settings.apply_refresh")) { store.applySettings() }
@@ -839,6 +923,7 @@ struct SettingsView: View {
             scroll(to: a, with: proxy)
         }
         .onChange(of: store.report) { report in
+            reconcilePendingFamilyScope(with: report)
             guard report != nil, let a = scrollTo else { return }
             scroll(to: a, with: proxy)
         }
@@ -953,6 +1038,7 @@ struct SettingsView: View {
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
+        NSApp.activate(ignoringOtherApps: true)
         if panel.runModal() == .OK, let url = panel.url {
             let gitDir = url.appendingPathComponent(".git")
             var isDir: ObjCBool = false
@@ -976,10 +1062,10 @@ struct SettingsView: View {
     }
 
     /// 各 agent 的额度重置时间和来源（quota_windows），供总览的「Since reset」范围用。
-    private var quotaSection: some View {
+    private func quotaSection(subscriptionAgents: [String]) -> some View {
         PanelSection(L10n.tr("settings.section.quota_reset"), inset: true) {
             if let r = store.report {
-                let agents = quotaAgentList(report: r)
+                let agents = quotaAgentList(report: r, subscriptionAgents: subscriptionAgents)
                 let quota = r.quotaWindows ?? [:]
                 let cal = RangeEngine.calendar(timezone: RangeEngine.timezone(of: r))
                 if agents.isEmpty {
@@ -1001,18 +1087,17 @@ struct SettingsView: View {
         }
     }
 
-    private func quotaAgentList(report r: UsageReport) -> [String] {
+    private func quotaAgentList(report r: UsageReport, subscriptionAgents: [String]) -> [String] {
         let subs = r.subscriptions ?? [:]
         let quota = r.quotaWindows ?? [:]
-        return subscriptionAgentList(report: r).filter { subs[$0] != nil || quota[$0] != nil }
+        return subscriptionAgents.filter { subs[$0] != nil || quota[$0] != nil }
     }
 
-    private func subscriptionAgentList(report r: UsageReport) -> [String] {
-        let ctx = RangeContext(report: r, raw: TimeRange.all.rawValue)
+    private func subscriptionAgentList(report r: UsageReport, detectedAgents: [String]) -> [String] {
         let subs = r.subscriptions ?? [:]
         var agentList: [String] = []
         var seen = Set<String>()
-        for a in ctx.agentOrder where subs[a] != nil {
+        for a in detectedAgents where subs[a] != nil {
             agentList.append(a)
             seen.insert(a)
         }
@@ -1020,7 +1105,7 @@ struct SettingsView: View {
             agentList.append(a)
             seen.insert(a)
         }
-        for a in ctx.agentOrder where !seen.contains(a) {
+        for a in detectedAgents where !seen.contains(a) {
             agentList.append(a)
             seen.insert(a)
         }
@@ -1058,13 +1143,12 @@ struct SettingsView: View {
     }
 
     /// 各 agent 的订阅档位（subscriptions），供总览的 Subscription value 卡和 Billing cycle 范围用。
-    private func subscriptionsSection(proxy: ScrollViewProxy) -> some View {
+    private func subscriptionsSection(proxy: ScrollViewProxy, subscriptionAgents: [String]) -> some View {
         PanelSection(L10n.tr("settings.section.subscriptions"), inset: true) {
             if let r = store.report {
                 let subs = r.subscriptions ?? [:]
-                let agents = subscriptionAgentList(report: r)
                 VStack(alignment: .leading, spacing: 8) {
-                    ForEach(agents.map { (agent: $0, anchor: SubscriptionSettingsRoute.anchor(for: $0)) },
+                    ForEach(subscriptionAgents.map { (agent: $0, anchor: SubscriptionSettingsRoute.anchor(for: $0)) },
                             id: \.anchor) { item in
                         let agent = item.agent
                         SubscriptionSettingsRow(agent: agent, sub: subs[agent],
@@ -1673,15 +1757,17 @@ private struct QuotaResetSettingsRow: View {
     @State private var saving = false
     @State private var actionError: String?
 
-    private static let weekdays: [(key: String, label: String)] = [
-        ("mon", L10n.tr("weekday.mon")),
-        ("tue", L10n.tr("weekday.tue")),
-        ("wed", L10n.tr("weekday.wed")),
-        ("thu", L10n.tr("weekday.thu")),
-        ("fri", L10n.tr("weekday.fri")),
-        ("sat", L10n.tr("weekday.sat")),
-        ("sun", L10n.tr("weekday.sun")),
-    ]
+    private static var weekdays: [(key: String, label: String)] {
+        [
+            ("mon", L10n.tr("weekday.mon")),
+            ("tue", L10n.tr("weekday.tue")),
+            ("wed", L10n.tr("weekday.wed")),
+            ("thu", L10n.tr("weekday.thu")),
+            ("fri", L10n.tr("weekday.fri")),
+            ("sat", L10n.tr("weekday.sat")),
+            ("sun", L10n.tr("weekday.sun")),
+        ]
+    }
 
     private static let standardTimes: [String] = {
         var res: [String] = []

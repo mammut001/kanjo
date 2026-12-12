@@ -191,7 +191,7 @@
 "settings.family.mode" = "Mode";
 "settings.family.mode.join" = "Rejoindre une famille";
 "settings.family.mode.manager" = "Je suis l'administrateur";
-"settings.family.manager.desc" = "Nécessite un VPS avec Docker, un domaine sur Cloudflare et un projet Firebase. Une fois déployé, vous pouvez revenir sur « Rejoindre une famille » pour rapporter également l'utilisation de ce Mac.";
+"settings.family.manager.desc" = "Hébergez le serveur familial avec Docker sur un VPS, un serveur domestique ou un réseau local — compatible avec la connexion Google, par jeton ou en mode intranet de confiance (sans Cloudflare ni Firebase requis). Une fois déployé, vous pouvez revenir sur « Rejoindre une famille » pour rapporter également l'utilisation de ce Mac.";
 "settings.family.manager.view_guide" = "Consulter le guide de déploiement";
 "settings.family.url" = "URL du serveur";
 "settings.family.url_placeholder" = "https://usage.example.com ou http://192.168.1.10:8788";

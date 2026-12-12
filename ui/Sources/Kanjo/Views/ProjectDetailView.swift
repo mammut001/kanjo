@@ -126,7 +126,7 @@ struct ProjectDetailView: View {
     private var devScrollTarget: String? {
         devAnchor == Self.bottomAnchor || devAnchor == Self.locationsOpenAnchor ? Self.bottomAnchor : nil
     }
-    private var projectIndex: Int {
+    private func resolvedProjectIndex() -> Int {
         let sorted = report.projects.sorted { $0.cost > $1.cost }
         return sorted.firstIndex(where: { $0.id == project.id }) ?? 0
     }
@@ -137,27 +137,28 @@ struct ProjectDetailView: View {
         let ctx = RangeContext(report: report, raw: rangeRaw)
         let f = ctx.filter(project)
         let shown = f.projected
+        let projIndex = resolvedProjectIndex()
         DetailPage(backTitle: L10n.tr("project.navigation.projects"), scrollTo: devScrollTarget, onBack: onBack) {
             header(ctx, shown)
-            tokensSection(shown, isAll: ctx.isAll)
+            tokensSection(shown, isAll: ctx.isAll, projectIndex: projIndex)
             agentsSection(shown)
-            modelsSection(ModelAggregation.aggregate(project: f, spec: ctx.spec))
+            modelsSection(ModelAggregation.aggregate(project: f, spec: ctx.spec), projectIndex: projIndex)
             PanelSection(L10n.tr("project.section.by_day"), inset: true) {
                 DayChart(
                     days: shown.byDay,
                     currency: cur,
                     color: ProjectTint.color(of: shown),
                     agentLabels: report.agentLabels,
-                    pinnedId: "project:\(projectIndex):hover:day"
+                    pinnedId: "project:\(projIndex):hover:day"
                 )
             }
-            branchesSection(isAll: ctx.isAll)
+            branchesSection(isAll: ctx.isAll, projectIndex: projIndex)
             PanelSection(L10n.tr("project.section.sessions", shown.sessionsDetail.count), inset: true) {
                 SessionList(
                     sessions: shown.sessionsDetail,
                     threshold: report.config.dominantThreshold,
                     currency: cur,
-                    idPrefix: "project:\(projectIndex):hover"
+                    idPrefix: "project:\(projIndex):hover"
                 )
             }
             locationsSection.id(Self.bottomAnchor)
@@ -185,11 +186,10 @@ struct ProjectDetailView: View {
             HStack(alignment: .bottom, spacing: 10) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     HeroAmount(value: Fmt.money(shown.cost, currency: cur), size: 30)
-                    if let note = report.costNoteDisplayText {
+                    if report.costNoteDisplayText != nil {
                         Image(systemName: "info.circle")
                             .font(.system(size: 10))
                             .foregroundStyle(.secondary)
-                            .hoverTip(note)
                     }
                 }
                 .hoverTip(report.costNoteDisplayText)
@@ -283,9 +283,9 @@ struct ProjectDetailView: View {
     }
 
     /// 输入 / 输出 / 缓存的拆分只有全量数据：非 All 范围只显示 total。
-    @ViewBuilder private func tokensSection(_ shown: Project, isAll: Bool) -> some View {
+    @ViewBuilder private func tokensSection(_ shown: Project, isAll: Bool, projectIndex: Int) -> some View {
         if isAll {
-            tokensBreakdown(shown.tokens)
+            tokensBreakdown(shown.tokens, projectIndex: projectIndex)
         } else {
             PanelSection(L10n.tr("project.section.tokens"), inset: true) {
                 Text(L10n.tr("project.tokens_total", Fmt.tokens(shown.tokens.total))).font(.system(size: 10.5)).foregroundStyle(.secondary).monospacedDigit()
@@ -301,11 +301,11 @@ struct ProjectDetailView: View {
         }
     }
 
-    private func tokensBreakdown(_ t: Tokens) -> some View {
+    private func tokensBreakdown(_ t: Tokens, projectIndex: Int) -> some View {
         PanelSection(L10n.tr("project.section.tokens"), inset: true) {
             Text(L10n.tr("project.tokens_total", Fmt.tokens(t.total))).font(.system(size: 10.5)).foregroundStyle(.secondary).monospacedDigit()
         } content: {
-            tokenBar(t)
+            tokenBar(t, projectIndex: projectIndex)
                 .padding(.bottom, 2)
             Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
                 GridRow {
@@ -355,7 +355,7 @@ struct ProjectDetailView: View {
     }
 
     /// 四类计费 token 的构成条（thinking 是 output 子集，不单列）。
-    private func tokenBar(_ t: Tokens) -> some View {
+    private func tokenBar(_ t: Tokens, projectIndex: Int) -> some View {
         let parts: [(tokens: Int, color: Color, label: String, id: String)] = [
             (t.input, AgentPalette.tokenInput, L10n.tr("project.token.input"), "input"),
             (t.output, AgentPalette.tokenOutput, L10n.tr("project.token.output"), "output"),
@@ -467,7 +467,7 @@ struct ProjectDetailView: View {
         share == 0 ? "0%" : Fmt.percent(share)
     }
 
-    private func modelsSection(_ all: [ModelCost]) -> some View {
+    private func modelsSection(_ all: [ModelCost], projectIndex: Int) -> some View {
         let shown = showAllModels ? all : Array(all.prefix(collapsedLimit))
         let hasCredits = all.contains { $0.credits > 0 }
         return PanelSection(L10n.tr("project.section.by_model"), inset: true) {
@@ -511,9 +511,15 @@ struct ProjectDetailView: View {
         }
     }
 
-    private func branchesSection(isAll: Bool) -> some View {
+    private func branchesSection(isAll: Bool, projectIndex: Int) -> some View {
         let all = project.byBranch
         let shown = showAllBranches ? all : Array(all.prefix(collapsedLimit))
+        let sessionsByBranch = Dictionary(grouping: project.sessionsDetail) { s -> String in
+            guard let branch = s.branch, !branch.isEmpty, branch != "(unknown)" else {
+                return "(unknown)"
+            }
+            return branch
+        }
         return PanelSection(L10n.tr("project.section.by_branch"), inset: true) {
             if !isAll { AllTimeBadge(what: L10n.tr("project.noun.branches")) }
         } content: {
@@ -526,9 +532,7 @@ struct ProjectDetailView: View {
                     }
                     .font(.system(size: 10)).foregroundStyle(.tertiary)
                     ForEach(Array(shown.enumerated()), id: \.element.id) { j, b in
-                        let branchSessions = project.sessionsDetail.filter {
-                            b.branch == "(unknown)" ? ($0.branch == nil || $0.branch == "" || $0.branch == "(unknown)") : ($0.branch == b.branch)
-                        }
+                        let branchSessions = sessionsByBranch[b.branch] ?? []
                         let branchTokens = branchSessions.reduce(0) { $0 + $1.tokens.total }
                         let branchHelp = "\(b.branch) · \(Fmt.costAndTokens(cost: b.cost, tokens: branchTokens, currency: cur))"
                         let branchRows: [HoverCardRowItem] = {
@@ -542,19 +546,23 @@ struct ProjectDetailView: View {
                             }
                             return HoverCardRowBuilder.agentRows(agents: items)
                         }()
+                        let branchTitle = b.branch == "(unknown)" ? L10n.tr("common.unknown") : b.branch
+                        let branchSubtitle = b.sessions == 1
+                            ? L10n.tr("overview.count.session.singular", b.sessions)
+                            : L10n.tr("overview.count.session.plural", b.sessions)
                         GridRow {
-                            Text(b.branch == "(unknown)" ? L10n.tr("common.unknown") : b.branch)
+                            Text(branchTitle)
                                 .font(.system(size: 11, design: .monospaced)).lineLimit(1).truncationMode(.middle)
                                 .foregroundStyle(b.branch == "(unknown)" ? .secondary : .primary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .hoverCard(id: "project:\(projectIndex):hover:branch:\(j)") {
                                     AgentRowsHoverCard(
-                                        title: b.branch == "(unknown)" ? L10n.tr("common.unknown") : b.branch,
+                                        title: branchTitle,
                                         cost: b.cost,
                                         tokens: branchTokens,
                                         currency: cur,
                                         rows: branchRows,
-                                        subtitle: b.sessions == 1 ? L10n.tr("project.noun.sessions") + " 1" : "\(b.sessions) " + L10n.tr("project.noun.sessions")
+                                        subtitle: branchSubtitle
                                     )
                                 }
                                 .accessibilityHint(branchHelp)
@@ -562,12 +570,12 @@ struct ProjectDetailView: View {
                             Text(Fmt.money(b.cost, currency: cur)).font(.system(size: 11, weight: .medium)).monospacedDigit()
                                 .hoverCard {
                                     AgentRowsHoverCard(
-                                        title: b.branch == "(unknown)" ? L10n.tr("common.unknown") : b.branch,
+                                        title: branchTitle,
                                         cost: b.cost,
                                         tokens: branchTokens,
                                         currency: cur,
                                         rows: branchRows,
-                                        subtitle: b.sessions == 1 ? L10n.tr("project.noun.sessions") + " 1" : "\(b.sessions) " + L10n.tr("project.noun.sessions")
+                                        subtitle: branchSubtitle
                                     )
                                 }
                                 .accessibilityHint(branchHelp)
@@ -618,11 +626,10 @@ struct BucketDetailView: View {
                 Text(kind == .unattributed ? L10n.tr("overview.unattributed") : L10n.tr("overview.excluded")).font(.system(size: 15, weight: .semibold))
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     HeroAmount(value: Fmt.money(b.cost, currency: report.currency), size: 30)
-                    if let note = report.costNoteDisplayText {
+                    if report.costNoteDisplayText != nil {
                         Image(systemName: "info.circle")
                             .font(.system(size: 10))
                             .foregroundStyle(.secondary)
-                            .hoverTip(note)
                     }
                 }
                 .hoverTip(report.costNoteDisplayText)

@@ -119,12 +119,32 @@ struct HoverCardPayload: Equatable {
     let anchor: Anchor<CGRect>
     let anchorBox: HoverCardAnchorBox
     let content: AnyView
+    var contentKey: AnyHashable = AnyHashable(0)
     var isPinned: Bool = false
     var onDismiss: (() -> Void)? = nil
     var onHoverClosed: (() -> Void)? = nil
 
     public static func == (lhs: HoverCardPayload, rhs: HoverCardPayload) -> Bool {
-        lhs.id == rhs.id && lhs.isPinned == rhs.isPinned && lhs.anchorBox === rhs.anchorBox
+        lhs.id == rhs.id
+            && lhs.isPinned == rhs.isPinned
+            && lhs.anchorBox === rhs.anchorBox
+            && lhs.contentKey == rhs.contentKey
+    }
+}
+
+private struct HoverCardContentKey: Hashable {
+    let revision: String
+    let key: AnyHashable
+}
+
+struct HoverCardRevisionKey: EnvironmentKey {
+    public static let defaultValue: String = ""
+}
+
+extension EnvironmentValues {
+    var hoverCardRevision: String {
+        get { self[HoverCardRevisionKey.self] }
+        set { self[HoverCardRevisionKey.self] = newValue }
     }
 }
 
@@ -153,6 +173,7 @@ private struct HoverCardModifier<CardContent: View>: ViewModifier {
     let id: String?
     let isPinned: Bool
     let isTip: Bool
+    let contentKey: AnyHashable?
     let onDismiss: (() -> Void)?
     let cardContent: () -> CardContent
 
@@ -160,12 +181,14 @@ private struct HoverCardModifier<CardContent: View>: ViewModifier {
         id: String?,
         isPinned: Bool,
         isTip: Bool = false,
+        contentKey: AnyHashable? = nil,
         onDismiss: (() -> Void)? = nil,
         cardContent: @escaping () -> CardContent
     ) {
         self.id = id
         self.isPinned = isPinned
         self.isTip = isTip
+        self.contentKey = contentKey
         self.onDismiss = onDismiss
         self.cardContent = cardContent
     }
@@ -173,12 +196,20 @@ private struct HoverCardModifier<CardContent: View>: ViewModifier {
     @Environment(\.isSnapshotMode) private var isSnapshotMode
     @Environment(\.isShareRender) private var isShareRender
     @Environment(\.pinnedHoverId) private var envPinnedId
+    @Environment(\.hoverCardRevision) private var hoverCardRevision
     @State private var isShowing = false
     @State private var hoverTask: Task<Void, Never>?
     @State private var autoId = UUID().uuidString
     @State private var anchorBox = HoverCardAnchorBox()
 
     private var effectiveId: String { id ?? autoId }
+
+    private var effectiveContentKey: AnyHashable {
+        if let contentKey {
+            return AnyHashable(HoverCardContentKey(revision: hoverCardRevision, key: contentKey))
+        }
+        return AnyHashable(hoverCardRevision)
+    }
 
     private var usesSideWindow: Bool {
         !isSnapshotMode && !isTip
@@ -263,7 +294,12 @@ private struct HoverCardModifier<CardContent: View>: ViewModifier {
                     SideCardController.shared.noteRowDisappeared(id: effectiveId)
                 }
             }
-            .background(HoverCardAnchorProbe(box: anchorBox).allowsHitTesting(false))
+            .background {
+                if shouldShow {
+                    HoverCardAnchorProbe(box: anchorBox, notifySideCard: usesSideWindow)
+                        .allowsHitTesting(false)
+                }
+            }
             .anchorPreference(key: HoverCardPreferenceKey.self, value: .bounds) { anchor in
                 guard !usesSideWindow, shouldShow else { return nil }
                 return HoverCardPayload(
@@ -271,6 +307,7 @@ private struct HoverCardModifier<CardContent: View>: ViewModifier {
                     anchor: anchor,
                     anchorBox: anchorBox,
                     content: AnyView(cardContent()),
+                    contentKey: effectiveContentKey,
                     isPinned: effectivePinned,
                     onDismiss: onDismiss
                 )
@@ -282,6 +319,7 @@ private struct HoverCardModifier<CardContent: View>: ViewModifier {
                     anchor: anchor,
                     anchorBox: anchorBox,
                     content: AnyView(cardContent()),
+                    contentKey: effectiveContentKey,
                     isPinned: effectivePinned,
                     onDismiss: onDismiss,
                     onHoverClosed: {
@@ -297,10 +335,11 @@ extension View {
     func hoverCard<Content: View>(
         id: String? = nil,
         isPinned: Bool = false,
+        contentKey: AnyHashable? = nil,
         onDismiss: (() -> Void)? = nil,
         @ViewBuilder content: @escaping () -> Content
     ) -> some View {
-        modifier(HoverCardModifier(id: id, isPinned: isPinned, isTip: false, onDismiss: onDismiss, cardContent: content))
+        modifier(HoverCardModifier(id: id, isPinned: isPinned, isTip: false, contentKey: contentKey, onDismiss: onDismiss, cardContent: content))
     }
 
     /// 注册纯文本悬停卡，无缝替代系统 .help / helpIfPresent。
@@ -311,7 +350,7 @@ extension View {
         isPinned: Bool = false
     ) -> some View {
         if let text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
-            self.modifier(HoverCardModifier(id: id, isPinned: isPinned, isTip: true) {
+            self.modifier(HoverCardModifier(id: id, isPinned: isPinned, isTip: true, contentKey: AnyHashable(text)) {
                 PlainHoverCard(text: text)
             })
             .accessibilityHint(text)
@@ -339,8 +378,10 @@ struct HoverCardOverlayHost: View {
 
     var body: some View {
         ZStack {
-            HoverCardRootProbe(box: rootProbe) {
-                scrollRevision &+= 1
+            HoverCardRootProbe(box: rootProbe, isActive: payload != nil) {
+                if payload != nil {
+                    scrollRevision &+= 1
+                }
             }
             .allowsHitTesting(false)
 
@@ -377,6 +418,9 @@ struct HoverCardOverlayHost: View {
                 }
                 .onChange(of: payload.isPinned) { pinned in
                     updateEscMonitor(pinned: pinned, onDismiss: payload.onDismiss)
+                }
+                .onChange(of: payload.id) { _ in
+                    updateEscMonitor(pinned: payload.isPinned, onDismiss: payload.onDismiss)
                 }
                 .onDisappear {
                     removeEscMonitor()
@@ -445,6 +489,7 @@ private final class FlippedProbeView: NSView {
 
 private final class AnchorProbeNSView: NSView {
     override var isFlipped: Bool { true }
+    var notifySideCard: Bool = false
     private var lastReportedSize: CGSize = .zero
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -453,16 +498,19 @@ private final class AnchorProbeNSView: NSView {
         super.viewDidMoveToWindow()
         enableScrollNotifications()
         if window != nil {
+            let shouldNotify = notifySideCard
             DispatchQueue.main.async { [weak self] in
                 self?.enableScrollNotifications()
-                SideCardController.shared.noteAnchorWindowChanged()
+                if shouldNotify {
+                    SideCardController.shared.noteAnchorWindowChanged()
+                }
             }
         }
     }
 
     override func layout() {
         super.layout()
-        if window != nil, bounds.size != .zero, bounds.size != lastReportedSize {
+        if notifySideCard, window != nil, bounds.size != .zero, bounds.size != lastReportedSize {
             lastReportedSize = bounds.size
             DispatchQueue.main.async {
                 SideCardController.shared.noteAnchorWindowChanged()
@@ -477,14 +525,17 @@ private final class AnchorProbeNSView: NSView {
 
 private struct HoverCardAnchorProbe: NSViewRepresentable {
     let box: HoverCardAnchorBox
+    let notifySideCard: Bool
 
-    func makeNSView(context: Context) -> NSView {
+    func makeNSView(context: Context) -> AnchorProbeNSView {
         let v = AnchorProbeNSView(frame: .zero)
+        v.notifySideCard = notifySideCard
         box.view = v
         return v
     }
 
-    func updateNSView(_ nsView: NSView, context: Context) {
+    func updateNSView(_ nsView: AnchorProbeNSView, context: Context) {
+        nsView.notifySideCard = notifySideCard
         box.view = nsView
         nsView.enclosingScrollView?.contentView.postsBoundsChangedNotifications = true
     }
@@ -492,31 +543,36 @@ private struct HoverCardAnchorProbe: NSViewRepresentable {
 
 private struct HoverCardRootProbe: NSViewRepresentable {
     let box: HoverCardRootBox
+    let isActive: Bool
     let onScroll: () -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onScroll: onScroll)
+        Coordinator(isActive: isActive, onScroll: onScroll)
     }
 
     func makeNSView(context: Context) -> NSView {
         let v = FlippedProbeView(frame: .zero)
         box.view = v
+        context.coordinator.isActive = isActive
         context.coordinator.attach(to: v)
         return v
     }
 
     func updateNSView(_ nsView: NSView, context: Context) {
         box.view = nsView
+        context.coordinator.isActive = isActive
         context.coordinator.onScroll = onScroll
         context.coordinator.attach(to: nsView)
     }
 
     final class Coordinator: NSObject {
+        var isActive: Bool
         var onScroll: () -> Void
         private weak var observedView: NSView?
         private var observers: [NSObjectProtocol] = []
 
-        init(onScroll: @escaping () -> Void) {
+        init(isActive: Bool, onScroll: @escaping () -> Void) {
+            self.isActive = isActive
             self.onScroll = onScroll
         }
 
@@ -526,8 +582,10 @@ private struct HoverCardRootProbe: NSViewRepresentable {
             observedView = view
             let nc = NotificationCenter.default
             let trigger: () -> Void = { [weak self] in
-                DispatchQueue.main.async {
-                    self?.onScroll()
+                guard let self, self.isActive else { return }
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.isActive else { return }
+                    self.onScroll()
                 }
             }
             let boundsObs = nc.addObserver(forName: NSView.boundsDidChangeNotification, object: nil, queue: .main) { [weak self] note in
@@ -841,7 +899,7 @@ struct QuotaCard: View {
     }
 
     /// Number of running `agy` processes (nil when pgrep fails).
-    private static func runningAgyCount() -> Int? {
+    nonisolated private static func runningAgyCount() -> Int? {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
         p.arguments = ["-x", "agy"]
@@ -856,20 +914,40 @@ struct QuotaCard: View {
             .split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.count
     }
 
+    private static func shellWord(_ raw: String) -> String {
+        let ok = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_:./")
+        if !raw.isEmpty && raw.unicodeScalars.allSatisfy({ ok.contains($0) }) { return raw }
+        return "'" + raw.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
     /// Running agy sessions would write their old login back; ask before quitting them.
     private func requestSwitch(_ email: String) {
-        let running = Self.runningAgyCount() ?? 0
-        guard running > 0 else { switchAccount(email, quitRunning: false); return }
-        let alert = NSAlert()
-        alert.messageText = L10n.tr("overview.agy.quit_confirm_title", running)
-        alert.informativeText = L10n.tr("overview.agy.quit_confirm_body")
-        alert.addButton(withTitle: L10n.tr("overview.agy.quit_confirm_quit"))
-        alert.addButton(withTitle: L10n.tr("overview.agy.quit_confirm_keep"))
-        alert.addButton(withTitle: L10n.tr("overview.agy.quit_confirm_cancel"))
-        switch alert.runModal() {
-        case .alertFirstButtonReturn: switchAccount(email, quitRunning: true)
-        case .alertSecondButtonReturn: switchAccount(email, quitRunning: false)
-        default: break
+        guard switchingEmail == nil else { return }
+        switchingEmail = email
+        statusMessage = nil
+        Task { @MainActor in
+            let running = await Task.detached(priority: .userInitiated) {
+                Self.runningAgyCount() ?? 0
+            }.value
+            guard running > 0 else {
+                switchAccount(email, quitRunning: false)
+                return
+            }
+            NSApp.activate(ignoringOtherApps: true)
+            let alert = NSAlert()
+            alert.messageText = L10n.tr("overview.agy.quit_confirm_title", running)
+            alert.informativeText = L10n.tr("overview.agy.quit_confirm_body")
+            alert.addButton(withTitle: L10n.tr("overview.agy.quit_confirm_quit"))
+            alert.addButton(withTitle: L10n.tr("overview.agy.quit_confirm_keep"))
+            alert.addButton(withTitle: L10n.tr("overview.agy.quit_confirm_cancel"))
+            switch alert.runModal() {
+            case .alertFirstButtonReturn:
+                switchAccount(email, quitRunning: true)
+            case .alertSecondButtonReturn:
+                switchAccount(email, quitRunning: false)
+            default:
+                switchingEmail = nil
+            }
         }
     }
 
@@ -885,7 +963,8 @@ struct QuotaCard: View {
                 if let derived = try? AgyAccountCommand.switchCommand(from: baseCli, email: email, quitRunning: quitRunning) {
                     command = derived
                 } else {
-                    command = "python3 -m kanjo agy-account switch '\(email)' --json" + (quitRunning ? " --quit-running" : "")
+                    let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
+                    command = "python3 -m kanjo agy-account switch \(Self.shellWord(cleanEmail)) --json" + (quitRunning ? " --quit-running" : "")
                 }
                 let (status, outData, errData, timedOut) = try await Task.detached(priority: .userInitiated) {
                     try CLIDataSource.run(
@@ -898,7 +977,7 @@ struct QuotaCard: View {
 
                 switchingEmail = nil
                 if timedOut {
-                    statusMessage = "Command timed out after 30s"
+                    statusMessage = "Command timed out after 40s"
                     isSuccess = false
                     return
                 }

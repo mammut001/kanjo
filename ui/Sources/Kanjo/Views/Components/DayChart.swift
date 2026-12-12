@@ -72,6 +72,10 @@ struct DayChart: View {
                     .frame(height: 110)
             }
         }
+        .onDisappear {
+            cardTask?.cancel()
+            cardTask = nil
+        }
     }
 
     private func chart(_ pts: [Point], activeHighlight: Point?) -> some View {
@@ -158,10 +162,17 @@ struct DayChart: View {
 
                     let activePoint = carded ?? (isPinned ? pinnedPoint(in: pts) : nil)
                     if let c = activePoint, let x = proxy.position(forX: c.date) {
+                        let cardId = (isPinned && carded == nil)
+                            ? pinnedId
+                            : "\(pinnedId ?? "day"):\(c.day)"
                         Color.clear
                             .frame(width: 14, height: plotFrame.height)
                             .position(x: x + plotFrame.origin.x, y: plotFrame.midY)
-                            .hoverCard(id: pinnedId, isPinned: isPinned || carded != nil) {
+                            .hoverCard(
+                                id: cardId,
+                                isPinned: isPinned || carded != nil,
+                                contentKey: "\(c.day)|\(c.cost)|\(c.tokens)|\(currency)"
+                            ) {
                                 dayHoverCard(for: c)
                             }
                     }
@@ -210,7 +221,8 @@ struct DayChart: View {
     }
 
     private func axisMoney(_ v: Double) -> String {
-        if v == v.rounded() { return "$" + String(Int(v)) }
-        return String(format: "$%.1f", v)
+        let symbol = currency.uppercased() == "USD" ? "$" : currency.uppercased() + " "
+        if v == v.rounded() { return symbol + String(Int(v)) }
+        return symbol + String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), v)
     }
 }

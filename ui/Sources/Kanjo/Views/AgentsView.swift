@@ -304,6 +304,7 @@ private struct AgentDetailRow: View {
         .hoverCard(
             id: AgentsRoute.cardId(for: row.agent),
             isPinned: isPinned,
+            contentKey: "\(report.generatedAt)|\(rangeRaw)|\(currency)|\(row.agent)|\(row.cost)|\(row.tokens)|\(row.credits)|\(row.quotaRows.count)|\(row.models.count)",
             onDismiss: onDismiss
         ) {
             AgentDetailCard(

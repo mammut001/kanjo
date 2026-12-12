@@ -191,7 +191,7 @@
 "settings.family.mode" = "模式";
 "settings.family.mode.join" = "加入家庭";
 "settings.family.mode.manager" = "自己当管理员";
-"settings.family.manager.desc" = "需要一台装有 Docker 的 VPS、一个托管在 Cloudflare 的域名以及一个 Firebase 项目。部署完成后，你也可以切换回「加入家庭」将本机的用量一同上报。";
+"settings.family.manager.desc" = "使用 Docker 在 VPS、家用服务器或局域网机器上部署家庭服务器，支持 Google 登录、令牌登录或可信内网模式（无需 Cloudflare 或 Firebase）。部署完成后，你也可以切换回「加入家庭」将本机的用量一同上报。";
 "settings.family.manager.view_guide" = "查看部署教程";
 "settings.family.url" = "服务器地址";
 "settings.family.url_placeholder" = "https://usage.example.com 或 http://192.168.1.10:8788";
