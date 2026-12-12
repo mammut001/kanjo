@@ -20,7 +20,7 @@ struct MosaicView: View {
     let currency: String
     var pinnedTile: Int? = nil
     let onSelect: (String) -> Void
-    @State private var hovered: String?
+    @State private var layoutCache = LayoutCache()
 
     struct Tile: Identifiable {
         enum Kind { case project(Project), more([Project]) }
@@ -30,44 +30,64 @@ struct MosaicView: View {
         let rect: CGRect
     }
 
-    var body: some View {
-        GeometryReader { geo in
-            let tiles = Self.tiles(projects, size: geo.size)
+    struct PreparedTile: Identifiable {
+        let tile: Tile
+        let rank: Int
+        let labelName: String?
+        let labelAmount: String?
+        var id: String { tile.id }
+    }
+
+    private struct LayoutCacheKey: Equatable {
+        let size: CGSize
+        let currency: String
+        let language: String
+        let projects: [Project]
+    }
+
+    private final class LayoutCache {
+        var key: LayoutCacheKey?
+        var prepared: [PreparedTile] = []
+
+        func preparedTiles(projects: [Project], currency: String, size: CGSize) -> [PreparedTile] {
+            let nextKey = LayoutCacheKey(
+                size: size,
+                currency: currency,
+                language: L10n.currentLanguage,
+                projects: projects
+            )
+            if key == nextKey {
+                return prepared
+            }
+            let tiles = MosaicView.tiles(projects, size: size)
             let sortedTiles = tiles.sorted { $0.cost > $1.cost }
             let tileIndexMap = Dictionary(uniqueKeysWithValues: sortedTiles.enumerated().map { ($0.element.id, $0.offset) })
-            ZStack(alignment: .topLeading) {
-                ZStack(alignment: .topLeading) {
-                    ForEach(tiles) { t in
-                        let rank = tileIndexMap[t.id] ?? 0
-                        MosaicTileView(tile: t, currency: currency, onSelect: onSelect,
-                                       onHover: { h in
-                                           if h { hovered = t.id } else if hovered == t.id { hovered = nil }
-                                       })
-                            .hoverCard(id: "overview:tile:\(rank)", isPinned: pinnedTile == rank) {
-                                MosaicHoverCard(tile: t, currency: currency)
-                            }
-                            .frame(width: t.rect.width, height: t.rect.height)
-                            .position(x: t.rect.midX, y: t.rect.midY)
-                    }
-                }
-                .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
-                // 颜色层和文字单独叠在玻璃上面：放进玻璃内容里会被系统按 vibrancy 处理，
-                // 文字在浅色模式下看不清，窗口失焦时颜色也会被洗掉。
-                Group {
-                    ForEach(tiles) { t in
-                        MosaicWash(color: t.color, hover: hovered == t.id && t.isProject)
-                            .frame(width: t.rect.width, height: t.rect.height)
-                            .position(x: t.rect.midX, y: t.rect.midY)
-                    }
-                    ForEach(tiles) { t in
-                        MosaicLabel(tile: t, currency: currency)
-                            .frame(width: t.rect.width, height: t.rect.height)
-                            .position(x: t.rect.midX, y: t.rect.midY)
-                    }
-                }
-                .allowsHitTesting(false)
-                .animation(.easeOut(duration: 0.12), value: hovered)
+            let result = tiles.map { t in
+                let amount = Fmt.money(t.cost, currency: currency)
+                let fit = MosaicLabel.fit(names: t.names, amount: amount, size: t.rect.size)
+                return PreparedTile(
+                    tile: t,
+                    rank: tileIndexMap[t.id] ?? 0,
+                    labelName: fit.name,
+                    labelAmount: fit.amount ? amount : nil
+                )
             }
+            key = nextKey
+            prepared = result
+            return result
+        }
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let prepared = layoutCache.preparedTiles(projects: projects, currency: currency, size: geo.size)
+            MosaicCanvas(
+                preparedTiles: prepared,
+                size: geo.size,
+                currency: currency,
+                pinnedTile: pinnedTile,
+                onSelect: onSelect
+            )
         }
         .frame(height: Self.height)
     }
@@ -135,6 +155,54 @@ extension MosaicView.Tile {
     }
 }
 
+/// 独立持有悬停态的画布：切换悬停方块时不再重算 Treemap 布局与文字测量。
+private struct MosaicCanvas: View {
+    let preparedTiles: [MosaicView.PreparedTile]
+    let size: CGSize
+    let currency: String
+    let pinnedTile: Int?
+    let onSelect: (String) -> Void
+    @State private var hovered: String?
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            ZStack(alignment: .topLeading) {
+                ForEach(preparedTiles) { item in
+                    let t = item.tile
+                    MosaicTileView(tile: t, currency: currency, onSelect: onSelect,
+                                   onHover: { h in
+                                       if h { hovered = t.id } else if hovered == t.id { hovered = nil }
+                                   })
+                        .hoverCard(id: "overview:tile:\(item.rank)", isPinned: pinnedTile == item.rank) {
+                            MosaicHoverCard(tile: t, currency: currency)
+                        }
+                        .frame(width: t.rect.width, height: t.rect.height)
+                        .position(x: t.rect.midX, y: t.rect.midY)
+                }
+            }
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
+            // 颜色层和文字单独叠在玻璃上面：放进玻璃内容里会被系统按 vibrancy 处理，
+            // 文字在浅色模式下看不清，窗口失焦时颜色也会被洗掉。
+            Group {
+                ForEach(preparedTiles) { item in
+                    let t = item.tile
+                    MosaicWash(color: t.color, hover: hovered == t.id && t.isProject)
+                        .frame(width: t.rect.width, height: t.rect.height)
+                        .position(x: t.rect.midX, y: t.rect.midY)
+                }
+                ForEach(preparedTiles) { item in
+                    let t = item.tile
+                    MosaicLabel(name: item.labelName, amount: item.labelAmount, size: t.rect.size)
+                        .frame(width: t.rect.width, height: t.rect.height)
+                        .position(x: t.rect.midX, y: t.rect.midY)
+                }
+            }
+            .allowsHitTesting(false)
+            .animation(.easeOut(duration: 0.12), value: hovered)
+        }
+    }
+}
+
 /// 一块方块的底（玻璃 / 实色）+ 点击 + tooltip。颜色层、悬停提亮和文字在上面单独画。
 private struct MosaicTileView: View {
     let tile: MosaicView.Tile
@@ -168,8 +236,9 @@ private struct MosaicTileView: View {
 /// - 名字按实际字宽测量，放不下就整块不画（「+N more」先试短写「+N」）。
 /// 全名和金额始终在方块的 `.help` 里。
 private struct MosaicLabel: View {
-    let tile: MosaicView.Tile
-    let currency: String
+    let name: String?
+    let amount: String?
+    let size: CGSize
 
     static let minWidth: CGFloat = 72, fullHeight: CGFloat = 40
     private static let nameFont = NSFont.systemFont(ofSize: 11, weight: .semibold)
@@ -178,15 +247,13 @@ private struct MosaicLabel: View {
     private static let ink = Color.white.opacity(0.92)
 
     var body: some View {
-        let amount = Fmt.money(tile.cost, currency: currency)
-        let fit = Self.fit(names: tile.names, amount: amount, size: tile.rect.size)
         VStack(alignment: .leading, spacing: 1) {
-            if let name = fit.name {
+            if let name {
                 Text(name)
                     .font(.system(size: 11, weight: .semibold))
                     .lineLimit(1).fixedSize()
             }
-            if fit.amount {
+            if let amount {
                 Text(amount)
                     .font(.system(size: 10).monospacedDigit())
                     .lineLimit(1).fixedSize()
@@ -195,7 +262,7 @@ private struct MosaicLabel: View {
         .foregroundColor(Self.ink)
         .shadow(color: .black.opacity(0.25), radius: 1, x: 0, y: 0.5)
         .padding(.horizontal, Self.padX).padding(.top, Self.padTop)
-        .frame(width: tile.rect.width, height: tile.rect.height, alignment: .topLeading)
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
         .clipped()
     }
 

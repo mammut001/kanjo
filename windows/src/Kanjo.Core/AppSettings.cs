@@ -13,6 +13,8 @@ public sealed class AppSettings : ILanguageSettings
 {
     public const string PreviewSuiteName = "kanjo-preview";
 
+    private static readonly JsonSerializerOptions IndentedJsonOptions = new() { WriteIndented = true };
+
     private readonly object _lock = new();
     private Dictionary<string, JsonNode?> _values = new(StringComparer.Ordinal);
     private readonly string? _path;
@@ -146,7 +148,7 @@ public sealed class AppSettings : ILanguageSettings
                     obj[key] = value?.DeepClone();
                 }
                 if (File.Exists(_path) && !IsJsonObjectFile(_path)) Quarantine(_path);
-                AtomicFile.WriteAllText(_path, obj.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+                AtomicFile.WriteAllText(_path, obj.ToJsonString(IndentedJsonOptions));
             }
         }
         catch (Exception)
@@ -298,4 +300,12 @@ public sealed class AppSettings : ILanguageSettings
         Set(key, value.UtcDateTime.ToString("o", CultureInfo.InvariantCulture));
 
     public DateTimeOffset? GetDate(string key) => ReportDates.ParseTimestamp(GetString(key));
+
+    /// <summary>面板主视图模式（projects / agents），默认 <see cref="PanelViewMode.Projects"/>。</summary>
+    public PanelViewMode PanelViewMode
+    {
+        get => PanelViewModes.Parse(Str(SettingsKeys.PanelViewMode, SettingsDefaults.PanelViewMode))
+               ?? PanelViewMode.Projects;
+        set => Set(SettingsKeys.PanelViewMode, value.RawValue());
+    }
 }

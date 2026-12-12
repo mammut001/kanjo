@@ -16,7 +16,7 @@ public static class ModelAggregation
         if (spec.IsAll) return fp.Project.ByModel;
         var empty = new FilteredBucket(0, 0, 0, RoList<Session>.Empty, null, null);
         var single = new FilteredReport(spec, new RoList<FilteredProject>(new[] { fp }), empty, empty,
-            fp.Cost, fp.Tokens, fp.Sessions, fp.FirstActive, fp.LastActive);
+            fp.Cost, fp.Tokens, fp.Sessions, fp.FirstActive, fp.LastActive, fp.Credits);
         return Aggregate(single);
     }
 
@@ -30,6 +30,7 @@ public static class ModelAggregation
                 ? existing with
                 {
                     Cost = existing.Cost + model.Cost,
+                    Credits = existing.Credits + model.Credits,
                     Tokens = existing.Tokens + model.Tokens,
                     Estimated = existing.Estimated || model.Estimated,
                 }
@@ -51,18 +52,20 @@ public static class ModelAggregation
 
         // Keep session-based allocation for reports that predate daily model rows.
         {
-            void ProcessGroup(IReadOnlyList<Session> sessions, double targetCost, long targetTokens)
+            void ProcessGroup(IReadOnlyList<Session> sessions, double targetCost, long targetTokens, double targetCredits)
             {
                 if (sessions.Count == 0) return;
-                if (!(targetCost > 0) && targetTokens <= 0) return;
+                if (!(targetCost > 0) && targetTokens <= 0 && !(targetCredits > 0)) return;
 
                 var rawCosts = new List<double>(sessions.Count);
                 var rawTokens = new List<double>(sessions.Count);
+                var rawCredits = new List<double>(sessions.Count);
                 foreach (var s in sessions)
                 {
-                    var (c, t) = report.Spec.InRangeCostAndTokens(s);
+                    var (c, t, cr) = report.Spec.InRangeUsage(s);
                     rawCosts.Add(c);
                     rawTokens.Add(t);
+                    rawCredits.Add(cr);
                 }
 
                 var sumRawCosts = rawCosts.Sum();
@@ -77,6 +80,18 @@ public static class ModelAggregation
                     sessionCosts = Enumerable.Repeat(eq, sessions.Count).ToList();
                 }
 
+                var sumRawCredits = rawCredits.Sum();
+                List<double> sessionCredits;
+                if (sumRawCredits > 0)
+                {
+                    sessionCredits = rawCredits.Select(cr => targetCredits * (cr / sumRawCredits)).ToList();
+                }
+                else
+                {
+                    var eq = targetCredits / sessions.Count;
+                    sessionCredits = Enumerable.Repeat(eq, sessions.Count).ToList();
+                }
+
                 var sessionTokenTotals = Apportion(targetTokens, rawTokens);
 
                 for (var idx = 0; idx < sessions.Count; idx++)
@@ -84,8 +99,9 @@ public static class ModelAggregation
                     var s = sessions[idx];
                     if (s.Models.Count == 0) continue;
                     var sCost = sessionCosts[idx];
+                    var sCredits = sessionCredits[idx];
                     var sTotalTokens = sessionTokenTotals[idx];
-                    if (!(sCost > 0) && sTotalTokens <= 0) continue;
+                    if (!(sCost > 0) && sTotalTokens <= 0 && !(sCredits > 0)) continue;
 
                     var origInp = (double)s.Tokens.Input;
                     var origOut = (double)s.Tokens.Output;
@@ -109,11 +125,12 @@ public static class ModelAggregation
                     if (count == 1)
                     {
                         var model = s.Models[0];
-                        Merge(new ModelCost(model, s.Agent, sCost, sScaledTokens, false));
+                        Merge(new ModelCost(model, s.Agent, sCost, sScaledTokens, false, sCredits));
                     }
                     else
                     {
                         var shareCost = sCost / count;
+                        var shareCredits = sCredits / count;
                         for (var i = 0; i < s.Models.Count; i++)
                         {
                             var model = s.Models[i];
@@ -141,7 +158,7 @@ public static class ModelAggregation
                             }
 
                             var shareTokens = new Tokens(splitInp, splitOut, splitCr, splitCw, splitTh, splitTotal);
-                            Merge(new ModelCost(model, s.Agent, shareCost, shareTokens, false)); // 「预估」只指价格未知，拆分会话不算
+                            Merge(new ModelCost(model, s.Agent, shareCost, shareTokens, false, shareCredits)); // 「预估」只指价格未知，拆分会话不算
                         }
                     }
                 }
@@ -154,32 +171,34 @@ public static class ModelAggregation
                     MergeDays(rows);
                     continue;
                 }
-                // 按 (项目, agent) 分配：每个 agent 只分它自己在范围内的花费与 token；
+                // 按 (项目, agent) 分配：每个 agent 只分它自己在范围内的花费、token 与 credits；
                 // 没有范围内会话的 agent（或 ByAgent 缺失）留下的余量才按旧办法摊到项目全部会话上。
                 var restCost = fp.Cost;
                 var restTokens = fp.Tokens;
+                var restCredits = fp.Credits;
                 foreach (var a in fp.ByAgent)
                 {
                     var own = fp.SessionsDetail.Where(s => s.Agent == a.Agent).ToList();
                     if (own.Count == 0) continue;
-                    ProcessGroup(own, a.Cost, a.Tokens.Total);
+                    ProcessGroup(own, a.Cost, a.Tokens.Total, a.Credits);
                     restCost -= a.Cost;
                     restTokens -= a.Tokens.Total;
+                    restCredits -= a.Credits;
                 }
-                ProcessGroup(fp.SessionsDetail, restCost > 1e-9 ? restCost : 0, Math.Max(0, restTokens));
+                ProcessGroup(fp.SessionsDetail, restCost > 1e-9 ? restCost : 0, Math.Max(0, restTokens), restCredits > 1e-9 ? restCredits : 0);
             }
             foreach (var bucket in new[] { report.Unattributed, report.Excluded })
             {
                 if (bucket.ByModelByDay is { } rows)
                     MergeDays(rows);
                 else
-                    ProcessGroup(bucket.SessionsDetail, bucket.Cost, bucket.Tokens);
+                    ProcessGroup(bucket.SessionsDetail, bucket.Cost, bucket.Tokens, bucket.Credits);
             }
         }
 
         // 按总 token 数降序排列；相等时按花费降序，再按模型名称升序。
         return map.Values
-            .Where(m => m.Tokens.Total > 0 || m.Cost > 0)
+            .Where(m => m.Tokens.Total > 0 || m.Cost > 0 || m.Credits > 0)
             .OrderByDescending(m => m.Tokens.Total)
             .ThenByDescending(m => m.Cost)
             .ThenBy(m => m.Model, StringComparer.Ordinal)

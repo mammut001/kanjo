@@ -157,9 +157,46 @@ final class CloudSyncStore: ObservableObject {
             let payload = try await source.loadMobileSnapshot(hideProjectNames: hideProjectNames)
             let exportMs = Int(Date().timeIntervalSince(exportStart) * 1000)
             Self.logger.info("export finished: bytes \(payload.count, privacy: .public), ms \(exportMs, privacy: .public)")
-            let hash = SnapshotPayload.contentHash(fromGzip: payload)
 
-            if hash == defaults.string(forKey: SettingsKeys.cloudSyncLastUploadHash) {
+            let lastUploadHash = defaults.string(forKey: SettingsKeys.cloudSyncLastUploadHash)
+            let deviceID = SnapshotDevice.deviceID(defaults: defaults)
+
+            enum PreparedPayload: Sendable {
+                case unchanged
+                case ready(hash: String, snapshot: SnapshotRecord, assetURL: URL, kvsSaved: Bool)
+            }
+
+            let prepared = try await Task.detached(priority: .utility) { () throws -> PreparedPayload in
+                let decompressed = try? Gzip.decompress(payload)
+                let hash = decompressed.map { SnapshotPayload.contentHash(fromJSON: $0, fallback: payload) }
+                    ?? SnapshotPayload.contentHash(fromGzip: payload)
+                if hash == lastUploadHash {
+                    return .unchanged
+                }
+
+                let jsonData = try decompressed ?? Gzip.decompress(payload)
+                let mobileReport = try ReportDecoder.decode(jsonData)
+                let generatedAt = ReportDates.parseTimestamp(mobileReport.generatedAt) ?? Date()
+                let snapshot = SnapshotRecord(
+                    deviceID: deviceID,
+                    deviceName: SnapshotDevice.deviceName,
+                    generatedAt: generatedAt,
+                    schemaVersion: mobileReport.schemaVersion,
+                    payload: payload
+                )
+
+                let fileManager = FileManager.default
+                let caches = try fileManager.url(for: .cachesDirectory, in: .userDomainMask,
+                                                 appropriateFor: nil, create: true)
+                let directory = caches.appendingPathComponent("CloudKitSync", isDirectory: true)
+                try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+                let assetURL = directory.appendingPathComponent("\(deviceID)-\(UUID().uuidString).json.gz")
+                try payload.write(to: assetURL, options: .atomic)
+                let kvsSaved = UbiquitousSnapshotStore.save(snapshot)
+                return .ready(hash: hash, snapshot: snapshot, assetURL: assetURL, kvsSaved: kvsSaved)
+            }.value
+
+            guard case .ready(let hash, let snapshot, let assetURL, let kvsSaved) = prepared else {
                 Self.logger.info("hash unchanged: skipping upload")
                 defaults.set(fingerprint, forKey: SettingsKeys.cloudSyncLastFingerprint)
                 if let uploaded = Self.storedUploadDate(defaults: defaults) {
@@ -167,29 +204,13 @@ final class CloudSyncStore: ObservableObject {
                 }
                 return
             }
-
-            let mobileReport = try ReportDecoder.decode(Gzip.decompress(payload))
-            let deviceID = SnapshotDevice.deviceID(defaults: defaults)
-            let generatedAt = ReportDates.parseTimestamp(mobileReport.generatedAt) ?? Date()
-            let snapshot = SnapshotRecord(
-                deviceID: deviceID,
-                deviceName: SnapshotDevice.deviceName,
-                generatedAt: generatedAt,
-                schemaVersion: mobileReport.schemaVersion,
-                payload: payload
-            )
-
-            let fileManager = FileManager.default
-            let caches = try fileManager.url(for: .cachesDirectory, in: .userDomainMask,
-                                             appropriateFor: nil, create: true)
-            let directory = caches.appendingPathComponent("CloudKitSync", isDirectory: true)
-            try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
-            let assetURL = directory.appendingPathComponent("\(deviceID)-\(UUID().uuidString).json.gz")
-            try payload.write(to: assetURL, options: .atomic)
-            defer { try? fileManager.removeItem(at: assetURL) }
+            defer {
+                Task.detached(priority: .utility) {
+                    try? FileManager.default.removeItem(at: assetURL)
+                }
+            }
 
             Self.logger.info("upload started: record \(snapshot.deviceID, privacy: .private), device \(snapshot.deviceName, privacy: .public), bytes \(payload.count, privacy: .public)")
-            let kvsSaved = UbiquitousSnapshotStore.save(snapshot)
             Self.logger.info("kvs save: \(kvsSaved, privacy: .public), bytes \(payload.count, privacy: .public)")
 
             let uploadStart = Date()
@@ -406,6 +427,7 @@ final class CloudSyncStore: ObservableObject {
 
     func setEnabled(_ enabled: Bool) {}
     func loadAccountCode() async {}
+    func resetUploadState() {}
     func reportDidRefresh(_ report: UsageReport) {}
 }
 

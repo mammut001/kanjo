@@ -487,27 +487,85 @@ def _validate_family_since(val) -> str:
 
 def _validate_family_agents(val):
     if isinstance(val, str):
-        trimmed = val.strip()
-        if trimmed.lower() == "all":
-            return "all"
-        parts = [p.strip() for p in trimmed.split(",") if p.strip()]
-        if not parts:
-            raise ConfigError("family.agents must not be empty")
+        parts = [p.strip() for p in val.split(",") if p.strip()]
+    elif isinstance(val, (list, tuple)):
+        parts = []
+        for item in val:
+            if not isinstance(item, str):
+                raise ConfigError("family.agents must be 'all' or a list of agent keys")
+            trimmed = item.strip()
+            if trimmed:
+                parts.append(trimmed)
+    else:
+        raise ConfigError("family.agents must be 'all' or a list of agent keys")
+
+    if not parts:
+        raise ConfigError("family.agents must not be empty")
+
+    if any(p.lower() == "all" for p in parts):
+        excluded = []
+        seen_excluded = set()
         for p in parts:
-            if p not in AGENT_LABELS:
+            if p.lower() == "all":
+                continue
+            if not p.startswith("-"):
+                raise ConfigError(
+                    "when 'all' is used in family.agents, other entries must be exclusions like '-antigravity', got %r" % p
+                )
+            agent_id = p[1:].strip()
+            if agent_id not in AGENT_LABELS:
                 raise ConfigError("unknown agent in family.agents: %r" % p)
-        return parts
-    if isinstance(val, (list, tuple)):
-        if len(val) == 1 and str(val[0]).strip().lower() == "all":
+            if agent_id not in seen_excluded:
+                seen_excluded.add(agent_id)
+                excluded.append(f"-{agent_id}")
+        if not excluded:
             return "all"
-        parts = [str(p).strip() for p in val if str(p).strip()]
-        if not parts:
-            raise ConfigError("family.agents must not be empty")
-        for p in parts:
-            if p not in AGENT_LABELS:
-                raise ConfigError("unknown agent in family.agents: %r" % p)
-        return parts
-    raise ConfigError("family.agents must be 'all' or a list of agent keys")
+        if len(seen_excluded) >= len(AGENT_LABELS):
+            raise ConfigError("family.agents must leave at least one agent included")
+        return ["all", *excluded]
+
+    out = []
+    seen = set()
+    for p in parts:
+        if p.startswith("-"):
+            raise ConfigError("exclusions like %r require 'all' in family.agents" % p)
+        if p not in AGENT_LABELS:
+            raise ConfigError("unknown agent in family.agents: %r" % p)
+        if p not in seen:
+            seen.add(p)
+            out.append(p)
+    return out
+
+
+def normalize_family_agents(val) -> List[str]:
+    """Normalize family.agents into its canonical scope.agents list form."""
+    if val is None:
+        return ["antigravity"]
+    validated = _validate_family_agents(val)
+    if validated == "all":
+        return ["all"]
+    return list(validated)
+
+
+def family_scope(cfg: Config) -> dict:
+    """Build the normalized scope dictionary for family reports and fast-cache matching."""
+    return {
+        "agents": normalize_family_agents(cfg.family_agents),
+        "since": cfg.family_since if cfg.family_since else None,
+        "accounts_filter": len(cfg.family_accounts) if cfg.family_accounts is not None else None,
+    }
+
+
+def apply_family_cli_overrides(cfg: Config, args) -> None:
+    """Apply --account and --agents CLI overrides onto ``cfg``."""
+    raw_accounts = getattr(args, "accounts", None)
+    if raw_accounts:
+        cfg.family_accounts = _validate_family_accounts(raw_accounts)
+        cfg.family_origins["accounts"] = "cli"
+    raw_agents = getattr(args, "agents", None)
+    if raw_agents is not None:
+        cfg.family_agents = _validate_family_agents(raw_agents)
+        cfg.family_origins["agents"] = "cli"
 
 
 def _validate_family_accounts(val) -> List[str]:

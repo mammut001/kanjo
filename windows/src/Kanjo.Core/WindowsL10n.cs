@@ -75,9 +75,9 @@ public static class WindowsL10n
         },
         ["settings.family.manager.desc"] = new(StringComparer.Ordinal)
         {
-            ["en"] = "Requires a VPS with Docker, a domain on Cloudflare, and a Firebase project. Once deployed, you can switch back to \"Join a family\" to report this PC's usage as well.",
-            ["zh-Hans"] = "需要一台装了 Docker 的 VPS、Cloudflare 上的域名和一个 Firebase 项目。部署完成后可以切回「加入家庭」上报这台电脑的用量。",
-            ["fr"] = "Nécessite un VPS avec Docker, un domaine sur Cloudflare et un projet Firebase. Une fois déployé, revenez à « Rejoindre une famille » pour rapporter l'usage de ce PC.",
+            ["en"] = "Host on a home server, NAS, LAN/Tailscale machine, or VPS with Docker. Supports token sign-in out of the box, with optional Google sign-in and custom domain. Once deployed, you can switch back to \"Join a family\" to report this PC's usage as well.",
+            ["zh-Hans"] = "可部署在家庭服务器、NAS、局域网/Tailscale 主机或装有 Docker 的 VPS 上，开箱支持令牌登录，也可按需配置 Google 登录与域名。部署完成后可以切回「加入家庭」上报这台电脑的用量。",
+            ["fr"] = "Hébergez le serveur sur un serveur domestique, un NAS, une machine LAN/Tailscale ou un VPS avec Docker. Prend en charge la connexion par jeton d'emblée, avec connexion Google et domaine personnalisé en option. Une fois déployé, revenez à « Rejoindre une famille » pour rapporter l'usage de ce PC.",
         },
         // 托盘菜单：只在更新已经下载完、可以立刻装上时出现（Mac 版没有更新界面）。
         ["update.restart_to_install"] = new(StringComparer.Ordinal)

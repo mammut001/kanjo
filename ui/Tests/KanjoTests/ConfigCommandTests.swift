@@ -84,12 +84,127 @@ final class ConfigCommandTests: KanjoTestCase {
 
         XCTAssertEqual(ConfigCommand.familyAgentsArguments(agents: "all"),
                        ["config", "set", "family.agents", "all"])
+        XCTAssertEqual(ConfigCommand.familyAgentsArguments(agents: "all,-antigravity"),
+                       ["config", "set", "family.agents", "all,-antigravity"])
+        XCTAssertEqual(ConfigCommand.familyAgentsArguments(agents: "claude,codex"),
+                       ["config", "set", "family.agents", "claude,codex"])
         XCTAssertEqual(ConfigCommand.familyAgentsArguments(agents: "antigravity"),
                        ["config", "set", "family.agents", "antigravity"])
         XCTAssertEqual(ConfigCommand.familyAgentsArguments(agents: nil),
                        ["config", "unset", "family.agents"])
         XCTAssertEqual(ConfigCommand.familyAgentsArguments(agents: "   "),
                        ["config", "unset", "family.agents"])
+    }
+
+    func testFamilyScopeDecodingAndLocalization() throws {
+        let exclData = Data(#"{"since":"2026-11-09","agents":["all","-antigravity"]}"#.utf8)
+        let exclCfg = try JSONDecoder().decode(FamilyConfig.self, from: exclData)
+        XCTAssertEqual(exclCfg.since, "2026-11-09")
+        XCTAssertEqual(exclCfg.agents, ["all", "-antigravity"])
+
+        let customData = Data(#"{"agents":["claude","codex"]}"#.utf8)
+        let customCfg = try JSONDecoder().decode(FamilyConfig.self, from: customData)
+        XCTAssertNil(customCfg.since)
+        XCTAssertEqual(customCfg.agents, ["claude", "codex"])
+
+        XCTAssertEqual(
+            L10n.tr("settings.family.scope.agents_all_except_antigravity", language: "en"),
+            "All agents except Antigravity"
+        )
+        XCTAssertEqual(
+            L10n.tr("settings.family.scope.agents_all_except_antigravity", language: "zh-Hans"),
+            "全部 agent（不含 Antigravity）"
+        )
+        XCTAssertEqual(
+            L10n.tr("settings.family.scope.agents_all_except_antigravity", language: "fr"),
+            "Tous les agents sauf Antigravity"
+        )
+        XCTAssertEqual(
+            L10n.tr("settings.family.scope.agents_custom", language: "en", "claude, codex"),
+            "Custom (claude, codex)"
+        )
+        XCTAssertEqual(
+            L10n.tr("settings.family.scope.agents_custom", language: "zh-Hans", "claude, codex"),
+            "自定义（claude, codex）"
+        )
+        XCTAssertEqual(
+            L10n.tr("settings.family.scope.agents_custom_picker", language: "en"),
+            "Custom selection…"
+        )
+        XCTAssertEqual(
+            L10n.tr("settings.family.scope.agents_custom_picker", language: "zh-Hans"),
+            "自定义选择…"
+        )
+        XCTAssertEqual(
+            L10n.tr("settings.family.scope.agents_custom_picker", language: "fr"),
+            "Sélection personnalisée…"
+        )
+        XCTAssertFalse(L10n.tr("settings.family.scope.custom_hint", language: "en").isEmpty)
+        XCTAssertFalse(L10n.tr("settings.family.scope.custom_hint", language: "zh-Hans").isEmpty)
+        XCTAssertFalse(L10n.tr("settings.family.scope.custom_hint", language: "fr").isEmpty)
+        XCTAssertEqual(
+            L10n.tr("settings.family.scope.show_all_agents", language: "en", 31),
+            "Show all 31 agents"
+        )
+        XCTAssertEqual(
+            L10n.tr("settings.family.scope.show_all_agents", language: "zh-Hans", 31),
+            "显示全部 31 个 agent"
+        )
+        XCTAssertEqual(
+            L10n.tr("settings.family.scope.show_all_agents", language: "fr", 31),
+            "Afficher les 31 agents"
+        )
+        XCTAssertEqual(
+            L10n.tr("settings.family.scope.show_fewer_agents", language: "en"),
+            "Show fewer agents"
+        )
+        XCTAssertEqual(
+            L10n.tr("settings.family.scope.show_fewer_agents", language: "zh-Hans"),
+            "收起其他 agent"
+        )
+        XCTAssertEqual(
+            L10n.tr("settings.family.scope.show_fewer_agents", language: "fr"),
+            "Masquer les autres agents"
+        )
+    }
+
+    func testFamilyAllKnown31AgentsAndExpandList() {
+        XCTAssertEqual(AgentColors.defaultLabels.count, 31)
+        XCTAssertEqual(Set(AgentColors.defaultLabels.keys), Set(AgentColors.all.keys))
+
+        let coreAgents = [
+            "claude", "codex", "antigravity", "grok", "opencode", "copilot", "qwen", "minimax",
+        ]
+        for core in coreAgents {
+            XCTAssertNotNil(AgentColors.defaultLabels[core], "Missing core agent \(core)")
+        }
+
+        let extraAgents = [
+            "qoder_ide", "qodercli", "qodercli_cn", "qoderwork",
+            "trae", "trae_cn", "workbuddy", "workbuddy_ai",
+            "codebuddy", "kimicode", "zcode", "devin", "pi",
+        ]
+        for extra in extraAgents {
+            XCTAssertNotNil(AgentColors.defaultLabels[extra], "Missing extra agent \(extra)")
+            XCTAssertNotNil(AgentColors.all[extra], "Missing brand color for \(extra)")
+        }
+
+        let sortedAll = AgentColors.defaultLabels
+            .sorted { lhs, rhs in
+                let cmp = lhs.value.localizedCaseInsensitiveCompare(rhs.value)
+                if cmp != .orderedSame { return cmp == .orderedAscending }
+                return lhs.key < rhs.key
+            }
+            .map(\.key)
+        XCTAssertEqual(sortedAll.count, 31)
+        XCTAssertEqual(Set(sortedAll).count, 31)
+
+        // Expanded custom agent selection persists cleanly via ConfigCommand.
+        let spec = extraAgents.joined(separator: ",")
+        XCTAssertEqual(
+            ConfigCommand.familyAgentsArguments(agents: spec),
+            ["config", "set", "family.agents", spec]
+        )
     }
 
     func testAntigravityAccountPlanArguments() throws {

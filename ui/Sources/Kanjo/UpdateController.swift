@@ -53,7 +53,9 @@ final class UpdateController: NSObject, ObservableObject {
             .receive(on: RunLoop.main)
             .sink { [weak self] value in
                 self?.canCheckForUpdates = value
-                self?.isChecking = false
+                if value {
+                    self?.isChecking = false
+                }
             }
             .store(in: &cancellables)
 

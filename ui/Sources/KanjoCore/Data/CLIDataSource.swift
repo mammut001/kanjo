@@ -129,11 +129,18 @@ public struct CLIDataSource: UsageDataSource {
 
         // 两路管道并发读，避免输出过大时子进程写满管道而死锁。
         let group = DispatchGroup()
-        var outData = Data(), errData = Data()
+        let outBox = PipeDataBox()
+        let errBox = PipeDataBox()
         group.enter()
-        DispatchQueue.global().async { outData = outPipe.fileHandleForReading.readDataToEndOfFile(); group.leave() }
+        DispatchQueue.global().async {
+            outBox.data = outPipe.fileHandleForReading.readDataToEndOfFile()
+            group.leave()
+        }
         group.enter()
-        DispatchQueue.global().async { errData = errPipe.fileHandleForReading.readDataToEndOfFile(); group.leave() }
+        DispatchQueue.global().async {
+            errBox.data = errPipe.fileHandleForReading.readDataToEndOfFile()
+            group.leave()
+        }
 
         do {
             try p.run()
@@ -154,14 +161,29 @@ public struct CLIDataSource: UsageDataSource {
         }
 
         var timedOut = false
+        var groupFinished = true
         if group.wait(timeout: .now() + timeout) == .timedOut {
             timedOut = true
-            p.terminate()
-            _ = group.wait(timeout: .now() + 5)
+            let signaledPIDs = ProcessCanceller.terminateTree(p, signal: SIGTERM)
+            if group.wait(timeout: .now() + 1) == .timedOut {
+                _ = ProcessCanceller.terminateTree(p, signal: SIGKILL, extraPIDs: signaledPIDs)
+                groupFinished = (group.wait(timeout: .now() + 3) == .success)
+            }
+        }
+        if timedOut, p.isRunning {
+            let root = p.processIdentifier
+            if root > 0 { kill(root, SIGKILL) }
         }
         p.waitUntilExit()
+        // Never read outBox/errBox unless the reader DispatchGroup finished (prevents Data data race).
+        let outData = groupFinished ? outBox.data : Data()
+        let errData = groupFinished ? errBox.data : Data()
         return (p.terminationStatus, outData, errData, timedOut)
     }
+}
+
+private final class PipeDataBox: @unchecked Sendable {
+    var data = Data()
 }
 
 /// 运行中命令的取消句柄：取消时向 zsh 及其所有子孙进程发 SIGTERM（`zsh -c` 不一定 exec 到 python）。
@@ -183,7 +205,7 @@ public final class ProcessCanceller: @unchecked Sendable {
         process = p
         let terminateNow = cancelled
         lock.unlock()
-        if terminateNow { Self.terminateTree(p) }
+        if terminateNow { _ = Self.terminateTree(p) }
     }
 
     public func cancel() {
@@ -191,25 +213,54 @@ public final class ProcessCanceller: @unchecked Sendable {
         cancelled = true
         let p = process
         lock.unlock()
-        if let p { Self.terminateTree(p) }
+        if let p { _ = Self.terminateTree(p) }
     }
 
-    private static func terminateTree(_ p: Process) {
-        guard p.isRunning else { return }
-        let root = p.processIdentifier
+    static func collectDescendants(of roots: [pid_t]) -> [pid_t] {
         var all: [pid_t] = []
-        var queue: [pid_t] = [root]
+        var visited = Set<pid_t>(roots.filter { $0 > 0 })
+        var queue = roots.filter { $0 > 0 }
         while let pid = queue.popLast() {
             var buf = [pid_t](repeating: 0, count: 256)
             let n = proc_listchildpids(pid, &buf, Int32(buf.count * MemoryLayout<pid_t>.size))
             if n > 0 {
-                let children = buf.prefix(min(Int(n), buf.count)).filter { $0 > 0 }
-                all.append(contentsOf: children)
-                queue.append(contentsOf: children)
+                let count = min(Int(n), buf.count)
+                for child in buf.prefix(count) where child > 0 && !visited.contains(child) {
+                    visited.insert(child)
+                    all.append(child)
+                    queue.append(child)
+                }
             }
         }
-        for pid in all.reversed() { kill(pid, SIGTERM) }
-        p.terminate()
+        return all
+    }
+
+    @discardableResult
+    static func terminateTree(_ p: Process, signal: Int32 = SIGTERM, extraPIDs: [pid_t] = []) -> [pid_t] {
+        let root = p.processIdentifier
+        var seedRoots: [pid_t] = extraPIDs.filter { $0 > 0 }
+        if p.isRunning, root > 0 {
+            seedRoots.append(root)
+        }
+        let descendants = collectDescendants(of: seedRoots)
+        var seen = Set<pid_t>()
+        var targets: [pid_t] = []
+        for pid in descendants.reversed() + extraPIDs.reversed() where pid > 0 && pid != root {
+            if seen.insert(pid).inserted {
+                targets.append(pid)
+            }
+        }
+        for pid in targets {
+            kill(pid, signal)
+        }
+        if p.isRunning {
+            if signal == SIGTERM {
+                p.terminate()
+            } else if root > 0 {
+                kill(root, signal)
+            }
+        }
+        return targets
     }
 }
 

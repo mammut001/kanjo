@@ -134,6 +134,55 @@ public sealed class DecodingTests : KanjoTestCase
     }
 
     [Fact]
+    public void TestCreditsDecodeAndDefaultToZero()
+    {
+        static T DecodeJson<T>(string json, Func<JsonElement, string, T> decode)
+        {
+            using var doc = JsonDocument.Parse(json);
+            return decode(doc.RootElement, "");
+        }
+
+        var agent = DecodeJson("""{"agent":"qodercli","label":"Qoder CLI","cost":0,"credits":12.5,"tokens":{"total":0},"sessions":1}""", AgentCost.Decode);
+        Assert.Equal(12.5, agent.Credits);
+        var oldAgent = DecodeJson("""{"agent":"claude","label":"Claude","cost":1,"tokens":{"total":0},"sessions":1}""", AgentCost.Decode);
+        Assert.Equal(0, oldAgent.Credits);
+
+        var model = DecodeJson("""{"model":"gpt-5","agent":"qodercli","cost":0,"credits":3,"tokens":{"total":0},"estimated":false}""", ModelCost.Decode);
+        Assert.Equal(3, model.Credits);
+        var oldModel = DecodeJson("""{"model":"opus","agent":"claude","cost":1,"tokens":{"total":0},"estimated":false}""", ModelCost.Decode);
+        Assert.Equal(0, oldModel.Credits);
+
+        var modelDays = DecodeJson("""{"by_model_by_day":[{"day":"2026-10-22","model":"gpt-5","agent":"qodercli","cost":0,"credits":3.5,"tokens":{"total":0},"estimated":false}]}""", ModelDayCost.DecodeOptional);
+        Assert.NotNull(modelDays);
+        Assert.Equal(3.5, Assert.Single(modelDays!).Credits);
+
+        var day = DecodeJson("""{"day":"2026-10-22","cost":0,"credits":7,"tokens":0}""", DayCost.Decode);
+        Assert.Equal(7, day.Credits);
+        var oldDay = DecodeJson("""{"day":"2026-10-22","cost":1,"tokens":10}""", DayCost.Decode);
+        Assert.Equal(0, oldDay.Credits);
+
+        var session = DecodeJson("""{"agent":"qodercli","started":"2026-10-22T01:00:00Z","ended":"2026-10-22T02:00:00Z","cost":0,"credits":4,"tokens":{"total":0}}""", Session.Decode);
+        Assert.Equal(4, session.Credits);
+        var oldSession = DecodeJson("""{"agent":"claude","started":"2026-10-22T01:00:00Z","ended":"2026-10-22T02:00:00Z","cost":1,"tokens":{"total":10}}""", Session.Decode);
+        Assert.Equal(0, oldSession.Credits);
+
+        var bucket = DecodeJson("""{"cost":0,"credits":9,"tokens":{"total":0},"sessions":1,"sessions_detail":[]}""", SessionBucket.Decode);
+        Assert.Equal(9, bucket.Credits);
+        var oldBucket = DecodeJson("""{"cost":1,"tokens":{"total":10},"sessions":1,"sessions_detail":[]}""", SessionBucket.Decode);
+        Assert.Equal(0, oldBucket.Credits);
+
+        var totals = DecodeJson("""{"cost":0,"credits":21,"tokens":{"total":0},"sessions":1}""", Aggregate.Decode);
+        Assert.Equal(21, totals.Credits);
+        var oldTotals = DecodeJson("""{"cost":1,"tokens":{"total":10},"sessions":1}""", Aggregate.Decode);
+        Assert.Equal(0, oldTotals.Credits);
+
+        var project = DecodeJson("""{"id":"p","name":"p","cost":0,"credits":15,"tokens":{"total":0},"sessions":0,"by_agent":[],"by_model":[],"by_day":[]}""", Project.Decode);
+        Assert.Equal(15, project.Credits);
+        var oldProject = DecodeJson("""{"id":"p","name":"p","cost":1,"tokens":{"total":10},"sessions":0,"by_agent":[],"by_model":[],"by_day":[]}""", Project.Decode);
+        Assert.Equal(0, oldProject.Credits);
+    }
+
+    [Fact]
     public void TestFixtureCoversRequiredCases()
     {
         var r = Load();

@@ -11,6 +11,9 @@ public struct PanelData: Equatable {
     public var agentSummary: AgentSummaryReport? = nil
     public var weeklyTokens: Int = 0
     public var heatWeeks: [String: [WeekCost]] = [:]
+    /// The raw `SettingsKeys.timeRange` value requested when computing this `PanelData`
+    /// (may differ from `rangeSpec.range.rawValue` when e.g. `"sinceReset"` falls back to `.all`).
+    public var requestedRangeRaw: String? = nil
 
     public static func compute(report: UsageReport, rangeRaw: String, now: Date, isSnapshot: Bool = false) -> PanelData? {
         let resolved = RangeEngine.resolve(raw: rangeRaw, report: report, now: now)
@@ -43,7 +46,8 @@ public struct PanelData: Equatable {
             models: models,
             agentSummary: AgentSummary.build(report: report, filtered: filtered, now: now, quotaNow: AgentSummary.quotaReference(report: report, now: now, isSnapshot: isSnapshot), cycleUsage: cycleUsage, models: models),
             weeklyTokens: weeklyTokens,
-            heatWeeks: heatWeeks
+            heatWeeks: heatWeeks,
+            requestedRangeRaw: rangeRaw
         )
     }
 
@@ -53,6 +57,15 @@ public struct PanelData: Equatable {
                self.rangeSpec.start == spec.start &&
                self.rangeSpec.agentStarts == spec.agentStarts &&
                self.rangeSpec.calendar.timeZone == spec.calendar.timeZone
+    }
+
+    /// Whether this `PanelData` already reflects the stored `timeRange` raw value
+    /// (including when `"sinceReset"` / `"billingCycle"` resolved with fallback to `.all`).
+    public func matchesRequestedRange(_ rangeRaw: String) -> Bool {
+        if let requestedRangeRaw, requestedRangeRaw == rangeRaw {
+            return true
+        }
+        return rangeSpec.range.rawValue == rangeRaw
     }
 
     public static func subscriptionsFingerprint(_ report: UsageReport) -> String {

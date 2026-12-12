@@ -21,7 +21,8 @@ final class ReportStore: ObservableObject {
     private var panelGeneration: Int = 0
     private var reportRevision = 0
     private var panelCache: [String: PanelData] = [:]
-    private var panelLanguage: String?
+    private var panelState: ReportPanelState
+    private let knownPlansLoader = KnownPlansLoader()
     @Published private(set) var isStaleReport = false
     @Published private(set) var staleReportGeneratedAt: String?
     @Published private(set) var knownPlans: [String: [KnownPlan]]?
@@ -49,7 +50,6 @@ final class ReportStore: ObservableObject {
     private var defaultsObserver: NSObjectProtocol?
     private var workspaceObservers: [NSObjectProtocol] = []
     private var processObservers: [NSObjectProtocol] = []
-    private var pendingReport: (report: UsageReport, isStale: Bool, staleAt: String?)?
     private var writeQueue = WriteQueue()
     private var writeQueueTask: Task<Void, Never>?
     private var writingAccountEmail: String?
@@ -57,6 +57,7 @@ final class ReportStore: ObservableObject {
     init(defaults: UserDefaults = AppDefaults.store, isSnapshot: Bool = AppDefaults.isRenderingMode()) {
         self.defaults = defaults
         self.backgroundWork = ReportBackgroundWork(isSnapshot: isSnapshot)
+        self.panelState = ReportPanelState(panelLanguage: defaults.string(forKey: SettingsKeys.appLanguage))
         let override = DefaultPaths.dataOverride()
         self.dataOverride = override
 
@@ -148,16 +149,32 @@ final class ReportStore: ObservableObject {
     private func handleDefaultsChange() {
         let newRange = defaults.string(forKey: SettingsKeys.timeRange) ?? TimeRange.all.rawValue
         let language = defaults.string(forKey: SettingsKeys.appLanguage)
-        if language != panelLanguage {
-            panelLanguage = language
-            panelCache.removeAll()
-            prepare(rangeRaw: newRange)
+        switch panelState.actionForDefaultsChange(
+            newRangeRaw: newRange,
+            newLanguage: language,
+            currentPanelData: panelData
+        ) {
+        case .ignore:
             return
+        case .prepare(let rangeRaw, let clearCache):
+            if clearCache {
+                panelCache.removeAll()
+            }
+            prepare(rangeRaw: rangeRaw)
         }
-        if let currentRange = panelData?.rangeSpec.range.rawValue, currentRange == newRange {
-            return
+    }
+
+    private func commitReport(_ report: UsageReport, isStale: Bool, staleAt: String?) {
+        self.report = report
+        var busy = writeQueue.emails
+        if let writingAccountEmail { busy.insert(writingAccountEmail) }
+        var pending = pendingAntigravityAccountPlans
+        panelState.commitReport(report, pendingAccountPlans: &pending, busyEmails: busy)
+        if pending != pendingAntigravityAccountPlans {
+            pendingAntigravityAccountPlans = pending
         }
-        prepare(rangeRaw: newRange)
+        self.isStaleReport = isStale
+        self.staleReportGeneratedAt = staleAt
     }
 
     func apply(_ state: ReportLoadState) {
@@ -174,20 +191,25 @@ final class ReportStore: ObservableObject {
             panelGeneration = gen
             
             if let newReport = state.report {
-                pendingReport = (newReport, state.isStaleReport, state.staleReportGeneratedAt)
+                panelState.pendingReport = PendingReportPayload(
+                    report: newReport,
+                    isStale: state.isStaleReport,
+                    staleAt: state.staleReportGeneratedAt
+                )
                 let range = defaults.string(forKey: SettingsKeys.timeRange) ?? TimeRange.all.rawValue
+                panelState.inFlightRangeRaw = range
                 Task.detached(priority: .userInitiated) {
                     let now = Date()
                     let data = PanelData.compute(report: newReport, rangeRaw: range, now: now, isSnapshot: AppDefaults.isSnapshotMode())
                     await MainActor.run {
                         guard self.panelGeneration == gen else { return }
-                        self.report = newReport
-                        self.reconcilePendingAccountPlans(with: newReport)
-                        self.isStaleReport = state.isStaleReport
-                        self.staleReportGeneratedAt = state.staleReportGeneratedAt
+                        self.commitReport(
+                            newReport,
+                            isStale: state.isStaleReport,
+                            staleAt: state.staleReportGeneratedAt
+                        )
                         self.panelData = data
                         self.panelCache[range] = data
-                        self.pendingReport = nil
                     }
                 }
             } else {
@@ -195,20 +217,22 @@ final class ReportStore: ObservableObject {
                 self.isStaleReport = false
                 self.staleReportGeneratedAt = nil
                 self.panelData = nil
-                self.pendingReport = nil
+                self.panelState.pendingReport = nil
+                self.panelState.inFlightRangeRaw = nil
             }
         }
     }
 
     func prepareIfNeeded(rangeRaw: String) {
-        guard pendingReport == nil, let report = report else { return }
+        guard panelState.pendingReport == nil, let report = report else { return }
         let spec = RangeEngine.resolve(raw: rangeRaw, report: report, now: Date()).spec
         guard panelData?.matches(report: report, spec: spec) != true else { return }
         prepare(rangeRaw: rangeRaw)
     }
 
     func prepare(rangeRaw: String) {
-        let reportToCompute = pendingReport?.report ?? report
+        let pending = panelState.pendingReport
+        let reportToCompute = pending?.report ?? report
         guard let report = reportToCompute else { return }
         
         let gen = panelGeneration + 1
@@ -216,16 +240,18 @@ final class ReportStore: ObservableObject {
         
         let now = Date()
         let spec = RangeEngine.resolve(raw: rangeRaw, report: report, now: now).spec
-        if pendingReport == nil, let cached = panelCache[rangeRaw],
+        if pending == nil, let cached = panelCache[rangeRaw],
            cached.matches(report: report, spec: spec),
            now.timeIntervalSince(cached.now) >= 0, now.timeIntervalSince(cached.now) < 60,
            Calendar.current.isDate(cached.now, inSameDayAs: now) {
-            panelData = cached
+            panelState.inFlightRangeRaw = nil
+            if panelData != cached {
+                panelData = cached
+            }
             return
         }
 
-        let stale = pendingReport?.isStale
-        let staleAt = pendingReport?.staleAt
+        panelState.inFlightRangeRaw = rangeRaw
         
         Task.detached(priority: .userInitiated) {
             let now = Date()
@@ -234,11 +260,10 @@ final class ReportStore: ObservableObject {
                 guard self.panelGeneration == gen else { return }
                 self.panelData = data
                 self.panelCache[rangeRaw] = data
-                if let stale = stale {
-                    self.report = report
-                    self.isStaleReport = stale
-                    self.staleReportGeneratedAt = staleAt
-                    self.pendingReport = nil
+                if let pending {
+                    self.commitReport(pending.report, isStale: pending.isStale, staleAt: pending.staleAt)
+                } else {
+                    self.panelState.inFlightRangeRaw = nil
                 }
             }
         }
@@ -416,7 +441,7 @@ final class ReportStore: ObservableObject {
     }
 
     func onPanelOpened() {
-        if pendingReport == nil {
+        if panelState.pendingReport == nil {
             prepare(rangeRaw: defaults.string(forKey: SettingsKeys.timeRange) ?? TimeRange.all.rawValue)
         }
         guard backgroundWork.isEnabled else { return }
@@ -490,14 +515,13 @@ final class ReportStore: ObservableObject {
 
     func loadKnownPlans() async {
         guard knownPlans == nil else { return }
-        let source = ConfigDataSource(cliCommand: CLILaunch.command(defaults: defaults),
-                                      workingDirectory: CLILaunch.workingDirectory(defaults: defaults))
-        do {
-            let plans = try await source.fetchKnownPlans()
-            self.knownPlans = plans
-        } catch {
-            self.knownPlans = KnownPlan.fallbackPlans
+        let cliCommand = CLILaunch.command(defaults: defaults)
+        let workingDirectory = CLILaunch.workingDirectory(defaults: defaults)
+        let plans = await knownPlansLoader.load {
+            let source = ConfigDataSource(cliCommand: cliCommand, workingDirectory: workingDirectory)
+            return (try? await source.fetchKnownPlans()) ?? KnownPlan.fallbackPlans
         }
+        self.knownPlans = plans
     }
 
     func setAnchorDay(agent: String, day: Int?) async throws {
@@ -614,18 +638,7 @@ final class ReportStore: ObservableObject {
         }
     }
 
-    /// 报告已显示所选套餐的账号不再 pending；还在排队或正在写的账号先不动。
-    private func reconcilePendingAccountPlans(with report: UsageReport) {
-        guard !pendingAntigravityAccountPlans.isEmpty,
-              let accounts = report.antigravityAccounts?.accounts else { return }
-        var busy = writeQueue.emails
-        if let writingAccountEmail { busy.insert(writingAccountEmail) }
-        let remaining = AntigravityAggregation.remainingPending(pendingAntigravityAccountPlans,
-                                                                report: accounts, busy: busy)
-        if remaining != pendingAntigravityAccountPlans {
-            pendingAntigravityAccountPlans = remaining
-        }
-    }
+    // Pending account-plan reconciliation is handled by `panelState.commitReport`.
 
     func refresh(quiet: Bool = false, qualityOfService: QualityOfService = .userInitiated) {
         scheduledTask?.cancel()

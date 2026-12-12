@@ -11,7 +11,7 @@ import uuid
 from typing import List, Optional
 
 from . import __version__, disk_cache, winsupport
-from .config import Config, ConfigError, load as load_config, subscription_value
+from .config import Config, ConfigError, apply_family_cli_overrides, family_scope, load as load_config, subscription_value
 from .config_cmd import cmd_config
 from .device import build_device_info
 from .disk import clean as disk_clean, parse_older_than, report as disk_report
@@ -63,11 +63,7 @@ def cmd_export(args) -> int:
                 sync()
             except Exception:
                 pass
-    raw_accounts = getattr(args, "accounts", None)
-    if raw_accounts:
-        from .config import _validate_family_accounts
-        cfg.family_accounts = _validate_family_accounts(raw_accounts)
-        cfg.family_origins["accounts"] = "cli"
+    apply_family_cli_overrides(cfg, args)
 
     doc = None
     fp = None
@@ -75,14 +71,7 @@ def cmd_export(args) -> int:
 
     if getattr(args, "family_report", False):
         device_name = getattr(args, "device_name", None)
-        expected_scope = {
-            "agents": (
-                ["all"] if cfg.family_agents == "all" or cfg.family_agents == ["all"]
-                else (list(cfg.family_agents) if cfg.family_agents is not None else ["antigravity"])
-            ),
-            "since": cfg.family_since or None,
-            "accounts_filter": len(cfg.family_accounts) if cfg.family_accounts is not None else None,
-        }
+        expected_scope = family_scope(cfg)
         expected_device = build_device_info(device_name=device_name, config=cfg) if use_cache else None
         if use_cache:
             fp = source_fingerprint(config=cfg)
@@ -745,6 +734,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="display name for this computer in family report (optional)")
     p.add_argument("--account", action="append", dest="accounts", metavar="EMAIL",
                    help="Google account email to include in report (repeatable, overrides config)")
+    p.add_argument("--agents", metavar="SPEC",
+                   help="agent scope for family report (e.g. all, all,-antigravity, claude,codex; overrides config)")
     p.add_argument("--hide-project-names", action="store_true",
                    help="with --mobile, replace project names and ids with opaque values")
     p.add_argument("--gzip", action="store_true", help="write gzip-compressed JSON to stdout")
@@ -843,6 +834,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--device-name", metavar="NAME", help="display name for this computer (optional)")
     p.add_argument("--account", action="append", dest="accounts", metavar="EMAIL",
                    help="Google account email to include in report (repeatable, overrides config)")
+    p.add_argument("--agents", metavar="SPEC",
+                   help="agent scope for report (e.g. all, all,-antigravity, claude,codex; overrides config)")
     common(p, threshold=False)
     p.set_defaults(func=cmd_report_family)
 

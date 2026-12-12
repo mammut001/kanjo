@@ -27,6 +27,7 @@ public sealed class PanelView : Grid
     private DispatcherTimer? _shareTimer;
     private int _shareEpoch;
     private readonly StackPanel _banners;
+    private readonly Border _modeHeaderHost;
     private readonly HoverLayer _hover = new();
     private Border? _footer;
 
@@ -45,7 +46,7 @@ public sealed class PanelView : Grid
         SnapshotMode = snapshotMode;
         Width = PanelWidth;
         if (!snapshotMode) Height = PanelHeight;
-        RowDefinitions = snapshotMode ? new RowDefinitions("Auto,Auto,Auto") : new RowDefinitions("Auto,*,Auto");
+        RowDefinitions = snapshotMode ? new RowDefinitions("Auto,Auto,Auto,Auto") : new RowDefinitions("Auto,Auto,*,Auto");
         ClipToBounds = !snapshotMode;
         Background = Palette.PanelBackground;
 
@@ -55,20 +56,28 @@ public sealed class PanelView : Grid
         Grid.SetRow(_banners, 0);
         Children.Add(_banners);
 
+        _modeHeaderHost = new Border
+        {
+            Background = Brushes.Transparent,
+            IsVisible = false,
+        };
+        Grid.SetRow(_modeHeaderHost, 1);
+        Children.Add(_modeHeaderHost);
+
         _contentHost = new Border
         {
             Background = Brushes.Transparent,
             ClipToBounds = true,
         };
-        Grid.SetRow(_contentHost, 1);
+        Grid.SetRow(_contentHost, 2);
         Children.Add(_contentHost);
 
         _footer = BuildFooter();
-        Grid.SetRow(_footer, 2);
+        Grid.SetRow(_footer, 3);
         Children.Add(_footer);
 
         Grid.SetRow(_hover, 0);
-        Grid.SetRowSpan(_hover, 3);
+        Grid.SetRowSpan(_hover, 4);
         Children.Add(_hover);
         HoverLayer.Current = _hover;
 
@@ -106,11 +115,11 @@ public sealed class PanelView : Grid
             Background = Palette.PanelBackground;
 
             // 底栏自己的背景 / 描边 / 图标颜色也是构造时取的，跟着换一份。
-            // 重建后要保证悬停层仍在最上面（它跨三行画悬停卡）。
+            // 重建后要保证悬停层仍在最上面（它跨四行画悬停卡）。
             if (_footer is not null) Children.Remove(_footer);
             Children.Remove(_hover);
             _footer = BuildFooter();
-            Grid.SetRow(_footer, 2);
+            Grid.SetRow(_footer, 3);
             Children.Add(_footer);
             Children.Add(_hover);
 
@@ -151,7 +160,8 @@ public sealed class PanelView : Grid
                     settings.Rebuild();
                     UpdateChrome();
                     return;
-                case ScrollPage page when _restoreOverviewOffset is null && page.VerticalOffset > 0:
+                case ScrollPage page when _restoreOverviewOffset is null && page.VerticalOffset > 0 &&
+                                          (page is AgentsPage == ShouldShowAgents()):
                     _restoreOverviewOffset = page.VerticalOffset;
                     break;
             }
@@ -191,6 +201,7 @@ public sealed class PanelView : Grid
         }
 
         RebuildBanners();
+        RebuildModeHeader();
         HoverLayer.PinnedId = Route.Anchor;
 
         var animate = _animateNextRebuild;
@@ -264,9 +275,111 @@ public sealed class PanelView : Grid
                         () => Navigate(AppRoute.Overview), snapshot: SnapshotMode);
                 }
                 return new OverviewPage(_services, Route.Anchor, SnapshotMode);
+            case AppRouteKind.Agents:
+                return _services.Report is null
+                    ? new OverviewPage(_services, Route.Anchor, SnapshotMode)
+                    : new AgentsPage(_services, Route.Anchor, SnapshotMode);
             default:
-                return new OverviewPage(_services, Route.Anchor, SnapshotMode);
+                return ShouldShowAgents()
+                    ? new AgentsPage(_services, Route.Anchor, SnapshotMode)
+                    : new OverviewPage(_services, Route.Anchor, SnapshotMode);
         }
+    }
+
+    private bool IsRootUsageView =>
+        _services.Report is not null &&
+        Route.Kind is AppRouteKind.Overview or AppRouteKind.Agents;
+
+    private bool ShouldShowAgents()
+    {
+        if (_services.Report is null) return false;
+        if (Route.Kind == AppRouteKind.Agents) return true;
+        return Route.Kind == AppRouteKind.Overview &&
+               !RouteAnchors.IsExplicitOverviewAnchor(Route.Anchor) &&
+               _services.PanelViewMode == PanelViewMode.Agents;
+    }
+
+    private void RebuildModeHeader()
+    {
+        if (!IsRootUsageView)
+        {
+            _modeHeaderHost.Child = null;
+            _modeHeaderHost.IsVisible = false;
+            return;
+        }
+        var selected = ShouldShowAgents() ? PanelViewMode.Agents : PanelViewMode.Projects;
+        _modeHeaderHost.Child = BuildPanelModeHeader(selected);
+        _modeHeaderHost.IsVisible = true;
+    }
+
+    /// <summary>顶部 Projects | Agents 分段切换器（对应 Mac <c>MenuPanelView.panelModeHeader</c>）。</summary>
+    private Control BuildPanelModeHeader(PanelViewMode selected)
+    {
+        var row = Ui.H(0);
+        foreach (var mode in PanelViewModes.All)
+        {
+            var captured = mode;
+            var active = mode == selected;
+            var label = Ui.Text(
+                mode.Label(),
+                11,
+                active ? FontWeight.SemiBold : FontWeight.Normal,
+                active ? Palette.ContrastOn(Palette.Accent) : Palette.Secondary,
+                maxLines: 1);
+            label.TextAlignment = TextAlignment.Center;
+            label.VerticalAlignment = VerticalAlignment.Center;
+
+            var chip = new Border
+            {
+                Child = label,
+                CornerRadius = new CornerRadius(12),
+                Padding = new Thickness(10, 3, 10, 3),
+                Background = active ? Palette.Accent : Brushes.Transparent,
+            };
+            var button = new Clickable(chip, () => SelectPanelViewMode(captured), radius: 12, hoverFill: !active)
+            {
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            row.Children.Add(button);
+        }
+
+        var pill = new Border
+        {
+            Child = row,
+            Padding = new Thickness(2),
+            CornerRadius = new CornerRadius(14),
+            Background = Palette.GroupFill,
+            BorderBrush = Palette.CardBorder,
+            BorderThickness = new Thickness(1),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        ToolTip.SetTip(pill, L10n.Tr("view_mode.toggle_help"));
+
+        return new Border
+        {
+            Child = pill,
+            Padding = new Thickness(Metrics.ListInset, 8, Metrics.ListInset, 2),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+    }
+
+    private void SelectPanelViewMode(PanelViewMode mode)
+    {
+        if (mode == PanelViewMode.Projects && Route.Kind == AppRouteKind.Agents)
+        {
+            _services.Settings.PanelViewMode = mode;
+            Navigate(AppRoute.Overview);
+            return;
+        }
+        if (mode == PanelViewMode.Agents && Route.Kind == AppRouteKind.Overview &&
+            RouteAnchors.IsExplicitOverviewAnchor(Route.Anchor))
+        {
+            _services.Settings.PanelViewMode = mode;
+            Navigate(AppRoute.Agents);
+            return;
+        }
+        _services.SetPanelViewMode(mode);
     }
 
     private Control MissingPage(string text)
@@ -390,10 +503,10 @@ public sealed class PanelView : Grid
         };
     }
 
-    /// <summary>总览、项目、桶有报告时才显示。磁盘 / 设置 / 加载中不显示。</summary>
+    /// <summary>总览、Agent、项目、桶有报告时才显示。磁盘 / 设置 / 加载中不显示。</summary>
     private bool ShareButtonVisible() =>
         _services.Report is not null &&
-        Route.Kind is AppRouteKind.Overview or AppRouteKind.Project or AppRouteKind.Bucket;
+        Route.Kind is AppRouteKind.Overview or AppRouteKind.Agents or AppRouteKind.Project or AppRouteKind.Bucket;
 
     /// <summary>用当前时间范围和隐藏项目出一张分享图，放上剪贴板。成功后勾停留约 1.5 秒。</summary>
     private void CopyUsageImage()
@@ -479,6 +592,11 @@ public sealed class PanelView : Grid
         _services.UpdatesChanged -= RebuildBannersThreadSafe;
         _services.NavigateRequested -= Navigate;
         _services.Disk.Changed -= OnDiskChanged;
+        _shareEpoch++;
+        _shareTimer?.Stop();
+        _shareTimer = null;
+        _hover.Hide();
+        if (ReferenceEquals(HoverLayer.Current, _hover)) HoverLayer.Current = null;
     }
 
     /// <summary>磁盘扫描只改底栏（按钮透明度、状态文字），不重建内容页。</summary>

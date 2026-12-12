@@ -486,4 +486,72 @@ public sealed class ReportStoresTests : KanjoTestCase
         Assert.Equal(later, failing.Activity.LastAttemptAt);
         Assert.Equal("boom", failing.Activity.LastError);
     }
+
+    private sealed class BlockingReportRunner : IReportCommandRunner
+    {
+        public readonly ManualResetEventSlim Entered = new(false);
+        public readonly ManualResetEventSlim Release = new(false);
+        public int PublishCalls;
+        public int FamilyCalls;
+
+        public CliResult RunPublishUsage(string repo, string file, string branch)
+        {
+            Interlocked.Increment(ref PublishCalls);
+            Entered.Set();
+            Release.Wait(TimeSpan.FromSeconds(10));
+            return new CliResult(0, "{\"status\":\"pushed\"}", "", false, "python");
+        }
+
+        public CliResult RunFamilyReport(string url, string? memberLabel, string token)
+        {
+            Interlocked.Increment(ref FamilyCalls);
+            Entered.Set();
+            Release.Wait(TimeSpan.FromSeconds(10));
+            return new CliResult(0, "{\"status\":\"sent\"}", "", false, "python");
+        }
+    }
+
+    [Fact]
+    public void TestReportActivityTryBeginIsAtomic()
+    {
+        var activity = new ReportActivity(Settings, SettingsKeys.PublishLastAttemptAt,
+            SettingsKeys.PublishLastSuccessAt, SettingsKeys.PublishLastResult);
+
+        Assert.False(activity.IsBusy);
+        Assert.True(activity.TryBegin());
+        Assert.True(activity.IsBusy);
+        Assert.False(activity.TryBegin());
+
+        activity.End();
+        Assert.False(activity.IsBusy);
+        Assert.True(activity.TryBegin());
+        activity.End();
+    }
+
+    [Fact]
+    public async Task TestConcurrentPublishAndFamilyReportRunOnce()
+    {
+        var settings = ConfiguredSettings();
+
+        var publishRunner = new BlockingReportRunner();
+        var publishStore = new PublishStore(settings, () => publishRunner, NoNetwork, () => Now);
+        var publishFirst = Task.Run(() => publishStore.PublishNow());
+        Assert.True(publishRunner.Entered.Wait(TimeSpan.FromSeconds(5)));
+        publishStore.PublishNow();
+        publishRunner.Release.Set();
+        await publishFirst;
+        Assert.Equal(1, publishRunner.PublishCalls);
+        Assert.False(publishStore.Activity.IsBusy);
+
+        var familyRunner = new BlockingReportRunner();
+        var familyStore = new FamilyReportStore(settings,
+            new InMemoryFamilyTokenStorage(initialToken: "t"), () => familyRunner, NoNetwork, () => Now);
+        var familyFirst = Task.Run(() => familyStore.ReportNow());
+        Assert.True(familyRunner.Entered.Wait(TimeSpan.FromSeconds(5)));
+        familyStore.ReportNow();
+        familyRunner.Release.Set();
+        await familyFirst;
+        Assert.Equal(1, familyRunner.FamilyCalls);
+        Assert.False(familyStore.Activity.IsBusy);
+    }
 }

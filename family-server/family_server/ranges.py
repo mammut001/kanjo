@@ -35,10 +35,140 @@ CHART_SERIES_LIMIT = 6
 SERIES_PALETTE = ["#6366f1", "#14b8a6", "#e11d48", "#eab308", "#0ea5e9", "#a855f7"]
 OTHER_COLOR = "#94a3b8"
 
+PROVIDER_COLORS = {
+    "anthropic": "#d97706",
+    "google": "#3b82f6",
+    "xai": "#8b5cf6",
+    "openai": "#10b981",
+    "deepseek": "#06b6d4",
+    "minimax": "#ec4899",
+    "qwen": "#6366f1",
+    "moonshot": "#f59e0b",
+    "kimi": "#f59e0b",
+    "zhipu": "#2563eb",
+    "glm": "#2563eb",
+    "alibaba": "#ea580c",
+    "bytedance": "#0284c7",
+    "volcengine": "#0284c7",
+    "mistral": "#f97316",
+    "cohere": "#14b8a6",
+    "meta": "#1d4ed8",
+    "groq": "#dc2626",
+    "perplexity": "#0d9488",
+    "together": "#4f46e5",
+    "openrouter": "#7c3aed",
+    "github": "#1f883d",
+    "cursor": "#334155",
+    "trae": "#22cc00",
+    "qoder": "#248bb2",
+    "other": "#64748b",
+}
 
-def parse_range_key(raw: Optional[str]) -> str:
+# All 31 Kanjo agents synced with ui/Sources/KanjoCore/AgentColors.swift (light hex values).
+AGENT_COLORS = {
+    "claude": "#d97757",
+    "codex": "#3e79d6",
+    "antigravity": "#7a6ad8",
+    "grok": "#0c7e86",
+    "minimax": "#d63a8a",
+    "qwen": "#082dff",
+    "commandcode": "#2e1b9c",
+    "opencode": "#b08a1e",
+    "copilot": "#1f883d",
+    "pi": "#c41e3a",
+    "workbuddy": "#b662ca",
+    "workbuddy_ai": "#005e52",
+    "grok_bot": "#dc3c00",
+    "qoderwork": "#823d44",
+    "qodercli": "#6e7f15",
+    "qodercli_cn": "#872b83",
+    "zcode": "#3c5a31",
+    "kimicode": "#985c26",
+    "musecode": "#c77c80",
+    "codebuddy": "#00a097",
+    "qoder_ide": "#248bb2",
+    "hermes": "#a2a600",
+    "openclaw": "#a8005c",
+    "devin": "#006694",
+    "mimocode": "#c27c38",
+    "prime_agent": "#8f32d0",
+    "omp": "#005462",
+    "deepseek_harness": "#0044a0",
+    "qwenwork": "#00a06b",
+    "trae": "#22cc00",
+    "trae_cn": "#ff88cc",
+}
+
+AGENT_LABELS = {
+    "claude": "Claude Code",
+    "antigravity": "Antigravity",
+    "codex": "Codex CLI",
+    "grok": "Grok CLI",
+    "qwen": "Qwen Code",
+    "commandcode": "Command Code",
+    "minimax": "MiniMax",
+    "opencode": "OpenCode",
+    "copilot": "Copilot CLI",
+    "pi": "Pi",
+    "workbuddy": "WorkBuddy",
+    "workbuddy_ai": "WorkBuddy Intl.",
+    "grok_bot": "Grok Bot",
+    "qoderwork": "QoderWork",
+    "qodercli": "Qoder CLI",
+    "qodercli_cn": "Qoder CN",
+    "zcode": "ZCode",
+    "kimicode": "Kimi Code",
+    "musecode": "Muse Code",
+    "codebuddy": "CodeBuddy",
+    "qoder_ide": "Qoder IDE",
+    "hermes": "Hermes",
+    "openclaw": "OpenClaw",
+    "devin": "Devin",
+    "mimocode": "MiMo Code",
+    "prime_agent": "Prime Agent",
+    "omp": "OMP",
+    "deepseek_harness": "DeepSeek Harness",
+    "qwenwork": "QwenWork",
+    "trae": "Trae",
+    "trae_cn": "Trae CN",
+}
+
+
+def provider_color(key: str, fallback_index: int = 0) -> str:
+    """Brand color for a model provider, with palette fallback."""
+    k = (key or "").strip().lower()
+    if k in PROVIDER_COLORS:
+        return PROVIDER_COLORS[k]
+    return SERIES_PALETTE[fallback_index % len(SERIES_PALETTE)]
+
+
+def agent_color(key: str, fallback_index: int = 0) -> str:
+    """Brand color for a Kanjo agent, with palette fallback."""
+    k = (key or "").strip().lower()
+    if k in AGENT_COLORS:
+        return AGENT_COLORS[k]
+    return SERIES_PALETTE[fallback_index % len(SERIES_PALETTE)]
+
+
+def agent_label(key: str) -> str:
+    """Display label for a Kanjo agent, falling back to the raw key."""
+    raw = (key or "").strip()
+    if not raw:
+        return ""
+    return AGENT_LABELS.get(raw.lower(), raw)
+
+
+def range_order(antigravity_enabled: bool = True) -> Tuple[str, ...]:
+    """Return ordered range keys; omits 'since_reset' when Antigravity is disabled."""
+    if antigravity_enabled:
+        return RANGE_ORDER
+    return tuple(k for k in RANGE_ORDER if k != "since_reset")
+
+
+def parse_range_key(raw: Optional[str], allowed: Optional[Tuple[str, ...]] = None) -> str:
     """Valid range key from a query value; anything else falls back to the default."""
-    if isinstance(raw, str) and raw in RANGE_LABELS:
+    valid = set(allowed) if allowed is not None else RANGE_LABELS
+    if isinstance(raw, str) and raw in valid:
         return raw
     return DEFAULT_RANGE
 
@@ -157,28 +287,64 @@ class _Acc:
             for k in TOKEN_KEYS:
                 self.tokens[k] += _as_int(tok.get(k))
         self.cost += _as_float(period.get("cost_usd"))
+        period_model_tokens: Dict[str, int] = {}
         for tm in period.get("top_models") or ():
             if not isinstance(tm, dict) or not isinstance(tm.get("model"), str) or not tm["model"]:
                 continue
-            e = self.models.setdefault(tm["model"], {"tokens": 0, "cost": 0.0, "provider": ""})
-            e["tokens"] += _as_int(tm.get("tokens_total"))
+            mname = tm["model"]
+            mtok = _as_int(tm.get("tokens_total"))
+            e = self.models.setdefault(mname, {"tokens": 0, "cost": 0.0, "provider": ""})
+            e["tokens"] += mtok
             e["cost"] += _as_float(tm.get("cost_usd"))
             if not e["provider"] and isinstance(tm.get("provider"), str):
                 e["provider"] = tm["provider"]
+            period_model_tokens[mname] = max(period_model_tokens.get(mname, 0), mtok)
         for p in period.get("by_provider") or ():
             if not isinstance(p, dict) or not isinstance(p.get("provider"), str) or not p["provider"]:
                 continue
-            label = p.get("label") if isinstance(p.get("label"), str) and p.get("label") else p["provider"]
-            e = self.providers.setdefault(p["provider"], {"label": label, "tokens": 0, "cost": 0.0})
+            pkey = p["provider"]
+            label = p.get("label") if isinstance(p.get("label"), str) and p.get("label") else pkey
+            e = self.providers.setdefault(
+                pkey,
+                {"label": label, "tokens": 0, "cost": 0.0, "models": {}, "model_costs": {}},
+            )
             e["tokens"] += _as_int((p.get("tokens") or {}).get("total") if isinstance(p.get("tokens"), dict) else 0)
             e["cost"] += _as_float(p.get("cost_usd"))
+            for pm in p.get("models") or ():
+                if not isinstance(pm, dict) or not isinstance(pm.get("model"), str) or not pm["model"]:
+                    continue
+                mname = pm["model"]
+                mtok = _as_int(pm.get("tokens_total"))
+                mcost = _as_float(pm.get("cost_usd"))
+                e["models"][mname] = e["models"].get(mname, 0) + mtok
+                e["model_costs"][mname] = e["model_costs"].get(mname, 0.0) + mcost
+                period_model_tokens[mname] = max(period_model_tokens.get(mname, 0), mtok)
+                if mname in self.models and not self.models[mname].get("provider"):
+                    self.models[mname]["provider"] = pkey
+        period_agents: List[Tuple[str, bool, int, float]] = []
         for a in period.get("by_agent") or ():
             if not isinstance(a, dict) or not isinstance(a.get("agent"), str) or not a["agent"]:
                 continue
-            label = a.get("label") if isinstance(a.get("label"), str) and a.get("label") else a["agent"]
-            e = self.agents.setdefault(a["agent"], {"label": label, "tokens": 0, "cost": 0.0})
-            e["tokens"] += _as_int(a.get("tokens_total"))
-            e["cost"] += _as_float(a.get("cost_usd"))
+            akey = a["agent"]
+            label = a.get("label") if isinstance(a.get("label"), str) and a.get("label") else agent_label(akey)
+            e = self.agents.setdefault(akey, {"label": label, "tokens": 0, "cost": 0.0, "models": {}})
+            atok = _as_int(a.get("tokens_total"))
+            acost = _as_float(a.get("cost_usd"))
+            e["tokens"] += atok
+            e["cost"] += acost
+            explicit_models = False
+            if isinstance(a.get("models"), list):
+                for mname in a["models"]:
+                    if isinstance(mname, str) and mname:
+                        explicit_models = True
+                        e["models"][mname] = e["models"].get(mname, 0) + period_model_tokens.get(mname, 0)
+            period_agents.append((akey, explicit_models, atok, acost))
+        active_period_agents = [item for item in period_agents if item[2] > 0 or item[3] > 0]
+        if len(active_period_agents) == 1 and not active_period_agents[0][1] and period_model_tokens:
+            sole_key = active_period_agents[0][0]
+            sole_models = self.agents[sole_key]["models"]
+            for mname, mtok in period_model_tokens.items():
+                sole_models[mname] = sole_models.get(mname, 0) + mtok
 
     def merge(self, other: "_Acc") -> None:
         for k in TOKEN_KEYS:
@@ -187,15 +353,41 @@ class _Acc:
         for name, src in (("models", other.models), ("providers", other.providers), ("agents", other.agents)):
             dst = getattr(self, name)
             for key, e in src.items():
-                d = dst.setdefault(key, {k: v for k, v in e.items() if k not in ("tokens", "cost")})
-                d["tokens"] = d.get("tokens", 0) + e["tokens"]
-                d["cost"] = d.get("cost", 0.0) + e["cost"]
+                if key not in dst:
+                    d = {k: v for k, v in e.items() if k not in ("tokens", "cost", "models", "model_costs")}
+                    d["tokens"] = 0
+                    d["cost"] = 0.0
+                    if name in ("providers", "agents"):
+                        d["models"] = {}
+                    if name == "providers":
+                        d["model_costs"] = {}
+                    dst[key] = d
+                else:
+                    d = dst[key]
+                d["tokens"] += e["tokens"]
+                d["cost"] += e["cost"]
                 if name == "models" and not d.get("provider") and e.get("provider"):
                     d["provider"] = e["provider"]
+                if name in ("providers", "agents") and e.get("models"):
+                    dm = d.setdefault("models", {})
+                    for mname, mtok in e["models"].items():
+                        dm[mname] = dm.get(mname, 0) + mtok
+                if name == "providers" and e.get("model_costs"):
+                    dc = d.setdefault("model_costs", {})
+                    for mname, mcost in e["model_costs"].items():
+                        dc[mname] = dc.get(mname, 0.0) + mcost
 
 
 def _sorted_items(entries: Dict[str, dict]) -> List[Tuple[str, dict]]:
     return sorted(entries.items(), key=lambda kv: (-kv[1]["tokens"], -kv[1]["cost"], kv[0]))
+
+
+def _model_provider_color(provider: str) -> str:
+    """Brand color for a model's provider, or OTHER_COLOR for empty/'其他'."""
+    prov = (provider or "").strip()
+    if not prov or prov == OTHER_LABEL:
+        return OTHER_COLOR
+    return provider_color(prov)
 
 
 def model_rows(acc: _Acc, users: Optional[Dict[str, int]] = None) -> List[dict]:
@@ -209,9 +401,11 @@ def model_rows(acc: _Acc, users: Optional[Dict[str, int]] = None) -> List[dict]:
             continue
         listed_tokens += e["tokens"]
         listed_cost += e["cost"]
+        prov = e.get("provider") or ""
         row = {
             "model": name,
-            "provider": e.get("provider") or "",
+            "provider": prov,
+            "provider_color": _model_provider_color(prov),
             "tokens": e["tokens"],
             "cost": round(e["cost"], 2),
             "share": (e["tokens"] / total * 100.0) if total > 0 else 0.0,
@@ -224,6 +418,7 @@ def model_rows(acc: _Acc, users: Optional[Dict[str, int]] = None) -> List[dict]:
         row = {
             "model": OTHER_LABEL,
             "provider": "",
+            "provider_color": OTHER_COLOR,
             "tokens": rest,
             "cost": round(max(0.0, acc.cost - listed_cost), 2),
             "share": rest / total * 100.0,
@@ -235,18 +430,195 @@ def model_rows(acc: _Acc, users: Optional[Dict[str, int]] = None) -> List[dict]:
     return rows
 
 
-def _group_rows(entries: Dict[str, dict], total: int) -> List[dict]:
+def _member_provider_models(acc: _Acc, pkey: str, pe: dict) -> List[dict]:
+    """Member's models for a single provider, sorted by tokens desc."""
+    model_stats: Dict[str, Tuple[int, float]] = {}
+    pm_costs = pe.get("model_costs") or {}
+    for mname, mtok in (pe.get("models") or {}).items():
+        model_stats[mname] = (mtok, pm_costs.get(mname, 0.0))
+    pkey_lower = pkey.lower()
+    for mname, me in acc.models.items():
+        if (me.get("provider") or "").lower() != pkey_lower:
+            continue
+        if me["tokens"] <= 0 and me["cost"] <= 0:
+            continue
+        if mname in model_stats:
+            prev_tok, prev_cost = model_stats[mname]
+            model_stats[mname] = (max(prev_tok, me["tokens"]), max(prev_cost, me["cost"]))
+        else:
+            model_stats[mname] = (me["tokens"], me["cost"])
+
+    total = pe["tokens"]
+    pcolor = _model_provider_color(pkey)
+    ranked = sorted(
+        ((mname, tok, cost) for mname, (tok, cost) in model_stats.items() if tok > 0 or cost > 0),
+        key=lambda item: (-item[1], -item[2], item[0]),
+    )
     return [
         {
-            "key": key,
-            "label": e["label"],
-            "tokens": e["tokens"],
-            "cost": round(e["cost"], 2),
-            "share": (e["tokens"] / total * 100.0) if total > 0 else 0.0,
+            "model": mname,
+            "provider": pkey,
+            "provider_color": pcolor,
+            "tokens": tok,
+            "cost": round(cost, 2),
+            "share": (tok / total * 100.0) if total > 0 else 0.0,
         }
-        for key, e in _sorted_items(entries)
-        if e["tokens"] > 0 or e["cost"] > 0
+        for mname, tok, cost in ranked
     ]
+
+
+def _member_by_provider(
+    acc: _Acc,
+    series_map: Dict[str, _Acc],
+    buckets: List[str],
+) -> Dict[str, dict]:
+    out: Dict[str, dict] = {}
+    for pkey, pe in _sorted_items(acc.providers):
+        if pe["tokens"] <= 0 and pe["cost"] <= 0:
+            continue
+        out[pkey] = {
+            "tokens": pe["tokens"],
+            "cost": round(pe["cost"], 2),
+            "models": _member_provider_models(acc, pkey, pe),
+            "series": [
+                series_map[b].providers[pkey]["tokens"]
+                if b in series_map and pkey in series_map[b].providers
+                else 0
+                for b in buckets
+            ],
+        }
+    return out
+
+
+def _member_agent_models(acc: _Acc, ae: dict, sole_agent: bool) -> List[str]:
+    """Member's model names for an agent (explicit or sole-agent inferred), sorted by tokens desc."""
+    amap: Dict[str, int] = dict(ae.get("models") or {})
+    if sole_agent:
+        for mname, me in acc.models.items():
+            if me["tokens"] > 0 or me["cost"] > 0:
+                amap[mname] = max(amap.get(mname, 0), me["tokens"])
+    return [
+        m
+        for m, _ in sorted(
+            amap.items(),
+            key=lambda kv: (-max(kv[1], acc.models.get(kv[0], {}).get("tokens", 0)), kv[0]),
+        )
+    ]
+
+
+def _member_by_agent(
+    acc: _Acc,
+    series_map: Dict[str, _Acc],
+    buckets: List[str],
+) -> Dict[str, dict]:
+    active_keys = [akey for akey, ae in acc.agents.items() if ae["tokens"] > 0 or ae["cost"] > 0]
+    sole = len(active_keys) == 1
+    out: Dict[str, dict] = {}
+    for akey, ae in _sorted_items(acc.agents):
+        if ae["tokens"] <= 0 and ae["cost"] <= 0:
+            continue
+        out[akey] = {
+            "tokens": ae["tokens"],
+            "cost": round(ae["cost"], 2),
+            "models": _member_agent_models(acc, ae, sole_agent=sole),
+            "series": [
+                series_map[b].agents[akey]["tokens"]
+                if b in series_map and akey in series_map[b].agents
+                else 0
+                for b in buckets
+            ],
+        }
+    return out
+
+
+def _build_member_rows(entries: List[dict], row_total_tokens: int) -> List[dict]:
+    ordered = sorted(entries, key=lambda item: (-item["tokens"], -item["_raw_cost"], item["name"]))
+    return [
+        {
+            "id": item["id"],
+            "name": item["name"],
+            "color": item["color"],
+            "tokens": item["tokens"],
+            "cost": item["cost"],
+            "share": round(item["tokens"] / row_total_tokens * 100.0, 1) if row_total_tokens > 0 else 0.0,
+            "models": item["models"],
+        }
+        for item in ordered
+    ]
+
+
+def _provider_rows(
+    entries: Dict[str, dict],
+    family_models: Dict[str, dict],
+    provider_members: Dict[str, List[dict]],
+    total: int,
+) -> List[dict]:
+    rows = []
+    for idx, (key, e) in enumerate(_sorted_items(entries)):
+        if e["tokens"] <= 0 and e["cost"] <= 0:
+            continue
+        pmap: Dict[str, int] = dict(e.get("models") or {})
+        key_lower = key.lower()
+        for mname, me in family_models.items():
+            if (me.get("provider") or "").lower() == key_lower and (me["tokens"] > 0 or me["cost"] > 0):
+                pmap[mname] = max(pmap.get(mname, 0), me["tokens"])
+        sorted_models = [m for m, _ in sorted(pmap.items(), key=lambda kv: (-kv[1], kv[0]))]
+        m_rows = _build_member_rows(provider_members.get(key, []), e["tokens"])
+        member_names = [mr["name"] for mr in m_rows]
+        rows.append(
+            {
+                "key": key,
+                "label": e["label"],
+                "tokens": e["tokens"],
+                "cost": round(e["cost"], 2),
+                "share": (e["tokens"] / total * 100.0) if total > 0 else 0.0,
+                "color": provider_color(key, idx),
+                "models": sorted_models,
+                "models_total": len(sorted_models),
+                "members": member_names,
+                "users": len(member_names),
+                "member_rows": m_rows,
+            }
+        )
+    return rows
+
+
+def _agent_rows(
+    entries: Dict[str, dict],
+    family_models: Dict[str, dict],
+    agent_members: Dict[str, List[dict]],
+    total: int,
+) -> List[dict]:
+    rows = []
+    for idx, (key, e) in enumerate(_sorted_items(entries)):
+        if e["tokens"] <= 0 and e["cost"] <= 0:
+            continue
+        amap: Dict[str, int] = dict(e.get("models") or {})
+        sorted_models = [
+            m
+            for m, _ in sorted(
+                amap.items(),
+                key=lambda kv: (-max(kv[1], family_models.get(kv[0], {}).get("tokens", 0)), kv[0]),
+            )
+        ]
+        m_rows = _build_member_rows(agent_members.get(key, []), e["tokens"])
+        member_names = [mr["name"] for mr in m_rows]
+        rows.append(
+            {
+                "key": key,
+                "label": e["label"],
+                "tokens": e["tokens"],
+                "cost": round(e["cost"], 2),
+                "share": (e["tokens"] / total * 100.0) if total > 0 else 0.0,
+                "color": agent_color(key, idx),
+                "models": sorted_models,
+                "models_total": len(sorted_models),
+                "members": member_names,
+                "users": len(member_names),
+                "member_rows": m_rows,
+            }
+        )
+    return rows
 
 
 def _valid_days(summary: Optional[dict], tracking_start: Optional[date]) -> Dict[date, dict]:
@@ -317,6 +689,7 @@ def _series_block(
     per_bucket: Dict[str, Dict[str, int]],
     bucket_totals: List[int],
     labels: Dict[str, str],
+    color_fn=None,
 ) -> List[dict]:
     """Top series by total plus an "其他" series holding each bucket's remainder."""
     totals: Dict[str, int] = {}
@@ -330,7 +703,7 @@ def _series_block(
         series.append({
             "key": k,
             "label": labels.get(k, k),
-            "color": SERIES_PALETTE[i % len(SERIES_PALETTE)],
+            "color": color_fn(k, i) if color_fn else SERIES_PALETTE[i % len(SERIES_PALETTE)],
             "values": [per_bucket.get(b, {}).get(k, 0) for b in keys],
         })
     rest = []
@@ -350,6 +723,7 @@ def build_ranges(
     tracking_start: Optional[date] = None,
     pool: Optional[dict] = None,
     tz: Optional[ZoneInfo] = None,
+    antigravity_enabled: bool = True,
 ) -> dict:
     """Aggregate every range for the dashboard.
 
@@ -359,26 +733,27 @@ def build_ranges(
     "weekly_pct": float or None} for the Google AI Ultra pool.
     Returns {"ranges": {key: range dict or None}, "heatmap": {...}}.
     """
+    effective_pool = pool if antigravity_enabled else None
     window_start = today - timedelta(days=DAY_WINDOW - 1)
     reset_day = None
     reset_window_days = 7
-    if pool and pool.get("reset_start") is not None:
-        rs = pool["reset_start"]
+    if effective_pool and effective_pool.get("reset_start") is not None:
+        rs = effective_pool["reset_start"]
         reset_day = (rs.astimezone(tz) if tz is not None else rs).date()
-        reset_window_days = max(1, int(round((_as_float(pool.get("window_hours")) or 168.0) / 24.0)))
+        reset_window_days = max(1, int(round((_as_float(effective_pool.get("window_hours")) or 168.0) / 24.0)))
 
     member_days = [_valid_days(m.get("summary"), tracking_start) for m in members]
     device_days = [[_valid_days(s, tracking_start) for s in (m.get("devices") or [])] for m in members]
 
     ranges: Dict[str, Optional[dict]] = {}
-    for key in RANGE_ORDER:
+    for key in range_order(antigravity_enabled):
         bounds = range_bounds(key, today, cycle, reset_day, reset_window_days)
         if bounds is None:
             ranges[key] = None
             continue
         if bounds["bucket"] == "day":
             ranges[key] = _build_day_range(
-                key, bounds, members, member_days, device_days, today, window_start, tracking_start, pool, now)
+                key, bounds, members, member_days, device_days, today, window_start, tracking_start, effective_pool, now)
         else:
             ranges[key] = _build_all_range(members, today, window_start, tracking_start)
 
@@ -412,20 +787,54 @@ def _finish_range(
 ) -> dict:
     family = _Acc()
     model_users: Dict[str, int] = {}
-    for acc in member_accs:
+    for i, acc in enumerate(member_accs):
         family.merge(acc)
         for name, e in acc.models.items():
             if e["tokens"] > 0:
                 model_users[name] = model_users.get(name, 0) + 1
+        active_member_agents = [
+            akey for akey, ae in acc.agents.items() if ae["tokens"] > 0 or ae["cost"] > 0
+        ]
+        if len(active_member_agents) == 1:
+            sole_agent = active_member_agents[0]
+            sole_models = family.agents[sole_agent].setdefault("models", {})
+            for mname, me in acc.models.items():
+                if me["tokens"] > 0 or me["cost"] > 0:
+                    sole_models[mname] = max(sole_models.get(mname, 0), me["tokens"])
     total_tokens = family.tokens["total"]
     reference = meta.get("compare_mode") == "reference"
 
     member_rows = []
+    provider_members: Dict[str, List[dict]] = {}
+    agent_members: Dict[str, List[dict]] = {}
     for i, m in enumerate(members):
         acc = member_accs[i]
         tok = acc.tokens["total"]
+        m_color = m.get("color") or SERIES_PALETTE[i % len(SERIES_PALETTE)]
         models = model_rows(acc)
         top_model = next((r["model"] for r in models if not r.get("other")), None)
+        by_prov = _member_by_provider(acc, member_series[i], buckets)
+        by_ag = _member_by_agent(acc, member_series[i], buckets)
+        for pkey, bp in by_prov.items():
+            provider_members.setdefault(pkey, []).append({
+                "id": m["id"],
+                "name": m["name"],
+                "color": m_color,
+                "tokens": bp["tokens"],
+                "cost": bp["cost"],
+                "_raw_cost": acc.providers[pkey]["cost"],
+                "models": [item["model"] for item in bp["models"][:6]],
+            })
+        for akey, ba in by_ag.items():
+            agent_members.setdefault(akey, []).append({
+                "id": m["id"],
+                "name": m["name"],
+                "color": m_color,
+                "tokens": ba["tokens"],
+                "cost": ba["cost"],
+                "_raw_cost": acc.agents[akey]["cost"],
+                "models": list(ba["models"][:6]),
+            })
         # "reference" (today vs all of yesterday) is not a like-for-like comparison: no row %.
         prev = prev_tokens[i] if prev_tokens is not None and not reference else None
         member_rows.append({
@@ -437,6 +846,8 @@ def _finish_range(
             "change_pct": _change_pct(tok, prev),
             "top_model": top_model,
             "models": models,
+            "by_provider": by_prov,
+            "by_agent": by_ag,
             "devices": [{"tokens": d.tokens["total"], "cost": round(d.cost, 2)} for d in device_accs[i]],
             "series": [member_series[i][b].tokens["total"] if b in member_series[i] else 0 for b in buckets],
         })
@@ -472,17 +883,17 @@ def _finish_range(
         {
             "key": str(m["id"]),
             "label": m["name"],
-            "color": m["color"],
+            "color": m.get("color") or SERIES_PALETTE[i % len(SERIES_PALETTE)],
             "values": [by_member[b].get(str(m["id"]), 0) for b in buckets],
         }
-        for m in members
+        for i, m in enumerate(members)
     ]
     chart = {
         "buckets": buckets,
         "totals": bucket_totals,
         "person": [s for s in person_series if any(s["values"])],
         "model": _series_block(buckets, by_model, bucket_totals, {}),
-        "agent": _series_block(buckets, by_agent, bucket_totals, agent_labels),
+        "agent": _series_block(buckets, by_agent, bucket_totals, agent_labels, color_fn=agent_color),
     }
 
     prev_total = sum(prev_tokens) if prev_tokens is not None else None
@@ -519,8 +930,8 @@ def _finish_range(
         "members": member_rows,
         "chart": chart,
         "models": models,
-        "providers": _group_rows(family.providers, total_tokens),
-        "agents": _group_rows(family.agents, total_tokens),
+        "providers": _provider_rows(family.providers, family.models, provider_members, total_tokens),
+        "agents": _agent_rows(family.agents, family.models, agent_members, total_tokens),
         "insights": insights,
     }
 

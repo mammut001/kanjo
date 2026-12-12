@@ -15,7 +15,7 @@ namespace Kanjo.App.Views;
 /// 所有写配置的动作仍然走 CLI（ConfigDataSource），文件 / 目录选择走 Avalonia StorageProvider。
 ///
 /// 订阅一节只在需要时展开：有订阅信息的 agent 直接列，没有的折叠在「Show N more」后面
-/// （和 Mac 总览的订阅价值卡同一个模式），这样 29 个 agent 也不会把页面撑得太长。
+/// （和 Mac 总览的订阅价值卡同一个模式），这样 31 个 agent 也不会把页面撑得太长。
 /// </summary>
 public sealed class SettingsPage : ScrollPage
 {
@@ -38,6 +38,14 @@ public sealed class SettingsPage : ScrollPage
     private bool _tokenPromptOpen;
     private string _tokenInput = "";
     private bool _familyAdvanced;
+    private bool _editingCustomFamilyAgents;
+    private HashSet<string> _selectedCustomFamilyAgents = new(StringComparer.Ordinal);
+    private bool _showAllCustomAgents;
+    private FamilyScopeChoice? _pendingFamilyScopeChoice;
+    private readonly object _familyAgentsWriteLock = new();
+    private bool _hasPendingFamilyAgentsWrite;
+    private string? _pendingFamilyAgentsArg;
+    private bool _writingFamilyAgents;
     private bool _showAllSubscriptions;
     private bool _detached;
 
@@ -259,8 +267,9 @@ public sealed class SettingsPage : ScrollPage
         var options = AppLanguages.All.Select(l => l.DisplayName()).ToList();
         var picker = Picker.Make(options, (int)current, index =>
         {
-            Set(SettingsKeys.AppLanguage, AppLanguages.All[index].RawValue());
+            S.Set(SettingsKeys.AppLanguage, AppLanguages.All[index].RawValue());
             L10n.ResetCache();
+            _services.NotifyChanged();
             Rebuild();
         });
         return Section(L10n.Tr("settings.section.language"),
@@ -762,7 +771,23 @@ public sealed class SettingsPage : ScrollPage
         {
             ToggleRow(L10n.Tr("settings.family.enable"),
                 enabled ? null : L10n.Tr("settings.family.off_note"), enabled,
-                value => Set(SettingsKeys.FamilyReportEnabled, value)),
+                value =>
+                {
+                    var shouldDefaultAll = _services.CanEditSubscriptions &&
+                        FamilyScopeText.ShouldDefaultAgentsToAllOnEnable(enabled, value, _services.Report);
+                    if (shouldDefaultAll)
+                    {
+                        _editingCustomFamilyAgents = false;
+                        _selectedCustomFamilyAgents.Clear();
+                        _showAllCustomAgents = false;
+                        _pendingFamilyScopeChoice = FamilyScopeChoice.All;
+                    }
+                    Set(SettingsKeys.FamilyReportEnabled, value);
+                    if (shouldDefaultAll)
+                    {
+                        EnqueueFamilyAgentsWrite("all");
+                    }
+                }),
         };
 
         if (enabled)
@@ -804,25 +829,100 @@ public sealed class SettingsPage : ScrollPage
                 // 所以用户填完地址后这个按钮一直是灰的。这里先建按钮，再把输入框的每次改动接上去。
                 string? pendingUrl = null;
                 var reportNow = ReportNowButton(() => pendingUrl, _services.Family.CanReportNow);
-                rows.Add(FieldRow(L10n.Tr("settings.family.url"), null, SettingsKeys.FamilyReportUrl,
-                    "https://usage.example.com", mono: false,
-                    onTextChanged: url =>
+                var statusLabel = Ui.Text("", Type.CaptionSize, null, Palette.Secondary, wrap: true);
+                statusLabel.VerticalAlignment = VerticalAlignment.Center;
+                void UpdateFamilyStatus()
+                {
+                    var (text, kind) = _services.Family.StatusText();
+                    statusLabel.Text = text;
+                    statusLabel.Foreground = kind switch
                     {
-                        pendingUrl = url;
-                        reportNow.SetEnabled(_services.Family.CanReportFrom(url));
-                    }));
+                        FamilyReportStatusStateKind.NoNetwork => Palette.WarnInk,
+                        FamilyReportStatusStateKind.Failed => Palette.Bad,
+                        _ => Palette.Secondary,
+                    };
+                }
+                UpdateFamilyStatus();
+                rows.Add(FamilyUrlRow(reportNow, url => pendingUrl = url, UpdateFamilyStatus));
                 rows.Add(TokenRow());
                 rows.Add(FieldRow(L10n.Tr("settings.family.member_label"), null,
                     SettingsKeys.FamilyReportMemberLabel, L10n.Tr("settings.family.member_label_placeholder"),
                     mono: false));
                 rows.AddRange(ScopeRows());
-                rows.Add(FamilyStatusRow(reportNow));
+                rows.Add(FamilyStatusRow(statusLabel, reportNow));
                 rows.Add(InfoRow(Ui.Text(L10n.Tr("settings.family.note"), Type.CaptionSize, null,
                     Palette.Secondary, wrap: true)));
             }
         }
 
         return GroupedSection(L10n.Tr("settings.section.family"), rows);
+    }
+
+    private Control FamilyUrlRow(StateButton reportNow, Action<string> onUrlChanged, Action onUrlCommitted)
+    {
+        var box = Ui.V(4);
+        box.Children.Add(Ui.Text(L10n.Tr("settings.family.url"), Type.CaptionSize, FontWeight.SemiBold,
+            Palette.Secondary));
+        var initialUrl = S.Str(SettingsKeys.FamilyReportUrl, "");
+        var field = Ui.TextField(initialUrl, L10n.Tr("settings.family.url_placeholder"), mono: false);
+        var text = field.Box;
+        var hint = Ui.Text("", Type.CaptionSize, null, Palette.WarnInk, wrap: true);
+
+        void UpdateHint(string raw)
+        {
+            var trimmed = raw.Trim();
+            if (trimmed.Length == 0)
+            {
+                hint.Text = "";
+                hint.IsVisible = false;
+            }
+            else if (!FamilyReportSchedule.IsAllowedFamilyServerUrl(trimmed))
+            {
+                hint.Text = L10n.Tr("settings.family.url_invalid_hint");
+                hint.Foreground = Palette.Bad;
+                hint.IsVisible = true;
+            }
+            else if (FamilyReportSchedule.IsPlaintextLanHttpUrl(trimmed))
+            {
+                hint.Text = L10n.Tr("settings.family.url_lan_http_hint");
+                hint.Foreground = Palette.WarnInk;
+                hint.IsVisible = true;
+            }
+            else
+            {
+                hint.Text = "";
+                hint.IsVisible = false;
+            }
+        }
+
+        UpdateHint(initialUrl);
+        text.LostFocus += (_, _) =>
+        {
+            S.Set(SettingsKeys.FamilyReportUrl, text.Text ?? "");
+            onUrlCommitted();
+        };
+        text.KeyDown += (_, e) =>
+        {
+            if (e.Key is Avalonia.Input.Key.Enter or Avalonia.Input.Key.Return)
+            {
+                S.Set(SettingsKeys.FamilyReportUrl, text.Text ?? "");
+                _services.ApplySettings();
+            }
+        };
+        text.TextChanged += (_, _) =>
+        {
+            var current = text.Text ?? "";
+            onUrlChanged(current);
+            reportNow.SetEnabled(_services.Family.CanReportFrom(current));
+            UpdateHint(current);
+        };
+        box.Children.Add(field.Root);
+        box.Children.Add(hint);
+        return new Border
+        {
+            Child = box,
+            Padding = new Thickness(Metrics.RowInset, 8, Metrics.RowInset, 10),
+        };
     }
 
     private Control TokenRow()
@@ -967,29 +1067,192 @@ public sealed class SettingsPage : ScrollPage
 
     private IEnumerable<Control> ScopeRows()
     {
-        var config = _services.Report?.Config.Family;
+        var report = _services.Report;
+        var config = report?.Config.Family;
+        var detectedAgents = FamilyScopeText.DetectedAgents(report);
+        List<string>? explicitForChecklist = null;
+        if (config?.Agents is not null || (_editingCustomFamilyAgents && _selectedCustomFamilyAgents.Count > 0))
+        {
+            explicitForChecklist = new List<string>();
+            if (config?.Agents is not null) explicitForChecklist.AddRange(config.Agents);
+            if (_editingCustomFamilyAgents)
+            {
+                explicitForChecklist.AddRange(_selectedCustomFamilyAgents.OrderBy(a => a, StringComparer.Ordinal));
+            }
+        }
+        var compactSelectableAgents = ConfigDataSource.CustomAgentOptions(report, explicitForChecklist, includeAll: false);
+        var allSelectableAgents = ConfigDataSource.CustomAgentOptions(report, explicitForChecklist, includeAll: true);
+        var displayedSelectableAgents = _showAllCustomAgents ? allSelectableAgents : compactSelectableAgents;
+        var configChoice = FamilyScopeText.Choice(config?.Agents);
+        if (_pendingFamilyScopeChoice == configChoice)
+        {
+            _pendingFamilyScopeChoice = null;
+        }
+        var effectiveChoice = _editingCustomFamilyAgents
+            ? FamilyScopeChoice.Custom
+            : (_pendingFamilyScopeChoice ?? configChoice);
+        var activeCustomSelection = _editingCustomFamilyAgents && _selectedCustomFamilyAgents.Count > 0
+            ? _selectedCustomFamilyAgents
+            : FamilyScopeText.InitialCustomSelection(config?.Agents, compactSelectableAgents, detectedAgents);
+
+        IReadOnlyList<string>? displayAgents = config?.Agents;
+        if (_editingCustomFamilyAgents && _selectedCustomFamilyAgents.Count > 0)
+        {
+            displayAgents = FamilyScopeText.OrderedCustomAgents(_selectedCustomFamilyAgents, allSelectableAgents);
+        }
+        else if (_pendingFamilyScopeChoice is { } pendingChoice)
+        {
+            displayAgents = pendingChoice switch
+            {
+                FamilyScopeChoice.All => new[] { "all" },
+                FamilyScopeChoice.AllExceptAntigravity => new[] { "all", "-antigravity" },
+                FamilyScopeChoice.Antigravity => new[] { "antigravity" },
+                _ => config?.Agents,
+            };
+        }
+        var scopeDisplay = FamilyScopeText.AgentsText(displayAgents);
+        if (config?.Since is { Length: > 0 } scopeSince)
+        {
+            scopeDisplay = $"{scopeDisplay} · {L10n.TrL(null, "settings.family.scope.since_date", scopeSince)}";
+        }
+
         var rows = new List<Control>
         {
-            InfoRow(Ui.Text(L10n.TrL(null, "settings.family.scope.label", FamilyScopeText.Make(config)),
+            InfoRow(Ui.Text(L10n.TrL(null, "settings.family.scope.label", scopeDisplay),
                 Type.CaptionSize, null, Palette.Secondary, wrap: true)),
         };
 
-        var agents = config?.Agents?.ToList() ?? ["antigravity"];
-        var isAll = agents.Count > 0 && (agents[0] == "all" || agents.Contains("all"));
         var options = new List<string>
         {
-            L10n.Tr("settings.family.scope.agents_antigravity"),
             L10n.Tr("settings.family.scope.agents_all"),
+            L10n.Tr("settings.family.scope.agents_all_except_antigravity"),
+            L10n.Tr("settings.family.scope.agents_antigravity"),
+            L10n.Tr("settings.family.scope.agents_custom_picker"),
         };
-        var picker = Picker.Make(options, isAll ? 1 : 0, index =>
+        var selectedIndex = (int)effectiveChoice;
+        var picker = Picker.Make(options, selectedIndex, index =>
         {
-            RunConfig(() =>
+            if (index == selectedIndex) return;
+            var picked = (FamilyScopeChoice)index;
+            if (picked == FamilyScopeChoice.Custom)
             {
-                if (index == 1) _services.Config.SetFamilyAgents("all");
-                else _services.Config.SetFamilyAgents(null);
-            });
+                _pendingFamilyScopeChoice = null;
+                _selectedCustomFamilyAgents = FamilyScopeText.InitialCustomSelection(
+                    displayAgents, compactSelectableAgents, detectedAgents);
+                _editingCustomFamilyAgents = true;
+                Rebuild();
+                return;
+            }
+            _editingCustomFamilyAgents = false;
+            _selectedCustomFamilyAgents.Clear();
+            _showAllCustomAgents = false;
+            _pendingFamilyScopeChoice = picked;
+            Rebuild();
+            EnqueueFamilyAgentsWrite(FamilyScopeText.ConfigArgumentForChoice(picked));
         }, enabled: _services.CanEditSubscriptions);
         rows.Add(RowControl(L10n.Tr("settings.family.scope.agents_choice"), null, picker));
+
+        if (effectiveChoice == FamilyScopeChoice.Custom)
+        {
+            var customBox = Ui.V(6);
+            var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*") };
+            var rowCount = (displayedSelectableAgents.Count + 1) / 2;
+            for (var r = 0; r < rowCount; r++)
+            {
+                grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            }
+            var agentLabels = report?.AgentLabels();
+            for (var i = 0; i < displayedSelectableAgents.Count; i++)
+            {
+                var agent = displayedSelectableAgents[i];
+                var isChecked = activeCustomSelection.Contains(agent);
+                var canToggle = _services.CanEditSubscriptions && !(isChecked && activeCustomSelection.Count <= 1);
+                var label = agentLabels?.GetValueOrDefault(agent)
+                            ?? AgentColors.DefaultLabels.GetValueOrDefault(agent, agent);
+
+                var check = new CheckBox
+                {
+                    IsChecked = isChecked,
+                    IsEnabled = canToggle,
+                    MinWidth = 0,
+                    Padding = new Thickness(0),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    MinHeight = 16,
+                    Height = 16,
+                    Width = 16,
+                };
+                check.IsCheckedChanged += (_, _) =>
+                {
+                    ToggleCustomFamilyAgent(agent, check.IsChecked == true, allSelectableAgents, activeCustomSelection);
+                };
+
+                var itemRow = new Grid
+                {
+                    ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*"),
+                    Margin = new Thickness(i % 2 == 1 ? 6 : 0, 3, i % 2 == 0 ? 6 : 0, 3),
+                };
+                Grid.SetColumn(check, 0);
+                itemRow.Children.Add(check);
+
+                var dot = Ui.Dot(agent, 7);
+                dot.Margin = new Thickness(6, 0, 6, 0);
+                Grid.SetColumn(dot, 1);
+                itemRow.Children.Add(dot);
+
+                var text = Ui.Text(label, Type.CaptionSize, null,
+                    _services.CanEditSubscriptions ? Palette.Foreground : Palette.Secondary, maxLines: 1);
+                text.TextTrimming = TextTrimming.CharacterEllipsis;
+                text.VerticalAlignment = VerticalAlignment.Center;
+                if (canToggle)
+                {
+                    var labelHit = new Clickable(text, () =>
+                        ToggleCustomFamilyAgent(agent, !isChecked, allSelectableAgents, activeCustomSelection),
+                        radius: 4, hoverFill: false);
+                    Grid.SetColumn(labelHit, 2);
+                    itemRow.Children.Add(labelHit);
+                }
+                else
+                {
+                    Grid.SetColumn(text, 2);
+                    itemRow.Children.Add(text);
+                }
+
+                Grid.SetRow(itemRow, i / 2);
+                Grid.SetColumn(itemRow, i % 2);
+                grid.Children.Add(itemRow);
+            }
+
+            customBox.Children.Add(new Border
+            {
+                Child = grid,
+                Background = Palette.GroupFill,
+                BorderBrush = Palette.CardBorder,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(10, 6, 10, 6),
+            });
+            if (allSelectableAgents.Count > compactSelectableAgents.Count)
+            {
+                var toggleLabel = _showAllCustomAgents
+                    ? L10n.Tr("settings.family.scope.show_fewer_agents")
+                    : L10n.TrL(null, "settings.family.scope.show_all_agents", allSelectableAgents.Count);
+                var toggleLink = Ui.LinkButton(toggleLabel, () =>
+                {
+                    _showAllCustomAgents = !_showAllCustomAgents;
+                    Rebuild();
+                }, Type.CaptionSize);
+                toggleLink.HorizontalAlignment = HorizontalAlignment.Left;
+                customBox.Children.Add(toggleLink);
+            }
+            customBox.Children.Add(Ui.Text(L10n.Tr("settings.family.scope.custom_hint"), Type.CaptionSize, null,
+                Palette.Secondary, wrap: true));
+            rows.Add(new Border
+            {
+                Child = customBox,
+                Padding = new Thickness(Metrics.RowInset, 4, Metrics.RowInset, 10),
+            });
+        }
 
         var header = Ui.H(6);
         header.Children.Add(Icons.Chevron(_familyAdvanced, 10, Palette.Secondary));
@@ -1057,18 +1320,9 @@ public sealed class SettingsPage : ScrollPage
         return rows;
     }
 
-    private Control FamilyStatusRow(StateButton reportNow)
+    private static Control FamilyStatusRow(TextBlock status, StateButton reportNow)
     {
-        var (text, kind) = _services.Family.StatusText();
-        var color = kind switch
-        {
-            FamilyReportStatusStateKind.NoNetwork => Palette.WarnInk,
-            FamilyReportStatusStateKind.Failed => Palette.Bad,
-            _ => Palette.Secondary,
-        };
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        var status = Ui.Text(text, Type.CaptionSize, null, color, wrap: true);
-        status.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(status, 0);
         row.Children.Add(status);
         Grid.SetColumn(reportNow, 1);
@@ -1078,6 +1332,72 @@ public sealed class SettingsPage : ScrollPage
             Child = row,
             Padding = new Thickness(Metrics.RowInset, 8, Metrics.RowInset, 10),
         };
+    }
+
+    private void ToggleCustomFamilyAgent(
+        string agent,
+        bool isSelected,
+        IReadOnlyList<string> selectableAgents,
+        IReadOnlySet<string> currentSelected)
+    {
+        if (!_services.CanEditSubscriptions) return;
+        var next = FamilyScopeText.ToggleCustomAgent(currentSelected, agent, isSelected);
+        if (next is null) return;
+        _editingCustomFamilyAgents = true;
+        _selectedCustomFamilyAgents = next;
+        _pendingFamilyScopeChoice = null;
+        var ordered = FamilyScopeText.OrderedCustomAgents(next, selectableAgents);
+        Rebuild();
+        EnqueueFamilyAgentsWrite(string.Join(",", ordered));
+    }
+
+    /// <summary>串行合并连续的 family.agents 写入，避免快速连点复选框时并发写配置文件。</summary>
+    private void EnqueueFamilyAgentsWrite(string? agentsArg)
+    {
+        lock (_familyAgentsWriteLock)
+        {
+            _pendingFamilyAgentsArg = agentsArg;
+            _hasPendingFamilyAgentsWrite = true;
+            if (_writingFamilyAgents) return;
+            _writingFamilyAgents = true;
+        }
+        Task.Run(() =>
+        {
+            while (true)
+            {
+                string? next;
+                lock (_familyAgentsWriteLock)
+                {
+                    if (!_hasPendingFamilyAgentsWrite)
+                    {
+                        _writingFamilyAgents = false;
+                        break;
+                    }
+                    next = _pendingFamilyAgentsArg;
+                    _hasPendingFamilyAgentsWrite = false;
+                }
+                try
+                {
+                    _services.Config.SetFamilyAgents(next);
+                    _services.Refresh();
+                }
+                catch (Exception)
+                {
+                    // 设置页的状态文字 / 报告错误会体现出来。
+                }
+                _services.NotifyChanged();
+            }
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                bool idle;
+                lock (_familyAgentsWriteLock)
+                {
+                    idle = !_writingFamilyAgents && !_hasPendingFamilyAgentsWrite;
+                }
+                if (idle) _pendingFamilyScopeChoice = null;
+                if (!_detached) Rebuild();
+            });
+        });
     }
 
     /// <summary>配置写入放后台（会起 CLI 进程），完成后重读报告。</summary>
@@ -1148,7 +1468,8 @@ public sealed class SettingsPage : ScrollPage
         if (_services.Report is { } report)
         {
             var agents = SettingsAgentList.SubscriptionAgents(report, _editingAgent);
-            // 有订阅信息的直接列；没有的折叠在「Show N more」后面（29 个 agent 时页面才不会失控）。
+            var agentLabels = report.AgentLabels();
+            // 有订阅信息的直接列；没有的折叠在「Show N more」后面（31 个 agent 时页面才不会失控）。
             var withInfo = new List<string>();
             var withoutInfo = new List<string>();
             foreach (var agent in agents)
@@ -1159,7 +1480,7 @@ public sealed class SettingsPage : ScrollPage
 
             void AddRow(string agent)
             {
-                var label = report.AgentLabels().GetValueOrDefault(agent)
+                var label = agentLabels.GetValueOrDefault(agent)
                             ?? AgentColors.DefaultLabels.GetValueOrDefault(agent, agent);
                 var row = new SubscriptionSettingsRow(_services, agent, label,
                     report.Subscriptions?.TryGetValue(agent, out var sub) == true ? sub : null,

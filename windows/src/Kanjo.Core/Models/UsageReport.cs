@@ -94,17 +94,18 @@ public sealed record Subscription(
         J.Optional(e, "account") is { } a ? SubscriptionAccount.Decode(a, J.Child(path, "account")) : null);
 }
 
-public sealed record AgentCost(string Agent, string Label, double Cost, Tokens Tokens, long Sessions)
+public sealed record AgentCost(string Agent, string Label, double Cost, Tokens Tokens, long Sessions, double Credits = 0)
 {
     public static AgentCost Decode(JsonElement e, string path) => new(
         J.String(e, "agent", path),
         J.String(e, "label", path),
         J.Number(e, "cost", path),
         Tokens.Decode(J.RequiredObject(e, "tokens", path), J.Child(path, "tokens")),
-        J.Long(e, "sessions", path));
+        J.Long(e, "sessions", path),
+        J.NumberOrNull(e, "credits", path) ?? 0);
 }
 
-public sealed record ModelCost(string Model, string Agent, double Cost, Tokens Tokens, bool Estimated)
+public sealed record ModelCost(string Model, string Agent, double Cost, Tokens Tokens, bool Estimated, double Credits = 0)
 {
     public string Id => Agent + "/" + Model;
 
@@ -113,11 +114,14 @@ public sealed record ModelCost(string Model, string Agent, double Cost, Tokens T
         J.String(e, "agent", path),
         J.Number(e, "cost", path),
         Tokens.Decode(J.RequiredObject(e, "tokens", path), J.Child(path, "tokens")),
-        J.BoolOrNull(e, "estimated", path) ?? false);
+        J.BoolOrNull(e, "estimated", path) ?? false,
+        J.NumberOrNull(e, "credits", path) ?? 0);
 }
 
 public sealed record ModelDayCost(string Day, ModelCost Usage)
 {
+    public double Credits => Usage.Credits;
+
     public static RoList<ModelDayCost>? DecodeOptional(JsonElement e, string path) =>
         J.ArrayOrNull(e, "by_model_by_day", path) is { } rows
             ? new RoList<ModelDayCost>(J.List(rows, J.Child(path, "by_model_by_day"), Decode))
@@ -127,13 +131,14 @@ public sealed record ModelDayCost(string Day, ModelCost Usage)
         new(J.String(e, "day", path), ModelCost.Decode(e, path));
 }
 
-/// <summary>某一天的用量。<see cref="ByAgent"/> / <see cref="ByAgentTokens"/> 是旧数据里没有的字段。</summary>
+/// <summary>某一天的用量。<see cref="ByAgent"/> / <see cref="ByAgentTokens"/> / <see cref="Credits"/> 是旧数据里没有的字段。</summary>
 public sealed record DayCost(
     string Day,
     double Cost,
     long Tokens,
     RoDict<double>? ByAgent,
-    RoDict<long>? ByAgentTokens)
+    RoDict<long>? ByAgentTokens,
+    double Credits = 0)
 {
     public string Id => Day;
 
@@ -144,7 +149,8 @@ public sealed record DayCost(
         J.Optional(e, "by_agent") is { } a ? new RoDict<double>(LongDoubleDict(a, J.Child(path, "by_agent"))) : null,
         J.Optional(e, "by_agent_tokens") is { } t
             ? new RoDict<long>(LongIntDict(t, J.Child(path, "by_agent_tokens")))
-            : null);
+            : null,
+        J.NumberOrNull(e, "credits", path) ?? 0);
 
     private static Dictionary<string, double> LongDoubleDict(JsonElement e, string path) =>
         J.DoubleDict(e, path);
@@ -185,7 +191,8 @@ public sealed record Session(
     string Attribution,
     long Subagents,
     string? Title,
-    RoList<DayCost>? ByDay)
+    RoList<DayCost>? ByDay,
+    double Credits = 0)
 {
     public DateTimeOffset? StartedDate => ReportDates.ParseTimestamp(Started);
     public DateTimeOffset? EndedDate => ReportDates.ParseTimestamp(Ended);
@@ -214,7 +221,8 @@ public sealed record Session(
             J.StringOrNull(e, "title", path),
             J.ArrayOrNull(e, "by_day", path) is { } d
                 ? new RoList<DayCost>(J.List(d, J.Child(path, "by_day"), DayCost.Decode))
-                : null);
+                : null,
+            J.NumberOrNull(e, "credits", path) ?? 0);
     }
 }
 
@@ -234,7 +242,8 @@ public sealed record Project(
     RoList<DayCost> ByDay,
     RoList<BranchCost> ByBranch,
     RoList<Session> SessionsDetail,
-    RoList<ModelDayCost>? ByModelByDay = null)
+    RoList<ModelDayCost>? ByModelByDay = null,
+    double Credits = 0)
 {
     public static Project Decode(JsonElement e, string path) => new(
         J.String(e, "id", path),
@@ -254,7 +263,8 @@ public sealed record Project(
         DecodeByDay(J.Array(e, "by_day", path), J.Child(path, "by_day")),
         J.List(J.ArrayOrNull(e, "by_branch", path), J.Child(path, "by_branch"), BranchCost.Decode),
         J.List(J.ArrayOrNull(e, "sessions_detail", path), J.Child(path, "sessions_detail"), Session.Decode),
-        ModelDayCost.DecodeOptional(e, path));
+        ModelDayCost.DecodeOptional(e, path),
+        J.NumberOrNull(e, "credits", path) ?? 0);
 
     private static RoList<DayCost> DecodeByDay(JsonElement array, string path)
     {

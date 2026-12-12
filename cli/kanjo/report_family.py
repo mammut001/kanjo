@@ -5,18 +5,20 @@ POSTs JSON family report document to family server /api/report (CONTRACT.md sect
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Optional
+from typing import Optional, Tuple
 
 from . import __version__, winsupport
 from .device import build_device_info
 from .net import cert_hint, ssl_context
-from .config import Config, ConfigError, load as load_config
+from .config import Config, ConfigError, apply_family_cli_overrides, family_scope, load as load_config
 from .export import (
     build_family_report,
     load_fast_family_report,
@@ -39,6 +41,125 @@ def _cache(args):
 def _with_hint(message: str, exc: BaseException) -> str:
     hint = cert_hint(exc)
     return f"{message} {hint}" if hint else message
+
+
+_LOOPBACK_IPV4_NET = ipaddress.IPv4Network("127.0.0.0/8")
+_LAN_IPV4_NETWORKS = (
+    ipaddress.IPv4Network("10.0.0.0/8"),
+    ipaddress.IPv4Network("172.16.0.0/12"),
+    ipaddress.IPv4Network("192.168.0.0/16"),
+    ipaddress.IPv4Network("100.64.0.0/10"),
+)
+_LOOPBACK_IPV6_ADDR = ipaddress.IPv6Address("::1")
+_LAN_IPV6_NETWORKS = (
+    ipaddress.IPv6Network("fe80::/10"),
+    ipaddress.IPv6Network("fc00::/7"),
+)
+_LOCAL_HOST_SUFFIXES = (
+    ".local",
+    ".lan",
+    ".internal",
+    ".home.arpa",
+    ".ts.net",
+)
+_HOST_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+_HEX_INT_RE = re.compile(r"^0x[0-9a-f]+$")
+
+_INVALID_URL_MSG = (
+    "Invalid URL: only HTTPS or local/private LAN/Tailscale HTTP URLs are allowed"
+)
+_PUBLIC_HTTP_MSG = (
+    "Invalid URL: public-internet HTTP is not allowed; "
+    "use HTTPS or a local/private LAN/Tailscale HTTP address"
+)
+
+
+def _classify_ipv4(ip: ipaddress.IPv4Address) -> Tuple[bool, bool]:
+    """Return (allowed, is_lan_http) for an IPv4 address under http://."""
+    if ip in _LOOPBACK_IPV4_NET:
+        return True, False
+    if any(ip in net for net in _LAN_IPV4_NETWORKS):
+        return True, True
+    return False, False
+
+
+def _classify_family_url(raw_url: str) -> Tuple[bool, bool, Optional[str]]:
+    """Classify a family server URL as (allowed, is_lan_http, error_message)."""
+    cleaned = (raw_url or "").strip()
+    if not cleaned or any(ch.isspace() for ch in cleaned):
+        return False, False, _INVALID_URL_MSG
+
+    try:
+        parsed = urllib.parse.urlsplit(cleaned)
+        _ = parsed.port
+    except ValueError:
+        return False, False, _INVALID_URL_MSG
+
+    scheme = (parsed.scheme or "").lower()
+    host = parsed.hostname
+    if scheme not in ("https", "http") or not host:
+        return False, False, _INVALID_URL_MSG
+
+    host = host.lower()
+    norm = host[:-1] if host.endswith(".") else host
+    if not norm or norm.startswith(".") or norm.endswith(".") or ".." in norm:
+        return False, False, _INVALID_URL_MSG
+
+    if scheme == "https":
+        return True, False, None
+
+    # scheme == "http": allow only loopback, private RFC 1918, Tailscale/CGNAT,
+    # IPv6 link-local/ULA, and local/intranet/Tailscale hostnames.
+    ip_candidate = norm.split("%", 1)[0] if ":" in norm else norm
+    try:
+        ip = ipaddress.ip_address(ip_candidate)
+    except ValueError:
+        ip = None
+
+    if ip is not None:
+        if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+            allowed, is_lan = _classify_ipv4(ip.ipv4_mapped)
+            return (allowed, is_lan, None if allowed else _PUBLIC_HTTP_MSG)
+        if isinstance(ip, ipaddress.IPv4Address):
+            allowed, is_lan = _classify_ipv4(ip)
+            return (allowed, is_lan, None if allowed else _PUBLIC_HTTP_MSG)
+        if ip == _LOOPBACK_IPV6_ADDR:
+            return True, False, None
+        if any(ip in net for net in _LAN_IPV6_NETWORKS):
+            return True, True, None
+        return False, False, _PUBLIC_HTTP_MSG
+
+    if ":" in norm or "%" in norm:
+        return False, False, _INVALID_URL_MSG
+
+    if norm == "localhost":
+        return True, False, None
+
+    for suffix in _LOCAL_HOST_SUFFIXES:
+        if norm.endswith(suffix) and len(norm) > len(suffix):
+            prefix = norm[: -len(suffix)]
+            if prefix and not prefix.endswith(".") and all(_HOST_LABEL_RE.match(lbl) for lbl in prefix.split(".")):
+                return True, True, None
+            return False, False, _INVALID_URL_MSG
+
+    if "." not in norm:
+        if _HOST_LABEL_RE.match(norm) and any("a" <= ch <= "z" for ch in norm) and not _HEX_INT_RE.match(norm):
+            return True, True, None
+        return False, False, _PUBLIC_HTTP_MSG
+
+    return False, False, _PUBLIC_HTTP_MSG
+
+
+def is_allowed_family_url(raw_url: str) -> Tuple[bool, Optional[str]]:
+    """Validate whether a family server URL is allowed (HTTPS or private LAN/Tailscale HTTP)."""
+    allowed, _, err = _classify_family_url(raw_url)
+    return allowed, err
+
+
+def is_lan_http_url(raw_url: str) -> bool:
+    """Return True if raw_url is an allowed non-loopback plaintext LAN/Tailscale HTTP URL."""
+    allowed, is_lan, _ = _classify_family_url(raw_url)
+    return allowed and is_lan
 
 
 def _report_request(endpoint: str, data: bytes, token: str):
@@ -65,38 +186,27 @@ def cmd_report_family(args) -> int:
         return 1
     token = token.strip()
 
-    # 2. Validate URL (reject non-https except http://127.0.0.1 or http://localhost)
+    # 2. Validate URL (HTTPS or loopback / private LAN / Tailscale HTTP)
     raw_url = getattr(args, "url", "") or ""
-    parsed = urllib.parse.urlsplit(raw_url.strip())
-    if not (parsed.scheme == "https" or (parsed.scheme == "http" and parsed.hostname in ("127.0.0.1", "localhost"))):
+    allowed_url, url_error = is_allowed_family_url(raw_url)
+    if not allowed_url:
         output = {
             "status": "error",
-            "message": "Invalid URL: only HTTPS or local HTTP (127.0.0.1/localhost) URLs are allowed",
+            "message": url_error or _INVALID_URL_MSG,
         }
         print(json.dumps(output))
         return 1
 
     # 3. Build family report document
     cfg = _config(args)
-    raw_accounts = getattr(args, "accounts", None)
-    if raw_accounts:
-        from .config import _validate_family_accounts
-        cfg.family_accounts = _validate_family_accounts(raw_accounts)
-        cfg.family_origins["accounts"] = "cli"
+    apply_family_cli_overrides(cfg, args)
 
     doc = None
     fp = None
     member_label = getattr(args, "member_label", None)
     device_name = getattr(args, "device_name", None)
     use_cache = not getattr(args, "no_cache", False)
-    expected_scope = {
-        "agents": (
-            ["all"] if cfg.family_agents == "all" or cfg.family_agents == ["all"]
-            else (list(cfg.family_agents) if cfg.family_agents is not None else ["antigravity"])
-        ),
-        "since": cfg.family_since or None,
-        "accounts_filter": len(cfg.family_accounts) if cfg.family_accounts is not None else None,
-    }
+    expected_scope = family_scope(cfg)
     expected_device = build_device_info(device_name=device_name, config=cfg) if use_cache else None
     if use_cache:
         fp = source_fingerprint(config=cfg)

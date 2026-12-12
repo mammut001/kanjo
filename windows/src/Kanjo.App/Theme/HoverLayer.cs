@@ -54,7 +54,18 @@ public sealed class HoverLayer : Panel
         anchor.PointerExited += (_, _) => Dismiss(id);
         anchor.DetachedFromVisualTree += (_, _) =>
         {
-            Dismiss(id);
+            if (_registered.TryGetValue(id, out var entry))
+            {
+                if (!entry.Anchor.TryGetTarget(out var current) || ReferenceEquals(current, anchor))
+                {
+                    _registered.Remove(id);
+                    Dismiss(id);
+                }
+            }
+            else
+            {
+                Dismiss(id);
+            }
         };
     }
 
@@ -129,6 +140,8 @@ public sealed class HoverLayer : Panel
 
     public void Hide()
     {
+        _timer?.Stop();
+        _pendingId = null;
         if (_card is not null) Children.Remove(_card);
         _card = null;
         _shownId = null;

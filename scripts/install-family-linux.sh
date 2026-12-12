@@ -8,8 +8,9 @@
 #   bash <(curl -fsSL https://raw.githubusercontent.com/mammut001/kanjo/main/scripts/install-family-linux.sh)
 #
 # Options:
-#   --server URL     family server URL (asked when omitted)
+#   --server URL     family server URL (e.g. https://usage.example.com or LAN http://192.168.1.10:8788)
 #   --label NAME     member display name (default: hostname)
+#   --agents SPEC    agent scope (default: all; e.g. all, all,-antigravity, antigravity, claude,codex)
 #   --cli-zip PATH   install from a local kanjo-cli.zip instead of downloading
 #   --no-schedule    do not set up the 30-minute schedule
 #   --skip-report    do not send the first report
@@ -32,6 +33,7 @@ UNIT_NAME="kanjo-family-report"
 
 SERVER=""
 LABEL=""
+AGENTS=""
 CLI_ZIP=""
 NO_SCHEDULE=0
 SKIP_REPORT=0
@@ -48,12 +50,14 @@ while [ $# -gt 0 ]; do
     --server=*) SERVER="${1#*=}"; shift ;;
     --label) LABEL="${2:-}"; shift 2 ;;
     --label=*) LABEL="${1#*=}"; shift ;;
+    --agents) AGENTS="${2:-}"; shift 2 ;;
+    --agents=*) AGENTS="${1#*=}"; shift ;;
     --cli-zip) CLI_ZIP="${2:-}"; shift 2 ;;
     --cli-zip=*) CLI_ZIP="${1#*=}"; shift ;;
     --no-schedule) NO_SCHEDULE=1; shift ;;
     --skip-report) SKIP_REPORT=1; shift ;;
     --uninstall) UNINSTALL=1; shift ;;
-    -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "未知参数 / Unknown option: $1" ;;
   esac
 done
@@ -121,11 +125,12 @@ if [ "$UNINSTALL" = 1 ]; then
 fi
 
 # Existing settings are kept when re-running (e.g. to update the CLI).
-OLD_TOKEN=""; OLD_URL=""; OLD_LABEL=""
+OLD_TOKEN=""; OLD_URL=""; OLD_LABEL=""; OLD_AGENTS=""
 if [ -f "$ENV_FILE" ]; then
   OLD_TOKEN="$(sed -n 's/^KANJO_FAMILY_TOKEN=//p' "$ENV_FILE" | head -n1)"
   OLD_URL="$(sed -n 's/^KANJO_FAMILY_URL=//p' "$ENV_FILE" | head -n1)"
   OLD_LABEL="$(sed -n 's/^KANJO_FAMILY_LABEL=//p' "$ENV_FILE" | head -n1)"
+  OLD_AGENTS="$(sed -n 's/^KANJO_FAMILY_AGENTS=//p' "$ENV_FILE" | head -n1)"
 fi
 
 # 1. Python
@@ -173,16 +178,97 @@ if [ -z "$SERVER" ]; then
   if [ -n "$OLD_URL" ]; then
     SERVER="$(ask "  家庭服务器地址 / Family server URL [$OLD_URL]: " "$OLD_URL")"
   else
-    SERVER="$(ask "  家庭服务器地址 / Family server URL (https://...): " "")"
+    SERVER="$(ask "  家庭服务器地址 / Family server URL (https://usage.example.com 或 http://192.168.1.10:8788): " "")"
   fi
 fi
+SERVER="$(printf '%s' "$SERVER" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
 SERVER="${SERVER%/}"
-case "$SERVER" in
-  https://*|http://127.0.0.1*|http://localhost*) ;;
-  "") die "缺少服务器地址，请用 --server 指定 / Missing server URL (--server)" ;;
-  *) die "服务器地址必须以 https:// 开头 / The URL must start with https://" ;;
-esac
+[ -n "$SERVER" ] || die "缺少服务器地址，请用 --server 指定 / Missing server URL (--server)"
+url_kind="$(
+  cd "$DATA_DIR/cli" && PYTHONPATH=. "$PYTHON" - "$SERVER" <<'PY'
+import ipaddress, re, sys, urllib.parse
+
+raw = sys.argv[1]
+try:
+    from kanjo.report_family import is_allowed_family_url, is_lan_http_url
+except Exception:
+    _LOOPBACK_V4 = ipaddress.IPv4Network("127.0.0.0/8")
+    _LAN_V4 = (
+        ipaddress.IPv4Network("10.0.0.0/8"),
+        ipaddress.IPv4Network("172.16.0.0/12"),
+        ipaddress.IPv4Network("192.168.0.0/16"),
+        ipaddress.IPv4Network("100.64.0.0/10"),
+    )
+    _LAN_V6 = (ipaddress.IPv6Network("fe80::/10"), ipaddress.IPv6Network("fc00::/7"))
+    _SUFFIXES = (".local", ".lan", ".internal", ".home.arpa", ".ts.net")
+    _LABEL = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+    _HEX = re.compile(r"^0x[0-9a-f]+$")
+
+    def _classify(u):
+        s = (u or "").strip()
+        if not s or any(c.isspace() for c in s):
+            return False, False
+        try:
+            p = urllib.parse.urlsplit(s)
+            _ = p.port
+        except ValueError:
+            return False, False
+        scheme = (p.scheme or "").lower()
+        host = p.hostname
+        if scheme not in ("https", "http") or not host:
+            return False, False
+        norm = host.lower().rstrip(".") if host.endswith(".") else host.lower()
+        if not norm or norm.startswith(".") or norm.endswith(".") or ".." in norm:
+            return False, False
+        if scheme == "https":
+            return True, False
+        cand = norm.split("%", 1)[0] if ":" in norm else norm
+        try:
+            ip = ipaddress.ip_address(cand)
+        except ValueError:
+            ip = None
+        if ip is not None:
+            if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+                ip = ip.ipv4_mapped
+            if isinstance(ip, ipaddress.IPv4Address):
+                if ip in _LOOPBACK_V4:
+                    return True, False
+                return (True, True) if any(ip in n for n in _LAN_V4) else (False, False)
+            if ip == ipaddress.IPv6Address("::1"):
+                return True, False
+            return (True, True) if any(ip in n for n in _LAN_V6) else (False, False)
+        if ":" in norm or "%" in norm:
+            return False, False
+        if norm == "localhost":
+            return True, False
+        for suf in _SUFFIXES:
+            if norm.endswith(suf) and len(norm) > len(suf):
+                pref = norm[: -len(suf)]
+                if pref and not pref.endswith(".") and all(_LABEL.match(x) for x in pref.split(".")):
+                    return True, True
+                return False, False
+        if "." not in norm and _LABEL.match(norm) and any("a" <= c <= "z" for c in norm) and not _HEX.match(norm):
+            return True, True
+        return False, False
+
+    def is_allowed_family_url(u):
+        ok, _ = _classify(u)
+        return ok, None
+
+    def is_lan_http_url(u):
+        ok, lan = _classify(u)
+        return ok and lan
+
+ok, _ = is_allowed_family_url(raw)
+if not ok:
+    sys.exit(1)
+print("lan" if is_lan_http_url(raw) else "ok")
+PY
+)" || die "服务器地址仅支持 https:// 或局域网 / Tailscale 内网 http://（禁止公网明文 http://） / The URL must be https:// or private LAN / Tailscale http:// (public http:// is rejected): $SERVER"
 ok "服务器 / Server: $SERVER"
+if [ "$url_kind" = "lan" ]; then
+  info "[!] 局域网明文 HTTP：请仅在可信内网或 Tailscale 中使用 / Plaintext LAN HTTP: use only on a trusted LAN or Tailscale."
+fi
 
 TOKEN="${KANJO_FAMILY_TOKEN:-}"
 if [ -z "$TOKEN" ] && [ -n "$OLD_TOKEN" ]; then
@@ -207,6 +293,39 @@ fi
 case "$LABEL" in *[$'\n\r=']*) die "显示名不能含换行或等号 / Label cannot contain newlines or '='" ;; esac
 ok "显示名 / Label: $LABEL"
 
+if [ -z "$AGENTS" ]; then
+  if [ -n "$TTY" ]; then
+    default_scope="1"
+    case "$OLD_AGENTS" in
+      ""|all) default_scope="1" ;;
+      all,-antigravity) default_scope="2" ;;
+      antigravity) default_scope="3" ;;
+      *) default_scope="$OLD_AGENTS" ;;
+    esac
+    info "统计 Agent 范围 / Agent scope:"
+    info "  1) 全部 agent（默认）/ All agents (all, default)"
+    info "  2) 全部 agent（不含 Antigravity）/ All agents except Antigravity (all,-antigravity)"
+    info "  3) 仅 Antigravity / Antigravity only (antigravity)"
+    scope_choice="$(ask "  选择 (1/2/3 或自定义如 claude,codex) [$default_scope]: " "$default_scope")"
+    case "$scope_choice" in
+      1) AGENTS="all" ;;
+      2) AGENTS="all,-antigravity" ;;
+      3) AGENTS="antigravity" ;;
+      *) AGENTS="$scope_choice" ;;
+    esac
+  elif [ -n "$OLD_AGENTS" ]; then
+    AGENTS="$OLD_AGENTS"
+  else
+    AGENTS="all"
+  fi
+fi
+case "$AGENTS" in *[$'\n\r=']*) die "Agent 范围不能含换行或等号 / Agent scope cannot contain newlines or '='" ;; esac
+if [ -n "$AGENTS" ]; then
+  ( cd "$DATA_DIR/cli" && PYTHONPATH=. "$PYTHON" -c 'import sys; from kanjo.config import _validate_family_agents; _validate_family_agents(sys.argv[1])' "$AGENTS" ) \
+    || die "无效的 --agents 范围: $AGENTS / Invalid --agents scope: $AGENTS"
+  ok "Agent 范围 / Scope: $AGENTS"
+fi
+
 mkdir -p "$CONF_DIR"
 chmod 700 "$CONF_DIR"
 ( umask 077
@@ -214,6 +333,7 @@ chmod 700 "$CONF_DIR"
     printf 'KANJO_FAMILY_TOKEN=%s\n' "$TOKEN"
     printf 'KANJO_FAMILY_URL=%s\n' "$SERVER"
     printf 'KANJO_FAMILY_LABEL=%s\n' "$LABEL"
+    printf 'KANJO_FAMILY_AGENTS=%s\n' "$AGENTS"
   } >"$ENV_FILE.tmp"
 )
 mv "$ENV_FILE.tmp" "$ENV_FILE"
@@ -228,9 +348,11 @@ ENV_FILE="$ENV_FILE"
 TOKEN="\$(sed -n 's/^KANJO_FAMILY_TOKEN=//p' "\$ENV_FILE" | head -n1)"
 URL="\$(sed -n 's/^KANJO_FAMILY_URL=//p' "\$ENV_FILE" | head -n1)"
 LABEL="\$(sed -n 's/^KANJO_FAMILY_LABEL=//p' "\$ENV_FILE" | head -n1)"
+AGENTS="\$(sed -n 's/^KANJO_FAMILY_AGENTS=//p' "\$ENV_FILE" | head -n1)"
 cd "$DATA_DIR/cli" || exit 1
 set -- report-family --url "\$URL"
 [ -n "\$LABEL" ] && set -- "\$@" --member-label "\$LABEL"
+[ -n "\$AGENTS" ] && set -- "\$@" --agents "\$AGENTS"
 KANJO_FAMILY_TOKEN="\$TOKEN" PYTHONPATH=. exec "$PYTHON" -m kanjo "\$@"
 EOF
 chmod 700 "$RUNNER"
@@ -290,10 +412,14 @@ step "5/5" "首次上报 / First report"
 if [ "$SKIP_REPORT" = 1 ]; then
   info "已跳过 (--skip-report) / Skipped"
 else
-  if [ ! -d "$HOME/.gemini" ]; then
-    info "[!] 没找到 ~/.gemini，这个用户可能没用过 Antigravity，上报会是 0。"
-    info "    ~/.gemini not found: this user may not have used Antigravity yet."
-  fi
+  case "$AGENTS" in
+    ""|antigravity)
+      if [ ! -d "$HOME/.gemini" ]; then
+        info "[!] 没找到 ~/.gemini，这个用户可能没用过 Antigravity，上报会是 0。"
+        info "    ~/.gemini not found: this user may not have used Antigravity yet."
+      fi
+      ;;
+  esac
   out="$("$RUNNER" 2>&1 || true)"
   printf '%s\n' "$out" >>"$LOG_FILE"
   if printf '%s' "$out" | grep -q '"status": *"sent"'; then

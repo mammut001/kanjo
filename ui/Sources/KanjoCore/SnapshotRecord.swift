@@ -8,7 +8,7 @@ import Security
 #endif
 #endif
 
-public struct SnapshotRecord: Equatable {
+public struct SnapshotRecord: Equatable, Sendable {
     public static let containerIdentifier = "iCloud.com.lanshuagent.kanjo"
     public static let recordType = "Snapshot"
     public static let zoneName = "_defaultZone"
@@ -65,13 +65,22 @@ public struct SnapshotRecord: Equatable {
 }
 
 public enum SnapshotPayload {
-    public static func canonicalData(fromGzip data: Data) -> Data? {
-        guard let json = try? Gzip.decompress(data),
-              var object = try? JSONSerialization.jsonObject(with: json) as? [String: Any] else {
+    public static func canonicalData(fromJSON json: Data) -> Data? {
+        guard var object = try? JSONSerialization.jsonObject(with: json) as? [String: Any] else {
             return nil
         }
         object.removeValue(forKey: "generated_at")
         return try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+    }
+
+    public static func canonicalData(fromGzip data: Data) -> Data? {
+        guard let json = try? Gzip.decompress(data) else { return nil }
+        return canonicalData(fromJSON: json)
+    }
+
+    public static func contentHash(fromJSON json: Data, fallback: Data) -> String {
+        let canonical = canonicalData(fromJSON: json) ?? fallback
+        return SHA256.hash(data: canonical).map { String(format: "%02x", $0) }.joined()
     }
 
     public static func contentHash(fromGzip data: Data) -> String {

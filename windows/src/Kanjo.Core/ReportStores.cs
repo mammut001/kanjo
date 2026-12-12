@@ -41,7 +41,12 @@ public sealed class ReportActivity
         LastError = ExtractError(res);
     }
 
-    public bool IsBusy { get; private set; }
+    private bool _isBusy;
+
+    public bool IsBusy
+    {
+        get { lock (_lock) return _isBusy; }
+    }
     public DateTimeOffset? LastAttemptAt { get; private set; }
     public DateTimeOffset? LastSuccessAt { get; private set; }
     public string? LastResult { get; private set; }
@@ -73,15 +78,26 @@ public sealed class ReportActivity
         return result;
     }
 
+    public bool TryBegin()
+    {
+        lock (_lock)
+        {
+            if (_isBusy) return false;
+            _isBusy = true;
+        }
+        Changed?.Invoke();
+        return true;
+    }
+
     public void Begin()
     {
-        lock (_lock) IsBusy = true;
+        lock (_lock) _isBusy = true;
         Changed?.Invoke();
     }
 
     public void End()
     {
-        lock (_lock) IsBusy = false;
+        lock (_lock) _isBusy = false;
         Changed?.Invoke();
     }
 
@@ -241,9 +257,8 @@ public sealed class PublishStore
     {
         var repo = RepoPath.Trim();
         if (repo.Length == 0) return;
-        if (Activity.IsBusy) return;
+        if (!Activity.TryBegin()) return;
         var now = _clock();
-        Activity.Begin();
         try
         {
             var runner = _runner();
@@ -393,8 +408,8 @@ public sealed class FamilyReportStore
         var url = ServerUrl.Trim();
         if (!FamilyReportSchedule.IsValidUrl(url)) return;
 
+        if (!Activity.TryBegin()) return;
         var now = _clock();
-        Activity.Begin();
         try
         {
             var runner = _runner();

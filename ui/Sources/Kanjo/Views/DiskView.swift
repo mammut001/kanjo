@@ -422,9 +422,15 @@ struct DiskView: View {
                     .monospacedDigit()
                     .foregroundStyle(Color.accentColor)
                 // 部分成功也列 moved；skipped 单独渲染（合并模式会滤掉 not_merged）。
-                planBody(CleanResult(moved: result.moved, freedBytes: result.freedBytes, skipped: []),
-                         mergedMode: finishedMerged)
-                skippedList(result, mergedMode: finishedMerged)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        planBody(CleanResult(moved: result.moved, freedBytes: result.freedBytes, skipped: []),
+                                 mergedMode: finishedMerged)
+                        skippedList(result, mergedMode: finishedMerged)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: 320)
                 Button(L10n.tr("common.done")) { finished = nil; actionError = nil; finishedMerged = false }
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)

@@ -19,7 +19,13 @@ public sealed class TrayController : IDisposable
     private readonly UpdateService? _updates;
     private readonly TrayIcon _tray;
     private readonly NativeMenu _menu;
+    private readonly NativeMenuItem _openOverview;
+    private readonly NativeMenuItem _refreshNow;
+    private readonly NativeMenuItem _openSettings;
     private readonly NativeMenuItem _restartToUpdate;
+    private readonly NativeMenuItem _quit;
+    private TrayStatus _trayStatus;
+    private string _language;
     private PanelWindow? _panel;
     private bool _disposed;
 
@@ -27,11 +33,16 @@ public sealed class TrayController : IDisposable
     {
         _services = services;
         _updates = updates;
+        _trayStatus = _services.TrayStatus;
+        _language = _services.Language;
 
         _menu = new NativeMenu();
-        _menu.Items.Add(MenuItem(L10n.Tr("menu.back_to_overview"), () => ShowPanel()));
-        _menu.Items.Add(MenuItem(L10n.Tr("menu.refresh_now"), RefreshNow));
-        _menu.Items.Add(MenuItem(L10n.Tr("menu.settings"), () => ShowPanel(AppRoute.Settings)));
+        _openOverview = MenuItem(L10n.Tr("menu.back_to_overview"), () => ShowPanel());
+        _refreshNow = MenuItem(L10n.Tr("menu.refresh_now"), RefreshNow);
+        _openSettings = MenuItem(L10n.Tr("menu.settings"), () => ShowPanel(AppRoute.Settings));
+        _menu.Items.Add(_openOverview);
+        _menu.Items.Add(_refreshNow);
+        _menu.Items.Add(_openSettings);
 
         // 「Restart to update」只在已下载好更新时出现（Mac 版没有更新界面，别的提示一律不做）。
         _restartToUpdate = new NativeMenuItem(WindowsL10n.Tr("update.restart_to_install"));
@@ -40,12 +51,13 @@ public sealed class TrayController : IDisposable
         _menu.Items.Add(_restartToUpdate);
 
         _menu.Items.Add(new NativeMenuItemSeparator());
-        _menu.Items.Add(MenuItem(L10n.Tr("menu.quit"), Quit));
+        _quit = MenuItem(L10n.Tr("menu.quit"), Quit);
+        _menu.Items.Add(_quit);
 
         _tray = new TrayIcon
         {
             ToolTipText = _services.TrayTooltipText(),
-            Icon = TrayIconFactory.Create(_services.TrayStatus),
+            Icon = TrayIconFactory.Create(_trayStatus),
             Menu = _menu,
             IsVisible = true,
         };
@@ -89,17 +101,37 @@ public sealed class TrayController : IDisposable
         return item;
     }
 
-    /// <summary>每次报告 / 设置变化都更新 tooltip 和图标（错误 → 红色图标，恢复成功 → 普通图标）。</summary>
+    /// <summary>每次报告 / 设置变化都更新 tooltip，状态变了才换图标，语言变了更新右键菜单标题。</summary>
     private void UpdateTray()
     {
         void Apply()
         {
             if (_disposed) return;
+            var language = _services.Language;
+            if (!string.Equals(language, _language, StringComparison.Ordinal))
+            {
+                _language = language;
+                UpdateMenuHeaders();
+            }
             _tray.ToolTipText = _services.TrayTooltipText();
-            _tray.Icon = TrayIconFactory.Create(_services.TrayStatus);
+            var status = _services.TrayStatus;
+            if (status != _trayStatus)
+            {
+                _trayStatus = status;
+                _tray.Icon = TrayIconFactory.Create(status);
+            }
         }
         if (Dispatcher.UIThread.CheckAccess()) Apply();
         else Dispatcher.UIThread.Post(Apply);
+    }
+
+    private void UpdateMenuHeaders()
+    {
+        _openOverview.Header = L10n.Tr("menu.back_to_overview");
+        _refreshNow.Header = L10n.Tr("menu.refresh_now");
+        _openSettings.Header = L10n.Tr("menu.settings");
+        _restartToUpdate.Header = WindowsL10n.Tr("update.restart_to_install");
+        _quit.Header = L10n.Tr("menu.quit");
     }
 
     private void TogglePanel()
@@ -109,6 +141,7 @@ public sealed class TrayController : IDisposable
             _panel.Hide();
             return;
         }
+        if (_panel is not null && _panel.WasRecentlyDismissed()) return;
         ShowPanel();
     }
 
@@ -125,14 +158,19 @@ public sealed class TrayController : IDisposable
     {
         if (_panel is null)
         {
-            _panel = new PanelWindow(_services, route: route);
+            var created = new PanelWindow(_services, route: route);
+            created.Closed += (_, _) =>
+            {
+                if (ReferenceEquals(_panel, created)) _panel = null;
+            };
+            _panel = created;
             _panel.Show();
         }
         else
         {
-            if (route is not null) _panel.Panel.Navigate(route);
-            _panel.Show();
+            if (route is not null && _panel.Panel.Route != route) _panel.Panel.Navigate(route);
             _panel.PlaceAboveTray();
+            _panel.Show();
             _panel.Activate();
         }
         // Mac 的 MenuPanelView.onAppear → ReportStore.onPanelOpened()（超过 120 秒才刷）。

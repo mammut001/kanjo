@@ -198,6 +198,69 @@ class FamilyReportExportTest(unittest.TestCase):
         self.assertEqual(days[0]["period"], expected_first_day)
         self.assertEqual(export.check_family_report_invariants(doc), [])
 
+    def test_family_report_by_agent_models_sorted_and_capped(self):
+        from datetime import datetime, timezone
+        from kanjo.config import Config
+        from kanjo.sources.base import Message, Session
+
+        ts = datetime(2026, 11, 10, 12, 0, 0, tzinfo=timezone.utc).timestamp()
+        # Claude uses 10 distinct models; verify sorted by tokens desc and capped at 8
+        claude_msgs = [
+            Message(ts=ts + i, model=f"claude-test-model-{i:02d}", input=(i + 1) * 100, output=50)
+            for i in range(10)
+        ]
+        # Duplicate model usage should aggregate tokens rather than duplicating model names
+        claude_msgs.append(Message(ts=ts + 20, model="claude-test-model-00", input=5000, output=500))
+
+        codex_msgs = [
+            Message(ts=ts, model="gpt-5.4", input=300, output=100),
+            Message(ts=ts + 1, model="o3", input=900, output=100),
+        ]
+        scan_res = export.ScanResult(
+            sessions=[
+                Session(id="s-claude", agent="claude", file="/Users/alice/secret-project/log.jsonl", messages=claude_msgs),
+                Session(id="s-codex", agent="codex", file="/Users/alice/secret-project/codex.jsonl", messages=codex_msgs),
+            ],
+            failed_files=[],
+            stats={},
+        )
+
+        doc = export.build_family_report(config=Config(family_agents="all"), scan_result=scan_res)
+        self.assertEqual(export.check_family_report_invariants(doc), [])
+        self.assertIsNone(validate_report_payload(doc))
+        raw_bytes = json.dumps(doc, ensure_ascii=False).encode("utf-8")
+        self.assertIsNone(check_privacy_backstop(raw_bytes))
+        self.assertNotIn("secret-project", raw_bytes.decode("utf-8"))
+
+        for period in (
+            doc["summary"]["all_time"],
+            doc["summary"]["months"][0],
+            doc["summary"]["weeks"][0],
+            doc["summary"]["days"][0],
+        ):
+            by_agent = {a["agent"]: a for a in period["by_agent"]}
+            self.assertIn("claude", by_agent)
+            self.assertIn("codex", by_agent)
+
+            claude_models = by_agent["claude"]["models"]
+            self.assertEqual(len(claude_models), 8)
+            self.assertEqual(len(claude_models), len(set(claude_models)))
+            # model-00 got 150 + 5500 = 5650 tokens, followed by 09..03
+            self.assertEqual(
+                claude_models,
+                [
+                    "claude-test-model-00",
+                    "claude-test-model-09",
+                    "claude-test-model-08",
+                    "claude-test-model-07",
+                    "claude-test-model-06",
+                    "claude-test-model-05",
+                    "claude-test-model-04",
+                    "claude-test-model-03",
+                ],
+            )
+            self.assertEqual(by_agent["codex"]["models"], ["o3", "gpt-5.4"])
+
 
 class MockFamilyServerHandler(BaseHTTPRequestHandler):
     received_requests = []
@@ -289,6 +352,118 @@ class ReportFamilyCommandTest(unittest.TestCase):
         self.assertEqual(code, 1)
         res = json.loads(out.strip())
         self.assertEqual(res["status"], "error")
+
+        # Public IPv4 HTTP rejected
+        for public_url in ("http://8.8.8.8:8788", "http://1.1.1.1:8788"):
+            code, out, _ = self._run_cli(
+                "report-family", "--url", public_url,
+                extra_env={"KANJO_FAMILY_TOKEN": "test-token-123"}
+            )
+            self.assertEqual(code, 1)
+            res = json.loads(out.strip())
+            self.assertEqual(res["status"], "error")
+            self.assertIn("Invalid URL", res["message"])
+
+    def test_private_lan_and_tailscale_http_urls_policy(self):
+        from kanjo.report_family import is_allowed_family_url, is_lan_http_url
+
+        https_urls = [
+            "https://usage.example.com",
+            "https://192.168.1.10:8788",
+            "https://mybox.tail1234.ts.net",
+        ]
+        for url in https_urls:
+            ok, err = is_allowed_family_url(url)
+            self.assertTrue(ok, f"expected allowed: {url} ({err})")
+            self.assertIsNone(err)
+            self.assertFalse(is_lan_http_url(url), f"expected not LAN HTTP: {url}")
+
+        loopback_urls = [
+            "http://localhost:8788",
+            "http://127.0.0.1:8788",
+            "http://127.0.1.1:8788",
+            "http://[::1]:8788",
+        ]
+        for url in loopback_urls:
+            ok, err = is_allowed_family_url(url)
+            self.assertTrue(ok, f"expected allowed: {url} ({err})")
+            self.assertIsNone(err)
+            self.assertFalse(is_lan_http_url(url), f"expected loopback not LAN HTTP: {url}")
+
+        lan_http_urls = [
+            "http://10.0.0.5:8788",
+            "http://172.16.0.1:8788",
+            "http://172.31.255.254:8788",
+            "http://192.168.1.10:8788",
+            "http://100.64.0.1:8788",
+            "http://100.127.255.254:8788",
+            "http://[fe80::1]:8788",
+            "http://[fc00::1]:8788",
+            "http://[fd7a:115c:a1e0::1]:8788",
+            "http://[::ffff:192.168.1.10]:8788",
+            "http://nas.local:8788",
+            "http://server.lan:8788",
+            "http://kanjo.internal:8788",
+            "http://usage.home.arpa:8788",
+            "http://mybox.tail1234.ts.net:8788",
+            "http://nas:8788",
+            "http://homelab:8788",
+            "http://kanjo-server:8788",
+        ]
+        for url in lan_http_urls:
+            ok, err = is_allowed_family_url(url)
+            self.assertTrue(ok, f"expected allowed LAN HTTP: {url} ({err})")
+            self.assertIsNone(err)
+            self.assertTrue(is_lan_http_url(url), f"expected LAN HTTP: {url}")
+
+        rejected_urls = [
+            "",
+            "   ",
+            "not-a-url",
+            "http://",
+            "https://",
+            "ftp://192.168.1.10:8788",
+            "file:///etc/passwd",
+            "http://usage.example.com",
+            "http://usage.example.com:8788",
+            "http://8.8.8.8",
+            "http://8.8.8.8:8788",
+            "http://1.1.1.1:8788",
+            "http://100.63.255.255:8788",
+            "http://100.128.0.1:8788",
+            "http://172.15.255.255:8788",
+            "http://172.32.0.1:8788",
+            "http://192.169.1.1:8788",
+            "http://[2001:4860:4860::8888]:8788",
+            "http://[::ffff:8.8.8.8]:8788",
+            "http://134744072:8788",
+            "http://0x08080808:8788",
+            "http://.local:8788",
+            "http://local.example.com:8788",
+            "http://ts.net.evil.com:8788",
+            "http://192.168.1.10:notaport",
+        ]
+        for url in rejected_urls:
+            ok, err = is_allowed_family_url(url)
+            self.assertFalse(ok, f"expected rejected: {url}")
+            self.assertIsNotNone(err)
+            self.assertFalse(is_lan_http_url(url), f"expected rejected not LAN HTTP: {url}")
+
+    def test_report_family_accepts_private_lan_http_url(self):
+        fake_resp = mock.MagicMock()
+        fake_resp.__enter__.return_value = fake_resp
+        fake_resp.read.return_value = json.dumps({"status": "ok", "received_at": "2026-11-09T19:00:00Z"}).encode("utf-8")
+
+        with mock.patch("urllib.request.urlopen", return_value=fake_resp) as mock_open:
+            code, out, err = self._run_cli(
+                "report-family", "--url", "http://192.168.1.10:8788",
+                extra_env={"KANJO_FAMILY_TOKEN": "lan-token-123"},
+            )
+        self.assertEqual(code, 0, err)
+        res = json.loads(out.strip())
+        self.assertEqual(res["status"], "sent")
+        req = mock_open.call_args[0][0]
+        self.assertEqual(req.full_url, "http://192.168.1.10:8788/api/report")
 
     def test_successful_report_to_local_server(self):
         # Start ephemeral local HTTP server on 127.0.0.1
@@ -509,6 +684,37 @@ class TestFamilyReportScope(unittest.TestCase):
         wrong_scope = {"agents": ["antigravity"], "since": "1999-01-01"}
         cached = export.load_fast_family_report(fp, directory=self.cache_dir, scope=wrong_scope)
         self.assertIsNone(cached)
+
+    def test_scope_all_except_antigravity_and_cli_agents_override(self):
+        self._run_cli("config", "set", "subscriptions.antigravity.plan", "google_ai_ultra")
+        self._run_cli("config", "set", "subscriptions.claude.plan", "pro")
+        code, _, err = self._run_cli("config", "set", "family.agents", "all,-antigravity")
+        self.assertEqual(code, 0, err)
+
+        code, out, err = self._run_cli("export", "--family-report")
+        self.assertEqual(code, 0, err)
+        doc = json.loads(out)
+        self.assertEqual(doc["scope"], {"agents": ["all", "-antigravity"], "since": None, "accounts_filter": None})
+        self.assertEqual(export.check_family_report_invariants(doc), [])
+        self.assertIsNone(validate_report_payload(doc))
+        self.assertNotIn("antigravity", doc.get("plans", {}))
+        self.assertIn("claude", doc.get("plans", {}))
+        self.assertNotIn("antigravity", doc.get("quota_windows", {}))
+        agents = [a["agent"] for a in doc["summary"]["all_time"]["by_agent"]]
+        self.assertNotIn("antigravity", agents)
+        self.assertIn("claude", agents)
+
+        # --agents CLI override bypasses cached scope and updates fast cache
+        code, out2, err = self._run_cli("export", "--family-report", "--agents", "claude")
+        self.assertEqual(code, 0, err)
+        doc2 = json.loads(out2)
+        self.assertEqual(doc2["scope"], {"agents": ["claude"], "since": None, "accounts_filter": None})
+        self.assertEqual([a["agent"] for a in doc2["summary"]["all_time"]["by_agent"]], ["claude"])
+
+        # Invalid --agents returns exit code 2
+        code, _, err = self._run_cli("export", "--family-report", "--agents", "all,-unknown")
+        self.assertEqual(code, 2)
+        self.assertTrue(len(err) > 0)
 
 
 class TestFamilyReportAccountsFilter(unittest.TestCase):
@@ -920,6 +1126,35 @@ class TestFamilyReportDevice(unittest.TestCase):
             self.assertEqual(code, 0, err)
             doc3 = json.loads(out3)
             self.assertNotEqual(doc3["device"]["id"], doc2["device"]["id"])
+
+    def test_report_family_cli_agents_flag_and_fast_cache(self):
+        for agents_spec, expected in (("all,-antigravity", ["all", "-antigravity"]), ("claude", ["claude"])):
+            MockFamilyServerHandler.received_requests = []
+            MockFamilyServerHandler.response_status = 200
+            MockFamilyServerHandler.response_body = {"status": "ok", "received_at": "2026-11-09T19:00:00Z"}
+            server = HTTPServer(("127.0.0.1", 0), MockFamilyServerHandler)
+            port = server.server_address[1]
+            thread = threading.Thread(target=server.handle_request)
+            thread.daemon = True
+            thread.start()
+            try:
+                with mock.patch("kanjo.device._machine_id", return_value="mid-1"), \
+                     mock.patch("kanjo.device._os_username", return_value="u1"):
+                    code, out, err = self._run_cli(
+                        "report-family",
+                        "--url", f"http://127.0.0.1:{port}",
+                        "--agents", agents_spec,
+                        extra_env={"KANJO_FAMILY_TOKEN": "tok-123"},
+                    )
+            finally:
+                server.server_close()
+                thread.join(timeout=2)
+            self.assertEqual(code, 0, err)
+            req_body = MockFamilyServerHandler.received_requests[0]["body"]
+            sent_doc = json.loads(req_body.decode("utf-8"))
+            self.assertEqual(sent_doc["scope"]["agents"], expected)
+            self.assertIsNone(validate_report_payload(sent_doc))
+            self.assertIsNone(check_privacy_backstop(req_body))
 
 
 if __name__ == "__main__":

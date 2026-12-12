@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Platform;
@@ -19,6 +20,7 @@ public sealed class PanelWindow : Window
 {
     private readonly PanelView _panel;
     private readonly Border _surface;
+    private long _lastDeactivatedTicks = long.MinValue;
 
     public PanelWindow(AppServices services, bool taskbar = false, AppRoute? route = null)
     {
@@ -52,15 +54,27 @@ public sealed class PanelWindow : Window
 
         // 换外观：窗口表面那一层（没有 Mica 时的实色底 + 描边）也是构造时取色的。
         Appearance.Changed += OnAppearanceChanged;
-        Closed += (_, _) => Appearance.Changed -= OnAppearanceChanged;
+        Action<string> clipboardWriter = text => _ = WriteClipboardAsync(text);
+        ProjectActions.ClipboardWriter = clipboardWriter;
+        Closed += (_, _) =>
+        {
+            Appearance.Changed -= OnAppearanceChanged;
+            if (ReferenceEquals(ProjectActions.ClipboardWriter, clipboardWriter))
+            {
+                ProjectActions.ClipboardWriter = null;
+            }
+        };
 
         // 强调色按钮只在活动窗口里是蓝的：面板弹出时算活动窗口，收起 / 失焦算非活动。
         Deactivated += (_, _) =>
         {
             WindowActivation.SetActive(false);
-            if (!taskbar) Hide();
+            if (!taskbar && IsVisible)
+            {
+                _lastDeactivatedTicks = Environment.TickCount64;
+                Hide();
+            }
         };
-        ProjectActions.ClipboardWriter = text => Clipboard?.SetTextAsync(text);
         KeyDown += (_, e) =>
         {
             if (_panel.FindDiskPage()?.HandleKey(e.Key) == true) e.Handled = true;
@@ -69,12 +83,35 @@ public sealed class PanelWindow : Window
 
     public PanelView Panel => _panel;
 
+    /// <summary>窗口是否刚因失焦被自动隐藏（用于托盘点击防抖：避免点图标收起时又立刻弹开）。</summary>
+    public bool WasRecentlyDismissed(long debounceMilliseconds = 250)
+    {
+        if (_lastDeactivatedTicks == long.MinValue) return false;
+        var elapsed = Environment.TickCount64 - _lastDeactivatedTicks;
+        return elapsed >= 0 && elapsed < debounceMilliseconds;
+    }
+
+    private async Task WriteClipboardAsync(string text)
+    {
+        try
+        {
+            if (Clipboard is { } clipboard)
+            {
+                await clipboard.SetTextAsync(text);
+            }
+        }
+        catch (Exception)
+        {
+            // 没有剪贴板（headless / 被占用）时静默忽略，避免未观察的任务异常。
+        }
+    }
+
     protected override void OnOpened(EventArgs e)
     {
         base.OnOpened(e);
+        _lastDeactivatedTicks = long.MinValue;
         // 面板一出现就是活动窗口（SwiftUI 的 borderedProminent 这时才是蓝的）。
         WindowActivation.SetActive(true);
-        _panel.Rebuild();
         if (ShowInTaskbar) return;
         PlaceAboveTray();
         // Windows 11 的 flyout 手感：淡入 + 12px 上滑（「减少动画」时不动）。
@@ -104,7 +141,10 @@ public sealed class PanelWindow : Window
     /// <summary>放在工作区右下角（托盘上方），像 macOS 从菜单栏弹出。</summary>
     public void PlaceAboveTray()
     {
-        var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
+        var cursor = TryGetCursorPosition();
+        var screen = (cursor is { } pt ? Screens.ScreenFromPoint(pt) : null)
+                     ?? Screens.Primary
+                     ?? Screens.ScreenFromWindow(this);
         if (screen is null) return;
         var work = screen.WorkingArea;
         var scaling = screen.Scaling <= 0 ? 1 : screen.Scaling;
@@ -114,4 +154,28 @@ public sealed class PanelWindow : Window
         var y = work.Y + work.Height - height - (int)(12 * scaling);
         Position = new PixelPoint(Math.Max(work.X, x), Math.Max(work.Y, y));
     }
+
+    private static PixelPoint? TryGetCursorPosition()
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        try
+        {
+            if (GetCursorPos(out var point)) return new PixelPoint(point.X, point.Y);
+        }
+        catch (Exception)
+        {
+            // 拿不到光标位置时回落到主屏 / 当前屏。
+        }
+        return null;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetCursorPos(out NativePoint point);
 }

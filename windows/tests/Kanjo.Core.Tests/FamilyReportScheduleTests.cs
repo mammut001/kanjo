@@ -23,17 +23,82 @@ public sealed class FamilyReportScheduleTests : KanjoTestCase
     [Fact]
     public void TestUrlValidation()
     {
+        // HTTPS
         Assert.True(FamilyReportSchedule.IsValidUrl("https://usage.example.com"));
         Assert.True(FamilyReportSchedule.IsValidUrl("https://example.com/api"));
-        Assert.True(FamilyReportSchedule.IsValidUrl("http://127.0.0.1:8788"));
-        Assert.True(FamilyReportSchedule.IsValidUrl("http://localhost:8788"));
+        Assert.True(FamilyReportSchedule.IsAllowedFamilyServerUrl("https://192.168.1.10:8788"));
+        Assert.False(FamilyReportSchedule.IsPlaintextLanHttpUrl("https://usage.example.com"));
+        Assert.False(FamilyReportSchedule.IsPlaintextLanHttpUrl("https://192.168.1.10:8788"));
 
-        Assert.False(FamilyReportSchedule.IsValidUrl(""));
-        Assert.False(FamilyReportSchedule.IsValidUrl("   "));
-        Assert.False(FamilyReportSchedule.IsValidUrl("http://usage.example.com"));
-        Assert.False(FamilyReportSchedule.IsValidUrl("ftp://127.0.0.1"));
-        Assert.False(FamilyReportSchedule.IsValidUrl("not-a-url"));
+        // Loopback HTTP (allowed, not LAN HTTP)
+        foreach (var url in new[] { "http://127.0.0.1:8788", "http://127.0.1.1:8788", "http://localhost:8788", "http://[::1]:8788" })
+        {
+            Assert.True(FamilyReportSchedule.IsAllowedFamilyServerUrl(url));
+            Assert.True(FamilyReportSchedule.IsValidUrl(url));
+            Assert.False(FamilyReportSchedule.IsPlaintextLanHttpUrl(url));
+        }
 
+        // Allowed private LAN / Tailscale / intranet HTTP URLs
+        var allowedLanHttp = new[]
+        {
+            "http://10.0.0.5:8788",
+            "http://172.16.0.1:8788",
+            "http://172.31.255.254:8788",
+            "http://192.168.1.10:8788",
+            "http://100.64.0.1:8788",
+            "http://100.127.255.254:8788",
+            "http://[fe80::1]:8788",
+            "http://[fc00::1]:8788",
+            "http://[fd7a:115c:a1e0::1]:8788",
+            "http://[::ffff:192.168.1.10]:8788",
+            "http://nas.local:8788",
+            "http://server.lan:8788",
+            "http://kanjo.internal:8788",
+            "http://usage.home.arpa:8788",
+            "http://mybox.tail1234.ts.net:8788",
+            "http://nas:8788",
+            "http://homelab:8788",
+            "http://kanjo-server:8788",
+        };
+        foreach (var url in allowedLanHttp)
+        {
+            Assert.True(FamilyReportSchedule.IsAllowedFamilyServerUrl(url), $"expected allowed LAN HTTP: {url}");
+            Assert.True(FamilyReportSchedule.IsPlaintextLanHttpUrl(url), $"expected plaintext LAN HTTP: {url}");
+        }
+
+        // Disallowed public HTTP & invalid URLs
+        var rejected = new[]
+        {
+            "",
+            "   ",
+            "not-a-url",
+            "http://",
+            "https://",
+            "ftp://127.0.0.1",
+            "file:///etc/passwd",
+            "http://usage.example.com",
+            "http://8.8.8.8:8788",
+            "http://1.1.1.1:8788",
+            "http://100.63.255.255:8788",
+            "http://100.128.0.1:8788",
+            "http://172.15.255.255:8788",
+            "http://172.32.0.1:8788",
+            "http://192.169.1.1:8788",
+            "http://[2001:4860:4860::8888]:8788",
+            "http://[::ffff:8.8.8.8]:8788",
+            "http://134744072:8788",
+            "http://0x08080808:8788",
+            "http://.local:8788",
+            "http://local.example.com:8788",
+            "http://ts.net.evil.com:8788",
+        };
+        foreach (var url in rejected)
+        {
+            Assert.False(FamilyReportSchedule.IsAllowedFamilyServerUrl(url), $"expected rejected: {url}");
+            Assert.False(FamilyReportSchedule.IsPlaintextLanHttpUrl(url), $"expected rejected not LAN HTTP: {url}");
+        }
+
+        Assert.True(FamilyReportSchedule.ShouldReport(true, true, "http://192.168.1.10:8788", null, null));
         Assert.False(FamilyReportSchedule.ShouldReport(true, true, "http://insecure.example.com", null, null));
     }
 

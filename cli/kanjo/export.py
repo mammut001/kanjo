@@ -19,7 +19,7 @@ from typing import Callable, Dict, List, Optional, Set, Tuple
 from . import attribution as attr
 from . import perf as perf_mod
 from . import quota
-from .config import Config, default_config_paths
+from .config import Config, default_config_paths, family_scope, normalize_family_agents
 from .cache import _cache_dir, _dump_session, _load_session, _signature, _FILE_LIKE, source_path
 from .device import build_device_info
 from .ledger import Ledger, ScanScope, entry_key, marker_key
@@ -1325,10 +1325,7 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
             "no_network": getattr(config, "no_network", False),
             "family": {
                 "since": config.family_since,
-                "agents": (
-                    ["all"] if config.family_agents == "all" or config.family_agents == ["all"]
-                    else (list(config.family_agents) if config.family_agents is not None else ["antigravity"])
-                ),
+                "agents": normalize_family_agents(config.family_agents),
             },
         },
         "quota_windows": quota.quota_windows(config.quota_windows, tokei_dir, now.timestamp(),
@@ -1750,6 +1747,7 @@ class PublicPeriodAgg:
         self.by_agent: Dict[str, dict] = defaultdict(lambda: {
             "tokens_total": 0,
             "cost": 0.0,
+            "models": defaultdict(lambda: {"tokens_total": 0, "cost": 0.0}),
         })
         self.by_model: Dict[str, dict] = defaultdict(lambda: {
             "tokens_total": 0,
@@ -1786,12 +1784,16 @@ class PublicPeriodAgg:
         pt["total"] += tot
         prov_entry["cost"] += cost
 
-        self.by_agent[agent]["tokens_total"] += tot
-        self.by_agent[agent]["cost"] += cost
+        agent_entry = self.by_agent[agent]
+        agent_entry["tokens_total"] += tot
+        agent_entry["cost"] += cost
 
         if model_name:
             prov_entry["models"][model_name]["tokens_total"] += tot
             prov_entry["models"][model_name]["cost"] += cost
+
+            agent_entry["models"][model_name]["tokens_total"] += tot
+            agent_entry["models"][model_name]["cost"] += cost
 
             me = self.by_model[model_name]
             me["provider"] = provider
@@ -1823,12 +1825,22 @@ class PublicPeriodAgg:
 
         agent_items = []
         for a, data in self.by_agent.items():
-            agent_items.append({
+            a_models = [
+                mod
+                for mod, _ in sorted(
+                    data["models"].items(),
+                    key=lambda kv: (-kv[1]["tokens_total"], -kv[1]["cost"], kv[0]),
+                )[:8]
+            ]
+            item = {
                 "agent": a,
                 "label": AGENT_LABELS.get(a, a),
                 "tokens_total": data["tokens_total"],
                 "cost_usd": round(data["cost"], 2),
-            })
+            }
+            if a_models:
+                item["models"] = a_models
+            agent_items.append(item)
         _reconcile_costs(agent_items, period_cost_usd, lambda x: x["tokens_total"])
         agent_items.sort(key=lambda x: (-x["tokens_total"], -x["cost_usd"], x["agent"]))
 
@@ -1983,15 +1995,13 @@ def build_family_report(config: Optional[Config] = None, dirs: Optional[Dict[str
                         member_label: Optional[str] = None, tokei_dir: Optional[str] = None,
                         device_name: Optional[str] = None) -> dict:
     config = config or Config()
-    if config.family_agents is None:
-        included_agents = {"antigravity"}
-        scope_agents = ["antigravity"]
-    elif config.family_agents == "all" or config.family_agents == ["all"]:
-        included_agents = set(SOURCES.keys())
-        scope_agents = ["all"]
+    scope_dict = family_scope(config)
+    scope_agents = scope_dict["agents"]
+    if scope_agents[0] == "all":
+        excluded = {a[1:] for a in scope_agents[1:] if a.startswith("-")}
+        included_agents = set(SOURCES.keys()) - excluded
     else:
-        included_agents = set(config.family_agents)
-        scope_agents = list(config.family_agents)
+        included_agents = set(scope_agents)
 
     tz_name = local_timezone_name()
     tz = local_zone(tz_name)
@@ -2087,11 +2097,7 @@ def build_family_report(config: Optional[Config] = None, dirs: Optional[Dict[str
         "timezone": tz_name,
         "generated_by": "kanjo " + __version__,
         "cost_note": COST_NOTE,
-        "scope": {
-            "agents": scope_agents,
-            "since": config.family_since if config.family_since else None,
-            "accounts_filter": len(config.family_accounts) if config.family_accounts is not None else None,
-        },
+        "scope": scope_dict,
         "plans": plans,
         "quota_windows": qw_clean,
         "summary": {
@@ -2286,6 +2292,15 @@ def check_family_report_invariants(doc: dict, tolerance: float = 0.01) -> List[s
                 if mod_tokens_sum > prov.get("tokens", {}).get("total", 0):
                     problems.append("%s: provider %s models tokens_total sum %d > tokens.total %d"
                                     % (pk, prov_name, mod_tokens_sum, prov.get("tokens", {}).get("total", 0)))
+
+        for ag in p.get("by_agent", []):
+            ag_name = ag.get("agent", "unknown")
+            ag_models = ag.get("models")
+            if ag_models is not None:
+                if not isinstance(ag_models, list) or any(not isinstance(m, str) for m in ag_models):
+                    problems.append("%s: agent %s models must be a list of strings" % (pk, ag_name))
+                elif len(ag_models) > 8:
+                    problems.append("%s: agent %s has %d models > 8" % (pk, ag_name, len(ag_models)))
 
     months = summary.get("months", [])
     all_time = summary.get("all_time", {})

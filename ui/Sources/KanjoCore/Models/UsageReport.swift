@@ -137,7 +137,7 @@ public struct ExtraQuotaWindow: Codable, Equatable, Identifiable, Sendable {
 }
 
 /// 一个 agent 的额度窗口（契约第 2 节 quota_windows）。
-public struct QuotaWindow: Codable, Equatable {
+public struct QuotaWindow: Codable, Equatable, Sendable {
     public var weeklyResetsAt: String       // 下次周重置，ISO 8601 UTC
     public var weeklyWindowHours: Int
     public var weeklyUsedPercent: Double?   // 0–100；缓存没有或窗口已过时为 nil
@@ -1015,7 +1015,7 @@ public enum ReportDates {
         guard pos == bytes.count else { return nil } // Trailing characters
         
         // Days from civil formula
-        var y_c = y - (m <= 2 ? 1 : 0)
+        let y_c = y - (m <= 2 ? 1 : 0)
         let era = (y_c >= 0 ? y_c : y_c - 399) / 400
         let yoe = y_c - era * 400
         let doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1

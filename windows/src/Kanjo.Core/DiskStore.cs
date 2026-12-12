@@ -109,21 +109,38 @@ public sealed class DiskStore
     private async Task LoopAsync(bool rescan)
     {
         var force = rescan;
-        while (true)
+        var completed = false;
+        try
         {
-            await RunOnceAsync(force).ConfigureAwait(false);
-            lock (_lock)
+            while (true)
             {
-                if (_pending)
+                await RunOnceAsync(force).ConfigureAwait(false);
+                lock (_lock)
                 {
-                    force = _pendingRescan;
-                    _pending = false;
-                    _pendingRescan = false;
+                    if (_pending)
+                    {
+                        force = _pendingRescan;
+                        _pending = false;
+                        _pendingRescan = false;
+                    }
+                    else
+                    {
+                        _running = false;
+                        completed = true;
+                        return;
+                    }
                 }
-                else
+            }
+        }
+        finally
+        {
+            if (!completed)
+            {
+                lock (_lock)
                 {
                     _running = false;
-                    return;
+                    _pending = false;
+                    _pendingRescan = false;
                 }
             }
         }
@@ -140,7 +157,7 @@ public sealed class DiskStore
             cancellation = new CancellationTokenSource();
             _refreshCancellation = cancellation;
         }
-        Changed?.Invoke();
+        NotifyChanged();
 
         DiskReport? loaded = null;
         string? error = null;
@@ -164,23 +181,42 @@ public sealed class DiskStore
         {
             if (CurrentGeneration() == generation) error = e.Message;
         }
-
-        lock (_lock)
+        finally
         {
-            if (ReferenceEquals(_refreshCancellation, cancellation)) _refreshCancellation = null;
-            cancellation.Dispose();
-            if (CurrentGenerationLocked() == generation)
+            lock (_lock)
             {
-                _error = error;
-                _state.FinishRefresh(loaded);
-                _lastRefresh = DateTimeOffset.UtcNow;
-            }
-            else
-            {
-                _state.FinishRefresh(null);
+                if (ReferenceEquals(_refreshCancellation, cancellation)) _refreshCancellation = null;
+                cancellation.Dispose();
+                if (CurrentGenerationLocked() == generation)
+                {
+                    _error = error;
+                    _state.FinishRefresh(loaded);
+                    _lastRefresh = DateTimeOffset.UtcNow;
+                }
+                else
+                {
+                    _state.FinishRefresh(null);
+                }
             }
         }
-        Changed?.Invoke();
+        NotifyChanged();
+    }
+
+    private void NotifyChanged()
+    {
+        var handler = Changed;
+        if (handler is null) return;
+        foreach (Action subscriber in handler.GetInvocationList())
+        {
+            try
+            {
+                subscriber();
+            }
+            catch (Exception e)
+            {
+                System.Diagnostics.Trace.WriteLine($"kanjo: disk store subscriber failed: {e.Message}");
+            }
+        }
     }
 
     private int CurrentGeneration()

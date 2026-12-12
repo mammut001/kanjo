@@ -468,4 +468,41 @@ public sealed class DiskCancellationTests
         store.ApplySettings();
         Assert.True(source.Cancelled.Wait(TimeSpan.FromSeconds(5)));
     }
+
+    private sealed class CountingSource(DiskReport report) : IDiskSource
+    {
+        public int Loads;
+
+        public DiskReport Load()
+        {
+            Interlocked.Increment(ref Loads);
+            return report;
+        }
+
+        public CleanResult Clean(IReadOnlyList<string> ids, string? olderThan, bool confirmed, IReadOnlyList<string>? onlyPaths = null) =>
+            throw new NotSupportedException();
+    }
+
+    [Fact]
+    public void SubscriberExceptionDoesNotStallDiskStore()
+    {
+        var report = new DiskReport(1, "2026-10-25T10:00:00Z", 0, 0, [], null, null, null);
+        var source = new CountingSource(report);
+        var store = new DiskStore(_ => (source, "fake"));
+        var secondSubscriberCalls = 0;
+
+        store.Changed += () => throw new InvalidOperationException("boom");
+        store.Changed += () => Interlocked.Increment(ref secondSubscriberCalls);
+
+        store.RefreshBlocking();
+        Assert.False(store.IsLoading);
+        Assert.Equal(report, store.Report);
+        Assert.Equal(1, source.Loads);
+        Assert.True(secondSubscriberCalls >= 2);
+
+        // Must not be permanently stuck with _running = true.
+        store.RefreshBlocking();
+        Assert.False(store.IsLoading);
+        Assert.Equal(2, source.Loads);
+    }
 }

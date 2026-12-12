@@ -39,13 +39,18 @@ public sealed class ThreadPoolBackgroundScheduler : IBackgroundScheduler
             get { lock (_lock) return _active; }
         }
 
-        internal void Complete(bool dispose)
+        internal bool TryComplete(bool dispose)
         {
-            lock (_lock) _active = false;
+            lock (_lock)
+            {
+                if (!_active) return false;
+                _active = false;
+            }
             if (dispose) _timer.Dispose();
+            return true;
         }
 
-        public void Dispose() => Complete(dispose: true);
+        public void Dispose() => TryComplete(dispose: true);
     }
 
     public IBackgroundTimer ScheduleOnce(TimeSpan delay, Action callback)
@@ -54,8 +59,7 @@ public sealed class ThreadPoolBackgroundScheduler : IBackgroundScheduler
         TimerHandle? handle = null;
         var timer = new Timer(_ =>
         {
-            if (handle is null) return;
-            handle.Complete(dispose: true);
+            if (handle is null || !handle.TryComplete(dispose: true)) return;
             callback();
         }, null, Timeout.Infinite, Timeout.Infinite);
         handle = new TimerHandle(timer);
@@ -66,8 +70,15 @@ public sealed class ThreadPoolBackgroundScheduler : IBackgroundScheduler
     public IBackgroundTimer SchedulePeriodic(TimeSpan interval, Action callback)
     {
         if (interval <= TimeSpan.Zero) interval = TimeSpan.FromSeconds(1);
-        var timer = new Timer(_ => callback(), null, interval, interval);
-        return new TimerHandle(timer);
+        TimerHandle? handle = null;
+        var timer = new Timer(_ =>
+        {
+            if (handle is null || !handle.IsActive) return;
+            callback();
+        }, null, Timeout.Infinite, Timeout.Infinite);
+        handle = new TimerHandle(timer);
+        timer.Change(interval, interval);
+        return handle;
     }
 }
 
@@ -92,6 +103,7 @@ public sealed class RefreshEngine : IDisposable
     private IPowerMonitor? _power;
     private ILogWatcher? _watcher;
     private IBackgroundTimer? _scheduled;
+    private long _scheduledGeneration;
     private IBackgroundTimer? _fallback;
     private bool _disposed;
 
@@ -330,12 +342,13 @@ public sealed class RefreshEngine : IDisposable
         Handle(action);
     }
 
-    private void OnScheduledTimer()
+    private void OnScheduledTimer(long generation)
     {
         lock (_lock)
         {
+            if (_disposed || generation != _scheduledGeneration || _scheduled is null) return;
             _scheduled = null;
-            if (_disposed) return;
+            if (_scheduler.IsAsleep || _scheduler.IsLowPowerMode) return;
         }
         RefreshRequested?.Invoke(RefreshTrigger.Background);
     }
@@ -376,12 +389,14 @@ public sealed class RefreshEngine : IDisposable
         {
             if (_disposed) return;
             CancelScheduledLocked();
-            _scheduled = _timers.ScheduleOnce(delay, OnScheduledTimer);
+            var generation = ++_scheduledGeneration;
+            _scheduled = _timers.ScheduleOnce(delay, () => OnScheduledTimer(generation));
         }
     }
 
     private void CancelScheduledLocked()
     {
+        _scheduledGeneration++;
         _scheduled?.Dispose();
         _scheduled = null;
     }

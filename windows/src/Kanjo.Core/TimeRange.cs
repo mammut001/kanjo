@@ -132,7 +132,7 @@ public sealed record RangeSpec(
                 if (DayRange(d.Day) is not { } range) continue;
                 if (IncludesDay(range.Start, range.End, session.Agent))
                 {
-                    if (d.Cost > 0 || d.Tokens > 0) return true;
+                    if (d.Cost > 0 || d.Tokens > 0 || d.Credits > 0) return true;
                 }
             }
             return false;
@@ -149,17 +149,18 @@ public sealed record RangeSpec(
     }
 
     /// <summary>
-    /// 计算会话在当前范围内的花费与 token 份额：优先按日数据；否则按时间区间重叠比例缩放。
+    /// 计算会话在当前范围内的花费、token 与 credits 份额：优先按日数据；否则按时间区间重叠比例缩放。
     /// </summary>
-    public (double Cost, long Tokens) InRangeCostAndTokens(Session session)
+    public (double Cost, long Tokens, double Credits) InRangeUsage(Session session)
     {
-        if (IsAll) return (session.Cost, session.Tokens.Total);
-        if (!Includes(session)) return (0, 0);
+        if (IsAll) return (session.Cost, session.Tokens.Total, session.Credits);
+        if (!Includes(session)) return (0, 0, 0);
 
         if (session.ByDay is { Count: > 0 } byDay)
         {
             double c = 0;
             long t = 0;
+            double cr = 0;
             foreach (var d in byDay)
             {
                 if (DayRange(d.Day) is not { } range) continue;
@@ -167,26 +168,38 @@ public sealed record RangeSpec(
                 {
                     c += d.Cost;
                     t += d.Tokens;
+                    cr += d.Credits;
                 }
             }
-            return (c, t);
+            return (c, t, cr);
         }
 
         var s = session.StartedDate ?? session.EndedDate;
         var e = session.EndedDate ?? session.StartedDate;
-        if (s is null || e is null) return (session.Cost, session.Tokens.Total);
+        if (s is null || e is null) return (session.Cost, session.Tokens.Total, session.Credits);
         var s0 = s.Value <= e.Value ? s.Value : e.Value;
         var s1 = s.Value <= e.Value ? e.Value : s.Value;
         var dur = s1 - s0;
-        if (dur <= TimeSpan.Zero) return (session.Cost, session.Tokens.Total);
-        if (Window(session.Agent) is not { } w) return (0, 0);
+        if (dur <= TimeSpan.Zero) return (session.Cost, session.Tokens.Total, session.Credits);
+        if (Window(session.Agent) is not { } w) return (0, 0, 0);
         var r0 = w.Start ?? s0;
         var r1 = w.End ?? s1;
         var overlap0 = s0 > r0 ? s0 : r0;
         var overlap1 = s1 < r1 ? s1 : r1;
-        if (overlap1 <= overlap0) return (0, 0);
+        if (overlap1 <= overlap0) return (0, 0, 0);
         var share = Math.Min(1.0, Math.Max(0.0, (overlap1 - overlap0).TotalSeconds / dur.TotalSeconds));
-        return (session.Cost * share, (long)Math.Round(session.Tokens.Total * share, MidpointRounding.AwayFromZero));
+        return (session.Cost * share,
+            (long)Math.Round(session.Tokens.Total * share, MidpointRounding.AwayFromZero),
+            session.Credits * share);
+    }
+
+    /// <summary>
+    /// 计算会话在当前范围内的花费与 token 份额：优先按日数据；否则按时间区间重叠比例缩放。
+    /// </summary>
+    public (double Cost, long Tokens) InRangeCostAndTokens(Session session)
+    {
+        var (cost, tokens, _) = InRangeUsage(session);
+        return (cost, tokens);
     }
 
     /// <summary>"YYYY-MM-DD" → 该时区的 [零点, 次日零点)。</summary>
@@ -216,11 +229,12 @@ public sealed record FilteredProject(
     RoList<DayCost> ByDay,
     RoList<Session> SessionsDetail,
     string? FirstActive,
-    string? LastActive)
+    string? LastActive,
+    double Credits = 0)
 {
     public string Id => Project.Id;
 
-    public bool HasUsage => Cost > 0 || Tokens > 0 || Sessions > 0;
+    public bool HasUsage => Cost > 0 || Tokens > 0 || Sessions > 0 || Credits > 0;
 
     public Project Projected
     {
@@ -229,6 +243,7 @@ public sealed record FilteredProject(
             var p = Project with
             {
                 Cost = Cost,
+                Credits = Credits,
                 Sessions = Sessions,
                 ByAgent = ByAgent,
                 ByDay = ByDay,
@@ -250,7 +265,8 @@ public sealed record FilteredBucket(
     RoList<Session> SessionsDetail,
     string? FirstActive,
     string? LastActive,
-    RoList<ModelDayCost>? ByModelByDay = null);
+    RoList<ModelDayCost>? ByModelByDay = null,
+    double Credits = 0);
 
 public sealed record FilteredReport(
     RangeSpec Spec,
@@ -261,7 +277,8 @@ public sealed record FilteredReport(
     long Tokens,
     long Sessions,
     string? FirstActive,
-    string? LastActive)
+    string? LastActive,
+    double Credits = 0)
 {
     public FilteredProject? Project_(string id) => Projects.FirstOrDefault(p => p.Id == id);
 }
@@ -429,7 +446,7 @@ public static class RangeEngine
         if (spec.IsAll)
         {
             var t = report.Totals;
-            return new FilteredReport(spec, projects, u, e, t.Cost, t.Tokens.Total, t.Sessions, t.FirstActive, t.LastActive);
+            return new FilteredReport(spec, projects, u, e, t.Cost, t.Tokens.Total, t.Sessions, t.FirstActive, t.LastActive, t.Credits);
         }
 
         var sorted = projects
@@ -451,22 +468,34 @@ public static class RangeEngine
             sorted.Sum(p => p.Tokens) + u.Tokens + e.Tokens,
             sorted.Sum(p => p.Sessions) + u.Sessions + e.Sessions,
             days.Count == 0 ? null : days.Min(StringComparer.Ordinal),
-            days.Count == 0 ? null : days.Max(StringComparer.Ordinal));
+            days.Count == 0 ? null : days.Max(StringComparer.Ordinal),
+            sorted.Sum(p => p.Credits) + u.Credits + e.Credits);
     }
 
-    /// <summary>单个项目。某天缺 by_agent（或为空）时那天的 cost 全记到 fallbackAgent；缺 by_agent_tokens 时 tokens 同理。</summary>
+    /// <summary>
+    /// 单个项目。某天缺 by_agent（或为空）时那天的 cost 全记到 fallbackAgent；缺 by_agent_tokens 时 tokens 同理。
+    /// by_day 的 credits 只有当天合计（没有按 agent 拆分）：按项目里各 agent 的全量 credits 占比分给当天在范围内的 agent。
+    /// </summary>
     public static FilteredProject Filter(Project p, RangeSpec spec, string fallbackAgent)
     {
         if (spec.IsAll)
         {
             return new FilteredProject(p, p.Cost, p.Tokens.Total, p.Sessions, p.ByAgent, p.ByDay,
-                p.SessionsDetail, p.FirstActive, p.LastActive);
+                p.SessionsDetail, p.FirstActive, p.LastActive, p.Credits);
         }
 
         var agentCost = new Dictionary<string, double>(StringComparer.Ordinal);
         var agentTokens = new Dictionary<string, long>(StringComparer.Ordinal);
         var agentSessions = new Dictionary<string, long>(StringComparer.Ordinal);
+        var agentCredits = new Dictionary<string, double>(StringComparer.Ordinal);
+        double creditsTotal = 0;
         var days = new List<DayCost>();
+        var creditWeights = new Dictionary<string, double>(StringComparer.Ordinal);
+        foreach (var a in p.ByAgent)
+        {
+            if (a.Credits > 0) creditWeights[a.Agent] = a.Credits;
+        }
+        var creditWeightTotal = creditWeights.Values.Sum();
 
         foreach (var d in p.ByDay)
         {
@@ -478,18 +507,39 @@ public static class RangeEngine
                 ? ta
                 : new Dictionary<string, long>(StringComparer.Ordinal) { [fallbackAgent] = d.Tokens };
 
+            var candidates = new HashSet<string>(costSplit.Keys, StringComparer.Ordinal);
+            candidates.UnionWith(tokenSplit.Keys);
+            if (d.Credits > 0)
+            {
+                if (creditWeights.Count == 0) candidates.Add(fallbackAgent);
+                else candidates.UnionWith(creditWeights.Keys);
+            }
+
+            var included = candidates.Where(agent => spec.IncludesDay(range.Start, range.End, agent)).ToList();
+            if (included.Count == 0) continue;
+
             var dc = new Dictionary<string, double>(StringComparer.Ordinal);
             var dt = new Dictionary<string, long>(StringComparer.Ordinal);
-            foreach (var agent in costSplit.Keys.Union(tokenSplit.Keys, StringComparer.Ordinal))
+            double dayCredits = 0;
+            foreach (var agent in included)
             {
-                if (!spec.IncludesDay(range.Start, range.End, agent)) continue;
                 if (costSplit.TryGetValue(agent, out var c)) dc[agent] = c;
                 if (tokenSplit.TryGetValue(agent, out var t)) dt[agent] = t;
+                if (d.Credits > 0)
+                {
+                    double share;
+                    if (creditWeights.Count == 0) share = 1;
+                    else if (creditWeightTotal > 0) share = creditWeights.GetValueOrDefault(agent) / creditWeightTotal;
+                    else share = 0;
+                    var part = d.Credits * share;
+                    agentCredits[agent] = agentCredits.GetValueOrDefault(agent) + part;
+                    dayCredits += part;
+                }
             }
-            if (dc.Count == 0 && dt.Count == 0) continue;
+            creditsTotal += dayCredits;
             foreach (var (a, c) in dc) agentCost[a] = agentCost.GetValueOrDefault(a) + c;
             foreach (var (a, t) in dt) agentTokens[a] = agentTokens.GetValueOrDefault(a) + t;
-            days.Add(new DayCost(d.Day, dc.Values.Sum(), dt.Values.Sum(), dc, dt));
+            days.Add(new DayCost(d.Day, dc.Values.Sum(), dt.Values.Sum(), dc, dt, dayCredits));
         }
 
         var sessions = p.SessionsDetail.Where(spec.Includes).ToList();
@@ -499,14 +549,17 @@ public static class RangeEngine
         foreach (var s in p.SessionsDetail) labels[s.Agent] = s.Label;
         foreach (var a in p.ByAgent) labels[a.Agent] = a.Label;
 
-        var keys = agentCost.Keys.Union(agentTokens.Keys, StringComparer.Ordinal).Union(agentSessions.Keys, StringComparer.Ordinal);
+        var keys = agentCost.Keys
+            .Union(agentTokens.Keys, StringComparer.Ordinal)
+            .Union(agentSessions.Keys, StringComparer.Ordinal)
+            .Union(agentCredits.Keys, StringComparer.Ordinal);
         var byAgent = new List<AgentCost>();
         foreach (var k in keys)
         {
             var a = new AgentCost(k, labels.GetValueOrDefault(k) ?? k,
                 agentCost.GetValueOrDefault(k), Core.Tokens.WithTotal(agentTokens.GetValueOrDefault(k)),
-                agentSessions.GetValueOrDefault(k));
-            if (a.Cost > 0 || a.Tokens.Total > 0 || a.Sessions > 0) byAgent.Add(a);
+                agentSessions.GetValueOrDefault(k), agentCredits.GetValueOrDefault(k));
+            if (a.Cost > 0 || a.Tokens.Total > 0 || a.Sessions > 0 || a.Credits > 0) byAgent.Add(a);
         }
         byAgent.Sort((a, b) => a.Cost != b.Cost ? b.Cost.CompareTo(a.Cost) : string.CompareOrdinal(a.Agent, b.Agent));
 
@@ -519,14 +572,15 @@ public static class RangeEngine
             days,
             sessions,
             days.Count > 0 ? days[0].Day : null,
-            days.Count > 0 ? days[^1].Day : null);
+            days.Count > 0 ? days[^1].Day : null,
+            creditsTotal);
     }
 
     public static FilteredBucket Filter(SessionBucket b, RangeSpec spec)
     {
         if (spec.IsAll)
         {
-            return new FilteredBucket(b.Cost, b.Tokens.Total, b.Sessions, b.SessionsDetail, b.FirstActive, b.LastActive, b.ByModelByDay);
+            return new FilteredBucket(b.Cost, b.Tokens.Total, b.Sessions, b.SessionsDetail, b.FirstActive, b.LastActive, b.ByModelByDay, b.Credits);
         }
         var ss = b.SessionsDetail.Where(spec.Includes).ToList();
         // 会话起止夹到该 agent 的区间内，否则跨范围起点的会话会把日期跨度带到范围之外。
@@ -542,6 +596,7 @@ public static class RangeEngine
             .ToList();
         double totalCost = 0;
         long totalTokens = 0;
+        double totalCredits = 0;
         if (b.ByModelByDay is { } rows)
         {
             foreach (var row in rows.Where(spec.Includes))
@@ -549,21 +604,25 @@ public static class RangeEngine
                 totalCost += row.Usage.Cost;
                 totalTokens += row.Usage.Tokens.Total;
             }
+            // 日模型数据没有 credits 的旧报告：credits 仍按会话的范围内份额算。
+            foreach (var s in ss) totalCredits += spec.InRangeUsage(s).Credits;
         }
         else
         {
             foreach (var s in ss)
             {
-                var (cost, tokens) = spec.InRangeCostAndTokens(s);
+                var (cost, tokens, credits) = spec.InRangeUsage(s);
                 totalCost += cost;
                 totalTokens += tokens;
+                totalCredits += credits;
             }
         }
         return new FilteredBucket(
             totalCost, totalTokens, ss.Count, ss,
             days.Count == 0 ? null : days.Min(StringComparer.Ordinal),
             days.Count == 0 ? null : days.Max(StringComparer.Ordinal),
-            b.ByModelByDay);
+            b.ByModelByDay,
+            totalCredits);
     }
 
     /// <summary>时刻 → 该时区下的 "YYYY-MM-DD"。</summary>

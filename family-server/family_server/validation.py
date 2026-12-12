@@ -178,6 +178,9 @@ def _validate_period(period_data: Any, context: str) -> Optional[str]:
                 for model in item.get("models", []):
                     if "model" in model and not isinstance(model["model"], str):
                         return f"{context}.by_provider contains an invalid model name"
+            elif key == "by_agent" and "models" in item and item["models"] is not None:
+                if not isinstance(item["models"], list) or any(not isinstance(m, str) for m in item["models"]):
+                    return f"{context}.by_agent contains invalid models"
     return None
 
 
@@ -333,6 +336,53 @@ _HOSTNAME_REGEX = re.compile(
 )
 
 
+VALID_AUTH_MODES = frozenset({"google", "token", "none"})
+VALID_ANTIGRAVITY_MODES = frozenset({"auto", "on", "off"})
+_TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
+_FALSE_VALUES = frozenset({"0", "false", "no", "off"})
+
+
+def normalize_auth_mode(raw: Optional[str]) -> Optional[str]:
+    """Normalize FAMILY_AUTH_MODE ('google'|'token'|'none'); None if invalid."""
+    if raw is None or not str(raw).strip():
+        return "google"
+    clean = str(raw).strip().lower()
+    return clean if clean in VALID_AUTH_MODES else None
+
+
+def normalize_antigravity_mode(raw: Optional[str]) -> Optional[str]:
+    """Normalize FAMILY_ANTIGRAVITY ('auto'|'on'|'off' + bool aliases); None if invalid."""
+    if raw is None or not str(raw).strip():
+        return "auto"
+    clean = str(raw).strip().lower()
+    if clean == "auto":
+        return "auto"
+    if clean in _TRUE_VALUES:
+        return "on"
+    if clean in _FALSE_VALUES:
+        return "off"
+    return None
+
+
+def parse_bool_flag(raw: Optional[str], default: bool = False) -> Optional[bool]:
+    """Parse boolean env flag ('0'/'1'/'true'/'false'/...); None if invalid."""
+    if raw is None or not str(raw).strip():
+        return default
+    clean = str(raw).strip().lower()
+    if clean in _TRUE_VALUES:
+        return True
+    if clean in _FALSE_VALUES:
+        return False
+    return None
+
+
+def parse_dashboard_tokens(raw: Optional[str]) -> List[str]:
+    """Parse comma-separated dashboard access tokens, ignoring empty segments."""
+    if not raw or not isinstance(raw, str):
+        return []
+    return [t.strip() for t in raw.split(",") if t.strip()]
+
+
 def validate_auth_domain(auth_domain: str) -> bool:
     """Validate that authDomain is a bare hostname to avoid header injection."""
     if not isinstance(auth_domain, str):
@@ -349,6 +399,10 @@ def validate_serve_env(
     public_origin: Optional[str] = None,
     firebase_config_raw: Optional[str] = None,
     admin_emails: Optional[str] = None,
+    auth_mode: Optional[str] = None,
+    dashboard_token: Optional[str] = None,
+    antigravity: Optional[str] = None,
+    allow_anonymous_settings: Optional[str] = None,
 ) -> Tuple[List[str], dict]:
     """Validate required environment variables for serve command.
 
@@ -357,42 +411,82 @@ def validate_serve_env(
     errors: List[str] = []
     firebase_config: Dict[str, Any] = {}
 
-    # 1. FAMILY_PUBLIC_ORIGIN
-    if not public_origin or not public_origin.strip():
-        errors.append("Missing required environment variable: FAMILY_PUBLIC_ORIGIN (e.g. https://usage.example.com)")
-    else:
+    mode = normalize_auth_mode(auth_mode)
+    if mode is None:
+        errors.append(
+            f"Invalid FAMILY_AUTH_MODE: must be one of google, token, none (got: {auth_mode!r})"
+        )
+
+    agy_mode = normalize_antigravity_mode(antigravity)
+    if agy_mode is None:
+        errors.append(
+            f"Invalid FAMILY_ANTIGRAVITY: must be one of auto, on, off (got: {antigravity!r})"
+        )
+
+    anon_settings = parse_bool_flag(allow_anonymous_settings, default=False)
+    if anon_settings is None:
+        errors.append(
+            "Invalid FAMILY_ALLOW_ANONYMOUS_SETTINGS: must be 0 or 1 "
+            f"(got: {allow_anonymous_settings!r})"
+        )
+
+    # FAMILY_PUBLIC_ORIGIN is required in google mode and optional in token/none modes.
+    if public_origin and public_origin.strip():
         origin_clean = public_origin.strip()
         if not (origin_clean.startswith("https://") or origin_clean.startswith("http://")):
-            errors.append(f"Invalid FAMILY_PUBLIC_ORIGIN: must start with https:// (or http:// for local development), got: {origin_clean}")
+            errors.append(
+                "Invalid FAMILY_PUBLIC_ORIGIN: must start with https:// (or http:// for local development), "
+                f"got: {origin_clean}"
+            )
+    elif mode == "google":
+        errors.append(
+            "Missing required environment variable: FAMILY_PUBLIC_ORIGIN (e.g. https://usage.example.com)"
+        )
 
-    # 2. FIREBASE_WEB_CONFIG_JSON
-    if not firebase_config_raw or not firebase_config_raw.strip():
-        errors.append("Missing required environment variable: FIREBASE_WEB_CONFIG_JSON")
-    else:
-        try:
-            parsed = json.loads(firebase_config_raw.strip())
-            if not isinstance(parsed, dict):
-                errors.append("Invalid FIREBASE_WEB_CONFIG_JSON: must be a JSON object")
-            else:
-                firebase_config = parsed
-                for field in ("apiKey", "authDomain", "projectId"):
-                    val = parsed.get(field)
-                    if not val or not isinstance(val, str) or not val.strip():
-                        errors.append(f"Invalid FIREBASE_WEB_CONFIG_JSON: missing or empty required field '{field}'")
+    if mode == "google":
+        # FIREBASE_WEB_CONFIG_JSON
+        if not firebase_config_raw or not firebase_config_raw.strip():
+            errors.append("Missing required environment variable: FIREBASE_WEB_CONFIG_JSON")
+        else:
+            try:
+                parsed = json.loads(firebase_config_raw.strip())
+                if not isinstance(parsed, dict):
+                    errors.append("Invalid FIREBASE_WEB_CONFIG_JSON: must be a JSON object")
+                else:
+                    firebase_config = parsed
+                    for field in ("apiKey", "authDomain", "projectId"):
+                        val = parsed.get(field)
+                        if not val or not isinstance(val, str) or not val.strip():
+                            errors.append(
+                                f"Invalid FIREBASE_WEB_CONFIG_JSON: missing or empty required field '{field}'"
+                            )
 
-                auth_dom = parsed.get("authDomain")
-                if auth_dom and isinstance(auth_dom, str) and auth_dom.strip():
-                    if not validate_auth_domain(auth_dom):
-                        errors.append(f"Invalid FIREBASE_WEB_CONFIG_JSON: 'authDomain' must be a valid bare hostname, got: {auth_dom}")
-        except Exception as e:
-            errors.append(f"Invalid FIREBASE_WEB_CONFIG_JSON: must be valid JSON ({e})")
+                    auth_dom = parsed.get("authDomain")
+                    if auth_dom and isinstance(auth_dom, str) and auth_dom.strip():
+                        if not validate_auth_domain(auth_dom):
+                            errors.append(
+                                "Invalid FIREBASE_WEB_CONFIG_JSON: 'authDomain' must be a valid bare hostname, "
+                                f"got: {auth_dom}"
+                            )
+            except Exception as e:
+                errors.append(f"Invalid FIREBASE_WEB_CONFIG_JSON: must be valid JSON ({e})")
 
-    # 3. FAMILY_ADMIN_EMAILS
-    if not admin_emails or not admin_emails.strip():
-        errors.append("Missing required environment variable: FAMILY_ADMIN_EMAILS (comma-separated list of admin emails)")
-    else:
-        emails = {e.strip().lower() for e in admin_emails.split(",") if e.strip()}
-        if not emails:
-            errors.append("Invalid FAMILY_ADMIN_EMAILS: must contain at least one valid email address")
+        # FAMILY_ADMIN_EMAILS
+        if not admin_emails or not admin_emails.strip():
+            errors.append(
+                "Missing required environment variable: FAMILY_ADMIN_EMAILS (comma-separated list of admin emails)"
+            )
+        else:
+            emails = {e.strip().lower() for e in admin_emails.split(",") if e.strip()}
+            if not emails:
+                errors.append(
+                    "Invalid FAMILY_ADMIN_EMAILS: must contain at least one valid email address"
+                )
+    elif mode == "token":
+        if not parse_dashboard_tokens(dashboard_token):
+            errors.append(
+                "Missing required environment variable: FAMILY_DASHBOARD_TOKEN "
+                "(single token or comma-separated tokens)"
+            )
 
     return errors, firebase_config

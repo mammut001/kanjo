@@ -4,6 +4,7 @@ namespace Kanjo.Core;
 public enum AppRouteKind
 {
     Overview,
+    Agents,
     Project,
     Bucket,
     Disk,
@@ -25,6 +26,7 @@ public sealed record AppRoute(
     double LoadingSeconds = 12)
 {
     public static readonly AppRoute Overview = new(AppRouteKind.Overview);
+    public static readonly AppRoute Agents = new(AppRouteKind.Agents);
     public static readonly AppRoute Disk = new(AppRouteKind.Disk);
     public static readonly AppRoute Settings = new(AppRouteKind.Settings);
 
@@ -50,6 +52,22 @@ public static class RouteAnchors
     public const string QuotaPrefix = "overview:quota:";
     public const string MosaicPrefix = "overview:tile:";
     public const string OverviewHoverPrefix = "overview:hover:";
+    public const string AgentsExpandedPrefix = "agents:expanded:";
+
+    /// <summary>`agents:expanded:&lt;agent&gt;`：Agent 视图中指定 agent 的详情固定展开。</summary>
+    public static string? AgentsExpandedAgent(string? anchor)
+    {
+        if (anchor is null || !anchor.StartsWith(AgentsExpandedPrefix, StringComparison.Ordinal)) return null;
+        var agent = anchor[AgentsExpandedPrefix.Length..];
+        return agent.Length == 0 ? null : agent;
+    }
+
+    /// <summary>锚点是否明确指向总览页内的某个区块（此时即使面板模式为 Agents 也先展示总览页）。</summary>
+    public static bool IsExplicitOverviewAnchor(string? anchor) =>
+        anchor == OverviewBottom ||
+        QuotaAgent(anchor) is not null ||
+        MosaicIndex(anchor) is not null ||
+        (anchor is not null && anchor.StartsWith(OverviewHoverPrefix, StringComparison.Ordinal));
 
     /// <summary>`overview:quota:&lt;agent&gt;`：订阅行的额度卡固定展开。</summary>
     public static string? QuotaAgent(string? anchor)
@@ -79,7 +97,7 @@ public static class DevRoutes
 {
     public static readonly IReadOnlyList<string> KnownRoutes =
     [
-        "overview", "overview-bottom", "disk", "disk:expanded", "settings", "settings-bottom",
+        "overview", "overview-bottom", "agents", "disk", "disk:expanded", "settings", "settings-bottom",
         "loading", "bucket:unattributed", "bucket:excluded",
     ];
 
@@ -93,9 +111,15 @@ public static class DevRoutes
             case "overview": return AppRoute.Overview;
             case "overview-bottom":
                 return report is null ? null : AppRoute.Overview with { Anchor = RouteAnchors.OverviewBottom };
+            case "agents": return AppRoute.Agents;
             case "disk": return AppRoute.Disk;
             case "disk:expanded": return AppRoute.Disk with { Anchor = RouteAnchors.DiskExpanded };
             case "loading": return AppRoute.Loading(1.0);
+        }
+
+        if (raw.StartsWith(RouteAnchors.AgentsExpandedPrefix, StringComparison.Ordinal))
+        {
+            return report is null ? null : AppRoute.Agents with { Anchor = raw };
         }
 
         if (raw.StartsWith("loading:", StringComparison.Ordinal))

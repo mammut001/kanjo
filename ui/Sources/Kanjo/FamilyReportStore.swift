@@ -37,6 +37,14 @@ final class FamilyReportStore: ObservableObject {
         }
     }
 
+    static func isAllowedFamilyServerURL(_ urlString: String) -> Bool {
+        FamilyReportSchedule.isAllowedFamilyServerURL(urlString)
+    }
+
+    static func isPlaintextLanHTTPURL(_ urlString: String) -> Bool {
+        FamilyReportSchedule.isPlaintextLanHTTPURL(urlString)
+    }
+
     var isEnabled: Bool {
         defaults.bool(forKey: SettingsKeys.familyReportEnabled)
     }

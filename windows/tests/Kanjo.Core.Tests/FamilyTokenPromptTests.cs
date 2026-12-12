@@ -238,7 +238,7 @@ public sealed class FamilyTokenPromptTests : KanjoTestCase
             var page = new SettingsPage(services, null, null, snapshot: false, onBack: () => { });
             var window = Show(page);
 
-            var urlBox = FindFieldByPlaceholder(page, "https://usage.example.com");
+            var urlBox = FindFieldByPlaceholder(page, L10n.Tr("settings.family.url_placeholder"));
             Assert.Equal("", urlBox.Text);
             Assert.False(IsEnabled(FindButton(page, L10n.Tr("settings.family.now"))!),
                 "Report now needs a valid URL");
@@ -247,14 +247,38 @@ public sealed class FamilyTokenPromptTests : KanjoTestCase
             LayOut(window);
             Assert.True(IsEnabled(FindButton(page, L10n.Tr("settings.family.now"))!),
                 "a valid URL must enable Report now");
+            Assert.DoesNotContain(page.GetVisualDescendants().OfType<TextBlock>(),
+                t => t.IsVisible && (t.Text == L10n.Tr("settings.family.url_lan_http_hint") ||
+                                     t.Text == L10n.Tr("settings.family.url_invalid_hint")));
+
+            // 私有局域网明文 HTTP：允许上报，并显示局域网明文提示。
+            urlBox.Text = "http://192.168.1.10:8788";
+            LayOut(window);
+            Assert.True(IsEnabled(FindButton(page, L10n.Tr("settings.family.now"))!),
+                "a private LAN HTTP URL must enable Report now");
+            Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(),
+                t => t.IsVisible && t.Text == L10n.Tr("settings.family.url_lan_http_hint"));
+
+            // 公网明文 HTTP 与非法 URL：禁止上报，并显示非法地址错误提示。
+            urlBox.Text = "http://usage.example.com";
+            LayOut(window);
+            Assert.False(IsEnabled(FindButton(page, L10n.Tr("settings.family.now"))!),
+                "public plaintext HTTP must keep Report now disabled");
+            Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(),
+                t => t.IsVisible && t.Text == L10n.Tr("settings.family.url_invalid_hint"));
 
             urlBox.Text = "not a url";
             LayOut(window);
             Assert.False(IsEnabled(FindButton(page, L10n.Tr("settings.family.now"))!));
+            Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(),
+                t => t.IsVisible && t.Text == L10n.Tr("settings.family.url_invalid_hint"));
 
             // 按钮按输入框里的地址亮起来，点下去就得报给这个地址（不用先失焦提交）。
             urlBox.Text = "https://family.example.com";
             LayOut(window);
+            Assert.DoesNotContain(page.GetVisualDescendants().OfType<TextBlock>(),
+                t => t.IsVisible && (t.Text == L10n.Tr("settings.family.url_lan_http_hint") ||
+                                     t.Text == L10n.Tr("settings.family.url_invalid_hint")));
             Click(FindButton(page, L10n.Tr("settings.family.now"))!);
             Assert.Equal("https://family.example.com",
                 services.Settings.Str(SettingsKeys.FamilyReportUrl, ""));

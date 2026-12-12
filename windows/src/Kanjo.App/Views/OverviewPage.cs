@@ -9,7 +9,7 @@ using Kanjo.Core;
 namespace Kanjo.App.Views;
 
 /// <summary>
-/// 总览页：HERO（总额 + 范围分段控件 + 摘要 + 范围说明）→ 订阅价值卡 → 马赛克 → 项目列表 →
+/// 总览页：HERO（总额 + 范围分段控件 + 摘要 + 范围说明）→ 马赛克 → 项目列表 → 订阅价值卡 →
 /// 按模型 → 不在项目里 → 对账 + 页脚。几何与 Mac 参考截图对齐。
 /// 所有「左内容 + 右对齐数值」的行都用 Grid 的 `*,Auto` 列，和 SwiftUI 的 Spacer 等价。
 /// </summary>
@@ -31,6 +31,26 @@ public sealed class OverviewPage : ScrollPage
         _anchor = anchor;
         _snapshot = snapshot;
         Content = _services.Report is null ? ErrorOrLoading() : LoadedContent();
+        if (_services.Report is not null && _anchor == RouteAnchors.OverviewBottom)
+        {
+            // 路由要求滚到底部：等布局完成后滚。
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                UpdateLayout();
+                var extent = Extent.Height;
+                var viewport = Viewport.Height;
+                Offset = new Vector(0, Math.Max(0, extent - viewport));
+            }, Avalonia.Threading.DispatcherPriority.Loaded);
+        }
+    }
+
+    /// <summary>原地重建内容，保留当前页面实例、展开状态与滚动位置。</summary>
+    private void Rebuild()
+    {
+        var keepOffset = !_snapshot ? VerticalOffset : 0;
+        HoverLayer.Current?.Hide();
+        Content = _services.Report is null ? ErrorOrLoading() : LoadedContent();
+        if (keepOffset > 0) RestoreOffsetLater(keepOffset);
     }
 
     /// <summary>页面内容本身（不含滚动容器）：截图 / 面板快照模式直接用。</summary>
@@ -56,19 +76,7 @@ public sealed class OverviewPage : ScrollPage
         var hidden = ProjectPrefs.Parse(_services.Settings.Str(SettingsKeys.HiddenProjects, ""));
         var arranged = ArrangeProjects(filtered, ctx.IsAll, pinned, hidden);
 
-        var root = BuildStatic(ctx, filtered, arranged);
-        if (_anchor == RouteAnchors.OverviewBottom)
-        {
-            // 路由要求滚到底部：等布局完成后滚。
-            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-            {
-                UpdateLayout();
-                var extent = Extent.Height;
-                var viewport = Viewport.Height;
-                Offset = new Vector(0, Math.Max(0, extent - viewport));
-            }, Avalonia.Threading.DispatcherPriority.Loaded);
-        }
-        return root;
+        return BuildStatic(ctx, filtered, arranged);
     }
 
     private Control BuildStatic(RangeContext ctx, FilteredReport filtered, Lists arranged)
@@ -81,16 +89,16 @@ public sealed class OverviewPage : ScrollPage
         heroBlock.Children.Add(Hero(report, ctx, filtered, arranged.Visible, arranged.Hidden.Count));
         root.Children.Add(Chrome.Card(heroBlock, Metrics.RowInset, 14));
 
-        if (report.Subscriptions is { Count: > 0 })
-        {
-            root.Children.Add(SubscriptionValueCard(report));
-        }
         if (arranged.Visible.Any(p => p.Cost > 0))
         {
             root.Children.Add(MosaicCard(report, arranged.Visible));
         }
 
         root.Children.Add(ProjectsSection(report, filtered, arranged, ctx));
+        if (report.Subscriptions is { Count: > 0 })
+        {
+            root.Children.Add(SubscriptionValueCard(report));
+        }
         root.Children.Add(ModelsSection(report, filtered));
         root.Children.Add(BucketsSection(report, filtered));
 
@@ -183,6 +191,13 @@ public sealed class OverviewPage : ScrollPage
         box.Children.Add(picker);
 
         box.Children.Add(Widgets.HeroAmount(Fmt.Money(filtered.Cost, report.Currency), 36));
+        if (filtered.Credits > 0)
+        {
+            var credits = Ui.Text(L10n.Tr("overview.credits_count", Fmt.Credits(filtered.Credits)),
+                Type.CaptionSize, null, Palette.Secondary, maxLines: 1);
+            ToolTip.SetTip(credits, L10n.Tr("common.credits_help"));
+            box.Children.Add(credits);
+        }
         box.Children.Add(ThisWeekLine(report));
 
         var rangeText = filtered.FirstActive is null && !ctx.IsAll
@@ -352,7 +367,7 @@ public sealed class OverviewPage : ScrollPage
                     _services.SubscriptionCardExpanded = !_services.SubscriptionCardExpanded;
                     if (_services.SubscriptionCardExpanded) _services.DismissedQuotaRouteAgent = null;
                 }
-                _services.NotifyChanged();
+                Rebuild();
             });
             body.Children.Add(toggle.WithMargin(Metrics.RowInset, 8, Metrics.RowInset, 8));
         }
@@ -682,9 +697,28 @@ public sealed class OverviewPage : ScrollPage
                 L10n.Tr("overview.badge.local_help")));
         }
 
-        var top = Ui.Columns(
-            (topLeft, new GridLength(1, GridUnitType.Star)),
-            (Ui.Text(Fmt.Money(project.Cost, currency), 14, FontWeight.Medium), GridLength.Auto));
+        var costText = Ui.Text(Fmt.Money(project.Cost, currency), 14, FontWeight.Medium);
+        Control top;
+        if (project.Credits > 0)
+        {
+            // credits 放在金额旁边，不挤进副标题（副标题会被截断）。
+            var credits = Ui.Text(L10n.Tr("overview.credits_count", Fmt.Credits(project.Credits)),
+                10.5, null, Palette.Secondary, maxLines: 1);
+            credits.VerticalAlignment = VerticalAlignment.Center;
+            credits.Margin = new Thickness(6, 0, 6, 0);
+            ToolTip.SetTip(credits, L10n.Tr("common.credits_help"));
+            costText.VerticalAlignment = VerticalAlignment.Center;
+            top = Ui.Columns(
+                (topLeft, new GridLength(1, GridUnitType.Star)),
+                (credits, GridLength.Auto),
+                (costText, GridLength.Auto));
+        }
+        else
+        {
+            top = Ui.Columns(
+                (topLeft, new GridLength(1, GridUnitType.Star)),
+                (costText, GridLength.Auto));
+        }
         box.Children.Add(top);
 
         var sessions = project.Sessions == 1
@@ -780,7 +814,7 @@ public sealed class OverviewPage : ScrollPage
         items.Add(new Separator());
         items.Add(Item(L10n.Tr("context.open_in_terminal"),
             () => { if (existing is not null) ProjectActions.OpenInTerminal(existing); }, existing is not null));
-        items.Add(Item(L10n.Tr("context.show_in_explorer"),
+        items.Add(Item(WindowsL10n.Tr("context.show_in_explorer"),
             () => { if (existing is not null) ProjectActions.ShowInExplorer(existing); }, existing is not null));
         items.Add(new Separator());
         items.Add(Item(L10n.Tr("context.copy_path"),
@@ -826,7 +860,7 @@ public sealed class OverviewPage : ScrollPage
         row.Children.Add(Ui.LinkButton(_showHidden ? L10n.Tr("common.hide") : L10n.Tr("common.show"), () =>
         {
             _showHidden = !_showHidden;
-            _services.NotifyChanged();
+            Rebuild();
         }, 10.5));
         row.Margin = new Thickness(ContentInset, 8, ContentInset, 8);
         ToolTip.SetTip(row, string.Join("\n", hidden.Select(p => p.Name)));
@@ -883,7 +917,7 @@ public sealed class OverviewPage : ScrollPage
                 body.Children.Add(Ui.LinkButton(label, () =>
                 {
                     _showAllModels = !_showAllModels;
-                    _services.NotifyChanged();
+                    Rebuild();
                 }, Type.CaptionSize).WithMargin(Metrics.RowInset, 8, Metrics.RowInset, 8));
             }
         }
@@ -910,14 +944,33 @@ public sealed class OverviewPage : ScrollPage
 
         var tokens = Ui.Text(Fmt.Tokens(model.Tokens.Total), 12, FontWeight.Medium);
         tokens.TextAlignment = TextAlignment.Right;
+        tokens.VerticalAlignment = VerticalAlignment.Center;
         var cost = Ui.Text(Fmt.Money(model.Cost, currency), 12, null, Palette.Secondary)
             .WithMargin(6, 0, 0, 0);
         cost.TextAlignment = TextAlignment.Right;
+        cost.VerticalAlignment = VerticalAlignment.Center;
 
-        var row = Ui.Columns(
-            (left, new GridLength(1, GridUnitType.Star)),
-            (tokens, GridLength.Auto),
-            (cost, GridLength.Auto));
+        Grid row;
+        if (model.Credits > 0)
+        {
+            var credits = Ui.Text(L10n.Tr("overview.credits_count", Fmt.Credits(model.Credits)),
+                10.5, null, Palette.Secondary, maxLines: 1).WithMargin(6, 0, 0, 0);
+            credits.TextAlignment = TextAlignment.Right;
+            credits.VerticalAlignment = VerticalAlignment.Center;
+            ToolTip.SetTip(credits, L10n.Tr("common.credits_help"));
+            row = Ui.Columns(
+                (left, new GridLength(1, GridUnitType.Star)),
+                (tokens, GridLength.Auto),
+                (cost, GridLength.Auto),
+                (credits, GridLength.Auto));
+        }
+        else
+        {
+            row = Ui.Columns(
+                (left, new GridLength(1, GridUnitType.Star)),
+                (tokens, GridLength.Auto),
+                (cost, GridLength.Auto));
+        }
         row.Margin = new Thickness(ContentInset, 6, ContentInset, 6);
         var copy = model;
         var id = index;
@@ -933,16 +986,20 @@ public sealed class OverviewPage : ScrollPage
 
     private Control BucketsSection(UsageReport report, FilteredReport filtered)
     {
+        var u = filtered.Unattributed;
+        var e = filtered.Excluded;
         var body = Ui.V(0);
         body.Children.Add(BucketRow(L10n.Tr("overview.unattributed"), L10n.Tr("overview.unattributed_desc"),
-            filtered.Unattributed.Sessions, Fmt.Money(filtered.Unattributed.Cost, report.Currency),
-            filtered.Unattributed.SessionsDetail.Count == 0
+            u.Sessions, Fmt.Money(u.Cost, report.Currency),
+            u.Credits > 0 ? L10n.Tr("overview.credits_count", Fmt.Credits(u.Credits)) : null,
+            u.SessionsDetail.Count == 0
                 ? null
                 : () => _services.RequestNavigate(AppRoute.BucketDetail("unattributed"))));
         body.Children.Add(Widgets.RowDivider(Metrics.RowInset, Metrics.RowInset));
         body.Children.Add(BucketRow(L10n.Tr("overview.excluded"), L10n.Tr("overview.excluded_desc"),
-            filtered.Excluded.Sessions, Fmt.Money(filtered.Excluded.Cost, report.Currency),
-            filtered.Excluded.SessionsDetail.Count == 0
+            e.Sessions, Fmt.Money(e.Cost, report.Currency),
+            e.Credits > 0 ? L10n.Tr("overview.credits_count", Fmt.Credits(e.Credits)) : null,
+            e.SessionsDetail.Count == 0
                 ? null
                 : () => _services.RequestNavigate(AppRoute.BucketDetail("excluded"))));
 
@@ -958,8 +1015,9 @@ public sealed class OverviewPage : ScrollPage
         return section;
     }
 
-    /// <summary>桶行：名称 …… sessions + 金额（右对齐）。</summary>
-    private static Control BucketRow(string name, string desc, long sessions, string value, Action? action)
+    /// <summary>桶行：名称 …… sessions + 金额 [+ credits]（右对齐）。</summary>
+    private static Control BucketRow(string name, string desc, long sessions, string value,
+        string? credits, Action? action)
     {
         var box = Ui.V(2);
         box.Margin = new Thickness(ContentInset, 7, ContentInset, 7);
@@ -969,15 +1027,32 @@ public sealed class OverviewPage : ScrollPage
             : L10n.TrL(null, "overview.count.session.plural", sessions);
         var sessionsText = Ui.Text(count, 12, null, Palette.Secondary);
         sessionsText.TextAlignment = TextAlignment.Right;
+        sessionsText.VerticalAlignment = VerticalAlignment.Center;
 
         var valueText = Ui.Text(value, 14, FontWeight.Medium, family: Type.Rounded);
         valueText.TextAlignment = TextAlignment.Right;
+        valueText.VerticalAlignment = VerticalAlignment.Center;
         valueText.MinWidth = 52;
 
-        box.Children.Add(Ui.Columns(
-            (Ui.Text(name, 12), new GridLength(1, GridUnitType.Star)),
-            (sessionsText, GridLength.Auto),
-            (valueText.WithMargin(8, 0, 0, 0), GridLength.Auto)));
+        if (!string.IsNullOrEmpty(credits))
+        {
+            var creditsText = Ui.Text(credits!, 10.5, null, Palette.Secondary, maxLines: 1);
+            creditsText.TextAlignment = TextAlignment.Right;
+            creditsText.VerticalAlignment = VerticalAlignment.Center;
+            ToolTip.SetTip(creditsText, L10n.Tr("common.credits_help"));
+            box.Children.Add(Ui.Columns(
+                (Ui.Text(name, 12), new GridLength(1, GridUnitType.Star)),
+                (sessionsText, GridLength.Auto),
+                (valueText.WithMargin(8, 0, 0, 0), GridLength.Auto),
+                (creditsText.WithMargin(6, 0, 0, 0), GridLength.Auto)));
+        }
+        else
+        {
+            box.Children.Add(Ui.Columns(
+                (Ui.Text(name, 12), new GridLength(1, GridUnitType.Star)),
+                (sessionsText, GridLength.Auto),
+                (valueText.WithMargin(8, 0, 0, 0), GridLength.Auto)));
+        }
         box.Children.Add(Ui.Text(desc, 12, null, Palette.Secondary, wrap: true, maxLines: 2));
 
         if (action is null) return box;

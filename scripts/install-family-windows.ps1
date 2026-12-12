@@ -2,6 +2,7 @@
 [CmdletBinding()]
 param(
     [string]$Server = "",
+    [string]$Agents = "",
     [switch]$Uninstall,
     [string]$Version = "latest",
     [switch]$SkipReport,
@@ -95,29 +96,179 @@ if ($Uninstall) {
 # -----------------------------------------------------------------------------
 # Verify / Prompt for Family Server URL
 # -----------------------------------------------------------------------------
+function Test-KanjoFamilyServerUrl {
+    param([string]$RawUrl)
+
+    $result = [pscustomobject]@{ Allowed = $false; IsLanHttp = $false }
+    if ([string]::IsNullOrWhiteSpace($RawUrl)) { return $result }
+    $trimmed = $RawUrl.Trim()
+    if ($trimmed -match '\s') { return $result }
+
+    $uri = $null
+    if (-not [System.Uri]::TryCreate($trimmed, [System.UriKind]::Absolute, [ref]$uri)) {
+        return $result
+    }
+    $scheme = $uri.Scheme.ToLowerInvariant()
+    if ($scheme -ne "https" -and $scheme -ne "http") { return $result }
+
+    $rawHost = $uri.Host
+    if ([string]::IsNullOrEmpty($rawHost)) { return $result }
+    if ($rawHost.StartsWith("[") -and $rawHost.EndsWith("]") -and $rawHost.Length -ge 2) {
+        $rawHost = $rawHost.Substring(1, $rawHost.Length - 2)
+    }
+    $hostLower = $rawHost.ToLowerInvariant()
+    $norm = if ($hostLower.EndsWith(".")) { $hostLower.Substring(0, $hostLower.Length - 1) } else { $hostLower }
+    if ([string]::IsNullOrEmpty($norm) -or $norm.StartsWith(".") -or $norm.EndsWith(".") -or $norm.Contains("..")) {
+        return $result
+    }
+
+    if ($scheme -eq "https") {
+        $result.Allowed = $true
+        return $result
+    }
+
+    # Guard against integer/hex IPv4 forms that System.Uri normalizes to dotted IPv4 (e.g. http://134744072)
+    $authorityMatch = [System.Text.RegularExpressions.Regex]::Match($trimmed, '^https?://(?:[^/@]*@)?(\[[^\]]+\]|[^/:?#]+)', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+    $origHost = if ($authorityMatch.Success) { $authorityMatch.Groups[1].Value.ToLowerInvariant() } else { "" }
+    if ($origHost.StartsWith("[") -and $origHost.EndsWith("]") -and $origHost.Length -ge 2) {
+        $origHost = $origHost.Substring(1, $origHost.Length - 2)
+    }
+    $origNorm = if ($origHost.EndsWith(".")) { $origHost.Substring(0, $origHost.Length - 1) } else { $origHost }
+
+    # IPv4 (strict dotted-quad)
+    $parts = $origNorm.Split('.')
+    if ($parts.Length -eq 4) {
+        $allOctets = $true
+        $octets = New-Object byte[] 4
+        for ($i = 0; $i -lt 4; $i++) {
+            $p = $parts[$i]
+            if ($p -notmatch '^(0|[1-9][0-9]{0,2})$') { $allOctets = $false; break }
+            $val = 0
+            if (-not [int]::TryParse($p, [ref]$val) -or $val -gt 255) { $allOctets = $false; break }
+            $octets[$i] = [byte]$val
+        }
+        if ($allOctets) {
+            if ($octets[0] -eq 127) {
+                $result.Allowed = $true
+                return $result
+            }
+            if ($octets[0] -eq 10 -or
+                ($octets[0] -eq 172 -and $octets[1] -ge 16 -and $octets[1] -le 31) -or
+                ($octets[0] -eq 192 -and $octets[1] -eq 168) -or
+                ($octets[0] -eq 100 -and $octets[1] -ge 64 -and $octets[1] -le 127)) {
+                $result.Allowed = $true
+                $result.IsLanHttp = $true
+                return $result
+            }
+            return $result
+        }
+    }
+
+    # Reject non-dotted-quad IPv4 normalization (e.g. integer or hex IP)
+    if ($uri.HostNameType -eq [System.UriHostNameType]::IPv4) {
+        return $result
+    }
+
+    # IPv6
+    if ($norm.Contains(":")) {
+        $ipCand = ($norm -split '%', 2)[0]
+        $ipObj = $null
+        if ([System.Net.IPAddress]::TryParse($ipCand, [ref]$ipObj) -and $ipObj.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetworkV6) {
+            if ($ipObj.IsIPv4MappedToIPv6) {
+                $v4 = $ipObj.MapToIPv4().GetAddressBytes()
+                if ($v4[0] -eq 127) {
+                    $result.Allowed = $true
+                    return $result
+                }
+                if ($v4[0] -eq 10 -or
+                    ($v4[0] -eq 172 -and $v4[1] -ge 16 -and $v4[1] -le 31) -or
+                    ($v4[0] -eq 192 -and $v4[1] -eq 168) -or
+                    ($v4[0] -eq 100 -and $v4[1] -ge 64 -and $v4[1] -le 127)) {
+                    $result.Allowed = $true
+                    $result.IsLanHttp = $true
+                    return $result
+                }
+                return $result
+            }
+            if ([System.Net.IPAddress]::IsLoopback($ipObj)) {
+                $result.Allowed = $true
+                return $result
+            }
+            $b = $ipObj.GetAddressBytes()
+            if (($b[0] -eq 0xfe -and (($b[1] -band 0xc0) -eq 0x80)) -or (($b[0] -band 0xfe) -eq 0xfc)) {
+                $result.Allowed = $true
+                $result.IsLanHttp = $true
+                return $result
+            }
+        }
+        return $result
+    }
+
+    if ($norm -eq "localhost") {
+        $result.Allowed = $true
+        return $result
+    }
+
+    $labelPattern = '^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$'
+    foreach ($suffix in @(".local", ".lan", ".internal", ".home.arpa", ".ts.net")) {
+        if ($norm.EndsWith($suffix) -and $norm.Length -gt $suffix.Length) {
+            $prefix = $norm.Substring(0, $norm.Length - $suffix.Length)
+            if ($prefix -and -not $prefix.EndsWith(".")) {
+                $validLabels = $true
+                foreach ($lbl in $prefix.Split('.')) {
+                    if ($lbl -notmatch $labelPattern) { $validLabels = $false; break }
+                }
+                if ($validLabels) {
+                    $result.Allowed = $true
+                    $result.IsLanHttp = $true
+                    return $result
+                }
+            }
+            return $result
+        }
+    }
+
+    if (-not $norm.Contains(".")) {
+        if ($norm -match $labelPattern -and $norm -match '[a-z]' -and $norm -notmatch '^0x[0-9a-f]+$') {
+            $result.Allowed = $true
+            $result.IsLanHttp = $true
+            return $result
+        }
+    }
+
+    return $result
+}
+
+$ServerUrlCheck = $null
 if (-not $Server) {
     if ($Interactive) {
         while (-not $Server) {
-            $inputServer = Read-Host "请输入家庭服务器地址 / Enter family server URL (e.g. https://usage.example.com)"
+            $inputServer = Read-Host "请输入家庭服务器地址 / Enter family server URL (e.g. https://usage.example.com or http://192.168.1.10:8788)"
             if ($inputServer) {
-                $trimmed = $inputServer.Trim()
-                if ($trimmed.StartsWith("https://", [System.StringComparison]::OrdinalIgnoreCase)) {
+                $trimmed = $inputServer.Trim().TrimEnd('/')
+                $check = Test-KanjoFamilyServerUrl -RawUrl $trimmed
+                if ($check.Allowed) {
                     $Server = $trimmed
+                    $ServerUrlCheck = $check
                 } else {
-                    Write-Warning "服务器地址必须以 https:// 开头 / Server URL must start with https://"
+                    Write-Warning "服务器地址仅支持 https:// 或局域网 / Tailscale 内网 http://（禁止公网明文 http://） / Server URL must be https:// or private LAN / Tailscale http:// (public http:// is rejected)"
                 }
             }
         }
     } else {
-        Write-Error "缺少必填参数 -Server。非交互或 -NoPrompt 模式下必须指定家庭服务器地址 (e.g. -Server https://usage.example.com) / Missing required parameter: -Server. In non-interactive or -NoPrompt mode, you must provide the family server URL."
+        Write-Error "缺少必填参数 -Server。非交互或 -NoPrompt 模式下必须指定家庭服务器地址 (e.g. -Server https://usage.example.com or -Server http://192.168.1.10:8788) / Missing required parameter: -Server. In non-interactive or -NoPrompt mode, you must provide the family server URL."
         exit 1
     }
 } else {
-    $Server = $Server.Trim()
-    if (-not $Server.StartsWith("https://", [System.StringComparison]::OrdinalIgnoreCase)) {
-        Write-Error "服务器地址必须以 https:// 开头 / Server URL must start with https://: ${Server}"
+    $Server = $Server.Trim().TrimEnd('/')
+    $ServerUrlCheck = Test-KanjoFamilyServerUrl -RawUrl $Server
+    if (-not $ServerUrlCheck.Allowed) {
+        Write-Error "服务器地址仅支持 https:// 或局域网 / Tailscale 内网 http://（禁止公网明文 http://） / Server URL must be https:// or private LAN / Tailscale http:// (public http:// is rejected): ${Server}"
         exit 1
     }
+}
+if ($ServerUrlCheck -and $ServerUrlCheck.IsLanHttp) {
+    Write-Host "  [!] 局域网明文 HTTP：请仅在可信内网或 Tailscale 中使用 / Plaintext LAN HTTP: use only on a trusted LAN or Tailscale." -ForegroundColor Yellow
 }
 
 # -----------------------------------------------------------------------------
@@ -318,12 +469,48 @@ if ($Interactive -and -not $SkipReport) {
 }
 Write-Host "  成员显示名: $MemberLabel"
 
+$Agents = if ($null -eq $Agents) { "" } else { $Agents.Trim() }
+if ([string]::IsNullOrWhiteSpace($Agents)) {
+    if ($Interactive -and -not $SkipReport) {
+        Write-Host "  统计 Agent 范围 / Agent scope:"
+        Write-Host "    1) 全部 agent（默认）/ All agents (all, default)"
+        Write-Host "    2) 全部 agent（不含 Antigravity）/ All agents except Antigravity (all,-antigravity)"
+        Write-Host "    3) 仅 Antigravity / Antigravity only (antigravity)"
+        $scopeInput = Read-Host "  请选择 (1/2/3 或自定义如 claude,codex) [默认: 1]"
+        if ([string]::IsNullOrWhiteSpace($scopeInput)) {
+            $Agents = "all"
+        } else {
+            switch ($scopeInput.Trim()) {
+                "1" { $Agents = "all" }
+                "2" { $Agents = "all,-antigravity" }
+                "3" { $Agents = "antigravity" }
+                default { $Agents = $scopeInput.Trim() }
+            }
+        }
+    } else {
+        $Agents = "all"
+    }
+}
+if (-not [string]::IsNullOrWhiteSpace($Agents)) {
+    & $SelectedPython -c "import sys; from kanjo.config import _validate_family_agents; _validate_family_agents(sys.argv[1])" "$Agents" 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "无效的 -Agents 范围 (Invalid -Agents scope): $Agents"
+        exit 1
+    }
+    Write-Host "  统计 Agent 范围 / Agent scope: $Agents"
+}
+
+$taskArgs = "`"$Launcher`" report-family --url `"$Server`" --member-label `"$MemberLabel`""
+if (-not [string]::IsNullOrWhiteSpace($Agents)) {
+    $taskArgs += " --agents `"$Agents`""
+}
+
 if (-not $NoSchedule) {
     $scheduledOk = $false
     # 1. Try Register-ScheduledTask (built-in Windows PowerShell)
     if (Get-Command Register-ScheduledTask -ErrorAction SilentlyContinue) {
         try {
-            $taskAction = New-ScheduledTaskAction -Execute $PythonwExe -Argument "`"$Launcher`" report-family --url `"$Server`" --member-label `"$MemberLabel`"" -WorkingDirectory $CliDir
+            $taskAction = New-ScheduledTaskAction -Execute $PythonwExe -Argument $taskArgs -WorkingDirectory $CliDir
             $taskTrigger = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 30)
             $taskSettings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable:$false -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
             Register-ScheduledTask -TaskName $TaskName -Action $taskAction -Trigger $taskTrigger -Settings $taskSettings -Force | Out-Null
@@ -337,7 +524,7 @@ if (-not $NoSchedule) {
     # 2. Fallback to schtasks.exe
     if (-not $scheduledOk) {
         try {
-            $tr = "`"$PythonwExe`" `"$Launcher`" report-family --url `"$Server`" --member-label `"$MemberLabel`""
+            $tr = "`"$PythonwExe`" $taskArgs"
             $schOut = & schtasks.exe /create /tn "$TaskName" /tr "$tr" /sc minute /mo 30 /f 2>&1
             if ($LASTEXITCODE -eq 0) {
                 $scheduledOk = $true
@@ -360,7 +547,11 @@ if (-not $NoSchedule) {
 if (-not $SkipReport) {
     Write-Host "`n[5/5] 执行首次上报 / Performing immediate first report..." -ForegroundColor Cyan
     try {
-        $repOut = & $SelectedPython -m kanjo report-family --url "$Server" --member-label "$MemberLabel" 2>&1
+        $reportArgs = @("-m", "kanjo", "report-family", "--url", $Server, "--member-label", $MemberLabel)
+        if (-not [string]::IsNullOrWhiteSpace($Agents)) {
+            $reportArgs += @("--agents", $Agents)
+        }
+        $repOut = & $SelectedPython @reportArgs 2>&1
         Write-Host "  上报输出: $repOut"
     } catch {
         Write-Warning "  首次上报遇到问题: $_"

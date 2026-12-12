@@ -204,8 +204,27 @@ public sealed class SessionRowView : StackPanel
         top.Children.Add(title);
         var cost = Ui.Text(Fmt.Money(session.Cost, currency), 14, FontWeight.Medium, family: Type.Rounded);
         cost.TextAlignment = TextAlignment.Right;
-        Grid.SetColumn(cost, 1);
-        top.Children.Add(cost);
+        if (session.Credits > 0)
+        {
+            var trailing = Ui.H(6);
+            trailing.VerticalAlignment = VerticalAlignment.Top;
+            trailing.Margin = new Thickness(6, 0, 0, 0);
+            cost.VerticalAlignment = VerticalAlignment.Center;
+            var credits = Ui.Text(L10n.Tr("overview.credits_count", Fmt.Credits(session.Credits)),
+                10.5, null, Palette.Secondary, maxLines: 1);
+            credits.TextAlignment = TextAlignment.Right;
+            credits.VerticalAlignment = VerticalAlignment.Center;
+            ToolTip.SetTip(credits, L10n.Tr("common.credits_help"));
+            trailing.Children.Add(cost);
+            trailing.Children.Add(credits);
+            Grid.SetColumn(trailing, 1);
+            top.Children.Add(trailing);
+        }
+        else
+        {
+            Grid.SetColumn(cost, 1);
+            top.Children.Add(cost);
+        }
         Children.Add(top);
 
         var meta = new WrapPanel { Orientation = Orientation.Horizontal };

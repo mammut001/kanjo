@@ -141,6 +141,17 @@ public static class Fmt
         }
     }
 
+    /// <summary>credits：按 credits 计费的 agent 消耗的点数。带千分位，最多两位小数（去尾零）；0 &lt; |v| &lt; 0.01 显示「&lt;0.01」。</summary>
+    public static string Credits(double v)
+    {
+        if (double.IsNaN(v) || double.IsInfinity(v)) return "—";
+        var mag = Math.Abs(v);
+        if (mag > 0 && mag < 0.01) return (v < 0 ? "-" : "") + "<0.01";
+        var rounded = Math.Round(mag, 2, MidpointRounding.AwayFromZero);
+        var body = rounded.ToString("#,##0.##", Posix);
+        return (v < 0 ? "-" : "") + body;
+    }
+
     /// <summary>统一金额与 token 格式化："$12.34 · 1.2亿 token"。</summary>
     public static string CostAndTokens(double cost, long tokens, string currency = "USD", string? language = null)
     {

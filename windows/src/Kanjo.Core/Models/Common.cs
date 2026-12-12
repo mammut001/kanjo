@@ -119,7 +119,8 @@ public sealed record Aggregate(
     long Sessions,
     long? UniqueSessions,
     string? FirstActive,
-    string? LastActive)
+    string? LastActive,
+    double Credits = 0)
 {
     public static Aggregate Decode(System.Text.Json.JsonElement e, string path) => new(
         J.Number(e, "cost", path),
@@ -127,7 +128,8 @@ public sealed record Aggregate(
         J.Long(e, "sessions", path),
         J.LongOrNull(e, "unique_sessions", path),
         J.StringOrNull(e, "first_active", path),
-        J.StringOrNull(e, "last_active", path));
+        J.StringOrNull(e, "last_active", path),
+        J.NumberOrNull(e, "credits", path) ?? 0);
 }
 
 public sealed record SessionBucket(
@@ -137,7 +139,8 @@ public sealed record SessionBucket(
     string? FirstActive,
     string? LastActive,
     RoList<Session> SessionsDetail,
-    RoList<ModelDayCost>? ByModelByDay = null)
+    RoList<ModelDayCost>? ByModelByDay = null,
+    double Credits = 0)
 {
     public static SessionBucket Decode(System.Text.Json.JsonElement e, string path) => new(
         J.Number(e, "cost", path),
@@ -146,7 +149,8 @@ public sealed record SessionBucket(
         J.StringOrNull(e, "first_active", path),
         J.StringOrNull(e, "last_active", path),
         J.List(J.ArrayOrNull(e, "sessions_detail", path), J.Child(path, "sessions_detail"), Session.Decode),
-        ModelDayCost.DecodeOptional(e, path));
+        ModelDayCost.DecodeOptional(e, path),
+        J.NumberOrNull(e, "credits", path) ?? 0);
 }
 
 public sealed record ParseFailedBucket(long Sessions, RoList<string> Files)

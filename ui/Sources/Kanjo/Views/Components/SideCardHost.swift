@@ -198,7 +198,14 @@ final class SideCardController {
         let previousId = activePayload?.id
         let previousPinned = activePayload?.isPinned ?? false
         if let previous = activePayload, let next = payload, previous.id != next.id {
-            previous.onHoverClosed?()
+            let closedId = previous.id
+            let onClosed = previous.onHoverClosed
+            DispatchQueue.main.async { [weak self] in
+                guard self?.activePayload?.id != closedId else { return }
+                onClosed?()
+            }
+            naturalHeightsById.removeValue(forKey: previous.id)
+        } else if let previous = activePayload, let next = payload, previous.contentKey != next.contentKey {
             naturalHeightsById.removeValue(forKey: previous.id)
         }
         if payload == nil, let previous = activePayload {
@@ -444,21 +451,24 @@ final class SideCardController {
         guard activePayload?.isPinned != true else { return }
         let targetId = activePayload?.id
         closeGraceTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: delayNs)
-            guard !Task.isCancelled, let self else { return }
-            guard let payload = self.activePayload,
-                  payload.id == targetId,
-                  !payload.isPinned else { return }
-            if self.hoveredRowIds.contains(payload.id) || self.isMouseInsidePanel {
+            var waitNs = delayNs
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: waitNs)
+                guard !Task.isCancelled, let self else { return }
+                guard let payload = self.activePayload,
+                      payload.id == targetId,
+                      !payload.isPinned else { return }
+                if self.hoveredRowIds.contains(payload.id) || self.isMouseInsidePanel {
+                    return
+                }
+                if (self.panel?.isVisible == true && self.panel?.frame.contains(NSEvent.mouseLocation) == true)
+                    || NSApp.modalWindow != nil {
+                    waitNs = 200_000_000
+                    continue
+                }
+                self.closeAndDismiss(reason: "mouse exit grace expired")
                 return
             }
-            if let panel = self.panel, panel.isVisible, panel.frame.contains(NSEvent.mouseLocation) {
-                return
-            }
-            if NSApp.modalWindow != nil {
-                return
-            }
-            self.closeAndDismiss(reason: "mouse exit grace expired")
         }
     }
 

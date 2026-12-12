@@ -317,6 +317,494 @@ class AggregationTests(unittest.TestCase):
         self.assertEqual(hm["days"][-1]["tokens"], 500)
         self.assertEqual(hm["max"], 500)
 
+    def test_provider_and_agent_brand_colors_models_and_members(self):
+        from family_server.validation import validate_report_payload
+
+        # Member 1: uses 2 agents with explicit by_agent.models across 2 devices (merged via aggregate)
+        dev1_day = {
+            "period": "2026-11-20", "first_day": "2026-11-20", "last_day": "2026-11-20",
+            "tokens": {"input": 10000, "output": 0, "cache_read": 0, "cache_write": 0, "total": 10000},
+            "cost_usd": 3.0,
+            "by_provider": [
+                {
+                    "provider": "anthropic", "label": "Anthropic",
+                    "tokens": {"input": 7000, "output": 0, "cache_read": 0, "cache_write": 0, "total": 7000},
+                    "cost_usd": 2.0,
+                    "models": [
+                        {"model": "claude-sonnet-4", "tokens_total": 5000, "cost_usd": 1.4},
+                        {"model": "claude-opus-4", "tokens_total": 2000, "cost_usd": 0.6},
+                    ],
+                },
+                {
+                    "provider": "openai", "label": "OpenAI",
+                    "tokens": {"input": 3000, "output": 0, "cache_read": 0, "cache_write": 0, "total": 3000},
+                    "cost_usd": 1.0,
+                    "models": [{"model": "gpt-5.4", "tokens_total": 3000, "cost_usd": 1.0}],
+                },
+            ],
+            "by_agent": [
+                {"agent": "claude", "label": "Claude Code", "tokens_total": 7000, "cost_usd": 2.0,
+                 "models": ["claude-sonnet-4", "claude-opus-4"]},
+                {"agent": "codex", "label": "Codex CLI", "tokens_total": 3000, "cost_usd": 1.0,
+                 "models": ["gpt-5.4"]},
+            ],
+            "top_models": [
+                {"model": "claude-sonnet-4", "provider": "anthropic", "tokens_total": 5000, "cost_usd": 1.4},
+                {"model": "gpt-5.4", "provider": "openai", "tokens_total": 3000, "cost_usd": 1.0},
+                {"model": "claude-opus-4", "provider": "anthropic", "tokens_total": 2000, "cost_usd": 0.6},
+            ],
+        }
+        dev2_day = {
+            "period": "2026-11-20", "first_day": "2026-11-20", "last_day": "2026-11-20",
+            "tokens": {"input": 4000, "output": 0, "cache_read": 0, "cache_write": 0, "total": 4000},
+            "cost_usd": 1.2,
+            "by_provider": [
+                {
+                    "provider": "anthropic", "label": "Anthropic",
+                    "tokens": {"input": 4000, "output": 0, "cache_read": 0, "cache_write": 0, "total": 4000},
+                    "cost_usd": 1.2,
+                    "models": [
+                        {"model": "claude-sonnet-4", "tokens_total": 1000, "cost_usd": 0.3},
+                        {"model": "claude-haiku-4", "tokens_total": 3000, "cost_usd": 0.9},
+                    ],
+                },
+            ],
+            "by_agent": [
+                {"agent": "claude", "label": "Claude Code", "tokens_total": 4000, "cost_usd": 1.2,
+                 "models": ["claude-sonnet-4", "claude-haiku-4"]},
+            ],
+            "top_models": [
+                {"model": "claude-haiku-4", "provider": "anthropic", "tokens_total": 3000, "cost_usd": 0.9},
+                {"model": "claude-sonnet-4", "provider": "anthropic", "tokens_total": 1000, "cost_usd": 0.3},
+            ],
+        }
+
+        # Validate by_agent.models schema
+        sample_payload = {
+            "kind": "kanjo-family-report", "schema_version": 1,
+            "generated_at": "2026-11-20T12:00:00Z", "timezone": "UTC", "generated_by": "kanjo 0.6.11",
+            "summary": {"all_time": dev1_day, "months": [], "weeks": [], "days": [dev1_day]},
+        }
+        self.assertIsNone(validate_report_payload(sample_payload))
+        bad_payload = {
+            **sample_payload,
+            "summary": {
+                "all_time": {**dev1_day, "by_agent": [{"agent": "claude", "label": "Claude", "tokens_total": 1, "cost_usd": 0.0, "models": [123]}]},
+                "months": [], "weeks": [], "days": [],
+            },
+        }
+        self.assertIn("by_agent contains invalid models", validate_report_payload(bad_payload))
+
+        merged_alice = merge_member_reports([
+            {"device_id": "1111222233334444", "received_at": "2026-11-20T10:00:00Z",
+             "payload": {"device": {"id": "1111222233334444", "name": "Mac"}, "summary": _summary([dev1_day])}},
+            {"device_id": "aaaa5555bbbb6666", "received_at": "2026-11-20T11:00:00Z",
+             "payload": {"device": {"id": "aaaa5555bbbb6666", "name": "Linux"}, "summary": _summary([dev2_day])}},
+        ])
+        # Merged by_agent dedupes models across devices (newest device first)
+        merged_claude = [a for a in merged_alice["summary"]["days"][0]["by_agent"] if a["agent"] == "claude"][0]
+        self.assertEqual(merged_claude["models"], ["claude-sonnet-4", "claude-haiku-4", "claude-opus-4"])
+
+        # Member 2 (Bob): single agent (antigravity) WITHOUT explicit by_agent.models -> inferred!
+        bob_summary = _summary([
+            _day("2026-11-20", 8000, 2.0, models=[("gemini-3.8-pro", 6000, 1.5), ("gemini-3.8-flash", 2000, 0.5)],
+                 agent="antigravity", provider="google"),
+        ])
+        # Member 3 (Carol): multi-agent day WITHOUT explicit by_agent.models -> no false inference, members populated
+        carol_day = {
+            "period": "2026-11-20", "first_day": "2026-11-20", "last_day": "2026-11-20",
+            "tokens": {"input": 2500, "output": 0, "cache_read": 0, "cache_write": 0, "total": 2500},
+            "cost_usd": 0.5,
+            "by_provider": [
+                {"provider": "xai", "label": "xAI",
+                 "tokens": {"input": 1500, "output": 0, "cache_read": 0, "cache_write": 0, "total": 1500},
+                 "cost_usd": 0.3, "models": [{"model": "grok-4.7", "tokens_total": 1500, "cost_usd": 0.3}]},
+                {"provider": "custom_vendor", "label": "Custom",
+                 "tokens": {"input": 1000, "output": 0, "cache_read": 0, "cache_write": 0, "total": 1000},
+                 "cost_usd": 0.2, "models": []},
+            ],
+            "by_agent": [
+                {"agent": "grok", "label": "Grok CLI", "tokens_total": 1500, "cost_usd": 0.3},
+                {"agent": "custom_agent", "label": "Custom Agent", "tokens_total": 1000, "cost_usd": 0.2},
+            ],
+            "top_models": [{"model": "grok-4.7", "provider": "xai", "tokens_total": 1500, "cost_usd": 0.3}],
+        }
+        r = _build([
+            _member(1, "Alice", merged_alice["summary"]),
+            _member(2, "Bob", bob_summary),
+            _member(3, "Carol", _summary([carol_day])),
+        ], self.today)["ranges"]["this_week"]
+
+        prov_by_key = {p["key"]: p for p in r["providers"]}
+        self.assertEqual(prov_by_key["anthropic"]["color"], "#d97706")
+        self.assertEqual(prov_by_key["google"]["color"], "#3b82f6")
+        self.assertEqual(prov_by_key["openai"]["color"], "#10b981")
+        self.assertEqual(prov_by_key["xai"]["color"], "#8b5cf6")
+        self.assertIn(prov_by_key["custom_vendor"]["color"], ranges.SERIES_PALETTE)
+        self.assertEqual(prov_by_key["anthropic"]["models"], ["claude-sonnet-4", "claude-haiku-4", "claude-opus-4"])
+        self.assertEqual(prov_by_key["anthropic"]["models_total"], 3)
+        self.assertEqual(prov_by_key["google"]["models"], ["gemini-3.8-pro", "gemini-3.8-flash"])
+
+        ag_by_key = {a["key"]: a for a in r["agents"]}
+        self.assertEqual(ag_by_key["claude"]["color"], "#d97757")
+        self.assertEqual(ag_by_key["antigravity"]["color"], "#7a6ad8")
+        self.assertEqual(ag_by_key["codex"]["color"], "#3e79d6")
+        self.assertEqual(ag_by_key["grok"]["color"], "#0c7e86")
+        self.assertIn(ag_by_key["custom_agent"]["color"], ranges.SERIES_PALETTE)
+        # Explicit models sorted by tokens desc
+        self.assertEqual(ag_by_key["claude"]["models"], ["claude-sonnet-4", "claude-haiku-4", "claude-opus-4"])
+        self.assertEqual(ag_by_key["claude"]["models_total"], 3)
+        self.assertEqual(ag_by_key["claude"]["members"], ["Alice"])
+        self.assertEqual(ag_by_key["claude"]["users"], 1)
+        # Single-agent inferred models for Bob's Antigravity
+        self.assertEqual(ag_by_key["antigravity"]["models"], ["gemini-3.8-pro", "gemini-3.8-flash"])
+        self.assertEqual(ag_by_key["antigravity"]["models_total"], 2)
+        self.assertEqual(ag_by_key["antigravity"]["members"], ["Bob"])
+        # Multi-agent Carol without explicit by_agent.models -> no false model guess, members still present
+        self.assertEqual(ag_by_key["grok"]["models"], [])
+        self.assertEqual(ag_by_key["grok"]["members"], ["Carol"])
+        self.assertEqual(ag_by_key["grok"]["users"], 1)
+
+    def test_all_31_kanjo_agent_colors_labels_and_expanded_providers(self):
+        expected_agents = {
+            "claude": ("#d97757", "Claude Code"),
+            "codex": ("#3e79d6", "Codex CLI"),
+            "antigravity": ("#7a6ad8", "Antigravity"),
+            "grok": ("#0c7e86", "Grok CLI"),
+            "minimax": ("#d63a8a", "MiniMax"),
+            "qwen": ("#082dff", "Qwen Code"),
+            "commandcode": ("#2e1b9c", "Command Code"),
+            "opencode": ("#b08a1e", "OpenCode"),
+            "copilot": ("#1f883d", "Copilot CLI"),
+            "pi": ("#c41e3a", "Pi"),
+            "workbuddy": ("#b662ca", "WorkBuddy"),
+            "workbuddy_ai": ("#005e52", "WorkBuddy Intl."),
+            "grok_bot": ("#dc3c00", "Grok Bot"),
+            "qoderwork": ("#823d44", "QoderWork"),
+            "qodercli": ("#6e7f15", "Qoder CLI"),
+            "qodercli_cn": ("#872b83", "Qoder CN"),
+            "zcode": ("#3c5a31", "ZCode"),
+            "kimicode": ("#985c26", "Kimi Code"),
+            "musecode": ("#c77c80", "Muse Code"),
+            "codebuddy": ("#00a097", "CodeBuddy"),
+            "qoder_ide": ("#248bb2", "Qoder IDE"),
+            "hermes": ("#a2a600", "Hermes"),
+            "openclaw": ("#a8005c", "OpenClaw"),
+            "devin": ("#006694", "Devin"),
+            "mimocode": ("#c27c38", "MiMo Code"),
+            "prime_agent": ("#8f32d0", "Prime Agent"),
+            "omp": ("#005462", "OMP"),
+            "deepseek_harness": ("#0044a0", "DeepSeek Harness"),
+            "qwenwork": ("#00a06b", "QwenWork"),
+            "trae": ("#22cc00", "Trae"),
+            "trae_cn": ("#ff88cc", "Trae CN"),
+        }
+        self.assertEqual(len(expected_agents), 31)
+        self.assertEqual(len(ranges.AGENT_COLORS), 31)
+        self.assertEqual(len(ranges.AGENT_LABELS), 31)
+        for key, (color, label) in expected_agents.items():
+            with self.subTest(agent=key):
+                self.assertEqual(ranges.AGENT_COLORS[key], color)
+                self.assertEqual(ranges.agent_color(key.upper()), color)
+                self.assertEqual(ranges.AGENT_LABELS[key], label)
+                self.assertEqual(ranges.agent_label(key.upper()), label)
+        self.assertEqual(ranges.agent_label("my_custom_agent"), "my_custom_agent")
+        self.assertEqual(ranges.agent_label(""), "")
+
+        expected_providers = {
+            "zhipu", "glm", "alibaba", "bytedance", "volcengine", "mistral", "cohere",
+            "meta", "groq", "perplexity", "together", "openrouter", "github", "cursor",
+            "trae", "qoder", "google", "anthropic", "xai", "openai", "deepseek",
+            "minimax", "qwen", "moonshot", "kimi", "other",
+        }
+        for prov in expected_providers:
+            with self.subTest(provider=prov):
+                self.assertIn(prov, ranges.PROVIDER_COLORS)
+                self.assertRegex(ranges.provider_color(prov), r"^#[0-9a-f]{6}$")
+
+    def test_member_by_provider_and_by_agent_day_and_all_ranges(self):
+        def period(key, provs, agents, top_models):
+            total = sum(p["tokens"]["total"] for p in provs)
+            cost = round(sum(p["cost_usd"] for p in provs), 2)
+            return {
+                "period": key,
+                "first_day": key if len(key) == 10 else f"{key}-01",
+                "last_day": key if len(key) == 10 else f"{key}-28",
+                "tokens": {"input": total, "output": 0, "cache_read": 0, "cache_write": 0, "total": total},
+                "cost_usd": cost,
+                "by_provider": provs,
+                "by_agent": agents,
+                "top_models": top_models,
+            }
+
+        def prov(key, label, tok, cost, models):
+            return {
+                "provider": key,
+                "label": label,
+                "tokens": {"input": tok, "output": 0, "cache_read": 0, "cache_write": 0, "total": tok},
+                "cost_usd": cost,
+                "models": [{"model": m, "tokens_total": t, "cost_usd": c} for m, t, c in models],
+            }
+
+        alice_d1 = period(
+            "2026-11-18",
+            [
+                prov("anthropic", "Anthropic", 6000, 1.855, [("claude-sonnet-4", 4000, 1.205), ("claude-opus-4", 2000, 0.65)]),
+                prov("openai", "OpenAI", 2000, 0.5, [("gpt-5.4", 2000, 0.5)]),
+                prov("deepseek", "DeepSeek", 0, 0.0, []),  # zero -> excluded
+            ],
+            [
+                {"agent": "claude", "label": "Claude Code", "tokens_total": 6000, "cost_usd": 1.855,
+                 "models": ["claude-sonnet-4", "claude-opus-4"]},
+                {"agent": "codex", "label": "Codex CLI", "tokens_total": 2000, "cost_usd": 0.5,
+                 "models": ["gpt-5.4"]},
+                {"agent": "grok", "label": "Grok CLI", "tokens_total": 0, "cost_usd": 0.0},  # zero -> excluded
+            ],
+            [
+                {"model": "claude-sonnet-4", "provider": "anthropic", "tokens_total": 4000, "cost_usd": 1.205},
+                {"model": "claude-opus-4", "provider": "anthropic", "tokens_total": 2000, "cost_usd": 0.65},
+                {"model": "gpt-5.4", "provider": "openai", "tokens_total": 2000, "cost_usd": 0.5},
+            ],
+        )
+        alice_d2 = period(
+            "2026-11-20",
+            [
+                prov("anthropic", "Anthropic", 4000, 1.145, [("claude-sonnet-4", 4000, 1.145)]),
+            ],
+            [
+                {"agent": "claude", "label": "Claude Code", "tokens_total": 4000, "cost_usd": 1.145,
+                 "models": ["claude-sonnet-4"]},
+            ],
+            [
+                {"model": "claude-sonnet-4", "provider": "anthropic", "tokens_total": 4000, "cost_usd": 1.145},
+            ],
+        )
+        alice_oct = period(
+            "2026-10",
+            [prov("anthropic", "Anthropic", 5000, 1.5, [("claude-sonnet-4", 5000, 1.5)])],
+            [{"agent": "claude", "label": "Claude Code", "tokens_total": 5000, "cost_usd": 1.5,
+              "models": ["claude-sonnet-4"]}],
+            [{"model": "claude-sonnet-4", "provider": "anthropic", "tokens_total": 5000, "cost_usd": 1.5}],
+        )
+        alice_nov = period(
+            "2026-11",
+            [
+                prov("anthropic", "Anthropic", 10000, 3.0, [("claude-sonnet-4", 8000, 2.35), ("claude-opus-4", 2000, 0.65)]),
+                prov("openai", "OpenAI", 2000, 0.5, [("gpt-5.4", 2000, 0.5)]),
+            ],
+            [
+                {"agent": "claude", "label": "Claude Code", "tokens_total": 10000, "cost_usd": 3.0,
+                 "models": ["claude-sonnet-4", "claude-opus-4"]},
+                {"agent": "codex", "label": "Codex CLI", "tokens_total": 2000, "cost_usd": 0.5,
+                 "models": ["gpt-5.4"]},
+            ],
+            [
+                {"model": "claude-sonnet-4", "provider": "anthropic", "tokens_total": 8000, "cost_usd": 2.35},
+                {"model": "claude-opus-4", "provider": "anthropic", "tokens_total": 2000, "cost_usd": 0.65},
+                {"model": "gpt-5.4", "provider": "openai", "tokens_total": 2000, "cost_usd": 0.5},
+            ],
+        )
+        alice_all = period(
+            "all",
+            [
+                prov("anthropic", "Anthropic", 15000, 4.5, [("claude-sonnet-4", 13000, 3.85), ("claude-opus-4", 2000, 0.65)]),
+                prov("openai", "OpenAI", 2000, 0.5, [("gpt-5.4", 2000, 0.5)]),
+            ],
+            [
+                {"agent": "claude", "label": "Claude Code", "tokens_total": 15000, "cost_usd": 4.5,
+                 "models": ["claude-sonnet-4", "claude-opus-4"]},
+                {"agent": "codex", "label": "Codex CLI", "tokens_total": 2000, "cost_usd": 0.5,
+                 "models": ["gpt-5.4"]},
+            ],
+            [
+                {"model": "claude-sonnet-4", "provider": "anthropic", "tokens_total": 13000, "cost_usd": 3.85},
+                {"model": "claude-opus-4", "provider": "anthropic", "tokens_total": 2000, "cost_usd": 0.65},
+                {"model": "gpt-5.4", "provider": "openai", "tokens_total": 2000, "cost_usd": 0.5},
+            ],
+        )
+
+        # Bob: sole agent without explicit by_agent.models -> inferred; empty by_provider.models -> falls back to top_models
+        bob_d1 = _day(
+            "2026-11-19",
+            5000,
+            1.25,
+            models=[("gemini-3.8-pro", 3500, 0.9), ("gemini-3.8-flash", 1500, 0.35)],
+            agent="antigravity",
+            provider="google",
+        )
+        bob_nov = period(
+            "2026-11",
+            [prov("google", "Google", 5000, 1.25, [])],
+            [{"agent": "antigravity", "label": "Antigravity", "tokens_total": 5000, "cost_usd": 1.25}],
+            [
+                {"model": "gemini-3.8-pro", "provider": "google", "tokens_total": 3500, "cost_usd": 0.9},
+                {"model": "gemini-3.8-flash", "provider": "google", "tokens_total": 1500, "cost_usd": 0.35},
+            ],
+        )
+
+        out = _build(
+            [
+                {"id": 1, "name": "Alice", "color": "#3b82f6",
+                 "summary": _summary([alice_d1, alice_d2], months=[alice_oct, alice_nov], all_time=alice_all),
+                 "devices": []},
+                {"id": 2, "name": "Bob", "color": "#10b981",
+                 "summary": _summary([bob_d1], months=[bob_nov], all_time=bob_nov),
+                 "devices": []},
+                {"id": 3, "name": "Quiet", "color": "#f59e0b", "summary": None, "devices": []},
+            ],
+            self.today,
+        )["ranges"]
+
+        # Day range: this_week (Mon 2026-11-16 .. Sun 2026-11-22)
+        tw = out["this_week"]
+        buckets = tw["chart"]["buckets"]
+        self.assertEqual(len(buckets), 7)
+        tw_members = {m["id"]: m for m in tw["members"]}
+
+        alice = tw_members[1]
+        self.assertEqual(set(alice["by_provider"].keys()), {"anthropic", "openai"})
+        self.assertEqual(set(alice["by_agent"].keys()), {"claude", "codex"})
+        ap = alice["by_provider"]["anthropic"]
+        self.assertEqual(ap["tokens"], 10000)
+        self.assertEqual(ap["cost"], 3.0)
+        self.assertEqual(len(ap["series"]), len(buckets))
+        # Wed 11-18 is idx 2, Fri 11-20 is idx 4
+        self.assertEqual(ap["series"], [0, 0, 6000, 0, 4000, 0, 0])
+        self.assertEqual(sum(ap["series"]), ap["tokens"])
+        self.assertEqual([m["model"] for m in ap["models"]], ["claude-sonnet-4", "claude-opus-4"])
+        self.assertEqual(ap["models"][0]["provider"], "anthropic")
+        self.assertEqual(ap["models"][0]["provider_color"], "#d97706")
+        self.assertEqual(ap["models"][0]["tokens"], 8000)
+        self.assertEqual(ap["models"][0]["cost"], 2.35)
+        self.assertAlmostEqual(ap["models"][0]["share"], 80.0)
+        self.assertAlmostEqual(ap["models"][1]["share"], 20.0)
+
+        aa = alice["by_agent"]["claude"]
+        self.assertEqual(aa["tokens"], 10000)
+        self.assertEqual(aa["cost"], 3.0)
+        self.assertEqual(aa["models"], ["claude-sonnet-4", "claude-opus-4"])
+        self.assertEqual(aa["series"], [0, 0, 6000, 0, 4000, 0, 0])
+        self.assertEqual(alice["by_agent"]["codex"]["series"], [0, 0, 2000, 0, 0, 0, 0])
+        self.assertEqual(alice["by_agent"]["codex"]["models"], ["gpt-5.4"])
+
+        bob = tw_members[2]
+        self.assertEqual(bob["by_provider"]["google"]["tokens"], 5000)
+        self.assertEqual(bob["by_provider"]["google"]["series"], [0, 0, 0, 5000, 0, 0, 0])
+        self.assertEqual([m["model"] for m in bob["by_provider"]["google"]["models"]],
+                         ["gemini-3.8-pro", "gemini-3.8-flash"])
+        self.assertEqual(bob["by_provider"]["google"]["models"][0]["provider_color"], "#3b82f6")
+        # Sole agent inferred models
+        self.assertEqual(bob["by_agent"]["antigravity"]["models"], ["gemini-3.8-pro", "gemini-3.8-flash"])
+        self.assertEqual(bob["by_agent"]["antigravity"]["series"], [0, 0, 0, 5000, 0, 0, 0])
+
+        quiet = tw_members[3]
+        self.assertEqual(quiet["by_provider"], {})
+        self.assertEqual(quiet["by_agent"], {})
+
+        # Monthly range: all
+        ar = out["all"]
+        self.assertEqual(ar["chart"]["buckets"], ["2026-10", "2026-11"])
+        ar_members = {m["id"]: m for m in ar["members"]}
+        self.assertEqual(ar_members[1]["by_provider"]["anthropic"]["tokens"], 15000)
+        self.assertEqual(ar_members[1]["by_provider"]["anthropic"]["series"], [5000, 10000])
+        self.assertEqual(ar_members[1]["by_provider"]["openai"]["series"], [0, 2000])
+        self.assertEqual(ar_members[1]["by_agent"]["claude"]["series"], [5000, 10000])
+        self.assertEqual(ar_members[1]["by_agent"]["codex"]["series"], [0, 2000])
+        self.assertEqual(ar_members[2]["by_provider"]["google"]["series"], [0, 5000])
+        self.assertEqual(ar_members[2]["by_agent"]["antigravity"]["series"], [0, 5000])
+
+    def test_provider_and_agent_member_rows_sorting_share_models_cap_and_fallback_color(self):
+        # Alice has 8 Anthropic/Claude models -> member_rows.models capped at 6, by_provider/by_agent keep all 8.
+        alice_models = [(f"claude-m{i}", (9 - i) * 1000, round((9 - i) * 0.1, 2)) for i in range(1, 9)]
+        alice_total = sum(t for _, t, _ in alice_models)  # 36000
+        alice_cost = round(sum(c for _, _, c in alice_models), 2)  # 3.6
+        alice_day = {
+            "period": "2026-11-20", "first_day": "2026-11-20", "last_day": "2026-11-20",
+            "tokens": {"input": alice_total, "output": 0, "cache_read": 0, "cache_write": 0, "total": alice_total},
+            "cost_usd": alice_cost,
+            "by_provider": [{
+                "provider": "anthropic", "label": "Anthropic",
+                "tokens": {"input": alice_total, "output": 0, "cache_read": 0, "cache_write": 0, "total": alice_total},
+                "cost_usd": alice_cost,
+                "models": [{"model": m, "tokens_total": t, "cost_usd": c} for m, t, c in alice_models],
+            }],
+            "by_agent": [{
+                "agent": "claude", "label": "Claude Code", "tokens_total": alice_total, "cost_usd": alice_cost,
+                "models": [m for m, _, _ in reversed(alice_models)],  # unsorted order to verify sorting
+            }],
+            "top_models": [{"model": m, "provider": "anthropic", "tokens_total": t, "cost_usd": c}
+                           for m, t, c in alice_models[:8]],
+        }
+        # Bob & Carol tie on tokens (12000), Bob has higher cost -> Bob before Carol
+        # Dave & Eve tie on tokens (10000) and cost (1.0) -> Dave before Eve alphabetically
+        # Total anthropic tokens = 36000 + 12000 + 12000 + 10000 + 10000 = 80000 (clean percentages!)
+        def make_day(tok, cost, model="claude-sonnet-4"):
+            return _day("2026-11-20", tok, cost, models=[(model, tok, cost)], agent="claude", provider="anthropic")
+
+        members = [
+            {"id": 1, "name": "Alice", "color": "#3b82f6", "summary": _summary([alice_day]), "devices": []},
+            {"id": 2, "name": "Carol", "color": "#10b981", "summary": _summary([make_day(12000, 1.5)]), "devices": []},
+            {"id": 3, "name": "Bob", "color": "#f59e0b", "summary": _summary([make_day(12000, 2.5)]), "devices": []},
+            {"id": 4, "name": "Eve", "summary": _summary([make_day(10000, 1.0)]), "devices": []},  # omitted color!
+            {"id": 5, "name": "Dave", "color": "#ec4899", "summary": _summary([make_day(10000, 1.0)]), "devices": []},
+            {"id": 6, "name": "Zero", "color": "#06b6d4", "summary": _summary([]), "devices": []},
+        ]
+        tw = _build(members, self.today)["ranges"]["this_week"]
+
+        alice_row = [m for m in tw["members"] if m["id"] == 1][0]
+        self.assertEqual(len(alice_row["by_provider"]["anthropic"]["models"]), 8)
+        self.assertEqual(len(alice_row["by_agent"]["claude"]["models"]), 8)
+        self.assertEqual(alice_row["by_agent"]["claude"]["models"], [f"claude-m{i}" for i in range(1, 9)])
+
+        for section_key, item_key in (("providers", "anthropic"), ("agents", "claude")):
+            with self.subTest(section=section_key):
+                row = [x for x in tw[section_key] if x["key"] == item_key][0]
+                mrows = row["member_rows"]
+                self.assertEqual([mr["name"] for mr in mrows], ["Alice", "Bob", "Carol", "Dave", "Eve"])
+                # Backward-compatible members + users
+                self.assertEqual(row["members"], ["Alice", "Bob", "Carol", "Dave", "Eve"])
+                self.assertEqual(row["users"], 5)
+                # Shares: 45.0, 15.0, 15.0, 12.5, 12.5 -> sum == 100.0
+                self.assertEqual([mr["share"] for mr in mrows], [45.0, 15.0, 15.0, 12.5, 12.5])
+                self.assertAlmostEqual(sum(mr["share"] for mr in mrows), 100.0)
+                # Models capped at 6 for Alice, sorted by tokens desc
+                self.assertEqual(mrows[0]["models"], ["claude-m1", "claude-m2", "claude-m3", "claude-m4", "claude-m5", "claude-m6"])
+                self.assertEqual(mrows[0]["color"], "#3b82f6")
+                self.assertEqual(mrows[1]["color"], "#f59e0b")
+                # Eve omitted color -> safe fallback from SERIES_PALETTE
+                self.assertIn(mrows[4]["color"], ranges.SERIES_PALETTE)
+
+    def test_model_rows_include_provider_color_for_known_empty_and_other(self):
+        day = {
+            "period": "2026-11-20", "first_day": "2026-11-20", "last_day": "2026-11-20",
+            "tokens": {"input": 10000, "output": 0, "cache_read": 0, "cache_write": 0, "total": 10000},
+            "cost_usd": 3.0,
+            "by_provider": [
+                {"provider": "anthropic", "label": "Anthropic",
+                 "tokens": {"input": 5000, "output": 0, "cache_read": 0, "cache_write": 0, "total": 5000},
+                 "cost_usd": 1.5, "models": []},
+                {"provider": "openai", "label": "OpenAI",
+                 "tokens": {"input": 2000, "output": 0, "cache_read": 0, "cache_write": 0, "total": 2000},
+                 "cost_usd": 0.6, "models": []},
+            ],
+            "by_agent": [],
+            "top_models": [
+                {"model": "claude-sonnet-4", "provider": "anthropic", "tokens_total": 5000, "cost_usd": 1.5},
+                {"model": "gpt-5.4", "provider": "openai", "tokens_total": 2000, "cost_usd": 0.6},
+                {"model": "mystery-model", "provider": "", "tokens_total": 1000, "cost_usd": 0.3},
+                {"model": "other-prov-model", "provider": "其他", "tokens_total": 500, "cost_usd": 0.1},
+            ],
+        }
+        tw = _build([_member(1, "Alice", _summary([day]))], self.today)["ranges"]["this_week"]
+        for model_list in (tw["models"], tw["members"][0]["models"]):
+            by_name = {m["model"]: m for m in model_list}
+            self.assertEqual(by_name["claude-sonnet-4"]["provider_color"], "#d97706")
+            self.assertEqual(by_name["gpt-5.4"]["provider_color"], "#10b981")
+            self.assertEqual(by_name["mystery-model"]["provider_color"], ranges.OTHER_COLOR)
+            self.assertEqual(by_name["other-prov-model"]["provider_color"], ranges.OTHER_COLOR)
+            self.assertEqual(by_name["其他"]["provider_color"], ranges.OTHER_COLOR)
+            self.assertTrue(by_name["其他"]["other"])
+
 
 if __name__ == "__main__":
     unittest.main()

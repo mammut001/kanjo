@@ -1,8 +1,10 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Media.Transformation;
 using Avalonia.Styling;
 using Kanjo.Core;
 
@@ -89,19 +91,21 @@ public static class Motion
     /// <summary>淡入 + 竖直位移（正数 = 从下方滑上来）。</summary>
     private static void AnimateIn(Control target, double offset, double milliseconds)
     {
-        var transform = new TranslateTransform { Y = offset };
-        target.RenderTransform = transform;
-
         var duration = TimeSpan.FromMilliseconds(milliseconds);
         var easing = new CubicEaseOut();
 
+        // 先清除旧过渡再设初值，避免面板再次弹出时初值本身反向过渡。
+        target.Transitions = null;
         target.Opacity = 0;
+        target.RenderTransform = TransformOperations.Parse(
+            string.Create(CultureInfo.InvariantCulture, $"translateY({offset}px)"));
+
         target.Transitions = new Transitions
         {
             new DoubleTransition { Property = Visual.OpacityProperty, Duration = duration, Easing = easing },
-            new DoubleTransition
+            new TransformOperationsTransition
             {
-                Property = TranslateTransform.YProperty,
+                Property = Visual.RenderTransformProperty,
                 Duration = duration,
                 Easing = easing,
             },
@@ -110,7 +114,7 @@ public static class Motion
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
             target.Opacity = 1;
-            transform.Y = 0;
+            target.RenderTransform = TransformOperations.Parse("translateY(0px)");
         }, Avalonia.Threading.DispatcherPriority.Render);
     }
 }

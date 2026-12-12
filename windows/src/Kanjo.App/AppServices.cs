@@ -27,7 +27,16 @@ public sealed class AppServices
     private IReportCommandRunner? _reportRunner;
 
     /// <summary>还没写进 overrides.json 的 Antigravity 账号套餐选择（email → plan key）。</summary>
-    public IReadOnlyDictionary<string, string> PendingAntigravityAccountPlans => _pendingAntigravityAccountPlans;
+    public IReadOnlyDictionary<string, string> PendingAntigravityAccountPlans
+    {
+        get
+        {
+            lock (_pendingAntigravityAccountPlans)
+            {
+                return new Dictionary<string, string>(_pendingAntigravityAccountPlans, StringComparer.Ordinal);
+            }
+        }
+    }
 
     /// <summary>最近一次 Antigravity 账号套餐写入失败（设置行展示）。</summary>
     public string? AccountPlanError { get; private set; }
@@ -221,6 +230,15 @@ public sealed class AppServices
     public TimeRange Range =>
         TimeRanges.Parse(Settings.Str(SettingsKeys.TimeRange, SettingsDefaults.TimeRange)) ?? TimeRange.All;
 
+    public PanelViewMode PanelViewMode => Settings.PanelViewMode;
+
+    public void SetPanelViewMode(PanelViewMode mode)
+    {
+        var previous = Settings.PanelViewMode;
+        Settings.PanelViewMode = mode;
+        if (previous != mode) NotifyChanged();
+    }
+
     /// <summary>当前范围内的金额与 token（和总览 hero 同一个数）。</summary>
     public (double Cost, long Tokens, TimeRange Range) CurrentTotals()
     {
@@ -378,18 +396,15 @@ public sealed class AppServices
 
     private void ReconcilePendingAccountPlans(UsageReport? report)
     {
-        if (_pendingAntigravityAccountPlans.Count == 0 ||
-            report?.AntigravityAccounts?.Accounts is not { } accounts)
-        {
-            return;
-        }
+        if (report?.AntigravityAccounts?.Accounts is not { } accounts) return;
         HashSet<string> busy;
         lock (_writingAntigravityEmails) busy = [.. _writingAntigravityEmails];
-        var remaining = AntigravityAggregation.RemainingPending(
-            _pendingAntigravityAccountPlans, accounts, busy);
-        if (remaining.Count == _pendingAntigravityAccountPlans.Count) return;
         lock (_pendingAntigravityAccountPlans)
         {
+            if (_pendingAntigravityAccountPlans.Count == 0) return;
+            var remaining = AntigravityAggregation.RemainingPending(
+                _pendingAntigravityAccountPlans, accounts, busy);
+            if (remaining.Count == _pendingAntigravityAccountPlans.Count) return;
             _pendingAntigravityAccountPlans.Clear();
             foreach (var (k, v) in remaining) _pendingAntigravityAccountPlans[k] = v;
         }

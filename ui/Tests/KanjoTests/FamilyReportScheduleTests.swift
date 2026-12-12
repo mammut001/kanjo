@@ -30,19 +30,81 @@ final class FamilyReportScheduleTests: XCTestCase {
         // Valid HTTPS URLs
         XCTAssertTrue(FamilyReportSchedule.isValidURL("https://usage.example.com"))
         XCTAssertTrue(FamilyReportSchedule.isValidURL("https://example.com/api"))
+        XCTAssertTrue(FamilyReportSchedule.isAllowedFamilyServerURL("https://192.168.1.10:8788"))
+        XCTAssertFalse(FamilyReportSchedule.isPlaintextLanHTTPURL("https://usage.example.com"))
+        XCTAssertFalse(FamilyReportSchedule.isPlaintextLanHTTPURL("https://192.168.1.10:8788"))
 
-        // Valid local HTTP test URLs
-        XCTAssertTrue(FamilyReportSchedule.isValidURL("http://127.0.0.1:8788"))
-        XCTAssertTrue(FamilyReportSchedule.isValidURL("http://localhost:8788"))
+        // Valid loopback HTTP URLs (allowed, not LAN HTTP)
+        for url in ["http://127.0.0.1:8788", "http://127.0.1.1:8788", "http://localhost:8788", "http://[::1]:8788"] {
+            XCTAssertTrue(FamilyReportSchedule.isAllowedFamilyServerURL(url), "expected allowed: \(url)")
+            XCTAssertTrue(FamilyReportSchedule.isValidURL(url), "expected valid: \(url)")
+            XCTAssertFalse(FamilyReportSchedule.isPlaintextLanHTTPURL(url), "expected loopback not LAN HTTP: \(url)")
+        }
 
-        // Invalid URLs
-        XCTAssertFalse(FamilyReportSchedule.isValidURL(""))
-        XCTAssertFalse(FamilyReportSchedule.isValidURL("   "))
-        XCTAssertFalse(FamilyReportSchedule.isValidURL("http://usage.example.com"))
-        XCTAssertFalse(FamilyReportSchedule.isValidURL("ftp://127.0.0.1"))
-        XCTAssertFalse(FamilyReportSchedule.isValidURL("not-a-url"))
+        // Valid private LAN / Tailscale / intranet HTTP URLs (allowed + LAN HTTP hint)
+        let allowedLanHTTP = [
+            "http://10.0.0.5:8788",
+            "http://172.16.0.1:8788",
+            "http://172.31.255.254:8788",
+            "http://192.168.1.10:8788",
+            "http://100.64.0.1:8788",
+            "http://100.127.255.254:8788",
+            "http://[fe80::1]:8788",
+            "http://[fc00::1]:8788",
+            "http://[fd7a:115c:a1e0::1]:8788",
+            "http://[::ffff:192.168.1.10]:8788",
+            "http://nas.local:8788",
+            "http://server.lan:8788",
+            "http://kanjo.internal:8788",
+            "http://usage.home.arpa:8788",
+            "http://mybox.tail1234.ts.net:8788",
+            "http://nas:8788",
+            "http://homelab:8788",
+            "http://kanjo-server:8788",
+        ]
+        for url in allowedLanHTTP {
+            XCTAssertTrue(FamilyReportSchedule.isAllowedFamilyServerURL(url), "expected allowed LAN HTTP: \(url)")
+            XCTAssertTrue(FamilyReportSchedule.isPlaintextLanHTTPURL(url), "expected plaintext LAN HTTP: \(url)")
+        }
 
-        // shouldReport rejects invalid URLs
+        // Disallowed / public HTTP / invalid URLs
+        let rejected = [
+            "",
+            "   ",
+            "not-a-url",
+            "http://",
+            "https://",
+            "ftp://127.0.0.1",
+            "file:///etc/passwd",
+            "http://usage.example.com",
+            "http://8.8.8.8:8788",
+            "http://1.1.1.1:8788",
+            "http://100.63.255.255:8788",
+            "http://100.128.0.1:8788",
+            "http://172.15.255.255:8788",
+            "http://172.32.0.1:8788",
+            "http://192.169.1.1:8788",
+            "http://[2001:4860:4860::8888]:8788",
+            "http://[::ffff:8.8.8.8]:8788",
+            "http://134744072:8788",
+            "http://0x08080808:8788",
+            "http://.local:8788",
+            "http://local.example.com:8788",
+            "http://ts.net.evil.com:8788",
+        ]
+        for url in rejected {
+            XCTAssertFalse(FamilyReportSchedule.isAllowedFamilyServerURL(url), "expected rejected: \(url)")
+            XCTAssertFalse(FamilyReportSchedule.isPlaintextLanHTTPURL(url), "expected rejected not LAN HTTP: \(url)")
+        }
+
+        // shouldReport accepts private LAN HTTP and rejects public HTTP
+        XCTAssertTrue(FamilyReportSchedule.shouldReport(
+            enabled: true,
+            hasToken: true,
+            url: "http://192.168.1.10:8788",
+            lastSuccessAt: nil,
+            lastAttemptAt: nil
+        ))
         XCTAssertFalse(FamilyReportSchedule.shouldReport(
             enabled: true,
             hasToken: true,

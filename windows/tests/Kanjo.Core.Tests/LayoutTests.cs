@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -248,6 +249,34 @@ public sealed class LayoutTests : KanjoTestCase
             // 宽度必须够让 HabitGarden 这种方块继续显示标签（实测门槛 348）。
             Assert.True(mosaic.Bounds.Width >= 348,
                 $"mosaic width = {mosaic.Bounds.Width:F1} (needs >= 348 for tile labels)");
+
+            window.Close();
+        });
+    }
+
+    /// <summary>总览页分组顺序对齐 macOS：马赛克 → 项目列表 → 订阅价值卡。</summary>
+    [Fact]
+    public void TestOverviewPlacesProjectsAboveSubscriptionValue()
+    {
+        OnUi(() =>
+        {
+            var page = new OverviewPage(NewServices(), null, snapshot: false);
+            var window = Show(page);
+
+            var mosaic = page.GetVisualDescendants().OfType<MosaicView>().First();
+            var projects = page.GetVisualDescendants().OfType<TextBlock>()
+                .First(t => t.Text == L10n.Tr("settings.section.projects"));
+            var subscription = page.GetVisualDescendants().OfType<TextBlock>()
+                .First(t => t.Text == L10n.Tr("overview.section.subscription_value"));
+
+            var mosaicY = mosaic.TranslatePoint(new Point(0, 0), page)!.Value.Y;
+            var projectsY = projects.TranslatePoint(new Point(0, 0), page)!.Value.Y;
+            var subscriptionY = subscription.TranslatePoint(new Point(0, 0), page)!.Value.Y;
+
+            Assert.True(mosaicY < projectsY,
+                $"mosaic ({mosaicY:F1}) must appear above Projects ({projectsY:F1})");
+            Assert.True(projectsY < subscriptionY,
+                $"Projects ({projectsY:F1}) must appear above Subscription value ({subscriptionY:F1})");
 
             window.Close();
         });
@@ -694,5 +723,133 @@ public sealed class LayoutTests : KanjoTestCase
                 Assert.Contains(segments, segment => segment == part);
         }
         Assert.Equal(caption, string.Join(" · ", lines));
+    }
+
+    private static AppServices NewServicesWithMutatedFixture(Action<JsonObject> mutate)
+    {
+        var dir = TempDir();
+        var text = File.ReadAllText(FixturePath);
+        var obj = JsonNode.Parse(text)!.AsObject();
+        mutate(obj);
+        var dataPath = Path.Combine(dir, "report.json");
+        File.WriteAllText(dataPath, obj.ToJsonString());
+
+        var settings = AppSettings.InMemory();
+        settings.Set(SettingsKeys.AppLanguage, "en");
+        L10n.Store = settings;
+        L10n.ResetCache();
+        var services = new AppServices(settings, ["--snapshot", "--data", dataPath], dir);
+        services.LoadQuietly();
+        return services;
+    }
+
+    private static AppServices NewServicesWithCredits() => NewServicesWithMutatedFixture(obj =>
+    {
+        obj["totals"]!["credits"] = 42.5;
+        var project0 = obj["projects"]!.AsArray()[0]!.AsObject();
+        project0["credits"] = 18.25;
+        project0["by_agent"]!.AsArray()[0]!["credits"] = 18.25;
+        // projects[0].by_model[3] is copilot/copilot-sonnet-5: in top 8 globally and absent from buckets.
+        project0["by_model"]!.AsArray()[3]!["credits"] = 7.5;
+        project0["sessions_detail"]!.AsArray()[0]!["credits"] = 3.2;
+        obj["buckets"]!["unattributed"]!["credits"] = 9.75;
+        obj["buckets"]!["excluded"]!["credits"] = 4.5;
+    });
+
+    /// <summary>credits > 0 时，总览 / 项目详情 / 桶详情 / 会话列表均显示 credits 且带说明提示。</summary>
+    [Fact]
+    public void TestCreditsRenderAcrossViewsWhenPositive()
+    {
+        OnUi(() =>
+        {
+            var services = NewServicesWithCredits();
+            var report = services.Report!;
+            var help = L10n.Tr("common.credits_help");
+
+            static void AssertCreditsBlock(Control root, string expectedText, string expectedHelp)
+            {
+                var block = root.GetVisualDescendants().OfType<TextBlock>()
+                    .FirstOrDefault(t => t.Text == expectedText);
+                Assert.NotNull(block);
+                Assert.Equal(expectedHelp, ToolTip.GetTip(block!) as string);
+            }
+
+            // 1. OverviewPage: Hero, ProjectRow, Top Models row, Unattributed & Excluded BucketRows.
+            var overview = new OverviewPage(services, null, snapshot: false);
+            var overviewWindow = Show(overview);
+            AssertCreditsBlock(overview, L10n.Tr("overview.credits_count", Fmt.Credits(42.5)), help);
+            AssertCreditsBlock(overview, L10n.Tr("overview.credits_count", Fmt.Credits(18.25)), help);
+            AssertCreditsBlock(overview, L10n.Tr("overview.credits_count", Fmt.Credits(7.5)), help);
+            AssertCreditsBlock(overview, L10n.Tr("overview.credits_count", Fmt.Credits(9.75)), help);
+            AssertCreditsBlock(overview, L10n.Tr("overview.credits_count", Fmt.Credits(4.5)), help);
+            overviewWindow.Close();
+
+            // 2. ProjectDetailPage: Header, By-Model column header + value + zero-credit dash, Sessions list.
+            var projectPage = new ProjectDetailPage(services, report.Projects[0], 0, null, () => { }, snapshot: false);
+            var projectWindow = Show(projectPage);
+            AssertCreditsBlock(projectPage, L10n.Tr("overview.credits_count", Fmt.Credits(18.25)), help);
+            Assert.Contains(projectPage.GetVisualDescendants().OfType<TextBlock>(),
+                t => t.Text == L10n.Tr("project.credits"));
+            AssertCreditsBlock(projectPage, Fmt.Credits(7.5), help);
+            Assert.Contains(projectPage.GetVisualDescendants().OfType<TextBlock>(),
+                t => t.Text == "—" && ToolTip.GetTip(t) as string == help);
+            AssertCreditsBlock(projectPage, L10n.Tr("overview.credits_count", Fmt.Credits(3.2)), help);
+            projectWindow.Close();
+
+            // 3. BucketDetailPage: Header credits.
+            var bucketPage = new BucketDetailPage(services, "unattributed", report, () => { }, snapshot: false);
+            var bucketWindow = Show(bucketPage);
+            AssertCreditsBlock(bucketPage, L10n.Tr("overview.credits_count", Fmt.Credits(9.75)), help);
+            bucketWindow.Close();
+
+            // 4. Standalone SessionList: Session row credits.
+            var sessionList = new SessionList(services, report.Projects[0].SessionsDetail,
+                report.Config.DominantThreshold, report.Currency);
+            var sessionWindow = Show(sessionList);
+            AssertCreditsBlock(sessionList, L10n.Tr("overview.credits_count", Fmt.Credits(3.2)), help);
+            sessionWindow.Close();
+        });
+    }
+
+    /// <summary>credits == 0 时，各视图完全不渲染 credits 文案或列头。</summary>
+    [Fact]
+    public void TestCreditsOmittedAcrossViewsWhenZero()
+    {
+        OnUi(() =>
+        {
+            var services = NewServices();
+            var report = services.Report!;
+
+            static void AssertNoCredits(Control root)
+            {
+                var texts = root.GetVisualDescendants().OfType<TextBlock>()
+                    .Select(t => t.Text)
+                    .Where(s => !string.IsNullOrEmpty(s))
+                    .ToList();
+                Assert.DoesNotContain(texts,
+                    s => s!.Contains("credits", StringComparison.OrdinalIgnoreCase));
+            }
+
+            var overview = new OverviewPage(services, null, snapshot: false);
+            var overviewWindow = Show(overview);
+            AssertNoCredits(overview);
+            overviewWindow.Close();
+
+            var projectPage = new ProjectDetailPage(services, report.Projects[0], 0, null, () => { }, snapshot: false);
+            var projectWindow = Show(projectPage);
+            AssertNoCredits(projectPage);
+            projectWindow.Close();
+
+            var bucketPage = new BucketDetailPage(services, "unattributed", report, () => { }, snapshot: false);
+            var bucketWindow = Show(bucketPage);
+            AssertNoCredits(bucketPage);
+            bucketWindow.Close();
+
+            var sessionList = new SessionList(services, report.Projects[0].SessionsDetail,
+                report.Config.DominantThreshold, report.Currency);
+            var sessionWindow = Show(sessionList);
+            AssertNoCredits(sessionList);
+            sessionWindow.Close();
+        });
     }
 }
