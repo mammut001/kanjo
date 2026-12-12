@@ -143,27 +143,57 @@ CSS = THEME_TOKENS_CSS + """
         .dist-card { padding: 1.1rem 1.35rem; margin-bottom: 0.65rem; }
         .breakdown-empty { padding: 1.1rem 1.35rem; margin-bottom: 1.25rem; }
         .dist-head { display: flex; justify-content: space-between; align-items: baseline; gap: 0.75rem; margin-bottom: 0.75rem; }
+        .dist-head-left { display: flex; align-items: baseline; gap: 0.55rem; flex-wrap: wrap; min-width: 0; }
         .dist-title { font-size: 0.88rem; font-weight: 600; color: var(--text-secondary); }
+        .dist-hint { font-size: 0.74rem; color: var(--text-muted); font-weight: 400; }
         .dist-total {
           font-size: 0.84rem; color: var(--text-muted); font-family: var(--font-mono);
           font-variant-numeric: tabular-nums; white-space: nowrap;
         }
         .dist-bar { height: 13px; border-radius: 7px; background: var(--track-bg); }
-        .dist-legend { display: flex; flex-wrap: wrap; gap: 0.45rem 1.2rem; margin-top: 0.8rem; font-size: 0.82rem; align-items: center; }
-        .dist-legend-item { display: inline-flex; align-items: center; gap: 0.38rem; white-space: nowrap; }
+        .dist-bar .seg.filter-dimmed { opacity: 0.35; }
+        .dist-bar .seg.filter-active { filter: brightness(1.06); box-shadow: inset 0 0 0 1.5px var(--card-bg); }
+        .dist-legend { display: flex; flex-wrap: wrap; gap: 0.35rem 0.6rem; margin-top: 0.72rem; font-size: 0.82rem; align-items: center; }
+        .dist-legend-item {
+          display: inline-flex; align-items: center; gap: 0.38rem; white-space: nowrap;
+          background: transparent; border: 1px solid transparent; border-radius: 6px;
+          padding: 0.16rem 0.45rem; font: inherit; color: inherit; cursor: pointer;
+          transition: background 0.12s, border-color 0.12s, opacity 0.12s;
+        }
+        .dist-legend-item:hover { background: var(--panel); border-color: var(--card-border); }
+        .dist-legend-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+        .dist-legend-item[aria-pressed="true"] {
+          background: var(--panel); border-color: var(--text-muted); box-shadow: var(--shadow);
+        }
+        .dist-legend-item.filter-dimmed { opacity: 0.45; }
         .dist-legend-name { font-weight: 500; color: var(--text-primary); }
         .dist-legend-pct { color: var(--text-muted); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
         .bd-dot { width: 8px; height: 8px; }
         .bd-card { padding: 0.3rem 1.35rem; margin-bottom: 0; }
         .bd-table { display: flex; flex-direction: column; }
+        .bd-item { border-bottom: 1px solid var(--card-border); }
+        .bd-item:last-child { border-bottom: none; }
         .bd-row {
           display: grid; align-items: center; gap: 0.5rem 0.9rem;
-          grid-template-columns: minmax(120px, 165px) minmax(180px, 1fr) minmax(90px, 128px) 54px 82px 92px;
-          padding: 0.72rem 0.15rem; border-bottom: 1px solid var(--card-border);
-          transition: background 0.12s;
+          grid-template-columns: minmax(128px, 172px) minmax(175px, 1fr) minmax(90px, 128px) 54px 82px 92px;
+          padding: 0.72rem 0.45rem 0.72rem 0.55rem; margin: 0 -0.45rem;
+          border-left: 3px solid transparent; border-radius: 7px;
+          cursor: pointer; transition: background 0.12s, border-color 0.12s, opacity 0.12s;
         }
-        .bd-row:last-child { border-bottom: none; }
-        .bd-name { display: flex; align-items: center; gap: 0.55rem; min-width: 0; }
+        .bd-row:hover { background: var(--panel); }
+        .bd-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+        .bd-row.bd-row-active {
+          background: color-mix(in srgb, var(--filter-color, var(--accent)) 8%, var(--card-bg));
+          border-left-color: var(--filter-color, var(--accent));
+        }
+        .bd-row.filter-dimmed { opacity: 0.55; }
+        .bd-row.filter-dimmed:hover { opacity: 0.9; }
+        .bd-name { display: flex; align-items: center; gap: 0.48rem; min-width: 0; }
+        .bd-chevron {
+          font-size: 0.68rem; color: var(--text-muted); display: inline-block; flex-shrink: 0;
+          width: 0.8em; text-align: center; transition: transform 0.15s ease, color 0.15s ease;
+        }
+        .bd-row.bd-row-active .bd-chevron { transform: rotate(90deg); color: var(--text-primary); }
         .bd-label {
           font-size: 0.88rem; font-weight: 600; color: var(--text-primary);
           overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -191,6 +221,66 @@ CSS = THEME_TOKENS_CSS + """
           text-align: right; font-size: 0.82rem; color: var(--text-muted);
           font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap;
         }
+
+        /* Inline per-user drill-down drawer & dismissible filter bar */
+        .bd-drilldown {
+          margin: 0.1rem 0 0.78rem 0.55rem;
+          padding: 0.65rem 0.9rem 0.4rem 0.9rem;
+          background: var(--panel);
+          border: 1px solid var(--card-border);
+          border-left: 3px solid var(--filter-color, var(--accent));
+          border-radius: 10px;
+        }
+        .bd-drill-head {
+          display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem;
+          padding-bottom: 0.45rem; margin-bottom: 0.15rem;
+          border-bottom: 1px solid var(--card-border);
+          font-size: 0.76rem; color: var(--text-muted);
+        }
+        .bd-drill-title { font-weight: 600; color: var(--text-secondary); }
+        .bd-drill-count { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+        .bd-drill-table { display: flex; flex-direction: column; }
+        .bd-drill-row {
+          display: grid; align-items: center; gap: 0.45rem 0.85rem;
+          grid-template-columns: minmax(110px, 155px) minmax(150px, 1fr) minmax(80px, 118px) 52px 78px 86px;
+          padding: 0.52rem 0.1rem;
+          border-bottom: 1px solid var(--card-border);
+        }
+        .bd-drill-row:last-child { border-bottom: none; }
+        .bd-drill-empty { padding: 0.65rem 0.15rem; font-size: 0.8rem; color: var(--text-muted); }
+        .filter-bar {
+          display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.6rem 1rem;
+          background: var(--card-bg); border: 1px solid var(--card-border);
+          border-left: 3.5px solid var(--filter-color, var(--accent));
+          border-radius: 10px; padding: 0.68rem 1.05rem; margin-bottom: 1.1rem;
+          box-shadow: var(--shadow);
+        }
+        .filter-bar-info {
+          display: flex; align-items: center; flex-wrap: wrap; gap: 0.3rem 0.45rem;
+          font-size: 0.84rem; color: var(--text-secondary); min-width: 0;
+        }
+        .filter-bar-prefix { color: var(--text-muted); font-weight: 500; }
+        .filter-bar-name { font-weight: 600; color: var(--text-primary); }
+        .filter-bar-kind { color: var(--text-muted); font-size: 0.8rem; }
+        .filter-bar-stats {
+          font-family: var(--font-mono); font-size: 0.8rem; color: var(--text-secondary);
+          font-variant-numeric: tabular-nums;
+        }
+        .filter-clear-btn {
+          background: var(--panel); border: 1px solid var(--card-border); color: var(--text-primary);
+          border-radius: 7px; padding: 0.3rem 0.75rem; font-size: 0.8rem; font-weight: 500;
+          cursor: pointer; white-space: nowrap; transition: background 0.12s, border-color 0.12s;
+        }
+        .filter-clear-btn:hover { background: var(--badge-bg); border-color: var(--text-muted); }
+        .filter-clear-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+        .section-filter-pill {
+          display: inline-flex; align-items: center; gap: 0.35rem;
+          font-size: 0.74rem; font-weight: 500; color: var(--text-secondary);
+          background: var(--pill-bg); border: 1px solid var(--card-border);
+          border-radius: 999px; padding: 0.12rem 0.55rem; margin-left: 0.45rem;
+          vertical-align: middle;
+        }
+        .section-filter-pill .color-dot { width: 7px; height: 7px; }
 
         /* Pool */
         .pool-source { font-size: 0.78rem; color: var(--text-secondary); margin-bottom: 0.5rem; overflow-wrap: anywhere; }
@@ -277,36 +367,60 @@ CSS = THEME_TOKENS_CSS + """
 
         /* Trend */
         .mode-radio { position: absolute; opacity: 0; pointer-events: none; }
-        .mode-switch { display: inline-flex; background: var(--badge-bg); border-radius: 8px; padding: 2px; }
-        .mode-switch label { font-size: 0.8rem; padding: 0.2rem 0.65rem; border-radius: 6px; cursor: pointer; color: var(--text-secondary); }
+        .mode-switch {
+          display: inline-flex; align-items: center; gap: 2px;
+          background: var(--panel); border: 1px solid var(--card-border);
+          border-radius: 9px; padding: 3px;
+        }
+        .mode-switch label {
+          font-size: 0.78rem; font-weight: 500; padding: 0.24rem 0.7rem;
+          border-radius: 6px; cursor: pointer; color: var(--text-secondary);
+          transition: color 0.15s, background 0.15s, box-shadow 0.15s;
+        }
+        .mode-switch label:hover { color: var(--text-primary); }
         #tm-person:checked ~ .section-head label[for="tm-person"],
         #tm-model:checked ~ .section-head label[for="tm-model"],
-        #tm-agent:checked ~ .section-head label[for="tm-agent"] { background: var(--card-bg); color: var(--text-primary); font-weight: 600; box-shadow: var(--shadow); }
+        #tm-agent:checked ~ .section-head label[for="tm-agent"] {
+          background: var(--card-bg); color: var(--text-primary); font-weight: 600;
+          box-shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 0 0 1px var(--card-border);
+        }
         #tm-person:focus-visible ~ .section-head label[for="tm-person"],
         #tm-model:focus-visible ~ .section-head label[for="tm-model"],
-        #tm-agent:focus-visible ~ .section-head label[for="tm-agent"] { outline: 2px solid var(--accent); }
+        #tm-agent:focus-visible ~ .section-head label[for="tm-agent"] { outline: 2px solid var(--accent); outline-offset: 1px; }
         .trend-panel { display: none; }
         #tm-person:checked ~ .trend-person, #tm-model:checked ~ .trend-model, #tm-agent:checked ~ .trend-agent { display: block; }
-        .chart-legend { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; margin-bottom: 0.6rem; font-size: 0.8rem; }
-        .legend-item { display: inline-flex; align-items: center; gap: 0.35rem; min-width: 0; overflow-wrap: anywhere; }
+        .chart-legend { display: flex; flex-wrap: wrap; gap: 0.35rem 1.15rem; margin-bottom: 0.7rem; font-size: 0.8rem; color: var(--text-secondary); }
+        .legend-item { display: inline-flex; align-items: center; gap: 0.38rem; min-width: 0; overflow-wrap: break-word; }
+        .legend-item .color-dot { width: 8px; height: 8px; }
         .chart-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
         .chart-svg { display: block; width: 100%; height: auto; }
+        .chart-svg text { font-family: var(--font-mono); }
         .chart-svg .hit { fill: transparent; cursor: pointer; }
         .chart-svg .hit:focus { outline: none; }
         .chart-svg .hit:hover, .chart-svg .hit.on, .chart-svg .hit:focus-visible { fill: var(--text-muted); fill-opacity: 0.12; }
         .chart-svg .hit:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
         .chart-tooltip {
-          position: fixed; z-index: 20; pointer-events: none; width: 14.5rem; max-width: calc(100vw - 1rem);
-          padding: 0.65rem 0.75rem; border: 1px solid var(--card-border); border-radius: 10px;
-          background: var(--card-bg); color: var(--text-primary); box-shadow: 0 8px 24px rgb(0 0 0 / 0.22);
-          font-size: 0.8rem; line-height: 1.4; overflow-wrap: anywhere;
+          position: fixed; z-index: 20; pointer-events: none;
+          min-width: 15.5rem; width: max-content; max-width: min(26rem, calc(100vw - 1.5rem));
+          padding: 0.7rem 0.85rem; border: 1px solid var(--card-border); border-radius: 10px;
+          background: var(--card-bg); color: var(--text-primary); box-shadow: var(--shadow-lg);
+          font-size: 0.8rem; line-height: 1.45; word-break: normal; overflow-wrap: break-word;
         }
-        .tooltip-date { font-weight: 600; color: var(--text-secondary); }
-        .tooltip-row { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; margin-top: 0.28rem; }
-        .tooltip-row strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .tooltip-date { font-weight: 600; color: var(--text-secondary); margin-bottom: 0.12rem; }
+        .tooltip-row {
+          display: flex; align-items: baseline; justify-content: space-between;
+          flex-wrap: wrap; gap: 0.2rem 1rem; margin-top: 0.3rem;
+        }
+        .tooltip-row strong {
+          white-space: nowrap; font-family: var(--font-mono); font-variant-numeric: tabular-nums;
+          margin-left: auto;
+        }
         .tooltip-total { margin-bottom: 0.4rem; padding-bottom: 0.4rem; border-bottom: 1px solid var(--card-border); }
-        .tooltip-label { display: flex; align-items: center; gap: 0.38rem; min-width: 0; }
-        .tooltip-label .color-dot { width: 7px; height: 7px; }
+        .tooltip-label {
+          display: inline-flex; align-items: center; gap: 0.4rem;
+          flex: 1 1 auto; min-width: 6.5rem; word-break: normal; overflow-wrap: break-word;
+        }
+        .tooltip-label .color-dot { width: 7px; height: 7px; flex-shrink: 0; }
 
         /* Ranking */
         .rank-mobile-sort { display: none; align-items: center; justify-content: flex-end; gap: 0.45rem; margin-bottom: 0.5rem; font-size: 0.78rem; color: var(--text-muted); }
@@ -316,11 +430,11 @@ CSS = THEME_TOKENS_CSS + """
         }
         .rank-table { font-size: 0.86rem; }
         .rank-line, .rank-head {
-          display: grid; align-items: center; gap: 0.5rem 0.65rem;
-          grid-template-columns: minmax(120px, 1.4fr) 80px 92px minmax(118px, 1fr) 72px minmax(100px, 1.1fr) 112px 128px;
-          padding: 0.55rem 0.5rem;
+          display: grid; align-items: center; gap: 0.5rem 0.7rem;
+          grid-template-columns: minmax(125px, 1.4fr) 82px 92px minmax(118px, 1fr) 74px minmax(105px, 1.15fr) 112px 124px;
+          padding: 0.65rem 0.5rem;
         }
-        .rank-head { font-size: 0.75rem; color: var(--text-muted); border-bottom: 1px solid var(--card-border); padding-top: 0; }
+        .rank-head { font-size: 0.74rem; font-weight: 500; color: var(--text-muted); border-bottom: 1px solid var(--card-border); padding-top: 0; padding-bottom: 0.5rem; }
         .rank-head .c-share, .rank-line .c-share,
         .rank-head .c-model, .rank-line .c-model { padding-left: 0.35rem; }
         .sort-btn { all: unset; cursor: pointer; white-space: nowrap; }
@@ -329,7 +443,8 @@ CSS = THEME_TOKENS_CSS + """
         .sort-btn[aria-sort="descending"]::after { content: " ↓"; }
         .sort-btn[aria-sort="ascending"]::after { content: " ↑"; }
         .rank-row { border-bottom: 1px solid var(--card-border); }
-        .rank-row > summary { list-style: none; cursor: pointer; }
+        .rank-row:last-child { border-bottom: none; }
+        .rank-row > summary { list-style: none; cursor: pointer; border-radius: 6px; transition: background 0.12s; }
         .rank-row > summary::-webkit-details-marker { display: none; }
         .rank-row > summary:hover, .rank-row[open] > summary { background: var(--panel); }
         .rank-row > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -340,36 +455,47 @@ CSS = THEME_TOKENS_CSS + """
         .rank-row[open] > summary .row-chevron { transform: rotate(90deg); color: var(--text-primary); }
         .cell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .cell.share-cell { overflow: visible; }
-        .cell-name { display: flex; align-items: center; gap: 0.42rem; }
-        .member-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+        .cell-name { display: flex; align-items: center; gap: 0.45rem; }
+        .member-title { font-weight: 600; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; }
         .member-label { font-size: 0.75rem; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; }
-        .cell-num { text-align: right; font-variant-numeric: tabular-nums; }
-        .share-cell { display: flex; align-items: center; gap: 0.4rem; }
-        .share-bar-bg { flex: 1; height: 6px; background: var(--badge-bg); border-radius: 3px; overflow: hidden; min-width: 34px; }
-        .share-bar-fill { height: 100%; border-radius: 3px; }
-        .share-pct { font-size: 0.75rem; color: var(--text-secondary); min-width: 3.6em; flex-shrink: 0; white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+        .cell-num { text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+        .rank-line .c-tokens { font-weight: 600; color: var(--text-primary); }
+        .rank-line .c-cost { color: var(--text-muted); font-size: 0.82rem; }
+        .rank-line .c-change { font-size: 0.82rem; }
+        .rank-line .c-model { font-family: var(--font-mono); font-size: 0.77rem; color: var(--text-secondary); }
+        .share-cell { display: flex; align-items: center; gap: 0.45rem; }
+        .share-bar-bg { flex: 1; height: 6px; background: var(--track-bg); border-radius: 999px; overflow: hidden; min-width: 34px; }
+        .share-bar-fill { height: 100%; border-radius: 999px; }
+        .share-pct {
+          font-family: var(--font-mono); font-size: 0.78rem; color: var(--text-muted);
+          min-width: 3.6em; flex-shrink: 0; white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums;
+        }
         .cell-small { font-size: 0.78rem; color: var(--text-secondary); }
-        .badge { font-size: 0.72rem; padding: 0.15rem 0.45rem; border-radius: 4px; font-weight: 500; white-space: nowrap; }
+        .badge { font-size: 0.72rem; padding: 0.16rem 0.5rem; border-radius: 5px; font-weight: 500; white-space: nowrap; }
         .badge-active { background: var(--green-bg); color: var(--green-text); }
         .badge-stale { background: var(--red-bg); color: var(--red-text); }
         .badge-never { background: var(--badge-bg); color: var(--text-muted); }
-        .rank-zero { border-bottom: 1px solid var(--card-border); }
-        .rank-zero > summary { cursor: pointer; padding: 0.6rem 0.5rem; font-size: 0.82rem; color: var(--text-muted); }
+        .rank-zero { border-top: 1px solid var(--card-border); }
+        .rank-zero > summary { cursor: pointer; padding: 0.65rem 0.5rem; font-size: 0.82rem; color: var(--text-muted); }
         .rank-zero .rank-row:last-child { border-bottom: none; }
-        .rank-detail { padding: 0.35rem 0.75rem 1rem 1.75rem; }
-        .detail-meta { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; font-size: 0.78rem; color: var(--text-muted); margin-bottom: 0.6rem; }
+        .rank-detail {
+          padding: 0.75rem 0.9rem 1.05rem 1.85rem;
+          background: color-mix(in srgb, var(--panel) 42%, var(--card-bg));
+          border-top: 1px solid var(--card-border);
+        }
+        .detail-meta { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; font-size: 0.78rem; color: var(--text-muted); margin-bottom: 0.65rem; }
         .detail-plans {
           display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem 1rem;
-          margin-bottom: 0.7rem; padding: 0.48rem 0.65rem;
-          background: var(--panel); border: 1px solid var(--card-border); border-radius: 8px;
+          margin-bottom: 0.8rem; padding: 0.52rem 0.72rem;
+          background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 10px;
         }
         .detail-strip-group { display: flex; align-items: center; flex-wrap: wrap; gap: 0.35rem 0.5rem; min-width: 0; }
         .detail-plans-label { font-size: 0.74rem; font-weight: 600; color: var(--text-muted); white-space: nowrap; }
         .detail-plan-pills { display: flex; flex-wrap: wrap; gap: 0.32rem 0.4rem; align-items: center; min-width: 0; }
         .plan-pill, .quota-pill {
           display: inline-flex; align-items: center; gap: 0.34rem; flex-wrap: wrap;
-          background: var(--card-bg); border: 1px solid var(--card-border); color: var(--text-primary);
-          font-size: 0.74rem; line-height: 1.35; border-radius: 999px; padding: 0.14rem 0.52rem;
+          background: var(--panel); border: 1px solid var(--card-border); color: var(--text-primary);
+          font-size: 0.74rem; line-height: 1.35; border-radius: 999px; padding: 0.14rem 0.55rem;
           max-width: 100%;
         }
         .plan-dot { width: 7px; height: 7px; }
@@ -379,65 +505,131 @@ CSS = THEME_TOKENS_CSS + """
         .quota-pill-win strong { font-weight: 600; }
         .member-scope { overflow-wrap: anywhere; }
         .legacy-note { color: var(--amber); }
-        .detail-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 1rem; }
-        .detail-block h4 { font-size: 0.78rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 0.35rem; }
+        .detail-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 1.15rem; }
+        .detail-block h4 { font-size: 0.78rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 0.5rem; }
         .detail-wide { grid-column: 1 / -1; }
+        .detail-table-card {
+          background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 10px;
+          padding: 0.25rem 0.8rem; box-shadow: var(--shadow);
+        }
         .mini-table { width: 100%; border-collapse: collapse; font-size: 0.8rem; table-layout: fixed; }
-        .mini-table td, .mini-table th { padding: 0.25rem 0.25rem; text-align: left; border-bottom: 1px dashed var(--card-border); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .mini-table th { color: var(--text-muted); font-weight: 500; border-bottom-style: solid; }
+        .mini-table td, .mini-table th {
+          padding: 0.48rem 0.3rem; text-align: left; border-bottom: 1px solid var(--card-border);
+          overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        }
+        .mini-table th { font-size: 0.73rem; color: var(--text-muted); font-weight: 500; padding-top: 0.4rem; padding-bottom: 0.4rem; }
         .mini-table tr:last-child td { border-bottom: none; }
-        .mini-table .text-right { text-align: right; width: 5.5em; font-variant-numeric: tabular-nums; }
-        .other-row td { color: var(--text-muted); }
-        .device-list { display: flex; flex-direction: column; gap: 0.4rem; }
-        .device-item { background: var(--panel); border: 1px solid var(--card-border); border-radius: 6px; padding: 0.45rem 0.6rem; font-size: 0.78rem; }
+        .mini-table .detail-model-cell { display: flex; align-items: center; gap: 0.45rem; min-width: 0; }
+        .mini-table .detail-model-dot { width: 7px; height: 7px; }
+        .mini-table .detail-model-name {
+          font-family: var(--font-mono); font-size: 0.79rem; font-weight: 500; color: var(--text-primary);
+          overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        }
+        .mini-table .detail-bar-col { width: 72px; }
+        .detail-mini-track { width: 100%; height: 5px; background: var(--track-bg); border-radius: 999px; overflow: hidden; }
+        .detail-mini-fill { height: 100%; border-radius: 999px; }
+        .mini-table .text-right { text-align: right; width: 6.2em; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+        .mini-table td.detail-tok { font-weight: 600; color: var(--text-primary); }
+        .mini-table td.detail-cost { color: var(--text-muted); }
+        .other-row td, .other-row .detail-model-name { color: var(--text-muted); }
+        .device-list { display: flex; flex-direction: column; gap: 0.55rem; }
+        .device-item {
+          background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 10px;
+          padding: 0.65rem 0.8rem; font-size: 0.78rem; box-shadow: var(--shadow);
+        }
         .device-item-top { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; flex-wrap: wrap; }
-        .device-name { font-weight: 600; overflow-wrap: anywhere; }
-        .device-totals { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
-        .device-item-meta { color: var(--text-muted); margin-top: 0.15rem; display: flex; flex-wrap: wrap; gap: 0.1rem 0.6rem; overflow-wrap: anywhere; }
+        .device-name { font-weight: 600; color: var(--text-primary); overflow-wrap: break-word; }
+        .device-totals {
+          font-family: var(--font-mono); font-weight: 600; color: var(--text-primary);
+          white-space: nowrap; font-variant-numeric: tabular-nums;
+        }
+        .device-pills { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.38rem; }
+        .device-pill {
+          display: inline-block; background: var(--pill-bg); color: var(--pill-text);
+          font-family: var(--font-mono); font-size: 11px; line-height: 1.35;
+          border-radius: 5px; padding: 1.5px 6px; white-space: nowrap;
+        }
+        .device-item-meta {
+          color: var(--text-muted); margin-top: 0.35rem; display: flex; flex-wrap: wrap;
+          gap: 0.15rem 0.75rem; font-size: 0.73rem; font-family: var(--font-mono);
+          font-variant-numeric: tabular-nums; overflow-wrap: break-word;
+        }
+        .mini-chart-panel {
+          background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 10px;
+          padding: 0.65rem 0.85rem; box-shadow: var(--shadow);
+        }
         .mini-svg { display: block; width: 100%; height: 48px; }
-        .mini-axis { display: flex; justify-content: space-between; gap: 0.5rem; font-size: 0.7rem; color: var(--text-muted); margin-top: 0.2rem; font-variant-numeric: tabular-nums; }
+        .mini-axis {
+          display: flex; justify-content: space-between; gap: 0.5rem;
+          font-family: var(--font-mono); font-size: 0.71rem; color: var(--text-muted);
+          margin-top: 0.3rem; font-variant-numeric: tabular-nums;
+        }
 
         /* Analysis */
-        .insight-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0.6rem; margin-bottom: 0.4rem; }
+        .insight-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 0.75rem; margin-bottom: 0.5rem; }
         .insight-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-        .insight { background: var(--panel); border: 1px solid var(--card-border); border-radius: 10px; padding: 0.65rem 0.8rem; min-width: 0; }
-        .insight-label { font-size: 0.75rem; color: var(--text-muted); }
-        .insight-value { font-size: 1.05rem; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-        .insight-detail { font-size: 0.75rem; color: var(--text-secondary); }
-        .bar-list { display: flex; flex-direction: column; font-size: 0.84rem; }
-        .bar-head, .bar-row {
-          display: grid; align-items: center; gap: 0.65rem; padding: 0.4rem 0.35rem;
-          grid-template-columns: minmax(140px, 1.15fr) 76px 84px minmax(110px, 1.35fr) 48px;
+        .insight {
+          background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 10px;
+          padding: 0.85rem 1rem; box-shadow: var(--shadow); min-width: 0;
         }
-        .bar-head { font-size: 0.72rem; color: var(--text-muted); border-bottom: 1px solid var(--card-border); padding-top: 0; padding-bottom: 0.35rem; }
-        .bar-row { border-bottom: 1px solid var(--card-border); border-radius: 4px; transition: background 0.12s; }
-        .bar-row:last-child { border-bottom: none; }
-        .bar-row:hover { background: var(--panel); }
-        .bar-list.compact .bar-head,
-        .bar-list.compact .bar-row { grid-template-columns: minmax(90px, 1fr) 72px minmax(90px, 1.2fr); }
-        .bar-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .bar-name small { color: var(--text-muted); margin-left: 0.3rem; }
-        .bar-row.other-row { color: var(--text-muted); }
+        .insight-label { font-size: 0.76rem; font-weight: 500; color: var(--text-muted); margin-bottom: 0.25rem; }
+        .insight-value {
+          font-family: var(--font-mono); font-size: 1.18rem; font-weight: 700; line-height: 1.25;
+          letter-spacing: -0.02em; overflow-wrap: anywhere; font-variant-numeric: tabular-nums;
+        }
+        .insight-detail { font-size: 0.74rem; color: var(--text-muted); margin-top: 0.25rem; }
+        .model-rank-table { display: flex; flex-direction: column; }
+        .mr-head, .mr-row {
+          display: grid; align-items: center; gap: 0.45rem 0.8rem;
+          grid-template-columns: minmax(165px, 1.45fr) minmax(72px, 108px) minmax(88px, 128px) 52px 80px 88px 54px;
+          padding: 0.66rem 0.35rem;
+        }
+        .mr-head {
+          font-size: 0.73rem; font-weight: 500; color: var(--text-muted);
+          border-bottom: 1px solid var(--card-border); padding-top: 0; padding-bottom: 0.45rem;
+        }
+        .mr-head .mr-h-right { text-align: right; }
+        .mr-row { border-bottom: 1px solid var(--card-border); border-radius: 6px; transition: background 0.12s; }
+        .mr-row:last-child { border-bottom: none; }
+        .mr-row:hover { background: var(--panel); }
+        .mr-row.other-row, .mr-row.other-row .mr-model-name { color: var(--text-muted); }
+        .mr-name { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
+        .mr-model-name {
+          font-family: var(--font-mono); font-size: 0.83rem; font-weight: 600; color: var(--text-primary);
+          overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        }
+        .mr-provider { display: flex; align-items: center; min-width: 0; }
+        .model-provider-pill { font-size: 11px; padding: 2px 7px; }
+        .mr-users { text-align: right; white-space: nowrap; }
+        .model-users-pill {
+          display: inline-block; background: var(--pill-bg); color: var(--text-muted);
+          font-family: var(--font-mono); font-size: 11px; line-height: 1.35;
+          border-radius: 5px; padding: 1.5px 6px; font-variant-numeric: tabular-nums;
+        }
 
         /* Heatmap */
         .heat-wrap { max-width: 580px; }
         .heat { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 8px; }
-        .heat-months { display: grid; gap: 5px; font-size: 0.72rem; color: var(--text-muted); }
+        .heat-months { display: grid; gap: 5px; font-family: var(--font-mono); font-size: 0.72rem; color: var(--text-muted); }
         .heat-months span { white-space: nowrap; }
         .heat-days { display: grid; align-items: center; grid-template-rows: repeat(7, 30px); gap: 5px; font-size: 0.68rem; color: var(--text-muted); }
         .heat-grid { display: grid; grid-template-rows: repeat(7, 30px); grid-auto-flow: column; gap: 5px; }
-        .heat-cell { border-radius: 5px; background: var(--heat-0); cursor: pointer; transition: transform 0.1s ease; }
+        .heat-cell {
+          border-radius: 5px; background: var(--heat-0);
+          border: 1px solid color-mix(in srgb, var(--card-border) 60%, transparent);
+          cursor: pointer; transition: transform 0.1s ease, border-color 0.12s ease;
+        }
         .heat-cell:not(.blank):hover, .heat-cell:not(.blank):focus-visible, .heat-cell.on { transform: scale(1.06); outline: none; }
         .heat-cell:not(.blank):focus-visible { box-shadow: 0 0 0 2px var(--accent); }
         .heat-cell.l1 { background: var(--heat-1); }
         .heat-cell.l2 { background: var(--heat-2); }
         .heat-cell.l3 { background: var(--heat-3); }
         .heat-cell.l4 { background: var(--heat-4); }
-        .heat-cell.blank { background: transparent; cursor: default; }
+        .heat-cell.blank { background: transparent; border-color: transparent; cursor: default; }
         .heat-cell.today { box-shadow: 0 0 0 2px var(--card-bg), 0 0 0 4px var(--text-primary); }
-        .heat-foot { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.4rem 1rem; margin-top: 0.75rem; }
+        .heat-foot { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.4rem 1rem; margin-top: 0.8rem; }
         .heat-legend { display: flex; align-items: center; gap: 4px; font-size: 0.72rem; color: var(--text-muted); }
-        .heat-summary { font-size: 0.78rem; color: var(--text-secondary); }
+        .heat-summary { font-family: var(--font-mono); font-size: 0.77rem; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
         .heat-legend .heat-cell { width: 12px; height: 12px; display: inline-block; cursor: default; border-radius: 3px; }
 
         @media (max-width: 760px) {
@@ -460,7 +652,7 @@ CSS = THEME_TOKENS_CSS + """
               "name tokens cost"
               "bar bar pct"
               "pills pills pills";
-            gap: 0.4rem 0.55rem; padding: 0.78rem 0.1rem;
+            gap: 0.4rem 0.55rem; padding: 0.78rem 0.25rem; margin: 0 -0.25rem;
           }
           .bd-name { grid-area: name; }
           .bd-tokens { grid-area: tokens; font-size: 0.84rem; }
@@ -469,6 +661,16 @@ CSS = THEME_TOKENS_CSS + """
           .bd-pct { grid-area: pct; font-size: 0.78rem; }
           .bd-pills { grid-area: pills; }
           .bd-pills:empty { display: none; }
+          .bd-drilldown { margin-left: 0; padding: 0.55rem 0.65rem 0.35rem 0.65rem; }
+          .bd-drill-row {
+            grid-template-columns: minmax(0, 1fr) auto auto;
+            grid-template-areas:
+              "name tokens cost"
+              "bar bar pct"
+              "pills pills pills";
+            gap: 0.35rem 0.5rem; padding: 0.6rem 0.05rem;
+          }
+          .filter-bar { padding: 0.6rem 0.8rem; }
           .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; }
           .stat-grid .stat:first-child { grid-column: 1 / -1; }
           .stat { padding: 0.8rem 0.9rem; }
@@ -493,17 +695,31 @@ CSS = THEME_TOKENS_CSS + """
           .c-name { grid-area: name; }
           .c-tokens { grid-area: tokens; font-weight: 600; }
           .c-cost { grid-area: cost; }
-          .rank-line .c-cost::before { content: "估算 "; display: inline; color: var(--text-muted); font-size: 0.7rem; font-weight: 400; }
+          .rank-line .c-cost::before { content: none; }
           .c-share { grid-area: share; padding-left: 0 !important; }
           .c-change { grid-area: change; }
           .c-status { grid-area: status; text-align: right; }
           .c-status .badge { font-size: 0.68rem; padding: 0.12rem 0.36rem; }
           .c-model, .c-last { display: none; }
-          .rank-detail { padding: 0.25rem 0.25rem 0.9rem 0.25rem; }
+          .rank-detail { padding: 0.45rem 0.45rem 0.9rem 0.45rem; }
           .detail-grid { grid-template-columns: minmax(0, 1fr); }
-          .bar-head, .bar-row { grid-template-columns: minmax(0, 1fr) 64px minmax(72px, 0.9fr); gap: 0.45rem; }
-          .bar-head .b-cost, .bar-head .b-users,
-          .bar-row .b-cost, .bar-row .b-users, .bar-name small { display: none; }
+          .mini-table .detail-bar-col { display: none; }
+          .mr-head { display: none; }
+          .mr-row {
+            grid-template-columns: minmax(0, 1fr) auto auto;
+            grid-template-areas:
+              "name tokens cost"
+              "bar bar pct"
+              "provider provider users";
+            gap: 0.35rem 0.5rem; padding: 0.68rem 0.15rem;
+          }
+          .mr-name { grid-area: name; }
+          .mr-row .bd-tokens { grid-area: tokens; font-size: 0.84rem; }
+          .mr-row .bd-cost { grid-area: cost; font-size: 0.78rem; }
+          .mr-row .bd-bar-wrap { grid-area: bar; }
+          .mr-row .bd-pct { grid-area: pct; font-size: 0.78rem; }
+          .mr-provider { grid-area: provider; }
+          .mr-users { grid-area: users; }
         }
 """
 
@@ -614,6 +830,81 @@ def render_overview(rng: Optional[dict], key: str, antigravity_enabled: bool = T
     return "".join(out)
 
 
+PROVIDER_DISPLAY_NAMES = {
+    "anthropic": "Anthropic",
+    "openai": "OpenAI",
+    "google": "Google",
+    "xai": "xAI",
+    "deepseek": "DeepSeek",
+    "minimax": "MiniMax",
+    "qwen": "Qwen",
+    "moonshot": "Moonshot",
+    "kimi": "Kimi",
+    "zhipu": "Zhipu",
+    "glm": "GLM",
+    "alibaba": "Alibaba",
+    "bytedance": "ByteDance",
+    "volcengine": "Volcengine",
+    "mistral": "Mistral",
+    "cohere": "Cohere",
+    "meta": "Meta",
+    "groq": "Groq",
+    "perplexity": "Perplexity",
+    "together": "Together",
+    "openrouter": "OpenRouter",
+    "github": "GitHub",
+    "cursor": "Cursor",
+    "trae": "Trae",
+    "qoder": "Qoder",
+    "other": "Other",
+}
+
+
+def _infer_provider_key(model: str) -> str:
+    m = (model or "").strip().lower()
+    if not m:
+        return ""
+    if "claude" in m:
+        return "anthropic"
+    if m.startswith(("gpt", "o1", "o3", "o4", "codex")) or "chatgpt" in m:
+        return "openai"
+    if "gemini" in m or "gemma" in m:
+        return "google"
+    if "grok" in m:
+        return "xai"
+    if "deepseek" in m:
+        return "deepseek"
+    if "minimax" in m:
+        return "minimax"
+    if "qwen" in m:
+        return "qwen"
+    if "kimi" in m or "moonshot" in m:
+        return "moonshot"
+    if "glm" in m or "zhipu" in m:
+        return "zhipu"
+    if "mistral" in m or "codestral" in m:
+        return "mistral"
+    return ""
+
+
+def _provider_display_name(provider: str, model: str = "") -> str:
+    raw = (provider or "").strip() or _infer_provider_key(model)
+    if not raw:
+        return ""
+    return PROVIDER_DISPLAY_NAMES.get(raw.lower(), raw)
+
+
+def _model_provider_color(row: dict, fallback_idx: int = 0) -> str:
+    if row.get("other"):
+        return "var(--text-muted)"
+    if row.get("provider_color"):
+        return str(row["provider_color"])
+    provider = str(row.get("provider") or "").strip() or _infer_provider_key(str(row.get("model") or ""))
+    if provider:
+        return ranges.provider_color(provider, fallback_idx)
+    return ranges.SERIES_PALETTE[fallback_idx % len(ranges.SERIES_PALETTE)]
+
+
 def _breakdown_color(kind: str, row: dict, idx: int) -> str:
     if row.get("color"):
         return str(row["color"])
@@ -649,6 +940,7 @@ def _breakdown_pills(kind: str, row: dict) -> tuple:
 def render_breakdown(rng: dict, kind: str) -> str:
     """Full-width cv.paytonpei.top-style distribution bar + detailed table."""
     is_agents = kind == "agents"
+    filter_kind = "agent" if is_agents else "provider"
     rows = rng.get("agents") if is_agents else rng.get("providers")
     rows = rows or []
     title = "按代理 Token 分布" if is_agents else "按服务商 Token 分布"
@@ -668,22 +960,26 @@ def render_breakdown(rng: dict, kind: str) -> str:
     out = [f'<section class="breakdown-group" data-breakdown="{kind}" aria-label="{title}">']
     out.append('<div class="card dist-card">')
     out.append(
-        f'<div class="dist-head"><h2 class="dist-title">{title}</h2>'
+        f'<div class="dist-head"><div class="dist-head-left"><h2 class="dist-title">{title}</h2>'
+        '<span class="dist-hint">点击筛选成员与明细</span></div>'
         f'<span class="dist-total">{_e(format_tokens(total_tokens))} tokens</span></div>'
     )
-    out.append(f'<div class="seg-bar dist-bar" role="img" aria-label="{title}">')
+    out.append(f'<div class="seg-bar dist-bar" role="group" aria-label="{title}">')
     for idx, row in enumerate(rows):
         tok = int(row.get("tokens") or 0)
         if tok <= 0:
             continue
         color = _breakdown_color(kind, row, idx)
+        row_key = str(row.get("key") or row.get("label") or "")
         label = str(row.get("label") or row.get("key") or "")
         share = float(row.get("share") or 0.0)
         cost_str = format_approx_cost(row.get("cost") or 0.0)
         tok_str = format_tokens(tok)
         aria = f"{label} {share:.1f}% · {tok_str} · {cost_str}"
         out.append(
-            f'<div class="seg" tabindex="0" style="width: {min(100.0, share):.2f}%; background: {_e(color)};" '
+            f'<div class="seg" role="button" tabindex="0" aria-pressed="false" '
+            f'data-filter-kind="{filter_kind}" data-filter-key="{_e(row_key)}" '
+            f'style="width: {min(100.0, share):.2f}%; background: {_e(color)};" '
             f'aria-label="{_e(aria)}" '
             f'data-tip-header="{_e(title)}" data-tip-title="{_e(label)}" '
             f'data-tip-share="{share:.1f}%" data-tip-tokens="{_e(tok_str)}" '
@@ -692,27 +988,37 @@ def render_breakdown(rng: dict, kind: str) -> str:
     out.append('</div><div class="dist-legend">')
     for idx, row in enumerate(rows):
         color = _breakdown_color(kind, row, idx)
+        row_key = str(row.get("key") or row.get("label") or "")
         label = str(row.get("label") or row.get("key") or "")
         share = float(row.get("share") or 0.0)
         out.append(
-            f'<span class="dist-legend-item"><span class="color-dot bd-dot" style="background: {_e(color)};"></span>'
+            f'<button type="button" class="dist-legend-item" aria-pressed="false" '
+            f'data-filter-kind="{filter_kind}" data-filter-key="{_e(row_key)}">'
+            f'<span class="color-dot bd-dot" style="background: {_e(color)};"></span>'
             f'<span class="dist-legend-name">{_e(label)}</span>'
-            f'<span class="dist-legend-pct">{share:.1f}%</span></span>'
+            f'<span class="dist-legend-pct">{share:.1f}%</span></button>'
         )
     out.append('</div></div>')
 
     out.append('<div class="card bd-card"><div class="bd-table">')
     for idx, row in enumerate(rows):
         color = _breakdown_color(kind, row, idx)
+        row_key = str(row.get("key") or row.get("label") or "")
         label = str(row.get("label") or row.get("key") or "")
         tok = int(row.get("tokens") or 0)
         share = float(row.get("share") or 0.0)
         cost_str = format_approx_cost(row.get("cost") or 0.0)
         pills, overflow, pill_extra = _breakdown_pills(kind, row)
 
-        out.append('<div class="bd-row">')
+        out.append('<div class="bd-item">')
         out.append(
-            f'<div class="bd-name"><span class="color-dot bd-dot" style="background: {_e(color)};"></span>'
+            f'<div class="bd-row" role="button" tabindex="0" aria-pressed="false" aria-expanded="false" '
+            f'data-filter-kind="{filter_kind}" data-filter-key="{_e(row_key)}" '
+            f'style="--filter-color: {_e(color)};">'
+        )
+        out.append(
+            f'<div class="bd-name"><span class="bd-chevron" aria-hidden="true">▸</span>'
+            f'<span class="color-dot bd-dot" style="background: {_e(color)};"></span>'
             f'<span class="bd-label" title="{_e(label)}">{_e(label)}</span></div>'
         )
         out.append('<div class="bd-pills">')
@@ -730,7 +1036,7 @@ def render_breakdown(rng: dict, kind: str) -> str:
         out.append(f'<div class="bd-pct">{share:.1f}%</div>')
         out.append(f'<div class="bd-tokens">{_e(format_tokens(tok))}</div>')
         out.append(f'<div class="bd-cost">{_e(cost_str)}</div>')
-        out.append('</div>')
+        out.append('</div></div>')
     out.append('</div></div></section>')
     return "".join(out)
 
@@ -907,7 +1213,7 @@ def _rank_row(row: dict, meta: dict, rng: dict) -> str:
         out.append(f'<div class="member-label">{_e(meta["label"])}</div>')
     out.append('</div></div>')
     out.append(f'<div class="cell cell-num c-tokens">{_e(format_tokens(row["tokens"]))}</div>')
-    out.append(f'<div class="cell cell-num c-cost">{_e(format_cost(row["cost"]))}</div>')
+    out.append(f'<div class="cell cell-num c-cost">{_e(format_approx_cost(row["cost"]))}</div>')
     out.append(f'<div class="share-cell cell c-share"><div class="share-bar-bg"><div class="share-bar-fill" '
                f'style="width: {min(100.0, row["share"]):.1f}%; background: {_e(meta["color"])};"></div></div>'
                f'<span class="share-pct">{row["share"]:.1f}%</span></div>')
@@ -962,14 +1268,26 @@ def _rank_row(row: dict, meta: dict, rng: dict) -> str:
         out.append('</div>')
     out.append('<div class="detail-grid"><div class="detail-block"><h4>模型明细</h4>')
     if row["models"]:
-        out.append('<table class="mini-table"><thead><tr><th>模型</th><th class="text-right">Token</th>'
-                   '<th class="text-right">API 估算</th></tr></thead><tbody>')
-        for mr in row["models"]:
+        out.append('<div class="detail-table-card"><table class="mini-table detail-table"><thead><tr>'
+                   '<th>模型</th><th class="detail-bar-col" aria-label="占比"></th>'
+                   '<th class="text-right">Token</th><th class="text-right">API 估算</th></tr></thead><tbody>')
+        for m_idx, mr in enumerate(row["models"]):
             other = ' class="other-row"' if mr.get("other") else ""
-            out.append(f'<tr{other}><td title="{_e(mr["model"])}">{_e(mr["model"])}</td>'
-                       f'<td class="text-right">{_e(format_tokens(mr["tokens"]))}</td>'
-                       f'<td class="text-right">{_e(format_cost(mr["cost"]))}</td></tr>')
-        out.append('</tbody></table>')
+            m_color = _model_provider_color(mr, m_idx)
+            m_share = float(mr.get("share") or 0.0)
+            min_w = " min-width: 2px;" if mr.get("tokens", 0) > 0 else ""
+            out.append(
+                f'<tr{other}>'
+                f'<td title="{_e(mr["model"])}"><div class="detail-model-cell">'
+                f'<span class="color-dot detail-model-dot" style="background: {_e(m_color)};"></span>'
+                f'<span class="detail-model-name">{_e(mr["model"])}</span></div></td>'
+                f'<td class="detail-bar-col" aria-hidden="true"><div class="detail-mini-track">'
+                f'<div class="detail-mini-fill" style="width: {min(100.0, m_share):.1f}%; background: {_e(m_color)};{min_w}"></div>'
+                f'</div></td>'
+                f'<td class="text-right detail-tok">{_e(format_tokens(mr["tokens"]))}</td>'
+                f'<td class="text-right detail-cost">{_e(format_approx_cost(mr["cost"]))}</td></tr>'
+            )
+        out.append('</tbody></table></div>')
     else:
         out.append('<div class="muted">该时段暂无模型用量明细</div>')
     out.append('</div><div class="detail-block">')
@@ -981,8 +1299,11 @@ def _rank_row(row: dict, meta: dict, rng: dict) -> str:
             out.append('<div class="device-item"><div class="device-item-top">'
                        f'<span class="device-name">{_e(dev["name"])}</span>'
                        f'<span class="device-totals">{_e(format_tokens(dr["tokens"]))} ({_e(format_cost(dr["cost"]))})</span>'
+                       '</div><div class="device-pills">'
+                       f'<span class="device-pill">{_e(dev["os"])}</span>'
+                       f'<span class="device-pill">{_e(dev["version"])}</span>'
+                       f'<span class="device-pill">{_e(dev["tz"])}</span>'
                        '</div><div class="device-item-meta">'
-                       f'<span>{_e(dev["os"])}</span><span>{_e(dev["version"])}</span><span>{_e(dev["tz"])}</span>'
                        f'<span>上次上报：{_e(dev["received"])}</span>'
                        f'<span>累计 {_e(format_tokens(dev["all_tokens"]))} ({_e(format_cost(dev["all_cost"]))})</span>'
                        '</div></div>')
@@ -991,9 +1312,10 @@ def _rank_row(row: dict, meta: dict, rng: dict) -> str:
         out.append('<h4>电脑</h4><div class="muted">从未上报</div>')
     out.append('</div>')
     if rng["chart"]["buckets"]:
-        out.append(f'<div class="detail-block detail-wide"><h4>{"每日" if rng["bucket"] == "day" else "每月"}用量</h4>')
+        out.append(f'<div class="detail-block detail-wide"><h4>{"每日" if rng["bucket"] == "day" else "每月"}用量</h4>'
+                   '<div class="mini-chart-panel">')
         out.append(render_mini_svg(row["series"], meta["color"], rng["chart"]["buckets"]))
-        out.append('</div>')
+        out.append('</div></div>')
     out.append('</div></div></details>')
     return "".join(out)
 
@@ -1055,29 +1377,44 @@ def render_ranking(rng: dict, member_meta: dict) -> str:
     return "".join(out)
 
 
-def _bar_list(rows: List[dict], compact: bool, colors: Optional[List[str]] = None) -> str:
-    out = [f'<div class="bar-list{" compact" if compact else ""}">']
-    if compact:
-        out.append('<div class="bar-head"><div>名称</div><div class="cell-num">Token</div><div>占比</div></div>')
-    else:
-        out.append('<div class="bar-head"><div>模型</div><div class="cell-num">Token</div>'
-                   '<div class="cell-num b-cost">API 估算</div><div>占比</div><div class="b-users">人数</div></div>')
+def _bar_list(rows: List[dict], compact: bool = False, colors: Optional[List[str]] = None) -> str:
+    """Model ranking rendered in cv.paytonpei.top breakdown table style."""
+    out = ['<div class="model-rank-table">',
+           '<div class="mr-head"><div>模型</div><div>服务商</div><div>占比</div>'
+           '<div class="mr-h-right">%</div><div class="mr-h-right">Token</div>'
+           '<div class="mr-h-right">API 估算</div><div class="mr-h-right">人数</div></div>']
     for i, r in enumerate(rows):
-        other = r.get("other")
-        color = "var(--text-muted)" if other else (colors[i] if colors and i < len(colors) else "var(--heat-2)")
-        name = r.get("model") if "model" in r else r.get("label")
-        out.append(f'<div class="bar-row{" other-row" if other else ""}">')
-        sub = f'<small>{_e(r["provider"])}</small>' if r.get("provider") else ""
-        out.append(f'<div class="bar-name" title="{_e(name)}">{_e(name)}{sub}</div>')
-        out.append(f'<div class="cell-num">{_e(format_tokens(r["tokens"]))}</div>')
-        if not compact:
-            out.append(f'<div class="cell-num b-cost">{_e(format_cost(r["cost"]))}</div>')
-        out.append(f'<div class="share-cell"><div class="share-bar-bg"><div class="share-bar-fill" '
-                   f'style="width: {min(100.0, r["share"]):.1f}%; background: {color};"></div></div>'
-                   f'<span class="share-pct">{r["share"]:.1f}%</span></div>')
-        if not compact:
-            users = "" if r.get("users") is None else f'{r["users"]} 人'
-            out.append(f'<div class="cell-small b-users">{_e(users)}</div>')
+        other = bool(r.get("other"))
+        color = _model_provider_color(r, i)
+        name = str(r.get("model") if "model" in r else r.get("label") or "")
+        provider_label = "" if other else _provider_display_name(str(r.get("provider") or ""), name)
+        tok = int(r.get("tokens") or 0)
+        share = float(r.get("share") or 0.0)
+        cost_str = format_approx_cost(r.get("cost") or 0.0)
+        min_w = " min-width: 3px;" if tok > 0 else ""
+
+        out.append(f'<div class="mr-row{" other-row" if other else ""}">')
+        out.append(
+            f'<div class="mr-name"><span class="color-dot bd-dot" style="background: {_e(color)};"></span>'
+            f'<span class="mr-model-name" title="{_e(name)}">{_e(name)}</span></div>'
+        )
+        out.append('<div class="mr-provider">')
+        if provider_label:
+            out.append(f'<span class="bd-pill model-provider-pill">{_e(provider_label)}</span>')
+        out.append('</div>')
+        out.append(
+            '<div class="bd-bar-wrap" aria-hidden="true"><div class="bd-bar-track">'
+            f'<div class="bd-bar-fill" style="width: {min(100.0, share):.1f}%; background: {_e(color)};{min_w}"></div>'
+            '</div></div>'
+        )
+        out.append(f'<div class="bd-pct">{share:.1f}%</div>')
+        out.append(f'<div class="bd-tokens">{_e(format_tokens(tok))}</div>')
+        out.append(f'<div class="bd-cost">{_e(cost_str)}</div>')
+        users = r.get("users")
+        if users is None:
+            out.append('<div class="mr-users"></div>')
+        else:
+            out.append(f'<div class="mr-users"><span class="model-users-pill">{_e(users)} 人</span></div>')
         out.append('</div>')
     out.append('</div>')
     return "".join(out)
@@ -1383,7 +1720,7 @@ def render_heatmap(heatmap: dict, today_iso: str) -> str:
 
     days = heatmap["days"]
     vmax = heatmap["max"]
-    out = ['<section class="card"><div class="section-head"><h2 class="section-title">近 62 天热力日历</h2>'
+    out = ['<section class="card heatmap-card"><div class="section-head"><h2 class="section-title">近 62 天热力日历</h2>'
            '<span class="section-sub">全家每日用量，颜色越深用得越多</span></div>']
     if not days:
         out.append('<div class="empty-state">暂无数据</div></section>')

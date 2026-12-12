@@ -59,7 +59,9 @@
     ["last:descending", "最近上报 ↓"]
   ];
 
-  var state = { range: DATA.range, sortKey: "tokens", sortDir: "descending" };
+  var state = { range: DATA.range, sortKey: "tokens", sortDir: "descending", filter: null };
+  var activeTrendChart = null;
+  var activeTrendFilteredSeries = null;
   var tooltip = h("div", "chart-tooltip");
   tooltip.setAttribute("role", "tooltip");
   tooltip.hidden = true;
@@ -201,12 +203,254 @@
     qwenwork: "#00a06b", trae: "#22cc00", trae_cn: "#ff88cc"
   };
 
+  var PROVIDER_DISPLAY_NAMES = {
+    anthropic: "Anthropic", openai: "OpenAI", google: "Google", xai: "xAI",
+    deepseek: "DeepSeek", minimax: "MiniMax", qwen: "Qwen", moonshot: "Moonshot",
+    kimi: "Kimi", zhipu: "Zhipu", glm: "GLM", alibaba: "Alibaba",
+    bytedance: "ByteDance", volcengine: "Volcengine", mistral: "Mistral", cohere: "Cohere",
+    meta: "Meta", groq: "Groq", perplexity: "Perplexity", together: "Together",
+    openrouter: "OpenRouter", github: "GitHub", cursor: "Cursor", trae: "Trae",
+    qoder: "Qoder", other: "Other"
+  };
+
+  function inferProviderKey(model) {
+    var m = String(model || "").trim().toLowerCase();
+    if (!m) return "";
+    if (m.indexOf("claude") !== -1) return "anthropic";
+    if (/^(gpt|o1|o3|o4|codex)/.test(m) || m.indexOf("chatgpt") !== -1) return "openai";
+    if (m.indexOf("gemini") !== -1 || m.indexOf("gemma") !== -1) return "google";
+    if (m.indexOf("grok") !== -1) return "xai";
+    if (m.indexOf("deepseek") !== -1) return "deepseek";
+    if (m.indexOf("minimax") !== -1) return "minimax";
+    if (m.indexOf("qwen") !== -1) return "qwen";
+    if (m.indexOf("kimi") !== -1 || m.indexOf("moonshot") !== -1) return "moonshot";
+    if (m.indexOf("glm") !== -1 || m.indexOf("zhipu") !== -1) return "zhipu";
+    if (m.indexOf("mistral") !== -1 || m.indexOf("codestral") !== -1) return "mistral";
+    return "";
+  }
+
+  function providerDisplayName(provider, model) {
+    var raw = String(provider || "").trim() || inferProviderKey(model);
+    if (!raw) return "";
+    var low = raw.toLowerCase();
+    return Object.prototype.hasOwnProperty.call(PROVIDER_DISPLAY_NAMES, low) ? PROVIDER_DISPLAY_NAMES[low] : raw;
+  }
+
+  function providerColor(provider, fallbackIdx) {
+    var key = String(provider || "").trim().toLowerCase();
+    if (Object.prototype.hasOwnProperty.call(PROVIDER_COLORS, key)) return PROVIDER_COLORS[key];
+    return DATA.palette[(fallbackIdx || 0) % DATA.palette.length] || "var(--heat-2)";
+  }
+
+  function modelProviderColor(row, fallbackIdx) {
+    if (row && row.other) return "var(--text-muted)";
+    if (row && row.provider_color) return String(row.provider_color);
+    var prov = (row && row.provider) ? String(row.provider).trim() : inferProviderKey(row && row.model);
+    if (prov) return providerColor(prov, fallbackIdx);
+    return DATA.palette[(fallbackIdx || 0) % DATA.palette.length] || "var(--heat-2)";
+  }
+
   function breakdownColor(kind, row, idx) {
     if (row.color) return row.color;
     var key = String(row.key || row.label || "").trim().toLowerCase();
-    var map = kind === "agents" ? AGENT_COLORS : PROVIDER_COLORS;
+    var map = (kind === "agents" || kind === "agent") ? AGENT_COLORS : PROVIDER_COLORS;
     if (Object.prototype.hasOwnProperty.call(map, key)) return map[key];
     return DATA.palette[idx % DATA.palette.length] || "var(--heat-2)";
+  }
+
+  function lookupCI(obj, key) {
+    if (!obj || typeof obj !== "object") return null;
+    if (Object.prototype.hasOwnProperty.call(obj, key)) return obj[key];
+    var low = String(key || "").toLowerCase();
+    for (var k in obj) {
+      if (Object.prototype.hasOwnProperty.call(obj, k) && k.toLowerCase() === low) return obj[k];
+    }
+    return null;
+  }
+
+  function parseFilterParam(raw) {
+    if (!raw || typeof raw !== "string") return null;
+    var idx = raw.indexOf(":");
+    if (idx <= 0) return null;
+    var kind = raw.slice(0, idx).trim().toLowerCase();
+    var key = raw.slice(idx + 1).trim();
+    if ((kind !== "provider" && kind !== "agent") || !key) return null;
+    return { kind: kind, key: key };
+  }
+
+  function filterMatches(filter, kind, key) {
+    if (!filter) return false;
+    return filter.kind === kind && String(filter.key || "").toLowerCase() === String(key || "").toLowerCase();
+  }
+
+  function findBreakdownRow(r, kind, key) {
+    var list = (kind === "agent" ? r.agents : r.providers) || [];
+    var low = String(key || "").toLowerCase();
+    for (var i = 0; i < list.length; i++) {
+      var rk = String(list[i].key || list[i].label || "");
+      if (rk === key || rk.toLowerCase() === low) return { row: list[i], idx: i };
+    }
+    return null;
+  }
+
+  function memberSliceForFilter(memberRow, kind, key, breakdownRow) {
+    var raw = kind === "provider"
+      ? lookupCI(memberRow.by_provider, key)
+      : lookupCI(memberRow.by_agent, key);
+    if (raw) {
+      var rawModels = Array.isArray(raw.models) ? raw.models : [];
+      var normModels = [];
+      if (rawModels.length && typeof rawModels[0] === "string") {
+        var nameSet = {};
+        rawModels.forEach(function (mn) { nameSet[String(mn).toLowerCase()] = true; });
+        var matched = (memberRow.models || []).filter(function (mr) {
+          return !mr.other && nameSet[String(mr.model || "").toLowerCase()];
+        });
+        var sumTok = 0;
+        matched.forEach(function (mr) { sumTok += Number(mr.tokens || 0); });
+        normModels = matched.map(function (mr) {
+          return {
+            model: mr.model,
+            provider: mr.provider || "",
+            provider_color: mr.provider_color || modelProviderColor(mr, 0),
+            tokens: Number(mr.tokens || 0),
+            cost: Number(mr.cost || 0),
+            share: sumTok > 0 ? (Number(mr.tokens || 0) / sumTok * 100) : 0
+          };
+        });
+        if (!normModels.length) {
+          normModels = rawModels.map(function (mn, idx) {
+            return {
+              model: String(mn),
+              provider: inferProviderKey(mn),
+              provider_color: modelProviderColor({ model: mn }, idx),
+              tokens: null,
+              cost: null,
+              share: 0
+            };
+          });
+        }
+      } else {
+        normModels = rawModels.map(function (mr, idx) {
+          return {
+            model: String(mr.model || ""),
+            provider: mr.provider || "",
+            provider_color: mr.provider_color || modelProviderColor(mr, idx),
+            tokens: Number(mr.tokens || 0),
+            cost: Number(mr.cost || 0),
+            share: Number(mr.share || 0),
+            other: Boolean(mr.other)
+          };
+        });
+      }
+      return {
+        tokens: Number(raw.tokens || 0),
+        cost: Number(raw.cost || 0),
+        models: normModels,
+        modelNames: rawModels.map(function (item) {
+          return typeof item === "string" ? item : String(item.model || "");
+        }).filter(Boolean),
+        series: Array.isArray(raw.series) ? raw.series.map(Number) : []
+      };
+    }
+
+    // Defensive fallback when backend by_provider/by_agent fields are absent.
+    if (kind === "provider") {
+      var low = String(key || "").toLowerCase();
+      var pModels = (memberRow.models || []).filter(function (mr) {
+        if (mr.other) return false;
+        var p = String(mr.provider || inferProviderKey(mr.model) || "").toLowerCase();
+        return p === low;
+      });
+      var pTok = 0, pCost = 0;
+      pModels.forEach(function (mr) {
+        pTok += Number(mr.tokens || 0);
+        pCost += Number(mr.cost || 0);
+      });
+      return {
+        tokens: pTok,
+        cost: pCost,
+        models: pModels.map(function (mr, idx) {
+          return {
+            model: mr.model,
+            provider: mr.provider || key,
+            provider_color: mr.provider_color || modelProviderColor(mr, idx),
+            tokens: Number(mr.tokens || 0),
+            cost: Number(mr.cost || 0),
+            share: pTok > 0 ? (Number(mr.tokens || 0) / pTok * 100) : 0
+          };
+        }),
+        modelNames: pModels.map(function (mr) { return String(mr.model || ""); }).filter(Boolean),
+        series: []
+      };
+    }
+
+    if (breakdownRow && Array.isArray(breakdownRow.member_rows)) {
+      for (var j = 0; j < breakdownRow.member_rows.length; j++) {
+        var bm = breakdownRow.member_rows[j];
+        if (bm.id === memberRow.id) {
+          var bmModels = Array.isArray(bm.models) ? bm.models : [];
+          return {
+            tokens: Number(bm.tokens || 0),
+            cost: Number(bm.cost || 0),
+            models: [],
+            modelNames: bmModels.map(String),
+            series: []
+          };
+        }
+      }
+    }
+    return { tokens: 0, cost: 0, models: [], modelNames: [], series: [] };
+  }
+
+  function resolveFilterContext(r, filter) {
+    if (!r || !filter) return null;
+    var found = findBreakdownRow(r, filter.kind, filter.key);
+    var row = found ? found.row : null;
+    var idx = found ? found.idx : 0;
+    var key = row ? String(row.key || row.label || filter.key) : filter.key;
+    var label = row ? String(row.label || row.key || filter.key) : (
+      filter.kind === "provider" ? providerDisplayName(filter.key, "") : filter.key
+    );
+    var color = row ? breakdownColor(filter.kind, row, idx) : breakdownColor(filter.kind, { key: key }, 0);
+    var memberRows = [];
+    if (row && Array.isArray(row.member_rows)) {
+      memberRows = row.member_rows.slice();
+    } else {
+      var derived = [];
+      var sumTok = 0;
+      (r.members || []).forEach(function (mRow) {
+        var sl = memberSliceForFilter(mRow, filter.kind, key, row);
+        if (sl.tokens <= 0 && sl.cost <= 0) return;
+        sumTok += sl.tokens;
+        var meta = MEMBERS[mRow.id] || {};
+        derived.push({
+          id: mRow.id,
+          name: meta.name || String(mRow.id),
+          color: meta.color || "var(--accent)",
+          tokens: sl.tokens,
+          cost: sl.cost,
+          share: 0,
+          models: sl.modelNames
+        });
+      });
+      derived.forEach(function (d) { d.share = sumTok > 0 ? (d.tokens / sumTok * 100) : 0; });
+      derived.sort(function (a, b) { return (b.tokens - a.tokens) || (b.cost - a.cost) || (a.id - b.id); });
+      memberRows = derived;
+    }
+    var totalTokens = row ? Number(row.tokens || 0) : memberRows.reduce(function (acc, m) { return acc + Number(m.tokens || 0); }, 0);
+    var totalCost = row ? Number(row.cost || 0) : memberRows.reduce(function (acc, m) { return acc + Number(m.cost || 0); }, 0);
+    return {
+      kind: filter.kind,
+      kindLabel: filter.kind === "provider" ? "服务商" : "代理",
+      key: key,
+      label: label,
+      color: color,
+      row: row,
+      tokens: totalTokens,
+      cost: totalCost,
+      memberRows: memberRows
+    };
   }
 
   function breakdownPills(kind, row) {
@@ -226,8 +470,90 @@
     return [[], 0, ""];
   }
 
-  function renderBreakdown(r, kind) {
+  function renderDrilldownDrawer(filterCtx) {
+    var drawer = h("div", "bd-drilldown");
+    drawer.setAttribute("role", "region");
+    drawer.setAttribute("aria-label", filterCtx.label + " 成员用量分布");
+    drawer.style.setProperty("--filter-color", filterCtx.color);
+    var members = filterCtx.memberRows || [];
+    add(drawer, add(h("div", "bd-drill-head"),
+      h("span", "bd-drill-title", "成员用量分布"),
+      h("span", "bd-drill-count", members.length + " 位成员")));
+    if (!members.length) {
+      drawer.appendChild(h("div", "bd-drill-empty", "该时段暂无成员使用明细"));
+      return drawer;
+    }
+    var tbl = h("div", "bd-drill-table");
+    members.forEach(function (m) {
+      var meta = MEMBERS[m.id] || {};
+      var mColor = m.color || meta.color || "var(--accent)";
+      var mName = String(m.name || meta.name || "");
+      var tok = Number(m.tokens || 0);
+      var share = Number(m.share || 0);
+      var costStr = fmtApproxCost(m.cost || 0);
+      var models = Array.isArray(m.models) ? m.models : [];
+
+      var rowEl = h("div", "bd-drill-row");
+      var d = h("span", "color-dot bd-dot");
+      d.style.background = mColor;
+      var lblEl = h("span", "bd-label", mName);
+      lblEl.title = mName;
+      rowEl.appendChild(add(h("div", "bd-name"), d, lblEl));
+
+      var pillsEl = h("div", "bd-pills");
+      models.slice(0, 4).forEach(function (mn) {
+        var pe = h("span", "bd-pill", String(mn));
+        pe.title = String(mn);
+        pillsEl.appendChild(pe);
+      });
+      if (models.length > 4) {
+        pillsEl.appendChild(h("span", "bd-pill bd-pill-more", "+" + (models.length - 4)));
+      }
+      rowEl.appendChild(pillsEl);
+
+      var barWrap = h("div", "bd-bar-wrap");
+      barWrap.setAttribute("aria-hidden", "true");
+      var track = h("div", "bd-bar-track");
+      var fill = h("div", "bd-bar-fill");
+      fill.style.width = Math.min(100, share).toFixed(1) + "%";
+      fill.style.background = mColor;
+      if (tok > 0) fill.style.minWidth = "3px";
+      add(rowEl, add(barWrap, add(track, fill)),
+        h("div", "bd-pct", share.toFixed(1) + "%"),
+        h("div", "bd-tokens", fmtTokens(tok)),
+        h("div", "bd-cost", costStr));
+      tbl.appendChild(rowEl);
+    });
+    drawer.appendChild(tbl);
+    return drawer;
+  }
+
+  function renderFilterBar(filterCtx) {
+    var bar = h("div", "filter-bar");
+    bar.setAttribute("role", "status");
+    bar.setAttribute("aria-live", "polite");
+    bar.style.setProperty("--filter-color", filterCtx.color);
+    var info = h("div", "filter-bar-info");
+    var d = h("span", "color-dot bd-dot");
+    d.style.background = filterCtx.color;
+    var stats = " · " + fmtTokens(filterCtx.tokens) + " tokens · " + fmtApproxCost(filterCtx.cost) +
+      " · " + (filterCtx.memberRows ? filterCtx.memberRows.length : 0) + " 位成员";
+    add(info,
+      h("span", "filter-bar-prefix", "当前筛选："),
+      d,
+      h("span", "filter-bar-name", filterCtx.label),
+      h("span", "filter-bar-kind", "（" + filterCtx.kindLabel + "）"),
+      h("span", "filter-bar-stats", stats));
+    var btn = h("button", "filter-clear-btn", "显示全部 ×");
+    btn.type = "button";
+    btn.setAttribute("data-action", "clear-filter");
+    add(bar, info, btn);
+    return bar;
+  }
+
+  function renderBreakdown(r, kind, filterCtx) {
     var isAgents = kind === "agents";
+    var filterKind = isAgents ? "agent" : "provider";
     var rows = (isAgents ? r.agents : r.providers) || [];
     var title = isAgents ? "按代理 Token 分布" : "按服务商 Token 分布";
     var emptyMsg = isAgents ? "该时段暂无代理用量明细" : "该时段暂无服务商用量明细";
@@ -245,28 +571,36 @@
       return emptySec;
     }
 
+    var groupHasActive = Boolean(filterCtx && filterCtx.kind === filterKind);
     var sec = h("section", "breakdown-group");
     sec.setAttribute("data-breakdown", kind);
     sec.setAttribute("aria-label", title);
 
     var distCard = h("div", "card dist-card");
     add(distCard, add(h("div", "dist-head"),
-      h("h2", "dist-title", title),
+      add(h("div", "dist-head-left"), h("h2", "dist-title", title), h("span", "dist-hint", "点击筛选成员与明细")),
       h("span", "dist-total", fmtTokens(totalTokens) + " tokens")));
 
     var bar = h("div", "seg-bar dist-bar");
-    bar.setAttribute("role", "img");
+    bar.setAttribute("role", "group");
     bar.setAttribute("aria-label", title);
     rows.forEach(function (row, idx) {
       var tok = Number(row.tokens || 0);
       if (tok <= 0) return;
       var color = breakdownColor(kind, row, idx);
+      var rowKey = String(row.key || row.label || "");
       var label = String(row.label || row.key || "");
       var share = Number(row.share || 0);
       var costStr = fmtApproxCost(row.cost || 0);
       var tokStr = fmtTokens(tok);
-      var seg = h("div", "seg");
+      var isActive = filterMatches(filterCtx, filterKind, rowKey);
+      var segCls = "seg" + (isActive ? " filter-active" : (groupHasActive ? " filter-dimmed" : ""));
+      var seg = h("div", segCls);
+      seg.setAttribute("role", "button");
       seg.tabIndex = 0;
+      seg.setAttribute("aria-pressed", isActive ? "true" : "false");
+      seg.setAttribute("data-filter-kind", filterKind);
+      seg.setAttribute("data-filter-key", rowKey);
       seg.style.width = Math.min(100, share).toFixed(2) + "%";
       seg.style.background = color;
       seg.setAttribute("aria-label", label + " " + share.toFixed(1) + "% · " + tokStr + " · " + costStr);
@@ -283,11 +617,19 @@
     var legend = h("div", "dist-legend");
     rows.forEach(function (row, idx) {
       var color = breakdownColor(kind, row, idx);
+      var rowKey = String(row.key || row.label || "");
       var label = String(row.label || row.key || "");
       var share = Number(row.share || 0);
+      var isActive = filterMatches(filterCtx, filterKind, rowKey);
+      var itemCls = "dist-legend-item" + (groupHasActive && !isActive ? " filter-dimmed" : "");
+      var btn = h("button", itemCls);
+      btn.type = "button";
+      btn.setAttribute("aria-pressed", isActive ? "true" : "false");
+      btn.setAttribute("data-filter-kind", filterKind);
+      btn.setAttribute("data-filter-key", rowKey);
       var d = h("span", "color-dot bd-dot");
       d.style.background = color;
-      add(legend, add(h("span", "dist-legend-item"),
+      add(legend, add(btn,
         d,
         h("span", "dist-legend-name", label),
         h("span", "dist-legend-pct", share.toFixed(1) + "%")));
@@ -299,18 +641,32 @@
     var table = h("div", "bd-table");
     rows.forEach(function (row, idx) {
       var color = breakdownColor(kind, row, idx);
+      var rowKey = String(row.key || row.label || "");
       var label = String(row.label || row.key || "");
       var tok = Number(row.tokens || 0);
       var share = Number(row.share || 0);
       var costStr = fmtApproxCost(row.cost || 0);
       var pillInfo = breakdownPills(kind, row);
+      var isActive = filterMatches(filterCtx, filterKind, rowKey);
 
-      var bdRow = h("div", "bd-row");
+      var item = h("div", "bd-item");
+      var bdCls = "bd-row" + (isActive ? " bd-row-active" : (groupHasActive ? " filter-dimmed" : ""));
+      var bdRow = h("div", bdCls);
+      bdRow.setAttribute("role", "button");
+      bdRow.tabIndex = 0;
+      bdRow.setAttribute("aria-pressed", isActive ? "true" : "false");
+      bdRow.setAttribute("aria-expanded", isActive ? "true" : "false");
+      bdRow.setAttribute("data-filter-kind", filterKind);
+      bdRow.setAttribute("data-filter-key", rowKey);
+      bdRow.style.setProperty("--filter-color", color);
+
+      var chev = h("span", "bd-chevron", "▸");
+      chev.setAttribute("aria-hidden", "true");
       var d = h("span", "color-dot bd-dot");
       d.style.background = color;
       var lblEl = h("span", "bd-label", label);
       lblEl.title = label;
-      bdRow.appendChild(add(h("div", "bd-name"), d, lblEl));
+      bdRow.appendChild(add(h("div", "bd-name"), chev, d, lblEl));
 
       var pillsEl = h("div", "bd-pills");
       pillInfo[0].forEach(function (p) {
@@ -334,7 +690,11 @@
         h("div", "bd-pct", share.toFixed(1) + "%"),
         h("div", "bd-tokens", fmtTokens(tok)),
         h("div", "bd-cost", costStr));
-      table.appendChild(bdRow);
+      item.appendChild(bdRow);
+      if (isActive) {
+        item.appendChild(renderDrilldownDrawer(filterCtx));
+      }
+      table.appendChild(item);
     });
     tableCard.appendChild(table);
     sec.appendChild(tableCard);
@@ -450,8 +810,51 @@
     return lines;
   }
 
-  function renderTrend(r, mode) {
+  function filterBadgePill(filterCtx, suffix) {
+    var pill = h("span", "section-filter-pill");
+    pill.appendChild(dot(filterCtx.color));
+    pill.appendChild(document.createTextNode(filterCtx.label + (suffix ? " · " + suffix : "")));
+    return pill;
+  }
+
+  function renderTrend(r, mode, filterCtx) {
     var sec = h("section", "card trend");
+    if (filterCtx) {
+      var buckets = (r.chart && r.chart.buckets) || [];
+      var totals = buckets.map(function () { return 0; });
+      var personSeries = [];
+      (r.members || []).forEach(function (mRow) {
+        var meta = MEMBERS[mRow.id];
+        if (!meta) return;
+        var sl = memberSliceForFilter(mRow, filterCtx.kind, filterCtx.key, filterCtx.row);
+        var vals = buckets.map(function (_, i) { return Number(sl.series[i] || 0); });
+        var hasAny = vals.some(function (v) { return v > 0; });
+        if (!hasAny) return;
+        vals.forEach(function (v, i) { totals[i] += v; });
+        personSeries.push({ key: String(meta.id), label: meta.name, color: meta.color, values: vals });
+      });
+      var filteredChart = { buckets: buckets, totals: totals, person: personSeries };
+      activeTrendChart = filteredChart;
+      activeTrendFilteredSeries = personSeries;
+
+      var fHead = h("div", "section-head");
+      var fTitleWrap = h("h2", "section-title", r.bucket === "day" ? "每日用量趋势" : "每月用量趋势");
+      fTitleWrap.appendChild(filterBadgePill(filterCtx, "按人"));
+      add(sec, add(fHead, fTitleWrap, h("span", "section-sub", "仅显示所选" + filterCtx.kindLabel + "的成员趋势")));
+      if (!personSeries.length) {
+        sec.appendChild(h("div", "empty-state", "该时段暂无此筛选条件下的分日用量"));
+        return sec;
+      }
+      var fLegend = h("div", "chart-legend");
+      personSeries.forEach(function (s) {
+        add(fLegend, add(h("span", "legend-item"), dot(s.color), document.createTextNode(s.label)));
+      });
+      add(sec, fLegend, add(h("div", "chart-scroll"), trendSvg(filteredChart, personSeries, "filtered", r.key)));
+      return sec;
+    }
+
+    activeTrendChart = r.chart;
+    activeTrendFilteredSeries = null;
     MODES.forEach(function (m) {
       var input = h("input", "mode-radio");
       input.type = "radio";
@@ -544,7 +947,7 @@
     add(sum,
       add(h("div", "cell cell-name c-name"), chev, dot(meta.color), nameBox),
       h("div", "cell cell-num c-tokens", fmtTokens(row.tokens)),
-      h("div", "cell cell-num c-cost", fmtCost(row.cost)),
+      h("div", "cell cell-num c-cost", fmtApproxCost(row.cost)),
       shareCell(row.share, meta.color, "cell c-share"),
       h("div", "cell cell-num c-change" + (ch[1] ? " " + ch[1] : ""), ch[0]),
       h("div", "cell cell-small c-model", row.top_model || "—"),
@@ -609,17 +1012,37 @@
     var grid = h("div", "detail-grid");
     var models = add(h("div", "detail-block"), h("h4", null, "模型明细"));
     if (row.models.length) {
-      var table = h("table", "mini-table");
+      var tableCard = h("div", "detail-table-card");
+      var table = h("table", "mini-table detail-table");
       var thead = h("thead");
-      add(thead, add(h("tr"), h("th", null, "模型"), h("th", "text-right", "Token"), h("th", "text-right", "API 估算")));
+      var barTh = h("th", "detail-bar-col");
+      barTh.setAttribute("aria-label", "占比");
+      add(thead, add(h("tr"), h("th", null, "模型"), barTh, h("th", "text-right", "Token"), h("th", "text-right", "API 估算")));
       var tbody = h("tbody");
-      row.models.forEach(function (mr) {
+      row.models.forEach(function (mr, mIdx) {
         var tr = h("tr", mr.other ? "other-row" : null);
-        var td = h("td", null, mr.model);
-        td.title = mr.model;
-        add(tbody, add(tr, td, h("td", "text-right", fmtTokens(mr.tokens)), h("td", "text-right", fmtCost(mr.cost))));
+        var mColor = modelProviderColor(mr, mIdx);
+        var mShare = Number(mr.share || 0);
+        var nameTd = h("td");
+        nameTd.title = mr.model;
+        var mDot = h("span", "color-dot detail-model-dot");
+        mDot.style.background = mColor;
+        nameTd.appendChild(add(h("div", "detail-model-cell"), mDot, h("span", "detail-model-name", mr.model)));
+
+        var barTd = h("td", "detail-bar-col");
+        barTd.setAttribute("aria-hidden", "true");
+        var miniTrack = h("div", "detail-mini-track");
+        var miniFill = h("div", "detail-mini-fill");
+        miniFill.style.width = Math.min(100, mShare).toFixed(1) + "%";
+        miniFill.style.background = mColor;
+        if (mr.tokens !== null && mr.tokens > 0) miniFill.style.minWidth = "2px";
+        barTd.appendChild(add(miniTrack, miniFill));
+
+        add(tbody, add(tr, nameTd, barTd,
+          h("td", "text-right detail-tok", mr.tokens === null ? "—" : fmtTokens(mr.tokens)),
+          h("td", "text-right detail-cost", mr.cost === null ? "—" : fmtApproxCost(mr.cost))));
       });
-      add(models, add(table, thead, tbody));
+      add(models, add(tableCard, add(table, thead, tbody)));
     } else {
       models.appendChild(h("div", "muted", "该时段暂无模型用量明细"));
     }
@@ -631,12 +1054,13 @@
       devBlock.appendChild(h("h4", null, devices.length + " 台电脑"));
       var list = h("div", "device-list");
       devices.forEach(function (dev, i) {
-        var dr = row.devices[i] || { tokens: 0, cost: 0 };
+        var dr = (row.devices && row.devices[i]) || { tokens: 0, cost: 0 };
         var item = h("div", "device-item");
         add(item,
           add(h("div", "device-item-top"), h("span", "device-name", dev.name),
             h("span", "device-totals", fmtTokens(dr.tokens) + " (" + fmtCost(dr.cost) + ")")),
-          add(h("div", "device-item-meta"), h("span", null, dev.os), h("span", null, dev.version), h("span", null, dev.tz),
+          add(h("div", "device-pills"), h("span", "device-pill", dev.os), h("span", "device-pill", dev.version), h("span", "device-pill", dev.tz)),
+          add(h("div", "device-item-meta"),
             h("span", null, "上次上报：" + dev.received),
             h("span", null, "累计 " + fmtTokens(dev.all_tokens) + " (" + fmtCost(dev.all_cost) + ")")));
         list.appendChild(item);
@@ -648,7 +1072,8 @@
     grid.appendChild(devBlock);
     if (r.chart.buckets.length) {
       grid.appendChild(add(h("div", "detail-block detail-wide"),
-        h("h4", null, (r.bucket === "day" ? "每日" : "每月") + "用量"), miniSvg(row.series, meta.color, r.chart.buckets)));
+        h("h4", null, (r.bucket === "day" ? "每日" : "每月") + "用量"),
+        add(h("div", "mini-chart-panel"), miniSvg(row.series || [], meta.color, r.chart.buckets))));
     }
     detail.appendChild(grid);
     det.appendChild(detail);
@@ -661,9 +1086,11 @@
     ["last", "最后上报", "c-last"], [null, "状态", "c-status"]
   ];
 
-  function renderRanking(r) {
+  function renderRanking(r, filterCtx) {
     var sec = h("section", "card ranking");
-    add(sec, add(h("div", "section-head"), h("h2", "section-title", "成员排行"),
+    var titleEl = h("h2", "section-title", "成员排行");
+    if (filterCtx) titleEl.appendChild(filterBadgePill(filterCtx));
+    add(sec, add(h("div", "section-head"), titleEl,
       h("span", "section-sub", "点一行展开模型、电脑和每日用量")));
     if (!r.members.length) {
       sec.appendChild(h("div", "empty-state", "尚未添加任何成员"));
@@ -700,16 +1127,55 @@
       head.appendChild(cell);
     });
     var body = h("div", "rank-body");
+    var rows = r.members;
+    if (filterCtx) {
+      var bucketsLen = (r.chart && r.chart.buckets) ? r.chart.buckets.length : 0;
+      var filteredRows = r.members.map(function (orig) {
+        var sl = memberSliceForFilter(orig, filterCtx.kind, filterCtx.key, filterCtx.row);
+        var topModel = null;
+        for (var mi = 0; mi < sl.models.length; mi++) {
+          if (!sl.models[mi].other && sl.models[mi].model) { topModel = sl.models[mi].model; break; }
+        }
+        if (!topModel && sl.modelNames.length) topModel = sl.modelNames[0];
+        var series = sl.series.length ? sl.series : (bucketsLen ? new Array(bucketsLen).fill(0) : []);
+        return {
+          id: orig.id,
+          tokens: sl.tokens,
+          cost: sl.cost,
+          share: filterCtx.tokens > 0 ? (sl.tokens / filterCtx.tokens * 100) : 0,
+          prev_tokens: null,
+          change_pct: null,
+          top_model: topModel,
+          models: sl.models,
+          devices: orig.devices || [],
+          series: series
+        };
+      });
+      var sumTok = filteredRows.reduce(function (a, item) { return a + item.tokens; }, 0);
+      if (sumTok > 0 && filterCtx.tokens <= 0) {
+        filteredRows.forEach(function (item) { item.share = item.tokens / sumTok * 100; });
+      }
+      filteredRows.sort(function (a, b) { return (b.tokens - a.tokens) || (b.cost - a.cost) || (a.id - b.id); });
+      rows = filteredRows;
+    }
+
     var zero = [];
-    r.members.forEach(function (row) {
+    rows.forEach(function (row) {
       var meta = MEMBERS[row.id];
+      if (!meta) return;
       if (row.tokens <= 0 && row.cost <= 0) zero.push([row, meta]);
       else body.appendChild(rankRow(row, meta, r));
     });
     add(table, head, body);
+    if (filterCtx && !body.children.length) {
+      table.appendChild(h("div", "empty-state", "该时段无成员使用所选" + filterCtx.kindLabel));
+    }
     if (zero.length) {
       var z = h("details", "rank-zero");
-      z.appendChild(h("summary", null, "另有 " + zero.length + " 人无用量"));
+      var zeroText = filterCtx
+        ? ("另有 " + zero.length + " 人无该项用量")
+        : ("另有 " + zero.length + " 人无用量");
+      z.appendChild(h("summary", null, zeroText));
       zero.forEach(function (p) { z.appendChild(rankRow(p[0], p[1], r)); });
       table.appendChild(z);
     }
@@ -718,27 +1184,52 @@
   }
 
   // ------------------------------------------------------------ analysis
-  function barList(rows, compact) {
-    var list = h("div", "bar-list" + (compact ? " compact" : ""));
-    var head = h("div", "bar-head");
-    if (compact) {
-      add(head, h("div", null, "名称"), h("div", "cell-num", "Token"), h("div", null, "占比"));
-    } else {
-      add(head, h("div", null, "模型"), h("div", "cell-num", "Token"), h("div", "cell-num b-cost", "API 估算"),
-        h("div", null, "占比"), h("div", "b-users", "人数"));
-    }
-    list.appendChild(head);
+  function barList(rows) {
+    var list = h("div", "model-rank-table");
+    add(list, add(h("div", "mr-head"),
+      h("div", null, "模型"),
+      h("div", null, "服务商"),
+      h("div", null, "占比"),
+      h("div", "mr-h-right", "%"),
+      h("div", "mr-h-right", "Token"),
+      h("div", "mr-h-right", "API 估算"),
+      h("div", "mr-h-right", "人数")));
     rows.forEach(function (row, i) {
-      var color = row.other ? "var(--text-muted)" : (i < DATA.palette.length ? DATA.palette[i] : "var(--heat-2)");
-      var name = row.model !== undefined ? row.model : row.label;
-      var el = h("div", "bar-row" + (row.other ? " other-row" : ""));
-      var nm = h("div", "bar-name", name);
+      var other = Boolean(row.other);
+      var color = modelProviderColor(row, i);
+      var name = String(row.model !== undefined ? row.model : (row.label || ""));
+      var provLabel = other ? "" : providerDisplayName(row.provider, name);
+      var tok = Number(row.tokens || 0);
+      var share = Number(row.share || 0);
+
+      var el = h("div", "mr-row" + (other ? " other-row" : ""));
+      var d = h("span", "color-dot bd-dot");
+      d.style.background = color;
+      var nm = h("span", "mr-model-name", name);
       nm.title = name;
-      if (row.provider) nm.appendChild(h("small", null, row.provider));
-      add(el, nm, h("div", "cell-num", fmtTokens(row.tokens)));
-      if (!compact) el.appendChild(h("div", "cell-num b-cost", fmtCost(row.cost)));
-      el.appendChild(shareCell(row.share, color));
-      if (!compact) el.appendChild(h("div", "cell-small b-users", row.users === null || row.users === undefined ? "" : row.users + " 人"));
+      el.appendChild(add(h("div", "mr-name"), d, nm));
+
+      var provBox = h("div", "mr-provider");
+      if (provLabel) provBox.appendChild(h("span", "bd-pill model-provider-pill", provLabel));
+      el.appendChild(provBox);
+
+      var barWrap = h("div", "bd-bar-wrap");
+      barWrap.setAttribute("aria-hidden", "true");
+      var track = h("div", "bd-bar-track");
+      var fill = h("div", "bd-bar-fill");
+      fill.style.width = Math.min(100, share).toFixed(1) + "%";
+      fill.style.background = color;
+      if (tok > 0) fill.style.minWidth = "3px";
+      add(el, add(barWrap, add(track, fill)),
+        h("div", "bd-pct", share.toFixed(1) + "%"),
+        h("div", "bd-tokens", fmtTokens(tok)),
+        h("div", "bd-cost", fmtApproxCost(row.cost || 0)));
+
+      var usersBox = h("div", "mr-users");
+      if (row.users !== null && row.users !== undefined) {
+        usersBox.appendChild(h("span", "model-users-pill", row.users + " 人"));
+      }
+      el.appendChild(usersBox);
       list.appendChild(el);
     });
     return list;
@@ -753,7 +1244,41 @@
     return "";
   }
 
-  function renderAnalysis(r) {
+  function filteredModelsForAnalysis(r, filterCtx) {
+    var all = r.models || [];
+    if (!filterCtx) return all;
+    var filtered = [];
+    if (filterCtx.kind === "provider") {
+      var low = String(filterCtx.key || "").toLowerCase();
+      filtered = all.filter(function (m) {
+        if (m.other) return false;
+        var prov = String(m.provider || inferProviderKey(m.model) || "").toLowerCase();
+        return prov === low;
+      });
+    } else if (filterCtx.kind === "agent") {
+      var agentModels = (filterCtx.row && Array.isArray(filterCtx.row.models)) ? filterCtx.row.models : [];
+      if (!agentModels.length) return [];
+      var set = {};
+      agentModels.forEach(function (mn) { set[String(mn).toLowerCase()] = true; });
+      filtered = all.filter(function (m) {
+        return !m.other && set[String(m.model || "").toLowerCase()];
+      });
+    }
+    var sumTok = filtered.reduce(function (acc, m) { return acc + Number(m.tokens || 0); }, 0);
+    return filtered.map(function (m) {
+      return {
+        model: m.model,
+        provider: m.provider,
+        provider_color: m.provider_color,
+        tokens: m.tokens,
+        cost: m.cost,
+        share: sumTok > 0 ? (Number(m.tokens || 0) / sumTok * 100) : 0,
+        users: m.users
+      };
+    });
+  }
+
+  function renderAnalysis(r, filterCtx) {
     var sec = h("section", "card analysis");
     add(sec, add(h("div", "section-head"), h("h2", "section-title", "分析")));
     var insights = (r.insights || []).filter(function (ins) {
@@ -771,8 +1296,11 @@
       });
       sec.appendChild(grid);
     }
-    sec.appendChild(h("h3", "sub-title", "模型排行"));
-    sec.appendChild(r.models.length ? barList(r.models, false) : h("div", "empty-state", "该时段暂无模型用量明细"));
+    var subTitle = h("h3", "sub-title", "模型排行");
+    if (filterCtx) subTitle.appendChild(filterBadgePill(filterCtx));
+    sec.appendChild(subTitle);
+    var models = filteredModelsForAnalysis(r, filterCtx);
+    sec.appendChild(models.length ? barList(models) : h("div", "empty-state", filterCtx ? "该筛选条件下暂无模型用量明细" : "该时段暂无模型用量明细"));
     return sec;
   }
 
@@ -789,15 +1317,47 @@
     });
   }
 
+  function buildUrl(rangeKey, filter) {
+    var params = new URLSearchParams();
+    params.set("range", rangeKey);
+    if (filter && filter.kind && filter.key) {
+      params.set("filter", filter.kind + ":" + filter.key);
+    }
+    return "?" + params.toString();
+  }
+
+  function syncUrl(push) {
+    var url = buildUrl(state.range, state.filter);
+    var historyState = { range: state.range, filter: state.filter };
+    if (push) history.pushState(historyState, "", url);
+    else history.replaceState(historyState, "", url);
+  }
+
   function render(key) {
     hideTooltip();
     var r = DATA.ranges[key] || null;
     var mode = currentMode();
     var ov = document.getElementById("view-overview");
     var main = document.getElementById("view-main");
+    var filterCtx = resolveFilterContext(r, state.filter);
     ov.replaceChildren(renderOverview(r, key));
-    if (r) main.replaceChildren(renderBreakdown(r, "agents"), renderBreakdown(r, "providers"), renderTrend(r, mode), renderRanking(r), renderAnalysis(r));
-    else main.replaceChildren();
+    if (r) {
+      var nodes = [
+        renderBreakdown(r, "agents", filterCtx),
+        renderBreakdown(r, "providers", filterCtx)
+      ];
+      if (filterCtx) nodes.push(renderFilterBar(filterCtx));
+      nodes.push(
+        renderTrend(r, mode, filterCtx),
+        renderRanking(r, filterCtx),
+        renderAnalysis(r, filterCtx)
+      );
+      main.replaceChildren.apply(main, nodes);
+    } else {
+      activeTrendChart = null;
+      activeTrendFilteredSeries = null;
+      main.replaceChildren();
+    }
     scrollChartsToEnd();
     state.range = key;
     state.sortKey = "tokens";
@@ -810,6 +1370,24 @@
         a.removeAttribute("aria-current");
       }
     });
+  }
+
+  function toggleFilter(kind, key) {
+    if (!kind || !key) return;
+    if (filterMatches(state.filter, kind, key)) {
+      state.filter = null;
+    } else {
+      state.filter = { kind: kind, key: key };
+    }
+    render(state.range);
+    syncUrl(false);
+  }
+
+  function clearFilter() {
+    if (!state.filter) return;
+    state.filter = null;
+    render(state.range);
+    syncUrl(false);
   }
 
   function sortRows(key, explicitDir) {
@@ -826,7 +1404,10 @@
     }
     var dir = state.sortDir === "ascending" ? 1 : -1;
     var attr = "data-" + key;
-    var rows = Array.prototype.slice.call(body.children);
+    var rows = Array.prototype.slice.call(body.children).filter(function (el) {
+      return el.classList && el.classList.contains("rank-row");
+    });
+    if (!rows.length) return;
     rows.sort(function (a, b) {
       var va = a.getAttribute(attr), vb = b.getAttribute(attr);
       var c;
@@ -930,13 +1511,15 @@
     if (target !== activeTarget) {
       hideTooltip();
       if (target.classList.contains("hit")) {
-        var chart = DATA.ranges[state.range].chart;
+        var chart = activeTrendChart || (DATA.ranges[state.range] && DATA.ranges[state.range].chart);
+        if (!chart) return;
         var i = Number(target.getAttribute("data-i"));
         var date = h("div", "tooltip-date", chart.buckets[i]);
         var total = add(h("div", "tooltip-row tooltip-total"),
           h("span", null, "合计 Token"), h("strong", null, fmtTokens(chart.totals[i])));
         tooltip.replaceChildren(date, total);
-        chart[currentMode()].forEach(function (series) {
+        var seriesList = activeTrendFilteredSeries || chart[currentMode()] || [];
+        seriesList.forEach(function (series) {
           var tokens = series.values[i];
           if (tokens <= 0) return;
           var label = add(h("span", "tooltip-label"), dot(series.color), h("span", null, series.label));
@@ -976,6 +1559,8 @@
       }
       activeTarget = target;
       activeTarget.classList.add("on");
+      tooltip.style.left = "0px";
+      tooltip.style.top = "0px";
       tooltip.hidden = false;
     }
     positionTooltip(pointerY);
@@ -989,9 +1574,19 @@
         ev.preventDefault();
         if (key !== state.range) {
           render(key);
-          history.pushState({ range: key }, "", "?range=" + encodeURIComponent(key));
+          syncUrl(true);
         }
       }
+      return;
+    }
+    var clearBtn = ev.target.closest('[data-action="clear-filter"]');
+    if (clearBtn) {
+      clearFilter();
+      return;
+    }
+    var filterEl = ev.target.closest("[data-filter-kind][data-filter-key]");
+    if (filterEl) {
+      toggleFilter(filterEl.getAttribute("data-filter-kind"), filterEl.getAttribute("data-filter-key"));
       return;
     }
     var btn = ev.target.closest(".sort-btn");
@@ -1021,7 +1616,16 @@
     if (ev.target === activeTarget && !tooltipPinned) hideTooltip();
   });
   document.addEventListener("keydown", function (ev) {
-    if (ev.key === "Escape") hideTooltip();
+    if (ev.key === "Escape") {
+      hideTooltip();
+      if (state.filter) clearFilter();
+      return;
+    }
+    if ((ev.key === "Enter" || ev.key === " ") && ev.target && ev.target.matches && ev.target.matches("[data-filter-kind][data-filter-key]") && ev.target.tagName !== "BUTTON") {
+      ev.preventDefault();
+      toggleFilter(ev.target.getAttribute("data-filter-kind"), ev.target.getAttribute("data-filter-key"));
+      return;
+    }
     var hit = ev.target;
     if (!hit.matches || !hit.matches(".hit") || (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight")) return;
     ev.preventDefault();
@@ -1044,9 +1648,19 @@
     var params = new URLSearchParams(window.location.search);
     var key = params.get("range");
     if (LABELS[key] === undefined) key = DATA.range;
-    if (key !== state.range) render(key);
+    var nextFilter = parseFilterParam(params.get("filter"));
+    var sameFilter = (!state.filter && !nextFilter) ||
+      (state.filter && nextFilter && state.filter.kind === nextFilter.kind && state.filter.key === nextFilter.key);
+    state.filter = nextFilter;
+    if (key !== state.range || !sameFilter) render(key);
   });
-  history.replaceState({ range: state.range }, "", window.location.href);
+  var initParams = new URLSearchParams(window.location.search);
+  var initFilter = parseFilterParam(initParams.get("filter"));
+  if (initFilter) {
+    state.filter = initFilter;
+    render(state.range);
+  }
+  history.replaceState({ range: state.range, filter: state.filter }, "", window.location.href);
   scrollChartsToEnd();
   document.addEventListener("change", function (ev) {
     if (!ev.target) return;

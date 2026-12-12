@@ -670,6 +670,125 @@ class OptionalAuthAndAntigravityViewTests(unittest.TestCase):
         for key, hex_color in ranges.AGENT_COLORS.items():
             self.assertIn(f'{key}: "{hex_color}"', js_src)
 
+    def test_tooltip_css_fixes_vertical_wrapping_bug(self):
+        css = dashboard_view.CSS
+        self.assertNotIn("width: 14.5rem", css)
+        tooltip_block = css[css.index(".chart-tooltip {"):css.index("/* Ranking */")]
+        self.assertIn("min-width: 15.5rem;", tooltip_block)
+        self.assertIn("width: max-content;", tooltip_block)
+        self.assertIn("max-width: min(26rem, calc(100vw - 1.5rem));", tooltip_block)
+        self.assertIn("word-break: normal;", tooltip_block)
+        self.assertIn("overflow-wrap: break-word;", tooltip_block)
+        self.assertNotIn("overflow-wrap: anywhere", tooltip_block)
+        self.assertIn("flex: 1 1 auto;", tooltip_block)
+        self.assertIn("min-width: 6.5rem;", tooltip_block)
+        self.assertIn("flex-wrap: wrap;", tooltip_block)
+        self.assertIn("gap: 0.2rem 1rem;", tooltip_block)
+
+    def test_bottom_sections_cv_zinc_styling_and_hairline_borders(self):
+        ctx = self._minimal_ctx()
+        rng = ctx["ranges"]["this_week"]
+        rng["members"][0]["models"] = [
+            {
+                "model": "claude-sonnet-5.5", "provider": "anthropic", "provider_color": "#d97706",
+                "tokens": 900, "cost": 0.4, "share": 75.0,
+            },
+            {
+                "model": "gpt-6.2-sol", "provider": "openai",
+                "tokens": 300, "cost": 0.1, "share": 25.0,
+            },
+        ]
+        rng["members"][0]["devices"] = [{"tokens": 1200, "cost": 0.5}]
+        ctx["members"][0]["devices"] = [{
+            "device_name": "Payton-Mac", "os": "macos", "generated_by": "kanjo 0.9.0",
+            "timezone": "America/Toronto", "received_at": NOW,
+            "all_time_tokens": 5000, "all_time_cost": 2.5,
+        }]
+        rng["models"] = [
+            {
+                "model": "claude-sonnet-5.5", "provider": "anthropic", "provider_color": "#d97706",
+                "tokens": 900, "cost": 0.4, "share": 75.0, "users": 2,
+            },
+            {
+                "model": "gpt-6.2-sol", "provider": "openai",
+                "tokens": 300, "cost": 0.1, "share": 25.0, "users": 1,
+            },
+        ]
+        page = dashboard_view.render_page(ctx)
+        # No legacy dashed borders in CSS
+        self.assertNotIn("1px dashed", dashboard_view.CSS)
+        # Expanded member detail model table: provider dot, mini share bar, monospace tokens & approx cost
+        self.assertIn('class="detail-table-card"', page)
+        self.assertIn('class="mini-table detail-table"', page)
+        self.assertIn('class="color-dot detail-model-dot" style="background: #d97706;"', page)
+        self.assertIn('class="color-dot detail-model-dot" style="background: #10b981;"', page)
+        self.assertIn('class="detail-mini-track"', page)
+        self.assertIn('class="text-right detail-cost">≈ $0.40</td>', page)
+        # Device sub-cards with monospace pills
+        self.assertIn('class="device-pills"', page)
+        self.assertIn('<span class="device-pill">macOS</span>', page)
+        self.assertIn('<span class="device-pill">kanjo 0.9.0</span>', page)
+        self.assertIn('<span class="device-pill">America/Toronto</span>', page)
+        # Mini sparkline wrapped in bordered panel
+        self.assertIn('class="mini-chart-panel"', page)
+        # Model ranking in cv.paytonpei.top breakdown table style
+        self.assertIn('class="model-rank-table"', page)
+        self.assertIn('class="mr-row"', page)
+        self.assertIn('<span class="bd-pill model-provider-pill">Anthropic</span>', page)
+        self.assertIn('<span class="bd-pill model-provider-pill">OpenAI</span>', page)
+        self.assertIn('<span class="model-users-pill">2 人</span>', page)
+        # Heatmap card class
+        self.assertIn('class="card heatmap-card"', page)
+
+    def test_interactive_filter_attributes_and_dashboard_js_drilldown_support(self):
+        ctx = self._minimal_ctx()
+        rng = ctx["ranges"]["this_week"]
+        rng["agents"] = [{
+            "key": "claude", "label": "Claude Code", "tokens": 1200, "cost": 0.5,
+            "share": 100.0, "color": "#d97757", "models": ["claude-sonnet-4"],
+            "models_total": 1, "members": ["Alice"], "users": 1,
+        }]
+        rng["providers"] = [{
+            "key": "anthropic", "label": "Anthropic", "tokens": 1200, "cost": 0.5,
+            "share": 100.0, "color": "#d97706", "models": ["claude-sonnet-4"],
+            "models_total": 1,
+        }]
+        page = dashboard_view.render_page(ctx)
+        body = page[page.index("<body>"):page.index('<script type="application/json"')]
+        # Segments, legend buttons, and breakdown rows carry data-filter-kind/key & aria-pressed
+        self.assertIn('data-filter-kind="agent" data-filter-key="claude"', body)
+        self.assertIn('data-filter-kind="provider" data-filter-key="anthropic"', body)
+        self.assertIn('class="dist-legend-item" aria-pressed="false" data-filter-kind="agent" data-filter-key="claude"', body)
+        self.assertIn('class="bd-row" role="button" tabindex="0" aria-pressed="false" aria-expanded="false" data-filter-kind="provider" data-filter-key="anthropic"', body)
+        self.assertIn('class="bd-chevron"', body)
+
+        # dashboard.js implements cross-filtering, inline drill-down, URL sync, Escape clear, and stays XSS-safe
+        js_path = os.path.join(os.path.dirname(__file__), "..", "family_server", "static", "dashboard.js")
+        with open(js_path, encoding="utf-8") as fh:
+            js_src = fh.read()
+        self.assertNotIn("innerHTML", js_src)
+        self.assertNotIn("eval(", js_src)
+        for marker in (
+            "renderDrilldownDrawer",
+            "renderFilterBar",
+            "成员用量分布",
+            "显示全部 ×",
+            "无该项用量",
+            "by_provider",
+            "by_agent",
+            "member_rows",
+            "parseFilterParam",
+            "filter-bar",
+            "bd-drilldown",
+            "model-rank-table",
+            "detail-table-card",
+            "device-pill",
+            "mini-chart-panel",
+            'ev.key === "Escape"',
+            "replaceState",
+        ):
+            self.assertIn(marker, js_src)
+
 
 if __name__ == "__main__":
     unittest.main()
