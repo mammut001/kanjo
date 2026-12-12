@@ -492,9 +492,23 @@ struct SettingsView: View {
                                 Text(L10n.tr("settings.family.url"))
                                     .font(.system(size: 11))
                                     .foregroundStyle(.secondary)
-                                TextField("https://usage.example.com", text: $familyReportURL)
+                                TextField(L10n.tr("settings.family.url_placeholder"), text: $familyReportURL)
                                     .textFieldStyle(.roundedBorder)
                                     .font(.system(size: 11))
+                                let trimmedFamilyURL = familyReportURL.trimmingCharacters(in: .whitespacesAndNewlines)
+                                if !trimmedFamilyURL.isEmpty {
+                                    if !FamilyReportSchedule.isAllowedFamilyServerURL(trimmedFamilyURL) {
+                                        Text(L10n.tr("settings.family.url_invalid_hint"))
+                                            .font(.system(size: 10.5))
+                                            .foregroundStyle(.red)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    } else if FamilyReportSchedule.isPlaintextLanHTTPURL(trimmedFamilyURL) {
+                                        Text(L10n.tr("settings.family.url_lan_http_hint"))
+                                            .font(.system(size: 10.5))
+                                            .foregroundStyle(.orange)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
+                                }
                             }
 
                             VStack(alignment: .leading, spacing: 4) {

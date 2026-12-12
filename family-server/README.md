@@ -14,7 +14,7 @@ Self-hosted usage report receiver and web dashboard for Kanjo family/team AI usa
     - Unmatched requests return HTTP 404. Neither port is published on public interfaces (port 8787 can optionally be published to Tailscale via `PUBLISH_TAILSCALE=1`).
   - **Intranet / Direct / Reverse Proxy (`NO_TUNNEL=1`)**:
     - Skips `family-cloudflared` and publishes ports `8787` (dashboard) and `8788` (API) according to `PUBLISH_BIND`, `PUBLISH_TAILSCALE=1`, `PUBLISH_LAN=1` (`0.0.0.0`), or `127.0.0.1` (default when `NO_TUNNEL=1`, for a local TLS reverse proxy such as Caddy, Nginx, or `tailscale serve`).
-    - **Client HTTPS note**: Kanjo clients (CLI, macOS, Windows) require `https://` for reporting URLs (except `http://127.0.0.1` / `http://localhost`). For multi-machine LAN reporting, place a TLS reverse proxy in front of port `8788` (even if admins browse `:8787` over plain LAN HTTP).
+    - **Private LAN / Tailscale HTTP support**: Kanjo clients (CLI, Linux/Windows installers, macOS app, Windows app) directly allow `http://` for loopback (`localhost`, `127.0.0.0/8`, `::1`), RFC 1918 private IPv4 (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), Tailscale / CGNAT (`100.64.0.0/10`), IPv6 link-local (`fe80::/10`) & ULA (`fc00::/7`), and intranet hostnames (`*.local`, `*.lan`, `*.internal`, `*.home.arpa`, `*.ts.net`, or bare single-label hostnames like `nas` / `homelab`). Public-internet plaintext `http://` is strictly rejected (HTTPS required). Placing a TLS reverse proxy (`tailscale serve` or Caddy) in front of `:8788` remains optional and recommended on untrusted networks.
 - **Dashboard Authentication Modes (`FAMILY_AUTH_MODE`)**:
   - **`google` (default)**: Protected by Firebase Authentication (Google Sign-In) + `FAMILY_ADMIN_EMAILS` allowlist. Uses pure-Python RSASSA-PKCS1-v1_5 SHA-256 JWT verification against Google JWKs, `__Host-family_session` cookie (`Secure; HttpOnly; SameSite=Strict; Max-Age=604800`), HSTS, and strict CSP for Firebase origins.
   - **`token` (intranet shared access token)**: Protected by `FAMILY_DASHBOARD_TOKEN` (single token or comma-separated tokens, verified via `hmac.compare_digest`). No Firebase or Google account needed; `FAMILY_PUBLIC_ORIGIN` is optional. Tightens CSP (`script-src 'self'`) by dropping all Google/Firebase origins. Automatically adapts cookies/HSTS for plain HTTP LAN (`family_session` without `Secure` and no HSTS) vs HTTPS (`__Host-family_session` + HSTS) and falls back to same-host `Origin` / `Sec-Fetch-Site: same-origin` CSRF checks when `FAMILY_PUBLIC_ORIGIN` is unset.
@@ -31,6 +31,29 @@ Self-hosted usage report receiver and web dashboard for Kanjo family/team AI usa
   - **All 31 Kanjo agents**: Both macOS and Windows desktop settings provide a custom multi-agent checklist with a compact default view (local detected ∪ configured ∪ core 8 agents) and a **Show all 31 agents / Show fewer agents** toggle covering all 31 Kanjo agents with brand color dots.
 - **Storage**:
   - SQLite database at `/opt/family-usage/data/family.db` (inside container: `/data/family.db`) with members, SHA-256 hashed bearer tokens, 7-day server sessions, 90-day daily historical reports, and `settings(key, value)`.
+
+---
+
+## Zero-Google Intranet Quickstart (4 Steps)
+
+No public domain, Cloudflare Tunnel, or Firebase/Google account is needed to run on a home LAN, NAS, or Tailscale network:
+
+1. **Generate `family.env` in one command**:
+   ```bash
+   cd /opt/family-usage
+   python3 -m family_server init --output family.env
+   ```
+   This atomically creates `family.env` (`0600`) with `FAMILY_AUTH_MODE=token`, `NO_TUNNEL=1`, `FAMILY_ANTIGRAVITY=auto`, and an auto-generated high-entropy `FAMILY_DASHBOARD_TOKEN`. Add `PUBLISH_LAN=1` (or `PUBLISH_TAILSCALE=1`) if exposing directly to your LAN / Tailscale without a local reverse proxy.
+2. **Start the server**:
+   ```bash
+   ./deploy.sh
+   # Or run directly without Docker:
+   # python3 -m family_server serve --auth-mode token --api-host 0.0.0.0 --dashboard-host 0.0.0.0
+   ```
+3. **Add members from the web UI (no SSH required)**:
+   Open `http://<LAN-IP>:8787`, log in with `FAMILY_DASHBOARD_TOKEN`, go to **设置 (`/settings`) → 成员与上报令牌** to add members, rotate or revoke tokens, and one-click copy each member's one-time token and ready-to-run Mac / Windows / Linux client commands.
+4. **Configure clients with your LAN / Tailscale URL**:
+   Paste `http://<LAN-IP>:8788` (e.g. `http://192.168.1.10:8788` or `http://100.x.y.z:8788`) and the member token into Kanjo macOS/Windows settings, the install scripts, or `kanjo report-family`. Private LAN / Tailscale HTTP works out of the box; public-internet reporting still requires HTTPS.
 
 ---
 
@@ -149,6 +172,18 @@ curl -i https://usage.example.com/
 
 Run commands inside the running `family-app` container via `docker exec family-app python -m family_server ...`:
 
+### Initialization (`init`)
+
+Generate a ready-to-use `family.env` (`0600` permissions) without editing templates by hand:
+
+```bash
+# Intranet token mode (default: FAMILY_AUTH_MODE=token, NO_TUNNEL=1, FAMILY_ANTIGRAVITY=auto, auto-generated token)
+python3 -m family_server init --output /opt/family-usage/family.env
+
+# Optional flags: --auth-mode {token,none,google} --antigravity {auto,on,off}
+#                 --public-origin URL --dashboard-token TOKEN --allow-anonymous-settings --force
+```
+
 ### Server Flags (`serve`)
 
 In addition to environment variables, `python -m family_server serve` accepts:
@@ -191,7 +226,8 @@ The family manager configures the billing cycle anchor day, optional tracking st
 
 - **Routes**:
   - `GET /settings`: Available in `google` (requires allowlisted session) and `token` (requires valid token session) modes; returns `403 Forbidden` in `none` mode unless `FAMILY_ALLOW_ANONYMOUS_SETTINGS=1`.
-  - `POST /settings`: Validates inputs and CSRF origin, saves to SQLite `settings`, and redirects to `/settings?saved=1` (changes logged without PII).
+  - `POST /settings`: Validates inputs and CSRF origin, saves cycle/timezone settings to SQLite `settings`, and redirects to `/settings?saved=1` (changes logged without PII).
+  - **成员与上报令牌 (`POST /settings/members/add`, `/rotate`, `/revoke`)**: Add members, rotate tokens, or revoke members directly from `/settings` (same admin auth + CSRF checks). Newly created or rotated tokens are rendered once (`Cache-Control: no-store`, never in URLs or logs) with one-click copy buttons for the token and ready-to-run client commands.
 - **Configurable Settings**:
   - `cycle_anchor_day`: Billing cycle anchor day (1–31). Shorter months clamp to the last day of the month (e.g. Feb 28/29, Apr 30). Defaults to calendar month (1) if unset.
   - `tracking_start`: Optional `YYYY-MM-DD` start date. Reports before this date are excluded everywhere on the dashboard.

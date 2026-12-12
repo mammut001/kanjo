@@ -8,7 +8,7 @@
 #   bash <(curl -fsSL https://raw.githubusercontent.com/mammut001/kanjo/main/scripts/install-family-linux.sh)
 #
 # Options:
-#   --server URL     family server URL (asked when omitted)
+#   --server URL     family server URL (e.g. https://usage.example.com or LAN http://192.168.1.10:8788)
 #   --label NAME     member display name (default: hostname)
 #   --agents SPEC    agent scope (default: all; e.g. all, all,-antigravity, antigravity, claude,codex)
 #   --cli-zip PATH   install from a local kanjo-cli.zip instead of downloading
@@ -178,16 +178,97 @@ if [ -z "$SERVER" ]; then
   if [ -n "$OLD_URL" ]; then
     SERVER="$(ask "  家庭服务器地址 / Family server URL [$OLD_URL]: " "$OLD_URL")"
   else
-    SERVER="$(ask "  家庭服务器地址 / Family server URL (https://...): " "")"
+    SERVER="$(ask "  家庭服务器地址 / Family server URL (https://usage.example.com 或 http://192.168.1.10:8788): " "")"
   fi
 fi
+SERVER="$(printf '%s' "$SERVER" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
 SERVER="${SERVER%/}"
-case "$SERVER" in
-  https://*|http://127.0.0.1*|http://localhost*) ;;
-  "") die "缺少服务器地址，请用 --server 指定 / Missing server URL (--server)" ;;
-  *) die "服务器地址必须以 https:// 开头 / The URL must start with https://" ;;
-esac
+[ -n "$SERVER" ] || die "缺少服务器地址，请用 --server 指定 / Missing server URL (--server)"
+url_kind="$(
+  cd "$DATA_DIR/cli" && PYTHONPATH=. "$PYTHON" - "$SERVER" <<'PY'
+import ipaddress, re, sys, urllib.parse
+
+raw = sys.argv[1]
+try:
+    from kanjo.report_family import is_allowed_family_url, is_lan_http_url
+except Exception:
+    _LOOPBACK_V4 = ipaddress.IPv4Network("127.0.0.0/8")
+    _LAN_V4 = (
+        ipaddress.IPv4Network("10.0.0.0/8"),
+        ipaddress.IPv4Network("172.16.0.0/12"),
+        ipaddress.IPv4Network("192.168.0.0/16"),
+        ipaddress.IPv4Network("100.64.0.0/10"),
+    )
+    _LAN_V6 = (ipaddress.IPv6Network("fe80::/10"), ipaddress.IPv6Network("fc00::/7"))
+    _SUFFIXES = (".local", ".lan", ".internal", ".home.arpa", ".ts.net")
+    _LABEL = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+    _HEX = re.compile(r"^0x[0-9a-f]+$")
+
+    def _classify(u):
+        s = (u or "").strip()
+        if not s or any(c.isspace() for c in s):
+            return False, False
+        try:
+            p = urllib.parse.urlsplit(s)
+            _ = p.port
+        except ValueError:
+            return False, False
+        scheme = (p.scheme or "").lower()
+        host = p.hostname
+        if scheme not in ("https", "http") or not host:
+            return False, False
+        norm = host.lower().rstrip(".") if host.endswith(".") else host.lower()
+        if not norm or norm.startswith(".") or norm.endswith(".") or ".." in norm:
+            return False, False
+        if scheme == "https":
+            return True, False
+        cand = norm.split("%", 1)[0] if ":" in norm else norm
+        try:
+            ip = ipaddress.ip_address(cand)
+        except ValueError:
+            ip = None
+        if ip is not None:
+            if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+                ip = ip.ipv4_mapped
+            if isinstance(ip, ipaddress.IPv4Address):
+                if ip in _LOOPBACK_V4:
+                    return True, False
+                return (True, True) if any(ip in n for n in _LAN_V4) else (False, False)
+            if ip == ipaddress.IPv6Address("::1"):
+                return True, False
+            return (True, True) if any(ip in n for n in _LAN_V6) else (False, False)
+        if ":" in norm or "%" in norm:
+            return False, False
+        if norm == "localhost":
+            return True, False
+        for suf in _SUFFIXES:
+            if norm.endswith(suf) and len(norm) > len(suf):
+                pref = norm[: -len(suf)]
+                if pref and not pref.endswith(".") and all(_LABEL.match(x) for x in pref.split(".")):
+                    return True, True
+                return False, False
+        if "." not in norm and _LABEL.match(norm) and any("a" <= c <= "z" for c in norm) and not _HEX.match(norm):
+            return True, True
+        return False, False
+
+    def is_allowed_family_url(u):
+        ok, _ = _classify(u)
+        return ok, None
+
+    def is_lan_http_url(u):
+        ok, lan = _classify(u)
+        return ok and lan
+
+ok, _ = is_allowed_family_url(raw)
+if not ok:
+    sys.exit(1)
+print("lan" if is_lan_http_url(raw) else "ok")
+PY
+)" || die "服务器地址仅支持 https:// 或局域网 / Tailscale 内网 http://（禁止公网明文 http://） / The URL must be https:// or private LAN / Tailscale http:// (public http:// is rejected): $SERVER"
 ok "服务器 / Server: $SERVER"
+if [ "$url_kind" = "lan" ]; then
+  info "[!] 局域网明文 HTTP：请仅在可信内网或 Tailscale 中使用 / Plaintext LAN HTTP: use only on a trusted LAN or Tailscale."
+fi
 
 TOKEN="${KANJO_FAMILY_TOKEN:-}"
 if [ -z "$TOKEN" ] && [ -n "$OLD_TOKEN" ]; then

@@ -23,9 +23,9 @@
 
 ## 2. Windows 安装脚本
 
-- 去掉 `-Server` 的默认值。没传时交互式询问服务器地址（必须是 `https://`）；用 `-NoPrompt` 又没传，就报错退出。
+- 去掉 `-Server` 的默认值。没传时交互式询问服务器地址（支持 `https://` 以及私有局域网 / Tailscale / `.local` `http://`，严格拒绝公网明文 `http://`）；用 `-NoPrompt` 又没传，就报错退出。
 - 管理员发给成员的命令带上地址：
-  `... & $f -Server https://usage.example.com`
+  `... & $f -Server https://usage.example.com`（或内网 `-Server http://192.168.1.10:8788`）
 
 ## 3. CLI
 
@@ -92,24 +92,26 @@
 
 ---
 
-## 8. 内网共享令牌与无隧道部署（`NO_TUNNEL=1`）
+## 8. 内网共享令牌与无隧道部署（`NO_TUNNEL=1` · 零 Google / 零 Cloudflare）
 
-当服务器运行在公司内网、家庭局域网或 Tailscale 私网，不方便申请公网域名或配置 Firebase Google 登录时：
+当服务器运行在公司内网、家庭局域网或 Tailscale 私网，不方便申请公网域名或配置 Firebase Google 登录时，4 步即可完成端到端部署与成员接入：
 
-1. **共享访问令牌模式（`FAMILY_AUTH_MODE=token`）**：
-   - 在 `family.env` 中设置 `NO_TUNNEL=1`、`FAMILY_AUTH_MODE=token` 与 `FAMILY_DASHBOARD_TOKEN=<随机长令牌>`（支持逗号分隔多令牌，建议 ≥ 16 位）。
-   - 无需 `FIREBASE_WEB_CONFIG_JSON`、`FAMILY_ADMIN_EMAILS` 与 `TUNNEL_ID`；`FAMILY_PUBLIC_ORIGIN` 可选。
-   - `/login` 自动切换为纯本地令牌输入框（零 Google/Firebase 外部脚本）。若通过局域网纯 HTTP（`http://192.168.x.x:8787`）访问面板，服务端自动改用 `family_session` Cookie（不加 `Secure`）、省略 HSTS，并按请求 `Host` 校验 CSRF。
-2. **受信任内网免登录只读模式（`FAMILY_AUTH_MODE=none`）**：
-   - 无需任何登录配置直接打开面板浏览；`/settings` 默认返回 `403` 防止匿名修改周期，管理员通过 CLI 管理配置：
+1. **一键初始化配置**：
+   - 运行 `python -m family_server init`，自动生成 `family.env`（`0600` 权限），写入随机高强度 `FAMILY_DASHBOARD_TOKEN`、`FAMILY_AUTH_MODE=token`、`NO_TUNNEL=1`、`FAMILY_ANTIGRAVITY=auto`（无需 `FIREBASE_WEB_CONFIG_JSON`、`FAMILY_ADMIN_EMAILS` 与 `TUNNEL_ID`；`FAMILY_PUBLIC_ORIGIN` 可选）。
+2. **启动服务端**：
+   - 通过 `./deploy.sh`（配合 `PUBLISH_LAN=1` / `PUBLISH_BIND` / `PUBLISH_TAILSCALE=1`，或默认绑定 `127.0.0.1` 配合 `tailscale serve` / Caddy）或直接 `python -m family_server serve` 启动。
+3. **网页端登录并管理成员与令牌（免 SSH）**：
+   - 浏览器打开 `http://<LAN-IP>:8787`，输入 `FAMILY_DASHBOARD_TOKEN` 登录（`/login` 为纯本地令牌输入框，零外部脚本；局域网纯 HTTP 自动使用 `family_session` Cookie、省略 HSTS 并按请求 `Host` 校验 CSRF）。
+   - 进入 **设置 (`/settings`) → 成员与上报令牌**，即可添加成员、轮换/撤销令牌，并一键复制一次性上报令牌与各平台客户端命令，无需 SSH 到服务器敲命令行。
+   - 若选用受信任内网免登录只读模式（`FAMILY_AUTH_MODE=none`），`/settings` 默认返回 `403` 防止匿名修改，管理员通过 CLI 管理配置：
      ```bash
      docker exec family-app python -m family_server settings get
      docker exec family-app python -m family_server settings set --cycle-anchor-day 15 --timezone Asia/Shanghai
      ```
-   - 仅在完全受信任的单人/封闭内网时，才可选设置 `FAMILY_ALLOW_ANONYMOUS_SETTINGS=1`。
-3. **内网端口与客户端 HTTPS 注意事项**：
-   - `deploy.sh` 在 `NO_TUNNEL=1` 时跳过 `cloudflared`，可配合 `PUBLISH_LAN=1` / `PUBLISH_BIND` / `PUBLISH_TAILSCALE=1` 直接暴露端口，或保持默认 `127.0.0.1` 绑定并在前端挂 `tailscale serve` / Caddy `tls internal`。
-   - **客户端仍要求 HTTPS**：Mac、Windows 与 CLI 上报地址仅允许 `https://`（本地 `127.0.0.1`/`localhost` 除外），且 `POST /api/report` 仍严格校验每位成员的独立 Bearer 令牌。
+     仅在完全受信任的单人/封闭内网时，才可选设置 `FAMILY_ALLOW_ANONYMOUS_SETTINGS=1`。
+4. **客户端直接填写局域网 / Tailscale 地址**：
+   - 在 Kanjo CLI、macOS 应用、Windows 应用及 Linux/Windows 安装脚本中直接填入 `http://<LAN-IP>:8788`（例如 `http://192.168.1.10:8788`、`http://100.x.y.z:8788` 或 `http://nas.local:8788`）和成员令牌即可上报。
+   - 客户端仅对回环地址、RFC 1918 私网、Tailscale/CGNAT（`100.64.0.0/10`）、IPv6 链路本地/ULA 及内网主机名（`*.local`、`*.lan`、`*.internal`、`*.home.arpa`、`*.ts.net`、单标签主机名）放行明文 `http://`（并展示非阻塞内网安全提示）；**公网明文 `http://` 始终严格拦截**（公网仍必须 HTTPS），且 `POST /api/report` 仍严格校验每位成员的独立 Bearer 令牌。
 
 ---
 

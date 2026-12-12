@@ -353,6 +353,118 @@ class ReportFamilyCommandTest(unittest.TestCase):
         res = json.loads(out.strip())
         self.assertEqual(res["status"], "error")
 
+        # Public IPv4 HTTP rejected
+        for public_url in ("http://8.8.8.8:8788", "http://1.1.1.1:8788"):
+            code, out, _ = self._run_cli(
+                "report-family", "--url", public_url,
+                extra_env={"KANJO_FAMILY_TOKEN": "test-token-123"}
+            )
+            self.assertEqual(code, 1)
+            res = json.loads(out.strip())
+            self.assertEqual(res["status"], "error")
+            self.assertIn("Invalid URL", res["message"])
+
+    def test_private_lan_and_tailscale_http_urls_policy(self):
+        from kanjo.report_family import is_allowed_family_url, is_lan_http_url
+
+        https_urls = [
+            "https://usage.example.com",
+            "https://192.168.1.10:8788",
+            "https://mybox.tail1234.ts.net",
+        ]
+        for url in https_urls:
+            ok, err = is_allowed_family_url(url)
+            self.assertTrue(ok, f"expected allowed: {url} ({err})")
+            self.assertIsNone(err)
+            self.assertFalse(is_lan_http_url(url), f"expected not LAN HTTP: {url}")
+
+        loopback_urls = [
+            "http://localhost:8788",
+            "http://127.0.0.1:8788",
+            "http://127.0.1.1:8788",
+            "http://[::1]:8788",
+        ]
+        for url in loopback_urls:
+            ok, err = is_allowed_family_url(url)
+            self.assertTrue(ok, f"expected allowed: {url} ({err})")
+            self.assertIsNone(err)
+            self.assertFalse(is_lan_http_url(url), f"expected loopback not LAN HTTP: {url}")
+
+        lan_http_urls = [
+            "http://10.0.0.5:8788",
+            "http://172.16.0.1:8788",
+            "http://172.31.255.254:8788",
+            "http://192.168.1.10:8788",
+            "http://100.64.0.1:8788",
+            "http://100.127.255.254:8788",
+            "http://[fe80::1]:8788",
+            "http://[fc00::1]:8788",
+            "http://[fd7a:115c:a1e0::1]:8788",
+            "http://[::ffff:192.168.1.10]:8788",
+            "http://nas.local:8788",
+            "http://server.lan:8788",
+            "http://kanjo.internal:8788",
+            "http://usage.home.arpa:8788",
+            "http://mybox.tail1234.ts.net:8788",
+            "http://nas:8788",
+            "http://homelab:8788",
+            "http://kanjo-server:8788",
+        ]
+        for url in lan_http_urls:
+            ok, err = is_allowed_family_url(url)
+            self.assertTrue(ok, f"expected allowed LAN HTTP: {url} ({err})")
+            self.assertIsNone(err)
+            self.assertTrue(is_lan_http_url(url), f"expected LAN HTTP: {url}")
+
+        rejected_urls = [
+            "",
+            "   ",
+            "not-a-url",
+            "http://",
+            "https://",
+            "ftp://192.168.1.10:8788",
+            "file:///etc/passwd",
+            "http://usage.example.com",
+            "http://usage.example.com:8788",
+            "http://8.8.8.8",
+            "http://8.8.8.8:8788",
+            "http://1.1.1.1:8788",
+            "http://100.63.255.255:8788",
+            "http://100.128.0.1:8788",
+            "http://172.15.255.255:8788",
+            "http://172.32.0.1:8788",
+            "http://192.169.1.1:8788",
+            "http://[2001:4860:4860::8888]:8788",
+            "http://[::ffff:8.8.8.8]:8788",
+            "http://134744072:8788",
+            "http://0x08080808:8788",
+            "http://.local:8788",
+            "http://local.example.com:8788",
+            "http://ts.net.evil.com:8788",
+            "http://192.168.1.10:notaport",
+        ]
+        for url in rejected_urls:
+            ok, err = is_allowed_family_url(url)
+            self.assertFalse(ok, f"expected rejected: {url}")
+            self.assertIsNotNone(err)
+            self.assertFalse(is_lan_http_url(url), f"expected rejected not LAN HTTP: {url}")
+
+    def test_report_family_accepts_private_lan_http_url(self):
+        fake_resp = mock.MagicMock()
+        fake_resp.__enter__.return_value = fake_resp
+        fake_resp.read.return_value = json.dumps({"status": "ok", "received_at": "2026-11-09T19:00:00Z"}).encode("utf-8")
+
+        with mock.patch("urllib.request.urlopen", return_value=fake_resp) as mock_open:
+            code, out, err = self._run_cli(
+                "report-family", "--url", "http://192.168.1.10:8788",
+                extra_env={"KANJO_FAMILY_TOKEN": "lan-token-123"},
+            )
+        self.assertEqual(code, 0, err)
+        res = json.loads(out.strip())
+        self.assertEqual(res["status"], "sent")
+        req = mock_open.call_args[0][0]
+        self.assertEqual(req.full_url, "http://192.168.1.10:8788/api/report")
+
     def test_successful_report_to_local_server(self):
         # Start ephemeral local HTTP server on 127.0.0.1
         server = HTTPServer(("127.0.0.1", 0), MockFamilyServerHandler)

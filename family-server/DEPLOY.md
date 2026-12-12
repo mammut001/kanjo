@@ -37,11 +37,31 @@ The family usage server aggregates high-level token counts and quota windows fro
      }
      ```
 
-### Path B: Intranet / Tailscale (`token` or `none` mode)
+### Path B: Intranet / Tailscale (`token` or `none` mode — Zero Google / Zero Cloudflare)
 
-1. **Any Linux host or NAS with Docker installed**.
+1. **Any Linux host or NAS with Docker (or Python 3.9+) installed**.
 2. **No domain, Cloudflare account, or Firebase project is required**.
-3. **HTTPS note for client reporting**: Kanjo clients (Mac app, Windows script, CLI) require `https://` for the reporting URL (except `http://127.0.0.1` and `http://localhost`). For multi-machine intranet reporting, place a lightweight HTTPS reverse proxy (such as `tailscale serve` or Caddy with `tls internal`) in front of port `8788` (and optionally `8787`). The dashboard itself (`token` or `none` mode) also works over plain LAN HTTP (`http://192.168.x.x:8787`) if needed.
+3. **Direct private LAN / Tailscale HTTP works out of the box**: Kanjo clients (CLI, macOS app, Windows app, Linux/Windows install scripts) directly accept `http://` for private LAN IPv4 (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), Tailscale (`100.64.0.0/10`), IPv6 link-local/ULA, and intranet hostnames (`*.local`, `*.lan`, `*.internal`, `*.home.arpa`, `*.ts.net`, or bare single-label names like `nas`). Public-internet plaintext `http://` is still strictly blocked. (You may optionally add `tailscale serve` or Caddy `tls internal` in front of `:8788` and `:8787` if you want TLS inside the LAN.)
+
+#### 4-Step Intranet Quickstart
+
+1. **Initialize `family.env`** (auto-generates a strong `FAMILY_DASHBOARD_TOKEN` with `FAMILY_AUTH_MODE=token`, `NO_TUNNEL=1`, `FAMILY_ANTIGRAVITY=auto`):
+   ```bash
+   cd /opt/family-usage
+   python3 -m family_server init --output family.env
+   # For direct LAN access without a local reverse proxy, append:
+   echo 'PUBLISH_LAN=1' >> family.env
+   ```
+2. **Start the server**:
+   ```bash
+   ./deploy.sh
+   # Or without Docker:
+   # python3 -m family_server serve --auth-mode token --api-host 0.0.0.0 --dashboard-host 0.0.0.0
+   ```
+3. **Open the web UI & add members (no SSH needed)**:
+   Open `http://<LAN-IP>:8787`, sign in with the generated `FAMILY_DASHBOARD_TOKEN`, then open **设置 (`/settings`) → 成员与上报令牌** to add members, rotate/revoke tokens, and one-click copy the one-time token and client onboarding commands.
+4. **Paste `http://<LAN-IP>:8788` in clients**:
+   Enter `http://<LAN-IP>:8788` (e.g. `http://192.168.1.10:8788`) and the member token in Kanjo macOS/Windows settings, the install scripts, or `kanjo report-family`.
 
 ---
 
@@ -216,6 +236,9 @@ Member tokens are generated on the server and stored as SHA-256 hashes in SQLite
 
 ### Adding / managing members
 
+- **Recommended (Web UI — no SSH needed)**: Open **设置 (`/settings`) → 成员与上报令牌** in your browser (`google` or `token` mode) to add members, rotate or revoke tokens, and one-click copy each member's one-time token and ready-to-run client commands.
+- **Alternative (CLI)**:
+
 ```bash
 # Add a member (prints the bearer token once)
 docker exec family-app python -m family_server member add "Alice"
@@ -235,24 +258,26 @@ docker exec family-app python -m family_server member tokens --member "Payton Ma
 ### What to send to a family or team member
 
 Send the member:
-1. The **server address**: `https://usage.example.com` (or your intranet HTTPS reverse-proxy URL)
+1. The **server address**: `https://usage.example.com` (public HTTPS) or `http://<LAN-IP>:8788` (e.g. `http://192.168.1.10:8788` / `http://100.x.y.z:8788` on private LAN or Tailscale; public-internet `http://` is blocked)
 2. Their **personal token** (e.g. `kanjo_fam_...`)
-3. Setup instructions for their computer (and optionally which agent scope to report):
-   - `antigravity` — Antigravity only (default)
+3. Setup instructions for their computer (and optionally which agent scope to report; fresh installs default to `all`):
+   - `all` — All agents (default for new installs)
    - `all,-antigravity` — All agents except Antigravity (e.g. Claude Code, Codex, Cursor, Gemini CLI, etc.)
-   - `all` — All agents
+   - `antigravity` — Antigravity only
 
-- **Mac users**:
+- **Mac / Windows Desktop App users**:
   1. Open Kanjo → Settings → **Family usage**.
   2. Toggle it **On** and select **Join a family**.
-  3. Paste Server URL `https://usage.example.com` and your token (stored in macOS Keychain).
-  4. Optionally enter your display name (e.g. `Alice (MacBook)`), and choose your **Agent scope** (`Antigravity only`, `All agents except Antigravity`, or `All agents`).
+  3. Paste Server URL (`https://usage.example.com` or LAN `http://192.168.1.10:8788`) and your token (stored securely in macOS Keychain / Windows Credential Manager).
+  4. Optionally enter your display name (e.g. `Alice (MacBook)`), and choose your **Agent scope** (`All agents`, `All agents except Antigravity`, `Antigravity only`, or `Custom selection…`).
   5. Click **Report now** to confirm.
 
-- **Windows users**:
+- **Windows PowerShell script users**:
   Open PowerShell (as regular user, no administrator rights needed) and run:
   ```powershell
   powershell -ExecutionPolicy Bypass -NoProfile -Command '$f=Join-Path $env:TEMP kanjo-family.ps1; irm https://github.com/mammut001/kanjo/releases/latest/download/install-family-windows.ps1 -OutFile $f; & $f -Server https://usage.example.com'
+  # Or on a private LAN / Tailscale network:
+  powershell -ExecutionPolicy Bypass -NoProfile -Command '$f=Join-Path $env:TEMP kanjo-family.ps1; irm https://github.com/mammut001/kanjo/releases/latest/download/install-family-windows.ps1 -OutFile $f; & $f -Server http://192.168.1.10:8788'
   ```
   To pre-select agent scope (for example excluding Antigravity), pass `-Agents "all,-antigravity"` (or `-Agents "all"`):
   ```powershell
@@ -263,8 +288,10 @@ Send the member:
 - **Linux / CLI users**:
   ```bash
   bash <(curl -fsSL https://raw.githubusercontent.com/mammut001/kanjo/main/scripts/install-family-linux.sh) --server https://usage.example.com --agents all,-antigravity
+  # Or on a private LAN / Tailscale network:
+  bash <(curl -fsSL https://raw.githubusercontent.com/mammut001/kanjo/main/scripts/install-family-linux.sh) --server http://192.168.1.10:8788
   ```
-  Or run `kanjo report-family --url https://usage.example.com --agents all,-antigravity` directly with `KANJO_FAMILY_TOKEN` set.
+  Or run `kanjo report-family --url http://192.168.1.10:8788 --agents all` directly with `KANJO_FAMILY_TOKEN` set.
 
 *(Note: As the family manager, you can also report your own Mac's usage by setting the mode to "Join a family" in Kanjo settings!)*
 
@@ -276,9 +303,9 @@ Send the member:
    - In Google Cloud Console (**APIs & Services → Credentials**), restrict your Firebase Web API Key under **Application restrictions → Websites** (`https://usage.example.com/*`) and **API restrictions** (*Identity Toolkit API*, *Token Service API* only).
    - Keep `FAMILY_ADMIN_EMAILS` strictly limited to trusted admin Google accounts.
 2. **Intranet deployment (`FAMILY_AUTH_MODE=token` or `none`)**:
-   - In `token` mode, use a high-entropy `FAMILY_DASHBOARD_TOKEN` (at least 16 characters, e.g. `openssl rand -hex 24`).
+   - In `token` mode, use a high-entropy `FAMILY_DASHBOARD_TOKEN` (at least 16 characters, e.g. generated by `python -m family_server init` or `openssl rand -hex 24`).
    - Only use `FAMILY_AUTH_MODE=none` inside a trusted private network (LAN / Tailscale / WireGuard), and keep `FAMILY_ALLOW_ANONYMOUS_SETTINGS=0` so web `/settings` stays disabled.
-   - Serve client reporting (`:8788`) behind HTTPS (`tailscale serve`, Caddy, or Nginx) so member Bearer tokens are encrypted in transit and accepted by Kanjo clients.
+   - Direct private LAN / Tailscale `http://` reporting is convenient on a trusted home/Tailscale network (Tailscale already encrypts traffic over WireGuard); on shared or untrusted networks, put `:8788` behind HTTPS (`tailscale serve`, Caddy, or Nginx) to encrypt member Bearer tokens in transit. Public-internet plaintext `http://` is always blocked by Kanjo clients.
 3. **Token Hashing & Network Isolation**:
    - Member Bearer tokens are stored exclusively as SHA-256 digests in `/opt/family-usage/data/family.db`.
    - With Cloudflare Tunnel (`NO_TUNNEL=0`), neither port (8788 or 8787) is exposed on the public internet.
@@ -318,11 +345,31 @@ Send the member:
      }
      ```
 
-### 方案 B：内网 / 局域网 / Tailscale（`token` 或 `none` 模式）
+### 方案 B：内网 / 局域网 / Tailscale（`token` 或 `none` 模式 · 零 Google / 零 Cloudflare）
 
-1. **任意一台装有 Docker 的 Linux 主机或 NAS**。
+1. **任意一台装有 Docker（或 Python 3.9+）的 Linux 主机或 NAS**。
 2. **无需公网域名、无需 Cloudflare 账号、无需 Firebase 项目**。
-3. **关于客户端上报 HTTPS 的说明**：Kanjo 客户端（Mac App、Windows 安装脚本、Linux/CLI `kanjo report-family`）要求上报地址使用 `https://`（仅 `http://127.0.0.1` 和 `http://localhost` 例外）。若有多台电脑需要在内网跨机上报，建议在 `8788` 上报端口前加一层轻量 HTTPS 反代（例如 `tailscale serve` 或 Caddy `tls internal`）；而管理员浏览器访问的面板端口（`8787`）在 `token` / `none` 模式下既支持 HTTPS，也原生支持局域网纯 HTTP（`http://192.168.x.x:8787`）。
+3. **内网直连 HTTP 开箱即用**：Kanjo 全平台客户端（CLI、macOS App、Windows App、Linux/Windows 安装脚本）均已原生支持私有局域网 IPv4（`10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16`）、Tailscale（`100.64.0.0/10`）、IPv6 链路本地/ULA 及内网主机名（`*.local`、`*.lan`、`*.internal`、`*.home.arpa`、`*.ts.net` 或单标签主机名如 `nas`）的 `http://` 地址；公网明文 `http://` 仍然严格拦截（公网必须 HTTPS）。（在不可信网络上仍可选用 `tailscale serve` 或 Caddy `tls internal` 加 TLS 反代。）
+
+#### 4 步内网极速上手
+
+1. **一键生成 `family.env`**（自动生成高强度 `FAMILY_DASHBOARD_TOKEN`，默认 `FAMILY_AUTH_MODE=token`、`NO_TUNNEL=1`、`FAMILY_ANTIGRAVITY=auto`）：
+   ```bash
+   cd /opt/family-usage
+   python3 -m family_server init --output family.env
+   # 若不挂本机反代、直接暴露局域网端口，追加：
+   echo 'PUBLISH_LAN=1' >> family.env
+   ```
+2. **启动服务端**：
+   ```bash
+   ./deploy.sh
+   # 或不装 Docker 直接运行：
+   # python3 -m family_server serve --auth-mode token --api-host 0.0.0.0 --dashboard-host 0.0.0.0
+   ```
+3. **网页端添加成员与复制命令（全程免 SSH）**：
+   浏览器打开 `http://<LAN-IP>:8787`，输入上一步生成的 `FAMILY_DASHBOARD_TOKEN` 登录，进入 **设置 (`/settings`) → 成员与上报令牌**，即可在网页中直接添加成员、轮换/撤销令牌，并一键复制一次性上报令牌及对应 Mac / Windows / Linux 接入命令。
+4. **在客户端粘贴 `http://<LAN-IP>:8788`**：
+   在 Kanjo macOS / Windows 桌面端设置、安装脚本或 `kanjo report-family` 中直接填入 `http://<LAN-IP>:8788`（例如 `http://192.168.1.10:8788`）和成员令牌即可完成上报。
 
 ---
 
@@ -498,6 +545,9 @@ FAMILY_ALLOW_ANONYMOUS_SETTINGS=0
 
 ### 添加与管理成员
 
+- **推荐（网页端操作，全程免 SSH）**：登录面板后进入 **设置 (`/settings`) → 成员与上报令牌**（`google` 与 `token` 模式均支持），可直接添加成员、轮换或撤销令牌，并一键复制仅显示一次的上报令牌及各平台接入命令。
+- **命令行方式（可选）**：
+
 ```bash
 # 添加成员（令牌仅打印这一次）
 docker exec family-app python -m family_server member add "Alice"
@@ -517,24 +567,26 @@ docker exec family-app python -m family_server member tokens --member "Payton Ma
 ### 发送给成员的信息
 
 将以下内容发给家庭或团队成员：
-1. **服务器地址**：`https://usage.example.com`（或内网 HTTPS 反代地址）
+1. **服务器地址**：公网 `https://usage.example.com`，或内网/局域网/Tailscale 地址 `http://<LAN-IP>:8788`（如 `http://192.168.1.10:8788`、`http://100.x.y.z:8788`；公网明文 `http://` 会被客户端拒绝）
 2. **个人专属令牌**（例如 `kanjo_fam_...`）
-3. 对应的客户端接入指引，并说明建议选择的 **统计 Agent 范围**：
-   - `antigravity` —— 仅 Antigravity（默认，适合 Google AI Ultra 家庭组）
+3. 对应的客户端接入指引，并说明建议选择的 **统计 Agent 范围**（全新安装默认 `all`）：
+   - `all` —— 全部 agent（全新安装默认）
    - `all,-antigravity` —— 全部 agent（不含 Antigravity，适合统计 Claude Code、Codex、Cursor 等）
-   - `all` —— 全部 agent
+   - `antigravity` —— 仅 Antigravity（适合 Google AI Ultra 家庭组）
 
-- **Mac 用户**：
+- **Mac / Windows 桌面端用户**：
   1. 打开 Kanjo → 设置 → **家庭用量**。
   2. 打开开关，在模式中选择 **加入家庭**。
-  3. 填入服务器地址 `https://usage.example.com`，粘贴你的令牌（保存在 macOS 钥匙串中）。
-  4. 可选填写显示名（例如 `Alice (MacBook)`），并在 **统计 Agent** 中选择 `仅 Antigravity`、`全部 agent（不含 Antigravity）` 或 `全部 agent`。
+  3. 填入服务器地址（`https://usage.example.com` 或局域网 `http://192.168.1.10:8788`），粘贴你的令牌（安全保存在 macOS 钥匙串 / Windows 凭据管理器中）。
+  4. 可选填写显示名（例如 `Alice (MacBook)`），并在 **统计 Agent** 中选择 `全部 agent`、`全部 agent（不含 Antigravity）`、`仅 Antigravity` 或 `自定义选择…`。
   5. 点击 **立即上报** 测试连通性。
 
-- **Windows 用户**：
+- **Windows PowerShell 脚本用户**：
   打开 PowerShell（普通用户权限即可，无需管理员），运行：
   ```powershell
   powershell -ExecutionPolicy Bypass -NoProfile -Command '$f=Join-Path $env:TEMP kanjo-family.ps1; irm https://github.com/mammut001/kanjo/releases/latest/download/install-family-windows.ps1 -OutFile $f; & $f -Server https://usage.example.com'
+  # 或局域网 / Tailscale 内网：
+  powershell -ExecutionPolicy Bypass -NoProfile -Command '$f=Join-Path $env:TEMP kanjo-family.ps1; irm https://github.com/mammut001/kanjo/releases/latest/download/install-family-windows.ps1 -OutFile $f; & $f -Server http://192.168.1.10:8788'
   ```
   如需直接指定统计范围（例如排除 Antigravity），追加 `-Agents "all,-antigravity"`（或 `-Agents "all"`）：
   ```powershell
@@ -545,8 +597,10 @@ docker exec family-app python -m family_server member tokens --member "Payton Ma
 - **Linux / CLI 用户**：
   ```bash
   bash <(curl -fsSL https://raw.githubusercontent.com/mammut001/kanjo/main/scripts/install-family-linux.sh) --server https://usage.example.com --agents all,-antigravity
+  # 或局域网 / Tailscale 内网：
+  bash <(curl -fsSL https://raw.githubusercontent.com/mammut001/kanjo/main/scripts/install-family-linux.sh) --server http://192.168.1.10:8788
   ```
-  或配置环境变量 `KANJO_FAMILY_TOKEN` 后直接运行 `kanjo report-family --url https://usage.example.com --agents all,-antigravity`。
+  或配置环境变量 `KANJO_FAMILY_TOKEN` 后直接运行 `kanjo report-family --url http://192.168.1.10:8788 --agents all`。
 
 *(注：管理员自己本机的 Mac 也可以切回「加入家庭」，填入自己的令牌将用量一同上报！)*
 
@@ -558,9 +612,9 @@ docker exec family-app python -m family_server member tokens --member "Payton Ma
    - 在 Google Cloud 控制台（**API 和服务 → 凭据**）为 Firebase Web API Key 添加 **网站限制**（`https://usage.example.com/*`）与 **API 限制**（仅 *Identity Toolkit API* 与 *Token Service API*）。
    - `FAMILY_ADMIN_EMAILS` 仅填写受信任的管理员 Google 邮箱。
 2. **内网模式（`FAMILY_AUTH_MODE=token` / `none`）**：
-   - `token` 模式下请使用至少 16 位的高熵随机令牌（如 `openssl rand -hex 24`）。
+   - `token` 模式下请使用至少 16 位的高熵随机令牌（推荐用 `python -m family_server init` 自动生成或 `openssl rand -hex 24`）。
    - `none` 模式仅应在完全受信任的内网 / VPN（LAN / Tailscale / WireGuard）中开启，并保持 `FAMILY_ALLOW_ANONYMOUS_SETTINGS=0` 以禁用匿名网页修改设置。
-   - 建议为客户端上报端口（`8788`）套上 HTTPS 反代（`tailscale serve`、Caddy 或 Nginx），既满足客户端的 `https://` 校验，也保护传输中的成员令牌。
+   - 在可信家庭局域网或 Tailscale（底层已由 WireGuard 加密）上可直接用 `http://<LAN-IP>:8788` 上报；若处于共享或非完全可信的内网环境，仍建议为 `:8788` 套上 HTTPS 反代（`tailscale serve`、Caddy 或 Nginx）保护传输中的成员令牌。公网明文 `http://` 始终被 Kanjo 客户端严格拦截。
 3. **令牌哈希与网络隔离**：
    - 所有客户端 Bearer 令牌在 `/opt/family-usage/data/family.db` 中均仅保存 SHA-256 哈希，明文绝不落盘、不记日志。
    - 在 Cloudflare Tunnel 模式（`NO_TUNNEL=0`）下，8788 与 8787 端口均不向公网网卡暴露。

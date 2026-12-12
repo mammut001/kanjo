@@ -194,6 +194,9 @@
 "settings.family.manager.desc" = "Nécessite un VPS avec Docker, un domaine sur Cloudflare et un projet Firebase. Une fois déployé, vous pouvez revenir sur « Rejoindre une famille » pour rapporter également l'utilisation de ce Mac.";
 "settings.family.manager.view_guide" = "Consulter le guide de déploiement";
 "settings.family.url" = "URL du serveur";
+"settings.family.url_placeholder" = "https://usage.example.com ou http://192.168.1.10:8788";
+"settings.family.url_lan_http_hint" = "HTTP en clair sur réseau local : à utiliser uniquement sur un réseau privé de confiance ou Tailscale.";
+"settings.family.url_invalid_hint" = "Seules les URL HTTPS ou HTTP sur réseau local / Tailscale privé sont autorisées (http:// public bloqué).";
 "settings.family.token" = "Jeton de rapport";
 "settings.family.token.configured" = "Configuré";
 "settings.family.token.not_configured" = "Non configuré";

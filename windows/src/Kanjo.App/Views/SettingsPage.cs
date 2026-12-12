@@ -828,13 +828,7 @@ public sealed class SettingsPage : ScrollPage
                 // 所以用户填完地址后这个按钮一直是灰的。这里先建按钮，再把输入框的每次改动接上去。
                 string? pendingUrl = null;
                 var reportNow = ReportNowButton(() => pendingUrl, _services.Family.CanReportNow);
-                rows.Add(FieldRow(L10n.Tr("settings.family.url"), null, SettingsKeys.FamilyReportUrl,
-                    "https://usage.example.com", mono: false,
-                    onTextChanged: url =>
-                    {
-                        pendingUrl = url;
-                        reportNow.SetEnabled(_services.Family.CanReportFrom(url));
-                    }));
+                rows.Add(FamilyUrlRow(reportNow, url => pendingUrl = url));
                 rows.Add(TokenRow());
                 rows.Add(FieldRow(L10n.Tr("settings.family.member_label"), null,
                     SettingsKeys.FamilyReportMemberLabel, L10n.Tr("settings.family.member_label_placeholder"),
@@ -847,6 +841,69 @@ public sealed class SettingsPage : ScrollPage
         }
 
         return GroupedSection(L10n.Tr("settings.section.family"), rows);
+    }
+
+    private Control FamilyUrlRow(StateButton reportNow, Action<string> onUrlChanged)
+    {
+        var box = Ui.V(4);
+        box.Children.Add(Ui.Text(L10n.Tr("settings.family.url"), Type.CaptionSize, FontWeight.SemiBold,
+            Palette.Secondary));
+        var initialUrl = S.Str(SettingsKeys.FamilyReportUrl, "");
+        var field = Ui.TextField(initialUrl, L10n.Tr("settings.family.url_placeholder"), mono: false);
+        var text = field.Box;
+        var hint = Ui.Text("", Type.CaptionSize, null, Palette.WarnInk, wrap: true);
+
+        void UpdateHint(string raw)
+        {
+            var trimmed = raw.Trim();
+            if (trimmed.Length == 0)
+            {
+                hint.Text = "";
+                hint.IsVisible = false;
+            }
+            else if (!FamilyReportSchedule.IsAllowedFamilyServerUrl(trimmed))
+            {
+                hint.Text = L10n.Tr("settings.family.url_invalid_hint");
+                hint.Foreground = Palette.Bad;
+                hint.IsVisible = true;
+            }
+            else if (FamilyReportSchedule.IsPlaintextLanHttpUrl(trimmed))
+            {
+                hint.Text = L10n.Tr("settings.family.url_lan_http_hint");
+                hint.Foreground = Palette.WarnInk;
+                hint.IsVisible = true;
+            }
+            else
+            {
+                hint.Text = "";
+                hint.IsVisible = false;
+            }
+        }
+
+        UpdateHint(initialUrl);
+        text.LostFocus += (_, _) => S.Set(SettingsKeys.FamilyReportUrl, text.Text ?? "");
+        text.KeyDown += (_, e) =>
+        {
+            if (e.Key is Avalonia.Input.Key.Enter or Avalonia.Input.Key.Return)
+            {
+                S.Set(SettingsKeys.FamilyReportUrl, text.Text ?? "");
+                _services.ApplySettings();
+            }
+        };
+        text.TextChanged += (_, _) =>
+        {
+            var current = text.Text ?? "";
+            onUrlChanged(current);
+            reportNow.SetEnabled(_services.Family.CanReportFrom(current));
+            UpdateHint(current);
+        };
+        box.Children.Add(field.Root);
+        box.Children.Add(hint);
+        return new Border
+        {
+            Child = box,
+            Padding = new Thickness(Metrics.RowInset, 8, Metrics.RowInset, 10),
+        };
     }
 
     private Control TokenRow()

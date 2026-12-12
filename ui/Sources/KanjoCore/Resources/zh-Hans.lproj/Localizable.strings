@@ -194,6 +194,9 @@
 "settings.family.manager.desc" = "需要一台装有 Docker 的 VPS、一个托管在 Cloudflare 的域名以及一个 Firebase 项目。部署完成后，你也可以切换回「加入家庭」将本机的用量一同上报。";
 "settings.family.manager.view_guide" = "查看部署教程";
 "settings.family.url" = "服务器地址";
+"settings.family.url_placeholder" = "https://usage.example.com 或 http://192.168.1.10:8788";
+"settings.family.url_lan_http_hint" = "局域网明文 HTTP：请仅在可信内网或 Tailscale 中使用。";
+"settings.family.url_invalid_hint" = "仅支持 HTTPS 或局域网 / Tailscale 内网 HTTP 地址（公网明文 http:// 已被拒绝）。";
 "settings.family.token" = "上报令牌";
 "settings.family.token.configured" = "已设置";
 "settings.family.token.not_configured" = "未设置";

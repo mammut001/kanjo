@@ -30,10 +30,15 @@
 
 ### 方案 B：内网 / 局域网 / Tailscale（`NO_TUNNEL=1` + `FAMILY_AUTH_MODE=token` 或 `none`）
 
-- 无需域名、无需 Cloudflare 账号、无需 Firebase 项目：
+- 无需域名、无需 Cloudflare 账号、无需 Firebase 项目，4 步即可完成部署与接入：
+  1. 运行 `python -m family_server init` 自动生成 `family.env`（`0600`，自动生成高强度 `FAMILY_DASHBOARD_TOKEN`，默认 `FAMILY_AUTH_MODE=token`、`NO_TUNNEL=1`、`FAMILY_ANTIGRAVITY=auto`）。
+  2. 通过 `./deploy.sh`（或 `python -m family_server serve`）启动服务。
+  3. 浏览器打开 `http://<LAN-IP>:8787` 输入仪表板令牌登录，进入 **设置 (`/settings`) → 成员与上报令牌**，直接在网页端添加成员、轮换/撤销令牌并一键复制令牌与各平台接入命令（无需 SSH 执行 CLI 命令）。
+  4. 成员在 Kanjo CLI、macOS、Windows 应用或安装脚本中直接填写 `http://<LAN-IP>:8788`（或 Tailscale `http://100.x.y.z:8788` / `*.local` / `*.ts.net`）。
+- **认证模式**：
   - **`FAMILY_AUTH_MODE=token`**：通过共享访问令牌（`FAMILY_DASHBOARD_TOKEN`，支持逗号分隔多令牌）登录面板。支持 HTTPS 反代或局域网纯 HTTP（`http://192.168.x.x:8787`，自动降级为非 `__Host-` Cookie `family_session` 并省略 HSTS）。
   - **`FAMILY_AUTH_MODE=none`**：受信任内网免登录只读面板，默认禁用 `/settings`（`403`），管理员通过 CLI `python -m family_server settings get|set` 修改周期配置（可选 `FAMILY_ALLOW_ANONYMOUS_SETTINGS=1` 放开网页设置）。
-- **客户端上报仍需 HTTPS**：所有客户端（Mac App、Windows 安装脚本、CLI）上报接口要求 `https://`（仅 `127.0.0.1`/`localhost` 例外）。内网跨机上报建议在 `:8788` 前加一层 `tailscale serve` 或 Caddy `tls internal` 轻量反代；且 `POST /api/report` 仍严格校验每位成员的独立 Bearer 令牌。
+- **客户端私网 HTTP 支持与公网安全限制**：全平台客户端（Mac App、Windows App、Linux/Windows 安装脚本、CLI）允许对回环地址、RFC 1918 私网（`10/8`、`172.16/12`、`192.168/16`）、Tailscale/CGNAT（`100.64/10`）、IPv6 链路本地/ULA 及内网域名（`*.local`、`*.lan`、`*.internal`、`*.home.arpa`、`*.ts.net` 与单标签主机名）使用明文 `http://`（并在界面显示非阻塞内网提示），同时**严格拦截公网明文 `http://`**（公网必须使用 `https://`）；`POST /api/report` 仍始终校验每位成员的独立 Bearer 令牌。
 - 家人什么都不用装，只在 Kanjo 客户端里填地址和令牌。
 
 ## 2. 上报内容（隐私）
@@ -67,7 +72,8 @@
     - `tracking_start`：可选 YYYY-MM-DD，早于该日期的历史用量在看板各处完全忽略
     - `timezone`：IANA 时区名称（默认读取环境变量 `FAMILY_TIMEZONE`，兜底 `America/Toronto`；使用 `zoneinfo` 校验）
 - **令牌与认证**：
-  - 上报令牌管理：`docker exec family-app python -m family_server member add <名字>`（生成令牌，只打印这一次）、`member list`、`member revoke <名字>`。只存 SHA-256，不存明文。
+  - 一键初始化：`python -m family_server init` 自动生成 `family.env`（`0600`），默认 `FAMILY_AUTH_MODE=token`、`NO_TUNNEL=1`、`FAMILY_ANTIGRAVITY=auto` 与随机 `FAMILY_DASHBOARD_TOKEN`。
+  - 上报令牌管理：可在网页端 **设置 (`/settings`) → 成员与上报令牌** 直接添加成员、轮换/撤销令牌并一键复制令牌和客户端命令（零 SSH），也支持 CLI `docker exec family-app python -m family_server member add <名字>`、`member list`、`member revoke <名字>`。只存 SHA-256，不存明文。
   - 面板认证模式（`FAMILY_AUTH_MODE`，默认 `google`）：
     - **`google`（默认）**：
       - `GET /login`：加载 Firebase JS SDK v11.0.0 模块化构建，通过 GoogleAuthProvider 弹窗登录，获取 `idToken`，POST 到 `/auth/session`，并在客户端立即登出 Firebase（服务端 session 为单一真理来源）。中文显示错误信息。

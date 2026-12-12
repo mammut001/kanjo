@@ -1,3 +1,7 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Text.RegularExpressions;
+
 namespace Kanjo.Core;
 
 public enum RefreshActionKind
@@ -268,15 +272,218 @@ public static class FamilyReportSchedule
     /// <summary>失败后至少等 30 分钟再试。</summary>
     public static readonly TimeSpan FailureRetryBackoff = TimeSpan.FromMinutes(30);
 
-    /// <summary>校验服务器 URL（必须 HTTPS，本地测试可用 http://127.0.0.1 或 http://localhost）。</summary>
-    public static bool IsValidUrl(string urlString)
+    private static readonly string[] LocalHostSuffixes =
+    [
+        ".local",
+        ".lan",
+        ".internal",
+        ".home.arpa",
+        ".ts.net",
+    ];
+
+    private static readonly Regex AuthorityHostRegex = new(
+        @"^https?://(?:[^/@]*@)?(\[[^\]]+\]|[^/:?#]+)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    /// <summary>
+    /// 校验服务器 URL 是否允许：
+    /// - 任意有效 host 的 https://
+    /// - http:// 仅限回环（localhost / 127.0.0.0/8 / ::1）、RFC 1918 私网、Tailscale/CGNAT（100.64.0.0/10）、
+    ///   IPv6 链路本地（fe80::/10）与 ULA（fc00::/7），以及内网主机名（*.local / *.lan / *.internal / *.home.arpa / *.ts.net / 单标签主机名）。
+    /// 严格拒绝公网明文 http://。
+    /// </summary>
+    public static bool IsAllowedFamilyServerUrl(string urlString) => ClassifyUrl(urlString).Allowed;
+
+    /// <summary>是否为允许的非回环局域网 / Tailscale 明文 http:// 地址。</summary>
+    public static bool IsPlaintextLanHttpUrl(string urlString)
     {
-        if (!Uri.TryCreate(urlString.Trim(), UriKind.Absolute, out var uri)) return false;
+        var result = ClassifyUrl(urlString);
+        return result.Allowed && result.IsLanHttp;
+    }
+
+    /// <summary>校验服务器 URL（HTTPS 或允许的本地 / 私网 / Tailscale HTTP）。</summary>
+    public static bool IsValidUrl(string urlString) => IsAllowedFamilyServerUrl(urlString);
+
+    private static (bool Allowed, bool IsLanHttp) ClassifyUrl(string? urlString)
+    {
+        if (string.IsNullOrWhiteSpace(urlString)) return (false, false);
+        var trimmed = urlString.Trim();
+        foreach (var ch in trimmed)
+        {
+            if (char.IsWhiteSpace(ch)) return (false, false);
+        }
+
+        if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri)) return (false, false);
         var scheme = uri.Scheme.ToLowerInvariant();
-        var host = uri.Host.ToLowerInvariant();
-        if (scheme == "https") return host.Length > 0;
-        if (scheme == "http" && (host == "127.0.0.1" || host == "localhost")) return true;
+        if (scheme is not ("https" or "http")) return (false, false);
+
+        var rawHost = uri.Host;
+        if (string.IsNullOrEmpty(rawHost)) return (false, false);
+        if (rawHost.StartsWith('[') && rawHost.EndsWith(']') && rawHost.Length >= 2)
+        {
+            rawHost = rawHost[1..^1];
+        }
+
+        var host = rawHost.ToLowerInvariant();
+        var norm = host.EndsWith('.') ? host[..^1] : host;
+        if (norm.Length == 0 || norm.StartsWith('.') || norm.EndsWith('.') || norm.Contains("..", StringComparison.Ordinal))
+        {
+            return (false, false);
+        }
+
+        if (scheme == "https") return (true, false);
+
+        // 提取原始 authority host，拦截 System.Uri 把整数/十六进制 IP（如 http://134744072）悄悄转为 IPv4 的绕过。
+        var origMatch = AuthorityHostRegex.Match(trimmed);
+        var origHost = origMatch.Success ? origMatch.Groups[1].Value.ToLowerInvariant() : "";
+        if (origHost.StartsWith('[') && origHost.EndsWith(']') && origHost.Length >= 2)
+        {
+            origHost = origHost[1..^1];
+        }
+        var origNorm = origHost.EndsWith('.') ? origHost[..^1] : origHost;
+
+        if (TryParseStrictIPv4(origNorm, out var b0, out var b1, out _, out _))
+        {
+            return ClassifyIPv4(b0, b1);
+        }
+
+        if (uri.HostNameType == UriHostNameType.IPv4)
+        {
+            return (false, false);
+        }
+
+        if (norm.Contains(':'))
+        {
+            var pctIdx = norm.IndexOf('%');
+            var ipCandidate = pctIdx >= 0 ? norm[..pctIdx] : norm;
+            if (IPAddress.TryParse(ipCandidate, out var ip) && ip.AddressFamily == AddressFamily.InterNetworkV6)
+            {
+                if (ip.IsIPv4MappedToIPv6)
+                {
+                    var v4 = ip.MapToIPv4().GetAddressBytes();
+                    return ClassifyIPv4(v4[0], v4[1]);
+                }
+                if (IPAddress.IsLoopback(ip))
+                {
+                    return (true, false);
+                }
+                var bytes = ip.GetAddressBytes();
+                if ((bytes[0] == 0xfe && (bytes[1] & 0xc0) == 0x80) || ((bytes[0] & 0xfe) == 0xfc))
+                {
+                    return (true, true);
+                }
+            }
+            return (false, false);
+        }
+
+        if (norm.Contains('%')) return (false, false);
+
+        if (norm == "localhost") return (true, false);
+
+        foreach (var suffix in LocalHostSuffixes)
+        {
+            if (norm.EndsWith(suffix, StringComparison.Ordinal) && norm.Length > suffix.Length)
+            {
+                var prefix = norm[..^suffix.Length];
+                if (prefix.Length > 0 && !prefix.EndsWith('.') && AllValidHostLabels(prefix))
+                {
+                    return (true, true);
+                }
+                return (false, false);
+            }
+        }
+
+        if (!norm.Contains('.'))
+        {
+            if (IsValidHostLabel(norm) && ContainsAsciiLetter(norm) && !IsHexIntegerLiteral(norm))
+            {
+                return (true, true);
+            }
+            return (false, false);
+        }
+
+        return (false, false);
+    }
+
+    private static (bool Allowed, bool IsLanHttp) ClassifyIPv4(byte b0, byte b1)
+    {
+        if (b0 == 127) return (true, false);
+        if (b0 == 10
+            || (b0 == 172 && b1 >= 16 && b1 <= 31)
+            || (b0 == 192 && b1 == 168)
+            || (b0 == 100 && b1 >= 64 && b1 <= 127))
+        {
+            return (true, true);
+        }
+        return (false, false);
+    }
+
+    private static bool TryParseStrictIPv4(string host, out byte b0, out byte b1, out byte b2, out byte b3)
+    {
+        b0 = b1 = b2 = b3 = 0;
+        var parts = host.Split('.');
+        if (parts.Length != 4) return false;
+        Span<byte> octets = stackalloc byte[4];
+        for (var i = 0; i < 4; i++)
+        {
+            var part = parts[i];
+            if (part.Length is 0 or > 3) return false;
+            if (part.Length > 1 && part[0] == '0') return false;
+            var val = 0;
+            foreach (var ch in part)
+            {
+                if (ch is < '0' or > '9') return false;
+                val = val * 10 + (ch - '0');
+            }
+            if (val > 255) return false;
+            octets[i] = (byte)val;
+        }
+        b0 = octets[0];
+        b1 = octets[1];
+        b2 = octets[2];
+        b3 = octets[3];
+        return true;
+    }
+
+    private static bool AllValidHostLabels(string prefix)
+    {
+        foreach (var label in prefix.Split('.'))
+        {
+            if (!IsValidHostLabel(label)) return false;
+        }
+        return true;
+    }
+
+    private static bool IsValidHostLabel(string label)
+    {
+        if (label.Length is 0 or > 63) return false;
+        static bool IsAlnum(char c) => (c is >= 'a' and <= 'z') || (c is >= '0' and <= '9');
+        if (!IsAlnum(label[0]) || !IsAlnum(label[^1])) return false;
+        foreach (var c in label)
+        {
+            if (!IsAlnum(c) && c != '-') return false;
+        }
+        return true;
+    }
+
+    private static bool ContainsAsciiLetter(string s)
+    {
+        foreach (var c in s)
+        {
+            if (c is >= 'a' and <= 'z') return true;
+        }
         return false;
+    }
+
+    private static bool IsHexIntegerLiteral(string s)
+    {
+        if (!s.StartsWith("0x", StringComparison.Ordinal) || s.Length <= 2) return false;
+        for (var i = 2; i < s.Length; i++)
+        {
+            var c = s[i];
+            if (!((c is >= '0' and <= '9') || (c is >= 'a' and <= 'f'))) return false;
+        }
+        return true;
     }
 
     public static bool ShouldReport(
