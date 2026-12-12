@@ -110,7 +110,7 @@ public struct ShareSummary: Equatable {
         )
         
         var projectCosts: [String: (name: String, cost: Double)] = [:]
-        for p in filtered.projects.filter { !hiddenProjects.contains($0.id) } {
+        for p in filtered.projects.filter({ !hiddenProjects.contains($0.id) }) {
             projectCosts[p.id] = (name: p.project.name, cost: (projectCosts[p.id]?.cost ?? 0) + p.cost)
         }
         

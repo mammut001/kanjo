@@ -103,13 +103,47 @@ public enum ConfigCommand {
     }
 }
 
+/// Deduplicates concurrent `loadKnownPlans()` requests on `@MainActor` via a single in-flight `Task`.
+@MainActor
+public final class KnownPlansLoader {
+    public private(set) var plans: [String: [KnownPlan]]?
+    private var inFlightTask: Task<[String: [KnownPlan]], Never>?
+
+    public init() {}
+
+    @discardableResult
+    public func load(fetch: @escaping @Sendable () async -> [String: [KnownPlan]]) async -> [String: [KnownPlan]] {
+        if let plans { return plans }
+        if let existing = inFlightTask {
+            let result = await existing.value
+            if self.plans == nil {
+                self.plans = result
+            }
+            return self.plans ?? result
+        }
+        let task = Task<[String: [KnownPlan]], Never> {
+            await fetch()
+        }
+        inFlightTask = task
+        let result = await task.value
+        self.plans = result
+        if inFlightTask == task {
+            inFlightTask = nil
+        }
+        return result
+    }
+}
+
 public struct ConfigDataSource {
+    private static let cacheLock = NSLock()
     private static var cachedPlans: [String: [KnownPlan]]?
     private static var didAttemptFetch = false
 
     public static func resetCacheForTesting() {
-        cachedPlans = nil
-        didAttemptFetch = false
+        cacheLock.withLock {
+            cachedPlans = nil
+            didAttemptFetch = false
+        }
     }
 
     public let cliCommand: String
@@ -123,11 +157,14 @@ public struct ConfigDataSource {
     }
 
     public func fetchKnownPlans(useCache: Bool = true) async throws -> [String: [KnownPlan]] {
-        if useCache && Self.didAttemptFetch {
-            if let cached = Self.cachedPlans {
-                return cached
+        if useCache {
+            let cachedResult: [String: [KnownPlan]]? = Self.cacheLock.withLock {
+                guard Self.didAttemptFetch else { return nil }
+                return Self.cachedPlans ?? KnownPlan.fallbackPlans
             }
-            return KnownPlan.fallbackPlans
+            if let cachedResult {
+                return cachedResult
+            }
         }
         let args = ConfigCommand.plansArguments()
         let command: String
@@ -143,17 +180,21 @@ public struct ConfigDataSource {
         let (status, out, _, timedOut) = (try? await Task.detached(priority: .utility) {
             try CLIDataSource.run(command: command, cwd: cwd, timeout: timeout)
         }.value) ?? (-1, Data(), Data(), false)
-        if useCache { Self.didAttemptFetch = true }
+        let result: [String: [KnownPlan]]
         if timedOut || status != 0 {
-            if useCache { Self.cachedPlans = KnownPlan.fallbackPlans }
-            return KnownPlan.fallbackPlans
+            result = KnownPlan.fallbackPlans
+        } else if let decoded = try? JSONDecoder().decode([String: [KnownPlan]].self, from: out) {
+            result = decoded
+        } else {
+            result = KnownPlan.fallbackPlans
         }
-        if let decoded = try? JSONDecoder().decode([String: [KnownPlan]].self, from: out) {
-            if useCache { Self.cachedPlans = decoded }
-            return decoded
+        if useCache {
+            Self.cacheLock.withLock {
+                Self.didAttemptFetch = true
+                Self.cachedPlans = result
+            }
         }
-        if useCache { Self.cachedPlans = KnownPlan.fallbackPlans }
-        return KnownPlan.fallbackPlans
+        return result
     }
 
     private func execute(args: [String]) async throws {

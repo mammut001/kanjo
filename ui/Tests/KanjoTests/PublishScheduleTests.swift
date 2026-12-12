@@ -200,7 +200,6 @@ final class PublishScheduleTests: XCTestCase {
         // At 2026-11-01 02:00:00 UTC:
         // In UTC: Month is 11 (November)
         // In Toronto: Month is 10 (October 31, 22:00)
-        let utcNov1At2am = Date(timeIntervalSince1970: 1_793_508_000) // approx
         var utcCal = Calendar(identifier: .gregorian)
         utcCal.timeZone = utc
         let exactNov1At2am = utcCal.date(from: DateComponents(year: 2026, month: 11, day: 1, hour: 2, minute: 0))!

@@ -1,7 +1,7 @@
 import Foundation
 
 /// 从 `kanjo config plans --json` 读取的已知套餐档位。
-public struct KnownPlan: Codable, Equatable, Hashable, Identifiable {
+public struct KnownPlan: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var id: String { key }
     public let key: String
     public let label: String

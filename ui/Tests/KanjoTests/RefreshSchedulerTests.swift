@@ -65,7 +65,7 @@ final class RefreshSchedulerTests: XCTestCase {
         XCTAssertFalse(scheduler.shouldRefreshOnOpen(isStaleReport: true))
         
         // Not stale
-        scheduler.onRefreshFinished()
+        XCTAssertEqual(scheduler.onRefreshFinished(), .none)
         XCTAssertFalse(scheduler.shouldRefreshOnOpen(isStaleReport: false))
     }
 
