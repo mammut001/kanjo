@@ -652,6 +652,103 @@ class TestDashboard(unittest.TestCase):
         self.assertIn("≈ $10", html)
         self.assertIn("≈ $2.50", html)
 
+    def test_dashboard_dash_data_includes_filter_breakdowns_and_member_colors(self):
+        import re
+        from zoneinfo import ZoneInfo
+        from family_server import dashboard
+
+        now = datetime.now(timezone.utc)
+        today_str = now.astimezone(ZoneInfo("America/Toronto")).date().isoformat()
+
+        def make_payload(anth_tok, anth_cost, oai_tok, oai_cost):
+            total = anth_tok + oai_tok
+            cost = round(anth_cost + oai_cost, 2)
+            provs = []
+            agents = []
+            tops = []
+            if anth_tok > 0:
+                provs.append({
+                    "provider": "anthropic",
+                    "label": "Anthropic",
+                    "tokens": {"input": anth_tok, "output": 0, "cache_read": 0, "cache_write": 0, "total": anth_tok},
+                    "cost_usd": anth_cost,
+                    "models": [{"model": "claude-sonnet-4.6", "tokens_total": anth_tok, "cost_usd": anth_cost}],
+                })
+                agents.append({
+                    "agent": "claude",
+                    "label": "Claude Code",
+                    "tokens_total": anth_tok,
+                    "cost_usd": anth_cost,
+                    "models": ["claude-sonnet-4.6"],
+                })
+                tops.append({"model": "claude-sonnet-4.6", "provider": "anthropic", "tokens_total": anth_tok, "cost_usd": anth_cost})
+            if oai_tok > 0:
+                provs.append({
+                    "provider": "openai",
+                    "label": "OpenAI",
+                    "tokens": {"input": oai_tok, "output": 0, "cache_read": 0, "cache_write": 0, "total": oai_tok},
+                    "cost_usd": oai_cost,
+                    "models": [{"model": "gpt-5.4", "tokens_total": oai_tok, "cost_usd": oai_cost}],
+                })
+                agents.append({
+                    "agent": "codex",
+                    "label": "Codex CLI",
+                    "tokens_total": oai_tok,
+                    "cost_usd": oai_cost,
+                    "models": ["gpt-5.4"],
+                })
+                tops.append({"model": "gpt-5.4", "provider": "openai", "tokens_total": oai_tok, "cost_usd": oai_cost})
+            p = copy.deepcopy(self.fixture_data)
+            p["quota_windows"] = {}
+            p["summary"]["days"] = [{
+                "period": today_str,
+                "first_day": today_str,
+                "last_day": today_str,
+                "tokens": {"input": total, "output": 0, "cache_read": 0, "cache_write": 0, "total": total},
+                "cost_usd": cost,
+                "by_provider": provs,
+                "by_agent": agents,
+                "top_models": tops,
+            }]
+            return p
+
+        with db.get_connection(self.db_path) as conn:
+            _, id_alice = db.add_member(conn, "Alice")
+            _, id_bob = db.add_member(conn, "Bob")
+            db.insert_report(conn, id_alice, now.isoformat(), json.dumps(make_payload(75000, 9.0, 25000, 3.0)), received_at=now.isoformat())
+            db.insert_report(conn, id_bob, now.isoformat(), json.dumps(make_payload(25000, 3.0, 0, 0.0)), received_at=now.isoformat())
+
+        status, body = self._dash_request("/")
+        self.assertEqual(status, 200)
+        m = re.search(r'<script type="application/json" id="dash-data">(.*?)</script>', body, re.S)
+        self.assertIsNotNone(m)
+        data = json.loads(m.group(1))
+        meta_by_id = {mem["id"]: mem for mem in data["members"]}
+        self.assertEqual(meta_by_id[id_alice]["color"], dashboard.PALETTE[0])
+        self.assertEqual(meta_by_id[id_bob]["color"], dashboard.PALETTE[1])
+
+        tw = data["ranges"]["this_week"]
+        prov_by_key = {p["key"]: p for p in tw["providers"]}
+        anth_rows = prov_by_key["anthropic"]["member_rows"]
+        self.assertEqual([r["name"] for r in anth_rows], ["Alice", "Bob"])
+        self.assertEqual([r["color"] for r in anth_rows], [dashboard.PALETTE[0], dashboard.PALETTE[1]])
+        self.assertEqual([r["share"] for r in anth_rows], [75.0, 25.0])
+        self.assertEqual(prov_by_key["anthropic"]["members"], ["Alice", "Bob"])
+        self.assertEqual(prov_by_key["anthropic"]["users"], 2)
+
+        ag_by_key = {a["key"]: a for a in tw["agents"]}
+        claude_rows = ag_by_key["claude"]["member_rows"]
+        self.assertEqual([r["color"] for r in claude_rows], [dashboard.PALETTE[0], dashboard.PALETTE[1]])
+        self.assertEqual([r["share"] for r in claude_rows], [75.0, 25.0])
+
+        tw_members = {mem["id"]: mem for mem in tw["members"]}
+        self.assertEqual(len(tw_members[id_alice]["by_provider"]["anthropic"]["series"]), len(tw["chart"]["buckets"]))
+        self.assertEqual(sum(tw_members[id_alice]["by_provider"]["anthropic"]["series"]), 75000)
+        self.assertEqual(sum(tw_members[id_alice]["by_agent"]["codex"]["series"]), 25000)
+        model_colors = {mod["model"]: mod["provider_color"] for mod in tw["models"]}
+        self.assertEqual(model_colors["claude-sonnet-4.6"], "#d97706")
+        self.assertEqual(model_colors["gpt-5.4"], "#10b981")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -302,8 +302,12 @@ class _Acc:
         for p in period.get("by_provider") or ():
             if not isinstance(p, dict) or not isinstance(p.get("provider"), str) or not p["provider"]:
                 continue
-            label = p.get("label") if isinstance(p.get("label"), str) and p.get("label") else p["provider"]
-            e = self.providers.setdefault(p["provider"], {"label": label, "tokens": 0, "cost": 0.0, "models": {}})
+            pkey = p["provider"]
+            label = p.get("label") if isinstance(p.get("label"), str) and p.get("label") else pkey
+            e = self.providers.setdefault(
+                pkey,
+                {"label": label, "tokens": 0, "cost": 0.0, "models": {}, "model_costs": {}},
+            )
             e["tokens"] += _as_int((p.get("tokens") or {}).get("total") if isinstance(p.get("tokens"), dict) else 0)
             e["cost"] += _as_float(p.get("cost_usd"))
             for pm in p.get("models") or ():
@@ -311,8 +315,12 @@ class _Acc:
                     continue
                 mname = pm["model"]
                 mtok = _as_int(pm.get("tokens_total"))
+                mcost = _as_float(pm.get("cost_usd"))
                 e["models"][mname] = e["models"].get(mname, 0) + mtok
+                e["model_costs"][mname] = e["model_costs"].get(mname, 0.0) + mcost
                 period_model_tokens[mname] = max(period_model_tokens.get(mname, 0), mtok)
+                if mname in self.models and not self.models[mname].get("provider"):
+                    self.models[mname]["provider"] = pkey
         period_agents: List[Tuple[str, bool, int, float]] = []
         for a in period.get("by_agent") or ():
             if not isinstance(a, dict) or not isinstance(a.get("agent"), str) or not a["agent"]:
@@ -346,11 +354,13 @@ class _Acc:
             dst = getattr(self, name)
             for key, e in src.items():
                 if key not in dst:
-                    d = {k: v for k, v in e.items() if k not in ("tokens", "cost", "models")}
+                    d = {k: v for k, v in e.items() if k not in ("tokens", "cost", "models", "model_costs")}
                     d["tokens"] = 0
                     d["cost"] = 0.0
                     if name in ("providers", "agents"):
                         d["models"] = {}
+                    if name == "providers":
+                        d["model_costs"] = {}
                     dst[key] = d
                 else:
                     d = dst[key]
@@ -362,10 +372,22 @@ class _Acc:
                     dm = d.setdefault("models", {})
                     for mname, mtok in e["models"].items():
                         dm[mname] = dm.get(mname, 0) + mtok
+                if name == "providers" and e.get("model_costs"):
+                    dc = d.setdefault("model_costs", {})
+                    for mname, mcost in e["model_costs"].items():
+                        dc[mname] = dc.get(mname, 0.0) + mcost
 
 
 def _sorted_items(entries: Dict[str, dict]) -> List[Tuple[str, dict]]:
     return sorted(entries.items(), key=lambda kv: (-kv[1]["tokens"], -kv[1]["cost"], kv[0]))
+
+
+def _model_provider_color(provider: str) -> str:
+    """Brand color for a model's provider, or OTHER_COLOR for empty/'其他'."""
+    prov = (provider or "").strip()
+    if not prov or prov == OTHER_LABEL:
+        return OTHER_COLOR
+    return provider_color(prov)
 
 
 def model_rows(acc: _Acc, users: Optional[Dict[str, int]] = None) -> List[dict]:
@@ -379,9 +401,11 @@ def model_rows(acc: _Acc, users: Optional[Dict[str, int]] = None) -> List[dict]:
             continue
         listed_tokens += e["tokens"]
         listed_cost += e["cost"]
+        prov = e.get("provider") or ""
         row = {
             "model": name,
-            "provider": e.get("provider") or "",
+            "provider": prov,
+            "provider_color": _model_provider_color(prov),
             "tokens": e["tokens"],
             "cost": round(e["cost"], 2),
             "share": (e["tokens"] / total * 100.0) if total > 0 else 0.0,
@@ -394,6 +418,7 @@ def model_rows(acc: _Acc, users: Optional[Dict[str, int]] = None) -> List[dict]:
         row = {
             "model": OTHER_LABEL,
             "provider": "",
+            "provider_color": OTHER_COLOR,
             "tokens": rest,
             "cost": round(max(0.0, acc.cost - listed_cost), 2),
             "share": rest / total * 100.0,
@@ -405,9 +430,127 @@ def model_rows(acc: _Acc, users: Optional[Dict[str, int]] = None) -> List[dict]:
     return rows
 
 
+def _member_provider_models(acc: _Acc, pkey: str, pe: dict) -> List[dict]:
+    """Member's models for a single provider, sorted by tokens desc."""
+    model_stats: Dict[str, Tuple[int, float]] = {}
+    pm_costs = pe.get("model_costs") or {}
+    for mname, mtok in (pe.get("models") or {}).items():
+        model_stats[mname] = (mtok, pm_costs.get(mname, 0.0))
+    pkey_lower = pkey.lower()
+    for mname, me in acc.models.items():
+        if (me.get("provider") or "").lower() != pkey_lower:
+            continue
+        if me["tokens"] <= 0 and me["cost"] <= 0:
+            continue
+        if mname in model_stats:
+            prev_tok, prev_cost = model_stats[mname]
+            model_stats[mname] = (max(prev_tok, me["tokens"]), max(prev_cost, me["cost"]))
+        else:
+            model_stats[mname] = (me["tokens"], me["cost"])
+
+    total = pe["tokens"]
+    pcolor = _model_provider_color(pkey)
+    ranked = sorted(
+        ((mname, tok, cost) for mname, (tok, cost) in model_stats.items() if tok > 0 or cost > 0),
+        key=lambda item: (-item[1], -item[2], item[0]),
+    )
+    return [
+        {
+            "model": mname,
+            "provider": pkey,
+            "provider_color": pcolor,
+            "tokens": tok,
+            "cost": round(cost, 2),
+            "share": (tok / total * 100.0) if total > 0 else 0.0,
+        }
+        for mname, tok, cost in ranked
+    ]
+
+
+def _member_by_provider(
+    acc: _Acc,
+    series_map: Dict[str, _Acc],
+    buckets: List[str],
+) -> Dict[str, dict]:
+    out: Dict[str, dict] = {}
+    for pkey, pe in _sorted_items(acc.providers):
+        if pe["tokens"] <= 0 and pe["cost"] <= 0:
+            continue
+        out[pkey] = {
+            "tokens": pe["tokens"],
+            "cost": round(pe["cost"], 2),
+            "models": _member_provider_models(acc, pkey, pe),
+            "series": [
+                series_map[b].providers[pkey]["tokens"]
+                if b in series_map and pkey in series_map[b].providers
+                else 0
+                for b in buckets
+            ],
+        }
+    return out
+
+
+def _member_agent_models(acc: _Acc, ae: dict, sole_agent: bool) -> List[str]:
+    """Member's model names for an agent (explicit or sole-agent inferred), sorted by tokens desc."""
+    amap: Dict[str, int] = dict(ae.get("models") or {})
+    if sole_agent:
+        for mname, me in acc.models.items():
+            if me["tokens"] > 0 or me["cost"] > 0:
+                amap[mname] = max(amap.get(mname, 0), me["tokens"])
+    return [
+        m
+        for m, _ in sorted(
+            amap.items(),
+            key=lambda kv: (-max(kv[1], acc.models.get(kv[0], {}).get("tokens", 0)), kv[0]),
+        )
+    ]
+
+
+def _member_by_agent(
+    acc: _Acc,
+    series_map: Dict[str, _Acc],
+    buckets: List[str],
+) -> Dict[str, dict]:
+    active_keys = [akey for akey, ae in acc.agents.items() if ae["tokens"] > 0 or ae["cost"] > 0]
+    sole = len(active_keys) == 1
+    out: Dict[str, dict] = {}
+    for akey, ae in _sorted_items(acc.agents):
+        if ae["tokens"] <= 0 and ae["cost"] <= 0:
+            continue
+        out[akey] = {
+            "tokens": ae["tokens"],
+            "cost": round(ae["cost"], 2),
+            "models": _member_agent_models(acc, ae, sole_agent=sole),
+            "series": [
+                series_map[b].agents[akey]["tokens"]
+                if b in series_map and akey in series_map[b].agents
+                else 0
+                for b in buckets
+            ],
+        }
+    return out
+
+
+def _build_member_rows(entries: List[dict], row_total_tokens: int) -> List[dict]:
+    ordered = sorted(entries, key=lambda item: (-item["tokens"], -item["_raw_cost"], item["name"]))
+    return [
+        {
+            "id": item["id"],
+            "name": item["name"],
+            "color": item["color"],
+            "tokens": item["tokens"],
+            "cost": item["cost"],
+            "share": round(item["tokens"] / row_total_tokens * 100.0, 1) if row_total_tokens > 0 else 0.0,
+            "models": item["models"],
+        }
+        for item in ordered
+    ]
+
+
 def _provider_rows(
     entries: Dict[str, dict],
     family_models: Dict[str, dict],
+    provider_members: Dict[str, List[dict]],
     total: int,
 ) -> List[dict]:
     rows = []
@@ -420,6 +563,8 @@ def _provider_rows(
             if (me.get("provider") or "").lower() == key_lower and (me["tokens"] > 0 or me["cost"] > 0):
                 pmap[mname] = max(pmap.get(mname, 0), me["tokens"])
         sorted_models = [m for m, _ in sorted(pmap.items(), key=lambda kv: (-kv[1], kv[0]))]
+        m_rows = _build_member_rows(provider_members.get(key, []), e["tokens"])
+        member_names = [mr["name"] for mr in m_rows]
         rows.append(
             {
                 "key": key,
@@ -430,6 +575,9 @@ def _provider_rows(
                 "color": provider_color(key, idx),
                 "models": sorted_models,
                 "models_total": len(sorted_models),
+                "members": member_names,
+                "users": len(member_names),
+                "member_rows": m_rows,
             }
         )
     return rows
@@ -438,7 +586,7 @@ def _provider_rows(
 def _agent_rows(
     entries: Dict[str, dict],
     family_models: Dict[str, dict],
-    agent_members: Dict[str, List[Tuple[int, float, str]]],
+    agent_members: Dict[str, List[dict]],
     total: int,
 ) -> List[dict]:
     rows = []
@@ -453,8 +601,8 @@ def _agent_rows(
                 key=lambda kv: (-max(kv[1], family_models.get(kv[0], {}).get("tokens", 0)), kv[0]),
             )
         ]
-        m_entries = sorted(agent_members.get(key, ()), key=lambda item: (-item[0], -item[1], item[2]))
-        member_names = [name for _, _, name in m_entries]
+        m_rows = _build_member_rows(agent_members.get(key, []), e["tokens"])
+        member_names = [mr["name"] for mr in m_rows]
         rows.append(
             {
                 "key": key,
@@ -467,6 +615,7 @@ def _agent_rows(
                 "models_total": len(sorted_models),
                 "members": member_names,
                 "users": len(member_names),
+                "member_rows": m_rows,
             }
         )
     return rows
@@ -638,7 +787,6 @@ def _finish_range(
 ) -> dict:
     family = _Acc()
     model_users: Dict[str, int] = {}
-    agent_members: Dict[str, List[Tuple[int, float, str]]] = {}
     for i, acc in enumerate(member_accs):
         family.merge(acc)
         for name, e in acc.models.items():
@@ -647,10 +795,6 @@ def _finish_range(
         active_member_agents = [
             akey for akey, ae in acc.agents.items() if ae["tokens"] > 0 or ae["cost"] > 0
         ]
-        m_name = members[i]["name"]
-        for akey in active_member_agents:
-            ae = acc.agents[akey]
-            agent_members.setdefault(akey, []).append((ae["tokens"], ae["cost"], m_name))
         if len(active_member_agents) == 1:
             sole_agent = active_member_agents[0]
             sole_models = family.agents[sole_agent].setdefault("models", {})
@@ -661,11 +805,36 @@ def _finish_range(
     reference = meta.get("compare_mode") == "reference"
 
     member_rows = []
+    provider_members: Dict[str, List[dict]] = {}
+    agent_members: Dict[str, List[dict]] = {}
     for i, m in enumerate(members):
         acc = member_accs[i]
         tok = acc.tokens["total"]
+        m_color = m.get("color") or SERIES_PALETTE[i % len(SERIES_PALETTE)]
         models = model_rows(acc)
         top_model = next((r["model"] for r in models if not r.get("other")), None)
+        by_prov = _member_by_provider(acc, member_series[i], buckets)
+        by_ag = _member_by_agent(acc, member_series[i], buckets)
+        for pkey, bp in by_prov.items():
+            provider_members.setdefault(pkey, []).append({
+                "id": m["id"],
+                "name": m["name"],
+                "color": m_color,
+                "tokens": bp["tokens"],
+                "cost": bp["cost"],
+                "_raw_cost": acc.providers[pkey]["cost"],
+                "models": [item["model"] for item in bp["models"][:6]],
+            })
+        for akey, ba in by_ag.items():
+            agent_members.setdefault(akey, []).append({
+                "id": m["id"],
+                "name": m["name"],
+                "color": m_color,
+                "tokens": ba["tokens"],
+                "cost": ba["cost"],
+                "_raw_cost": acc.agents[akey]["cost"],
+                "models": list(ba["models"][:6]),
+            })
         # "reference" (today vs all of yesterday) is not a like-for-like comparison: no row %.
         prev = prev_tokens[i] if prev_tokens is not None and not reference else None
         member_rows.append({
@@ -677,6 +846,8 @@ def _finish_range(
             "change_pct": _change_pct(tok, prev),
             "top_model": top_model,
             "models": models,
+            "by_provider": by_prov,
+            "by_agent": by_ag,
             "devices": [{"tokens": d.tokens["total"], "cost": round(d.cost, 2)} for d in device_accs[i]],
             "series": [member_series[i][b].tokens["total"] if b in member_series[i] else 0 for b in buckets],
         })
@@ -712,10 +883,10 @@ def _finish_range(
         {
             "key": str(m["id"]),
             "label": m["name"],
-            "color": m["color"],
+            "color": m.get("color") or SERIES_PALETTE[i % len(SERIES_PALETTE)],
             "values": [by_member[b].get(str(m["id"]), 0) for b in buckets],
         }
-        for m in members
+        for i, m in enumerate(members)
     ]
     chart = {
         "buckets": buckets,
@@ -759,7 +930,7 @@ def _finish_range(
         "members": member_rows,
         "chart": chart,
         "models": models,
-        "providers": _provider_rows(family.providers, family.models, total_tokens),
+        "providers": _provider_rows(family.providers, family.models, provider_members, total_tokens),
         "agents": _agent_rows(family.agents, family.models, agent_members, total_tokens),
         "insights": insights,
     }
