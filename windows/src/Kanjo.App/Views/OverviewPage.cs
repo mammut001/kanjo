@@ -9,7 +9,7 @@ using Kanjo.Core;
 namespace Kanjo.App.Views;
 
 /// <summary>
-/// 总览页：HERO（总额 + 范围分段控件 + 摘要 + 范围说明）→ 订阅价值卡 → 马赛克 → 项目列表 →
+/// 总览页：HERO（总额 + 范围分段控件 + 摘要 + 范围说明）→ 马赛克 → 项目列表 → 订阅价值卡 →
 /// 按模型 → 不在项目里 → 对账 + 页脚。几何与 Mac 参考截图对齐。
 /// 所有「左内容 + 右对齐数值」的行都用 Grid 的 `*,Auto` 列，和 SwiftUI 的 Spacer 等价。
 /// </summary>
@@ -31,6 +31,26 @@ public sealed class OverviewPage : ScrollPage
         _anchor = anchor;
         _snapshot = snapshot;
         Content = _services.Report is null ? ErrorOrLoading() : LoadedContent();
+        if (_services.Report is not null && _anchor == RouteAnchors.OverviewBottom)
+        {
+            // 路由要求滚到底部：等布局完成后滚。
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                UpdateLayout();
+                var extent = Extent.Height;
+                var viewport = Viewport.Height;
+                Offset = new Vector(0, Math.Max(0, extent - viewport));
+            }, Avalonia.Threading.DispatcherPriority.Loaded);
+        }
+    }
+
+    /// <summary>原地重建内容，保留当前页面实例、展开状态与滚动位置。</summary>
+    private void Rebuild()
+    {
+        var keepOffset = !_snapshot ? VerticalOffset : 0;
+        HoverLayer.Current?.Hide();
+        Content = _services.Report is null ? ErrorOrLoading() : LoadedContent();
+        if (keepOffset > 0) RestoreOffsetLater(keepOffset);
     }
 
     /// <summary>页面内容本身（不含滚动容器）：截图 / 面板快照模式直接用。</summary>
@@ -56,19 +76,7 @@ public sealed class OverviewPage : ScrollPage
         var hidden = ProjectPrefs.Parse(_services.Settings.Str(SettingsKeys.HiddenProjects, ""));
         var arranged = ArrangeProjects(filtered, ctx.IsAll, pinned, hidden);
 
-        var root = BuildStatic(ctx, filtered, arranged);
-        if (_anchor == RouteAnchors.OverviewBottom)
-        {
-            // 路由要求滚到底部：等布局完成后滚。
-            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-            {
-                UpdateLayout();
-                var extent = Extent.Height;
-                var viewport = Viewport.Height;
-                Offset = new Vector(0, Math.Max(0, extent - viewport));
-            }, Avalonia.Threading.DispatcherPriority.Loaded);
-        }
-        return root;
+        return BuildStatic(ctx, filtered, arranged);
     }
 
     private Control BuildStatic(RangeContext ctx, FilteredReport filtered, Lists arranged)
@@ -81,16 +89,16 @@ public sealed class OverviewPage : ScrollPage
         heroBlock.Children.Add(Hero(report, ctx, filtered, arranged.Visible, arranged.Hidden.Count));
         root.Children.Add(Chrome.Card(heroBlock, Metrics.RowInset, 14));
 
-        if (report.Subscriptions is { Count: > 0 })
-        {
-            root.Children.Add(SubscriptionValueCard(report));
-        }
         if (arranged.Visible.Any(p => p.Cost > 0))
         {
             root.Children.Add(MosaicCard(report, arranged.Visible));
         }
 
         root.Children.Add(ProjectsSection(report, filtered, arranged, ctx));
+        if (report.Subscriptions is { Count: > 0 })
+        {
+            root.Children.Add(SubscriptionValueCard(report));
+        }
         root.Children.Add(ModelsSection(report, filtered));
         root.Children.Add(BucketsSection(report, filtered));
 
@@ -352,7 +360,7 @@ public sealed class OverviewPage : ScrollPage
                     _services.SubscriptionCardExpanded = !_services.SubscriptionCardExpanded;
                     if (_services.SubscriptionCardExpanded) _services.DismissedQuotaRouteAgent = null;
                 }
-                _services.NotifyChanged();
+                Rebuild();
             });
             body.Children.Add(toggle.WithMargin(Metrics.RowInset, 8, Metrics.RowInset, 8));
         }
@@ -780,7 +788,7 @@ public sealed class OverviewPage : ScrollPage
         items.Add(new Separator());
         items.Add(Item(L10n.Tr("context.open_in_terminal"),
             () => { if (existing is not null) ProjectActions.OpenInTerminal(existing); }, existing is not null));
-        items.Add(Item(L10n.Tr("context.show_in_explorer"),
+        items.Add(Item(WindowsL10n.Tr("context.show_in_explorer"),
             () => { if (existing is not null) ProjectActions.ShowInExplorer(existing); }, existing is not null));
         items.Add(new Separator());
         items.Add(Item(L10n.Tr("context.copy_path"),
@@ -826,7 +834,7 @@ public sealed class OverviewPage : ScrollPage
         row.Children.Add(Ui.LinkButton(_showHidden ? L10n.Tr("common.hide") : L10n.Tr("common.show"), () =>
         {
             _showHidden = !_showHidden;
-            _services.NotifyChanged();
+            Rebuild();
         }, 10.5));
         row.Margin = new Thickness(ContentInset, 8, ContentInset, 8);
         ToolTip.SetTip(row, string.Join("\n", hidden.Select(p => p.Name)));
@@ -883,7 +891,7 @@ public sealed class OverviewPage : ScrollPage
                 body.Children.Add(Ui.LinkButton(label, () =>
                 {
                     _showAllModels = !_showAllModels;
-                    _services.NotifyChanged();
+                    Rebuild();
                 }, Type.CaptionSize).WithMargin(Metrics.RowInset, 8, Metrics.RowInset, 8));
             }
         }

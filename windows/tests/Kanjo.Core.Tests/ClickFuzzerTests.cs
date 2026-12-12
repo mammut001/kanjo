@@ -250,11 +250,11 @@ public sealed class ClickFuzzerTests : KanjoTestCase
             check.IsChecked = true;
             Assert.Single(page.Selected);
             window.UpdateLayout();
-            var clean = page.GetVisualDescendants().OfType<Button>().Single(b => ToolTip.GetTip(b) as string == L10n.Tr("disk.clean_help"));
+            var clean = page.GetVisualDescendants().OfType<Button>().Single(b => ToolTip.GetTip(b) as string == WindowsL10n.Tr("disk.clean_help"));
             clean.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             WaitForUi(() => page.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == WindowsL10n.Tr("disk.card.confirm_title")));
             Assert.All(page.GetVisualDescendants().OfType<CheckBox>(), c => Assert.False(c.IsEnabled));
-            Assert.IsNotType<Button>(page.GetVisualDescendants().OfType<Control>().Single(c => ToolTip.GetTip(c) as string == L10n.Tr("disk.clean_help")));
+            Assert.IsNotType<Button>(page.GetVisualDescendants().OfType<Control>().Single(c => ToolTip.GetTip(c) as string == WindowsL10n.Tr("disk.clean_help")));
             var move = page.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == WindowsL10n.Tr("disk.card.move_button"));
             Assert.True(move.IsEnabled);
             move.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

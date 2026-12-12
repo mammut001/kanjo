@@ -401,7 +401,7 @@ public sealed class DiskPage : Grid, ISnapshotPage
         if (entry.Blocked.Count == 0)
         {
             return Widgets.Badge(L10n.Tr("disk.badge.reclaimable"), BadgeStyle.Good,
-                L10n.Tr("disk.badge.reclaimable_help"));
+                WindowsL10n.Tr("disk.badge.reclaimable_help"));
         }
         var column = Ui.V(2);
         foreach (var reason in entry.Blocked)
@@ -427,7 +427,7 @@ public sealed class DiskPage : Grid, ISnapshotPage
         var button = Ui.ProminentButton(title, DryRun, enabled: !_checking && !_applying && _pending is null);
         button.HorizontalAlignment = HorizontalAlignment.Stretch;
         if (_checking || _applying) button.Opacity = 0.6;
-        ToolTip.SetTip(button, L10n.Tr("disk.clean_help"));
+        ToolTip.SetTip(button, WindowsL10n.Tr("disk.clean_help"));
 
         var box = Ui.V(0);
         box.Children.Add(Widgets.RowDivider(0, 0));

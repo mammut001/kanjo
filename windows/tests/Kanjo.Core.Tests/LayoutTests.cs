@@ -253,6 +253,34 @@ public sealed class LayoutTests : KanjoTestCase
         });
     }
 
+    /// <summary>总览页分组顺序对齐 macOS：马赛克 → 项目列表 → 订阅价值卡。</summary>
+    [Fact]
+    public void TestOverviewPlacesProjectsAboveSubscriptionValue()
+    {
+        OnUi(() =>
+        {
+            var page = new OverviewPage(NewServices(), null, snapshot: false);
+            var window = Show(page);
+
+            var mosaic = page.GetVisualDescendants().OfType<MosaicView>().First();
+            var projects = page.GetVisualDescendants().OfType<TextBlock>()
+                .First(t => t.Text == L10n.Tr("settings.section.projects"));
+            var subscription = page.GetVisualDescendants().OfType<TextBlock>()
+                .First(t => t.Text == L10n.Tr("overview.section.subscription_value"));
+
+            var mosaicY = mosaic.TranslatePoint(new Point(0, 0), page)!.Value.Y;
+            var projectsY = projects.TranslatePoint(new Point(0, 0), page)!.Value.Y;
+            var subscriptionY = subscription.TranslatePoint(new Point(0, 0), page)!.Value.Y;
+
+            Assert.True(mosaicY < projectsY,
+                $"mosaic ({mosaicY:F1}) must appear above Projects ({projectsY:F1})");
+            Assert.True(projectsY < subscriptionY,
+                $"Projects ({projectsY:F1}) must appear above Subscription value ({subscriptionY:F1})");
+
+            window.Close();
+        });
+    }
+
     /// <summary>设置页的 --data InfoBar 必须折行落在卡片内，不能横向越界。</summary>
     [Fact]
     public void TestSettingsInfoBarWrapsInsideCard()

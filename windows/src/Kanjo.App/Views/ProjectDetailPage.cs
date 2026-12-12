@@ -69,6 +69,15 @@ public sealed class ProjectDetailPage : ScrollPage
 
     private string Currency => Report.Currency;
 
+    /// <summary>原地重建内容，保留当前页面实例、展开状态与滚动位置。</summary>
+    private void Rebuild()
+    {
+        var keepOffset = !_snapshot ? VerticalOffset : 0;
+        HoverLayer.Current?.Hide();
+        Content = Build();
+        if (keepOffset > 0) RestoreOffsetLater(keepOffset);
+    }
+
     private Control Build()
     {
         var ctx = new RangeContext(Report, _services.Settings.GetString(SettingsKeys.TimeRange), _services.Now);
@@ -459,9 +468,10 @@ public sealed class ProjectDetailPage : ScrollPage
         {
             content.Children.Add(Ui.Text(L10n.Tr("overview.models.no_usage_range"), 12, null, Palette.Secondary));
         }
-        for (var j = 0; j < all.Count; j++)
+        var shown = _modelsExpanded ? all : all.Take(CollapsedLimit).ToList();
+        for (var j = 0; j < shown.Count; j++)
         {
-            var model = all[j];
+            var model = shown[j];
             row++;
             grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
             var left = Ui.H(5);
@@ -505,7 +515,7 @@ public sealed class ProjectDetailPage : ScrollPage
             content.Children.Add(Widgets.ShowAllButton(_modelsExpanded, all.Count, L10n.Tr("project.noun.models"), () =>
             {
                 _modelsExpanded = !_modelsExpanded;
-                _services.NotifyChanged();
+                Rebuild();
             }));
         }
 
@@ -562,6 +572,7 @@ public sealed class ProjectDetailPage : ScrollPage
         Grid.SetRow(hCost, 0); Grid.SetColumn(hCost, 2); grid.Children.Add(hCost);
 
         var row = 0;
+        var agentLabels = Report.AgentLabels();
         for (var j = 0; j < shown.Count; j++)
         {
             var branch = shown[j];
@@ -582,7 +593,7 @@ public sealed class ProjectDetailPage : ScrollPage
                     : s.Branch == branch.Branch)
                 .ToList();
             var branchTokens = sessions.Sum(s => s.Tokens.Total);
-            var rows = BranchAgentRows(sessions, Report.AgentLabels());
+            var rows = BranchAgentRows(sessions, agentLabels);
             var copy = branch;
             var copySessions = sessions;
             var subtitle = branch.Sessions == 1
@@ -619,7 +630,7 @@ public sealed class ProjectDetailPage : ScrollPage
                 L10n.Tr("project.noun.branches"), () =>
                 {
                     _branchesExpanded = !_branchesExpanded;
-                    _services.NotifyChanged();
+                    Rebuild();
                 }));
         }
         content.Children.Add(body);
@@ -684,7 +695,7 @@ public sealed class ProjectDetailPage : ScrollPage
             var toggle = new Clickable(showRow, () =>
             {
                 _showLocations = !_showLocations;
-                _services.NotifyChanged();
+                Rebuild();
             }, radius: 4, hand: true);
             Grid.SetColumn(toggle, 3);
             captionRow.Children.Add(toggle);
@@ -720,7 +731,7 @@ public sealed class ProjectDetailPage : ScrollPage
         var toggle = new Clickable(toggleRow, () =>
         {
             _showTemporary = !_showTemporary;
-            _services.NotifyChanged();
+            Rebuild();
         }, L10n.Tr("project.locations.temporary_help"), radius: 4)
         {
             HorizontalAlignment = HorizontalAlignment.Left,
@@ -766,7 +777,7 @@ public sealed class ProjectDetailPage : ScrollPage
     {
         if (_showLocations) return;
         _showLocations = true;
-        _services.NotifyChanged();
+        Rebuild();
     }
 
     /// <summary>固定某个悬停卡（`project:N:hover:tokens|model:j|branch:j|day|session:j`）。</summary>

@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Media;
+using Avalonia.Platform;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -273,6 +274,60 @@ public sealed class AppearanceTests : KanjoTestCase
                 // 没有显式外观时回到设置（这里 Application 还没有设置，按默认 Dark 起）。
                 AppSetup.ApplyAppearance(null);
                 Assert.Null(Appearance.Override);
+            }
+            finally
+            {
+                Reset();
+            }
+        });
+    }
+
+    /// <summary>System 外观下系统深浅色切换必须实时同步 Palette 与全局资源；显式 Dark / Light 则忽略系统切换。</summary>
+    [Fact]
+    public void TestSystemAppearanceFollowsPlatformThemeChanges()
+    {
+        OnUi(() =>
+        {
+            try
+            {
+                var settings = AppSettings.InMemory();
+                Appearance.Choose(settings, AppearanceChoice.System);
+                Assert.Equal(ThemeVariant.Default, App.RequestedThemeVariant);
+
+                var events = 0;
+                void Count() => events++;
+                Appearance.Changed += Count;
+                try
+                {
+                    Appearance.HandleSystemThemeChange(PlatformThemeVariant.Dark);
+                    Assert.True(Palette.IsDark);
+
+                    events = 0;
+                    Appearance.HandleSystemThemeChange(PlatformThemeVariant.Light);
+                    Assert.False(Palette.IsDark);
+                    Assert.Equal(1, events);
+                    Assert.Equal(Palette.ControlSurfaceColor,
+                        ((ISolidColorBrush)App.FindResource("ComboBoxBackgroundDisabled")!).Color);
+
+                    // 同一变体重复通知不该重复触发重建。
+                    Appearance.HandleSystemThemeChange(PlatformThemeVariant.Light);
+                    Assert.Equal(1, events);
+
+                    Appearance.HandleSystemThemeChange(PlatformThemeVariant.Dark);
+                    Assert.True(Palette.IsDark);
+                    Assert.Equal(2, events);
+
+                    // 切到显式 Dark 后，系统切到浅色不应覆盖用户选择。
+                    Appearance.Choose(settings, AppearanceChoice.Dark);
+                    events = 0;
+                    Appearance.HandleSystemThemeChange(PlatformThemeVariant.Light);
+                    Assert.True(Palette.IsDark);
+                    Assert.Equal(0, events);
+                }
+                finally
+                {
+                    Appearance.Changed -= Count;
+                }
             }
             finally
             {

@@ -24,11 +24,31 @@ public static class TrayIconFactory
     private const uint Violet = 0x7A6AD8; // Antigravity CLI
     private const uint ErrorRed = 0xD93B3B;
 
-    /// <summary>正常 / 出错 / 加载中。</summary>
+    private static readonly Dictionary<Core.TrayStatus, WindowIcon> Cache = new();
+    private static readonly object CacheLock = new();
+
+    /// <summary>正常 / 出错 / 加载中（按状态缓存，避免每次刷新重复解码或泄漏位图）。</summary>
     public static WindowIcon Create(Core.TrayStatus status)
     {
+        lock (CacheLock)
+        {
+            if (Cache.TryGetValue(status, out var cached)) return cached;
+        }
+        var icon = CreateUncached(status);
+        lock (CacheLock)
+        {
+            return Cache.TryGetValue(status, out var existing) ? existing : Cache[status] = icon;
+        }
+    }
+
+    private static WindowIcon CreateUncached(Core.TrayStatus status)
+    {
         // 加载中是灰度版，没有对应的 .ico：直接用代码画。
-        if (status == Core.TrayStatus.Loading) return new WindowIcon(Render(status));
+        if (status == Core.TrayStatus.Loading)
+        {
+            using var loadingBitmap = Render(status);
+            return new WindowIcon(loadingBitmap);
+        }
 
         var uri = new Uri(status == Core.TrayStatus.Error
             ? "avares://Kanjo/Assets/TrayError.ico"
@@ -45,7 +65,8 @@ public static class TrayIconFactory
         {
             // 资源不可用（例如还没跑 make-icons.py）：退回自绘。
         }
-        return new WindowIcon(Render(status));
+        using var fallbackBitmap = Render(status);
+        return new WindowIcon(fallbackBitmap);
     }
 
     /// <summary>自绘兜底 / 加载中：深色圆角方块 + 三块马赛克，和 Tray.ico 同一套画法。</summary>

@@ -479,6 +479,11 @@ public sealed class PanelView : Grid
         _services.UpdatesChanged -= RebuildBannersThreadSafe;
         _services.NavigateRequested -= Navigate;
         _services.Disk.Changed -= OnDiskChanged;
+        _shareEpoch++;
+        _shareTimer?.Stop();
+        _shareTimer = null;
+        _hover.Hide();
+        if (ReferenceEquals(HoverLayer.Current, _hover)) HoverLayer.Current = null;
     }
 
     /// <summary>磁盘扫描只改底栏（按钮透明度、状态文字），不重建内容页。</summary>

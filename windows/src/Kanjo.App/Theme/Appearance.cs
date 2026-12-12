@@ -1,4 +1,6 @@
 using Avalonia;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Platform;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Kanjo.App.Views;
@@ -37,6 +39,8 @@ public static class Appearance
     /// 而且没有挂到窗口的旧面板被回调重建会在线程上出错（单测里就是 "Call from invalid thread"）。
     /// </summary>
     private static readonly List<(WeakReference<PanelView> Target, Action<PanelView> Handler)> Panels = [];
+    private static IPlatformSettings? _platformSettings;
+    private static IControlledApplicationLifetime? _watchedLifetime;
 
     /// <summary>让某个面板跟随外观变化（弱引用，面板被回收后自动失效）。</summary>
     public static void Watch(PanelView panel, Action<PanelView> handler) =>
@@ -46,8 +50,27 @@ public static class Appearance
     public static void Unwatch(PanelView panel) =>
         Panels.RemoveAll(entry => !entry.Target.TryGetTarget(out var live) || ReferenceEquals(live, panel));
 
-    /// <summary>清空全部面板订阅（headless 单测在 Dispatch 收尾时调用，防止旧面板活到下一轮）。</summary>
-    public static void UnwatchAll() => Panels.Clear();
+    /// <summary>清空全部面板订阅并退订系统外观监听（headless 单测在 Dispatch 收尾时调用，防止旧面板活到下一轮）。</summary>
+    public static void UnwatchAll()
+    {
+        Panels.Clear();
+        DetachPlatformSettings();
+    }
+
+    /// <summary>退订平台明暗变化事件（应用退出或切离 System 外观时调用）。</summary>
+    public static void DetachPlatformSettings()
+    {
+        if (_platformSettings is not null)
+        {
+            _platformSettings.ColorValuesChanged -= OnPlatformColorValuesChanged;
+            _platformSettings = null;
+        }
+        if (_watchedLifetime is not null)
+        {
+            _watchedLifetime.Exit -= OnApplicationExit;
+            _watchedLifetime = null;
+        }
+    }
 
     private static void NotifyPanels()
     {
@@ -98,11 +121,14 @@ public static class Appearance
         if (app is null)
         {
             // 没有 Application（纯 Core 测试）：只更新色板。
+            DetachPlatformSettings();
             Palette.IsDark = IsDark(choice, null);
             Changed?.Invoke();
             NotifyPanels();
             return;
         }
+
+        SyncPlatformSubscription(app, choice);
 
         var variant = choice switch
         {
@@ -128,12 +154,66 @@ public static class Appearance
         NotifyPanels();
     }
 
+    private static void SyncPlatformSubscription(Application app, AppearanceChoice choice)
+    {
+        var target = choice == AppearanceChoice.System ? app.PlatformSettings : null;
+        if (ReferenceEquals(_platformSettings, target)) return;
+
+        DetachPlatformSettings();
+        if (target is not null)
+        {
+            target.ColorValuesChanged += OnPlatformColorValuesChanged;
+            _platformSettings = target;
+            AttachExitHook(app);
+        }
+    }
+
+    private static void AttachExitHook(Application app)
+    {
+        if (app.ApplicationLifetime is not IControlledApplicationLifetime lifetime ||
+            ReferenceEquals(_watchedLifetime, lifetime))
+        {
+            return;
+        }
+        if (_watchedLifetime is not null) _watchedLifetime.Exit -= OnApplicationExit;
+        _watchedLifetime = lifetime;
+        lifetime.Exit += OnApplicationExit;
+    }
+
+    private static void OnApplicationExit(object? sender, ControlledApplicationLifetimeExitEventArgs e) =>
+        DetachPlatformSettings();
+
+    private static void OnPlatformColorValuesChanged(object? sender, PlatformColorValues e) =>
+        HandleSystemThemeChange(e.ThemeVariant);
+
+    /// <summary>系统深浅色切换时同步色板与主题资源（仅在 <see cref="AppearanceChoice.System"/> 下生效）。</summary>
+    public static void HandleSystemThemeChange(PlatformThemeVariant variant)
+    {
+        if (Current != AppearanceChoice.System) return;
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(() => HandleSystemThemeChange(variant));
+            return;
+        }
+
+        var dark = variant == PlatformThemeVariant.Dark;
+        if (Palette.IsDark == dark) return;
+
+        Palette.IsDark = dark;
+        if (Application.Current is { } app)
+        {
+            AppStyles.RefreshPaletteResources(app);
+        }
+        Changed?.Invoke();
+        NotifyPanels();
+    }
+
     /// <summary>这个外观是不是深色。System 读平台设置（拿不到就按浅色）。</summary>
     private static bool IsDark(AppearanceChoice choice, Application? app) => choice switch
     {
         AppearanceChoice.Dark => true,
         AppearanceChoice.Light => false,
         _ => app?.PlatformSettings?.GetColorValues().ThemeVariant
-             == Avalonia.Platform.PlatformThemeVariant.Dark,
+             == PlatformThemeVariant.Dark,
     };
 }

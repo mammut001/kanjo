@@ -15,7 +15,7 @@ namespace Kanjo.App.Views;
 /// 所有写配置的动作仍然走 CLI（ConfigDataSource），文件 / 目录选择走 Avalonia StorageProvider。
 ///
 /// 订阅一节只在需要时展开：有订阅信息的 agent 直接列，没有的折叠在「Show N more」后面
-/// （和 Mac 总览的订阅价值卡同一个模式），这样 29 个 agent 也不会把页面撑得太长。
+/// （和 Mac 总览的订阅价值卡同一个模式），这样 31 个 agent 也不会把页面撑得太长。
 /// </summary>
 public sealed class SettingsPage : ScrollPage
 {
@@ -267,8 +267,9 @@ public sealed class SettingsPage : ScrollPage
         var options = AppLanguages.All.Select(l => l.DisplayName()).ToList();
         var picker = Picker.Make(options, (int)current, index =>
         {
-            Set(SettingsKeys.AppLanguage, AppLanguages.All[index].RawValue());
+            S.Set(SettingsKeys.AppLanguage, AppLanguages.All[index].RawValue());
             L10n.ResetCache();
+            _services.NotifyChanged();
             Rebuild();
         });
         return Section(L10n.Tr("settings.section.language"),
@@ -828,13 +829,27 @@ public sealed class SettingsPage : ScrollPage
                 // 所以用户填完地址后这个按钮一直是灰的。这里先建按钮，再把输入框的每次改动接上去。
                 string? pendingUrl = null;
                 var reportNow = ReportNowButton(() => pendingUrl, _services.Family.CanReportNow);
-                rows.Add(FamilyUrlRow(reportNow, url => pendingUrl = url));
+                var statusLabel = Ui.Text("", Type.CaptionSize, null, Palette.Secondary, wrap: true);
+                statusLabel.VerticalAlignment = VerticalAlignment.Center;
+                void UpdateFamilyStatus()
+                {
+                    var (text, kind) = _services.Family.StatusText();
+                    statusLabel.Text = text;
+                    statusLabel.Foreground = kind switch
+                    {
+                        FamilyReportStatusStateKind.NoNetwork => Palette.WarnInk,
+                        FamilyReportStatusStateKind.Failed => Palette.Bad,
+                        _ => Palette.Secondary,
+                    };
+                }
+                UpdateFamilyStatus();
+                rows.Add(FamilyUrlRow(reportNow, url => pendingUrl = url, UpdateFamilyStatus));
                 rows.Add(TokenRow());
                 rows.Add(FieldRow(L10n.Tr("settings.family.member_label"), null,
                     SettingsKeys.FamilyReportMemberLabel, L10n.Tr("settings.family.member_label_placeholder"),
                     mono: false));
                 rows.AddRange(ScopeRows());
-                rows.Add(FamilyStatusRow(reportNow));
+                rows.Add(FamilyStatusRow(statusLabel, reportNow));
                 rows.Add(InfoRow(Ui.Text(L10n.Tr("settings.family.note"), Type.CaptionSize, null,
                     Palette.Secondary, wrap: true)));
             }
@@ -843,7 +858,7 @@ public sealed class SettingsPage : ScrollPage
         return GroupedSection(L10n.Tr("settings.section.family"), rows);
     }
 
-    private Control FamilyUrlRow(StateButton reportNow, Action<string> onUrlChanged)
+    private Control FamilyUrlRow(StateButton reportNow, Action<string> onUrlChanged, Action onUrlCommitted)
     {
         var box = Ui.V(4);
         box.Children.Add(Ui.Text(L10n.Tr("settings.family.url"), Type.CaptionSize, FontWeight.SemiBold,
@@ -881,7 +896,11 @@ public sealed class SettingsPage : ScrollPage
         }
 
         UpdateHint(initialUrl);
-        text.LostFocus += (_, _) => S.Set(SettingsKeys.FamilyReportUrl, text.Text ?? "");
+        text.LostFocus += (_, _) =>
+        {
+            S.Set(SettingsKeys.FamilyReportUrl, text.Text ?? "");
+            onUrlCommitted();
+        };
         text.KeyDown += (_, e) =>
         {
             if (e.Key is Avalonia.Input.Key.Enter or Avalonia.Input.Key.Return)
@@ -1119,7 +1138,7 @@ public sealed class SettingsPage : ScrollPage
             {
                 _pendingFamilyScopeChoice = null;
                 _selectedCustomFamilyAgents = FamilyScopeText.InitialCustomSelection(
-                    config?.Agents, compactSelectableAgents, detectedAgents);
+                    displayAgents, compactSelectableAgents, detectedAgents);
                 _editingCustomFamilyAgents = true;
                 Rebuild();
                 return;
@@ -1142,12 +1161,13 @@ public sealed class SettingsPage : ScrollPage
             {
                 grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
             }
+            var agentLabels = report?.AgentLabels();
             for (var i = 0; i < displayedSelectableAgents.Count; i++)
             {
                 var agent = displayedSelectableAgents[i];
                 var isChecked = activeCustomSelection.Contains(agent);
                 var canToggle = _services.CanEditSubscriptions && !(isChecked && activeCustomSelection.Count <= 1);
-                var label = report?.AgentLabels().GetValueOrDefault(agent)
+                var label = agentLabels?.GetValueOrDefault(agent)
                             ?? AgentColors.DefaultLabels.GetValueOrDefault(agent, agent);
 
                 var check = new CheckBox
@@ -1300,18 +1320,9 @@ public sealed class SettingsPage : ScrollPage
         return rows;
     }
 
-    private Control FamilyStatusRow(StateButton reportNow)
+    private static Control FamilyStatusRow(TextBlock status, StateButton reportNow)
     {
-        var (text, kind) = _services.Family.StatusText();
-        var color = kind switch
-        {
-            FamilyReportStatusStateKind.NoNetwork => Palette.WarnInk,
-            FamilyReportStatusStateKind.Failed => Palette.Bad,
-            _ => Palette.Secondary,
-        };
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        var status = Ui.Text(text, Type.CaptionSize, null, color, wrap: true);
-        status.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(status, 0);
         row.Children.Add(status);
         Grid.SetColumn(reportNow, 1);
@@ -1378,7 +1389,12 @@ public sealed class SettingsPage : ScrollPage
             }
             Avalonia.Threading.Dispatcher.UIThread.Post(() =>
             {
-                _pendingFamilyScopeChoice = null;
+                bool idle;
+                lock (_familyAgentsWriteLock)
+                {
+                    idle = !_writingFamilyAgents && !_hasPendingFamilyAgentsWrite;
+                }
+                if (idle) _pendingFamilyScopeChoice = null;
                 if (!_detached) Rebuild();
             });
         });
@@ -1452,7 +1468,8 @@ public sealed class SettingsPage : ScrollPage
         if (_services.Report is { } report)
         {
             var agents = SettingsAgentList.SubscriptionAgents(report, _editingAgent);
-            // 有订阅信息的直接列；没有的折叠在「Show N more」后面（29 个 agent 时页面才不会失控）。
+            var agentLabels = report.AgentLabels();
+            // 有订阅信息的直接列；没有的折叠在「Show N more」后面（31 个 agent 时页面才不会失控）。
             var withInfo = new List<string>();
             var withoutInfo = new List<string>();
             foreach (var agent in agents)
@@ -1463,7 +1480,7 @@ public sealed class SettingsPage : ScrollPage
 
             void AddRow(string agent)
             {
-                var label = report.AgentLabels().GetValueOrDefault(agent)
+                var label = agentLabels.GetValueOrDefault(agent)
                             ?? AgentColors.DefaultLabels.GetValueOrDefault(agent, agent);
                 var row = new SubscriptionSettingsRow(_services, agent, label,
                     report.Subscriptions?.TryGetValue(agent, out var sub) == true ? sub : null,

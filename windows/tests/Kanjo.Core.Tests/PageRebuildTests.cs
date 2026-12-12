@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Reflection;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Kanjo.App;
@@ -271,6 +272,132 @@ public sealed class PageRebuildTests : KanjoTestCase
             // 一次刷新开始、结束各通知一次。按钮自己不再多通知一次。
             Assert.Equal(2, total);
             Assert.Equal(before + total, OverviewPage.ConstructionCount);
+        });
+    }
+
+    private static Clickable FindClickableText(Control root, string text) =>
+        root.GetVisualDescendants().OfType<Clickable>()
+            .First(c => c.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == text));
+
+    private static void Activate(Clickable clickable) =>
+        clickable.RaiseEvent(new KeyEventArgs
+        {
+            RoutedEvent = InputElement.KeyDownEvent,
+            Key = Key.Enter,
+        });
+
+    /// <summary>总览页本地展开 / 收起开关应原地重建内容，保持切换后的状态而不重新构造页面。</summary>
+    [Fact]
+    public void TestOverviewExpandCollapseTogglesStayToggled()
+    {
+        OnUi(() =>
+        {
+            var services = NewServices();
+            services.LoadQuietly();
+            var hiddenId = services.Report!.Projects[^1].Id;
+            services.Settings.Set(SettingsKeys.HiddenProjects, ProjectPrefs.Toggle(hiddenId, ""));
+
+            var panel = Show(services, AppRoute.Overview);
+            var page = Assert.IsType<OverviewPage>(panel.CurrentPage);
+            var count = OverviewPage.ConstructionCount;
+
+            // 隐藏项目展开 / 收起。
+            Activate(FindClickableText(page, L10n.Tr("common.show")));
+            Dispatcher.UIThread.RunJobs();
+            panel.UpdateLayout();
+            Assert.Same(page, panel.CurrentPage);
+            Assert.Equal(count, OverviewPage.ConstructionCount);
+            Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(),
+                t => t.Text == L10n.Tr("common.hide"));
+
+            Activate(FindClickableText(page, L10n.Tr("common.hide")));
+            Dispatcher.UIThread.RunJobs();
+            panel.UpdateLayout();
+            Assert.Same(page, panel.CurrentPage);
+            Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(),
+                t => t.Text == L10n.Tr("common.show"));
+
+            // 模型列表「+N more」展开 / 收起。
+            var ctx = new RangeContext(services.Report!, services.Settings.GetString(SettingsKeys.TimeRange), services.Now);
+            var totalModels = ModelAggregation.Aggregate(ctx.Filtered()).Count;
+            Assert.True(totalModels > 8, "sample fixture should have more than 8 models");
+            var moreLabel = L10n.TrL(null, "overview.models.more", totalModels - 8);
+
+            Activate(FindClickableText(page, moreLabel));
+            Dispatcher.UIThread.RunJobs();
+            panel.UpdateLayout();
+            Assert.Same(page, panel.CurrentPage);
+            Assert.Equal(count, OverviewPage.ConstructionCount);
+            Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(),
+                t => t.Text == L10n.Tr("common.show_fewer"));
+
+            Activate(FindClickableText(page, L10n.Tr("common.show_fewer")));
+            Dispatcher.UIThread.RunJobs();
+            panel.UpdateLayout();
+            Assert.Same(page, panel.CurrentPage);
+            Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == moreLabel);
+        });
+    }
+
+    /// <summary>项目详情页的模型列表、Locations 和临时路径展开 / 收起应原地生效且真正按折叠上限截断。</summary>
+    [Fact]
+    public void TestProjectDetailExpandCollapseTogglesStayToggled()
+    {
+        OnUi(() =>
+        {
+            var services = NewServices();
+            services.LoadQuietly();
+            var project = services.Report!.Projects.First(p => p.ByModel.Count > 8 && p.Paths.Count > 1);
+            var index = services.Report.Projects.OrderByDescending(p => p.Cost).ToList().FindIndex(p => p.Id == project.Id);
+
+            var panel = Show(services, AppRoute.Project(project.Id, index));
+            var page = Assert.IsType<ProjectDetailPage>(panel.CurrentPage);
+
+            Grid ModelsGrid() => (Grid)page.GetVisualDescendants().OfType<TextBlock>()
+                .First(t => t.Text == L10n.Tr("project.model"))
+                .GetVisualParent()!;
+
+            // 模型表默认折叠到 8 行（+1 表头行），展开后显示全部行。
+            Assert.Equal(9, ModelsGrid().RowDefinitions.Count);
+            var showAllModels = L10n.TrL(null, "common.show_all", project.ByModel.Count, L10n.Tr("project.noun.models"));
+            Activate(FindClickableText(page, showAllModels));
+            Dispatcher.UIThread.RunJobs();
+            panel.UpdateLayout();
+            Assert.Same(page, panel.CurrentPage);
+            Assert.Equal(1 + project.ByModel.Count, ModelsGrid().RowDefinitions.Count);
+            Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(),
+                t => t.Text == L10n.Tr("common.show_fewer"));
+
+            Activate(FindClickableText(page, L10n.Tr("common.show_fewer")));
+            Dispatcher.UIThread.RunJobs();
+            panel.UpdateLayout();
+            Assert.Same(page, panel.CurrentPage);
+            Assert.Equal(9, ModelsGrid().RowDefinitions.Count);
+
+            // Locations 与临时工作树路径展开 / 收起。
+            Assert.False(page.LocationsOpen);
+            Activate(FindClickableText(page, L10n.Tr("common.show")));
+            Dispatcher.UIThread.RunJobs();
+            panel.UpdateLayout();
+            Assert.Same(page, panel.CurrentPage);
+            Assert.True(page.LocationsOpen);
+            Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(),
+                t => t.Text == L10n.Tr("common.hide"));
+
+            var split = PathKinds.SplitPaths(project.Paths.ToList());
+            Assert.NotEmpty(split.Temporary);
+            var tempShow = split.Temporary.Count == 1
+                ? L10n.TrL(null, "project.locations.temporary.singular", split.Temporary.Count)
+                : L10n.TrL(null, "project.locations.temporary.plural", split.Temporary.Count);
+            var tempHide = split.Temporary.Count == 1
+                ? L10n.TrL(null, "project.locations.hide_temp.singular", split.Temporary.Count)
+                : L10n.TrL(null, "project.locations.hide_temp.plural", split.Temporary.Count);
+
+            Activate(FindClickableText(page, tempShow));
+            Dispatcher.UIThread.RunJobs();
+            panel.UpdateLayout();
+            Assert.Same(page, panel.CurrentPage);
+            Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == tempHide);
         });
     }
 }

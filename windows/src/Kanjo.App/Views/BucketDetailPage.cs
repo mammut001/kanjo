@@ -172,7 +172,7 @@ public static class ProjectActions
         try
         {
             var psi = new ProcessStartInfo(url) { UseShellExecute = true };
-            Process.Start(psi);
+            using var _ = Process.Start(psi);
         }
         catch (Exception)
         {
@@ -208,7 +208,7 @@ public static class ProjectActions
             };
             if (workingDirectory is not null) psi.WorkingDirectory = workingDirectory;
             foreach (var arg in args) psi.ArgumentList.Add(arg);
-            Process.Start(psi);
+            using var _ = Process.Start(psi);
         }
         catch (Exception)
         {
