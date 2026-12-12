@@ -6,6 +6,26 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.18] - 2026-12-12
+
+### Added
+
+- Windows: dedicated **Agents** view and `Projects | Agents` mode switcher in the panel header, plus **credits** display across Overview, Projects, Models, Buckets, Agents, and Sessions.
+- Family dashboard (`family-server`): optional authentication modes (`google`, intranet `token`, or `none`), `python -m family_server init` one-command setup, web `/settings` member & one-time reporting token management with ready-to-copy onboarding commands, empty-state 3-step onboarding card, optional Antigravity mode (`auto` default, `on`, or `off`), non-Antigravity member quotas & subscription plans, full 31-agent brand colors, and interactive Provider/Agent click-to-filter drill-down.
+- Family reporting clients (CLI, Linux/Windows installers, macOS & Windows apps): multi-agent scope picker (`All agents`, `All except Antigravity`, `Antigravity only`, and custom checklist across all 31 Kanjo agents), `--agents` flag & `all,-antigravity` exclusion syntax, per-agent model lists in family reports, and direct reporting to private LAN / Tailscale / `.local` HTTP servers (public internet still requires HTTPS).
+
+### Changed
+
+- Windows: Overview now shows the project chart and list above Subscription Value, and tray/menu bar token formatting includes the `tok` unit.
+- Family dashboard: redesigned Agent & Provider distribution cards, bottom sections, login, and settings to a unified crisp zinc style.
+- Fresh family reporting onboarding (new Mac/Windows toggle-on and Linux/Windows installers) now defaults to `all` agents while preserving existing configs.
+
+### Fixed
+
+- macOS: fixed stale `DayChart` / pinned `HoverCard` content, `SideCardHost` view-update state mutation & stuck unpinned cards, `CLIDataSource` timeout process-tree cleanup & pipe data race, Settings `loadKnownPlans` 31-process storm, clipped Done button on Disk cleanup completion, Sparkle `isChecking` spinner reset, unescaped Antigravity switch fallback, Family scope picker snap-back, `CloudSync` & `LogWatcher` main-thread I/O, Keychain non-destructive token updates, and all remaining Swift compiler warnings.
+- Windows: fixed dead expand/collapse toggles on Overview & Project Detail pages, raw `"context.show_in_explorer"` key & Recycle Bin strings, `AppServices` pending-plan race, `HoverLayer` / `PanelView` / `TrayIconFactory` / `PowerMonitor` / `BackgroundRefresh` / `DiskStore` / `ReportStores` leaks and races, tray click-to-dismiss reopen glitch, multi-monitor positioning, live Windows System dark/light theme following, and slide transition animation.
+- Family dashboard: fixed vertical single-letter wrapping on long member names in quota tooltips.
+
 ## [0.6.17] - 2026-12-10
 
 ### Changed
