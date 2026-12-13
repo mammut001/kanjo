@@ -10,6 +10,7 @@ public enum SettingsKeys {
     public static let refreshMinutes = "refreshMinutes"      // 0 = 关闭自动刷新
     public static let backgroundRefreshSeconds = "backgroundRefreshSeconds" // 默认 60
     public static let showAmountInMenuBar = "showAmountInMenuBar"
+    public static let showRangeInMenuBar = "showRangeInMenuBar"
     public static let menuBarMode = "menuBarMode"            // "cost" | "tokens"；默认 cost
     public static let hiddenProjects = "hiddenProjects"      // 换行分隔的 project id（ProjectPrefs）
     public static let pinnedProjects = "pinnedProjects"      // 同上

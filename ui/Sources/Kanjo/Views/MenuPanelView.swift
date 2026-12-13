@@ -40,6 +40,10 @@ enum DevRoute {
         switch raw {
         case "settings": return (.settings, nil, nil)
         case "settings-bottom": return (.settings, SettingsView.bottomAnchor, nil)
+        case "settings:general": return (.settings, SettingsTab.general.anchor, nil)
+        case "settings:subscriptions": return (.settings, SettingsTab.subscriptions.anchor, nil)
+        case "settings:sync": return (.settings, SettingsTab.sync.anchor, nil)
+        case "settings:data": return (.settings, SettingsTab.data.anchor, nil)
         case "overview": return (.overview, nil, nil)
         case "overview-bottom": return report == nil ? nil : (.overview, OverviewView.bottomAnchor, nil)
         case "agents": return (.agents, nil, nil)

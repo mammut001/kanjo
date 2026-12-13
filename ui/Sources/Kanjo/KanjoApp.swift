@@ -154,6 +154,7 @@ struct MenuBarLabel: View {
     let showAmount: Bool
     @AppStorage(SettingsKeys.timeRange, store: AppDefaults.store) private var rangeRaw = TimeRange.all.rawValue
     @AppStorage(SettingsKeys.menuBarMode, store: AppDefaults.store) private var menuBarMode = MenuBarMode.cost.rawValue
+    @AppStorage(SettingsKeys.showRangeInMenuBar, store: AppDefaults.store) private var showRange = false
 
     private var mode: MenuBarMode {
         MenuBarMode(rawValue: menuBarMode) ?? .cost
@@ -164,7 +165,12 @@ struct MenuBarLabel: View {
             Image(systemName: "exclamationmark.triangle")
             if showAmount { Text(mode == .tokens ? "—" : "$—").monospacedDigit() }
         } else if showAmount, let r = store.report {
-            Text(mode == .tokens ? tokensText(r) : amount(r)).monospacedDigit()
+            if mode == .tokens {
+                Image(systemName: "t.circle")
+                Text(tokensText(r)).monospacedDigit()
+            } else {
+                Text(amount(r)).monospacedDigit()
+            }
         } else {
             Image(systemName: mode == .tokens ? "t.circle" : "dollarsign.circle")
         }
@@ -180,7 +186,7 @@ struct MenuBarLabel: View {
         } else {
             cost = ctx.isAll ? r.totals.cost : ctx.filtered().cost
         }
-        return MenuBarText.make(cost: cost, currency: r.currency, range: ctx.range)
+        return MenuBarText.make(cost: cost, currency: r.currency, range: ctx.range, showRange: showRange)
     }
 
     /// 当前范围过滤后的总 token 数（和总览 hero 同一个数）；All 下就是报告总 token 数。
@@ -192,7 +198,7 @@ struct MenuBarLabel: View {
         } else {
             tokens = ctx.isAll ? r.totals.tokens.total : ctx.filtered().tokens
         }
-        return MenuBarText.make(tokens: tokens, range: ctx.range)
+        return MenuBarText.make(tokens: tokens, range: ctx.range, includeUnit: false, showRange: showRange)
     }
 }
 

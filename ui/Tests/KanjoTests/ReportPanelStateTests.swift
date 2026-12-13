@@ -144,4 +144,26 @@ final class ReportPanelStateTests: KanjoTestCase {
         XCTAssertEqual(pendingPlans["bob@example.com"], "google_ai_ultra", "Busy account must stay pending")
         XCTAssertEqual(pendingPlans["carol@example.com"], "google_ai_pro", "Unreflected account must stay pending")
     }
+
+    func testCommitReportClearsPendingNoneWhenAntigravityAccountsBecomesNil() throws {
+        let report = try makeReport(antigravityAccounts: nil)
+
+        var state = ReportPanelState(panelLanguage: "en")
+        state.pendingReport = PendingReportPayload(report: report, isStale: false, staleAt: nil)
+        state.inFlightRangeRaw = TimeRange.days7.rawValue
+
+        var pendingPlans: [String: String] = [
+            "ghost@example.com": "",
+            "pending@example.com": "google_ai_pro",
+        ]
+
+        state.commitReport(
+            report,
+            pendingAccountPlans: &pendingPlans,
+            busyEmails: []
+        )
+
+        XCTAssertNil(pendingPlans["ghost@example.com"], "Cleared config-only account should drop from pending when antigravity_accounts is nil")
+        XCTAssertEqual(pendingPlans["pending@example.com"], "google_ai_pro")
+    }
 }

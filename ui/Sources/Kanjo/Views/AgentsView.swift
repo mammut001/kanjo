@@ -163,26 +163,51 @@ struct AgentsView: View {
                 )
             }
 
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(Fmt.money(summary.totalCost, currency: cur))
-                    .font(.system(size: 22, weight: .semibold, design: .rounded).monospacedDigit())
-                    .lineLimit(1)
-                Text("·")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(.tertiary)
-                Text(L10n.tr("overview.tokens_count", Fmt.tokens(summary.totalTokens)))
-                    .font(.system(size: 13.5, weight: .medium, design: .rounded).monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                if summary.totalCredits > 0 {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(Fmt.money(summary.totalCost, currency: cur))
+                        .font(.system(size: 22, weight: .semibold, design: .rounded).monospacedDigit())
+                        .fixedSize(horizontal: true, vertical: false)
                     Text("·")
                         .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(.tertiary)
-                    Text(L10n.tr("overview.credits_count", Fmt.credits(summary.totalCredits)))
+                    Text(L10n.tr("overview.tokens_count", Fmt.tokens(summary.totalTokens)))
                         .font(.system(size: 13.5, weight: .medium, design: .rounded).monospacedDigit())
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: true, vertical: false)
+                    if summary.totalCredits > 0 {
+                        Text("·")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(.tertiary)
+                        Text(L10n.tr("overview.credits_count", Fmt.credits(summary.totalCredits)))
+                            .font(.system(size: 13.5, weight: .medium, design: .rounded).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .hoverTip(L10n.tr("common.credits_help"))
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(Fmt.money(summary.totalCost, currency: cur))
+                        .font(.system(size: 22, weight: .semibold, design: .rounded).monospacedDigit())
                         .lineLimit(1)
-                        .hoverTip(L10n.tr("common.credits_help"))
+                        .minimumScaleFactor(0.75)
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        Text(L10n.tr("overview.tokens_count", Fmt.tokens(summary.totalTokens)))
+                            .font(.system(size: 12.5, weight: .medium, design: .rounded).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        if summary.totalCredits > 0 {
+                            Text("·")
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(.tertiary)
+                            Text(L10n.tr("overview.credits_count", Fmt.credits(summary.totalCredits)))
+                                .font(.system(size: 12.5, weight: .medium, design: .rounded).monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .hoverTip(L10n.tr("common.credits_help"))
+                        }
+                    }
                 }
             }
             .hoverTip(report.costNoteDisplayText)

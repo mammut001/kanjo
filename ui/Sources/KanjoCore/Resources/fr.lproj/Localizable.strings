@@ -673,3 +673,12 @@
 "share.tokens_sessions" = "%@ jetons · %d sessions";
 "share.projects" = "Projets";
 "share.more_agents" = "+%d autres";
+
+"settings.tab.general" = "Général";
+"settings.tab.subscriptions" = "Abonnements";
+"settings.tab.sync" = "Synchro";
+"settings.tab.data" = "Données";
+"settings.show_menu_bar_tokens" = "Afficher les jetons dans la barre des menus";
+"settings.show_menu_bar_range" = "Afficher la période dans la barre des menus";
+"settings.cli.advanced" = "Options CLI avancées";
+"settings.quota.manage" = "Modifier les horaires de réinitialisation";

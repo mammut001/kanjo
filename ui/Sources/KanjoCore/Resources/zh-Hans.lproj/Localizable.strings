@@ -673,3 +673,12 @@
 "share.tokens_sessions" = "%@ tokens · %d 次会话";
 "share.projects" = "项目";
 "share.more_agents" = "其余 %d 个";
+
+"settings.tab.general" = "通用";
+"settings.tab.subscriptions" = "订阅";
+"settings.tab.sync" = "同步";
+"settings.tab.data" = "数据";
+"settings.show_menu_bar_tokens" = "在菜单栏显示 Token 用量";
+"settings.show_menu_bar_range" = "在菜单栏显示时间范围";
+"settings.cli.advanced" = "高级 CLI 选项";
+"settings.quota.manage" = "编辑重置时间";

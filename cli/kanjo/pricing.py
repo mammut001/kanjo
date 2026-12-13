@@ -65,6 +65,7 @@ BUILTIN_PRICES = {
 # (prompt token limit, input/cache multiplier, output multiplier).
 LONG_PROMPT_TIERS = {
     "anthropic/claude-haiku-5.5": (100_000, 5.0, 5.0),
+    "openai/gpt-6.3-astra": (272_000, 2.0, 1.5),
     "openai/gpt-6.2-astra": (272_000, 2.0, 1.5),
     "openai/gpt-6.2-sol": (272_000, 2.0, 1.5),
 }

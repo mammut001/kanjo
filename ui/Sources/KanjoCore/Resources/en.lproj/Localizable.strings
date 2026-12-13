@@ -673,3 +673,12 @@
 "share.tokens_sessions" = "%@ tokens · %d sessions";
 "share.projects" = "Projects";
 "share.more_agents" = "+%d more";
+
+"settings.tab.general" = "General";
+"settings.tab.subscriptions" = "Subscriptions";
+"settings.tab.sync" = "Sync";
+"settings.tab.data" = "Data";
+"settings.show_menu_bar_tokens" = "Show tokens in menu bar";
+"settings.show_menu_bar_range" = "Show time range in menu bar";
+"settings.cli.advanced" = "Advanced CLI options";
+"settings.quota.manage" = "Edit reset times";

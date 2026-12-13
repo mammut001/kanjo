@@ -78,6 +78,40 @@ final class FormattingTests: KanjoTestCase {
         XCTAssertEqual(MenuBarText.make(mode: .tokens, cost: 100, tokens: 500, range: .today), "500 tok · today")
         XCTAssertEqual(MenuBarText.make(mode: .cost, cost: 100, tokens: 500, range: .days7), "$100 · \(TimeRange.days7.shortLabel)")
         XCTAssertEqual(MenuBarText.make(mode: .tokens, cost: 100, tokens: 500, range: .days7), "500 tok · \(TimeRange.days7.shortLabel)")
+
+        // 紧凑模式：去掉 tok 单位和/或隐藏时间范围后缀
+        XCTAssertEqual(MenuBarText.make(cost: 3056.88, currency: "USD", range: .today, showRange: false), "$3,057")
+        XCTAssertEqual(MenuBarText.make(tokens: 1_244_000, range: .today, language: "zh-Hans", includeUnit: false, showRange: false), "124万")
+        XCTAssertEqual(MenuBarText.make(tokens: 1_244_000, range: .today, language: "zh-Hans", includeUnit: false, showRange: true), "124万 · \(TimeRange.today.menuBarSuffix!)")
+        XCTAssertEqual(MenuBarText.make(mode: .tokens, cost: 100, tokens: 1_244_000, range: .today, language: "en", includeTokenUnit: false, showRange: false), "1.2M")
+    }
+
+    func testMenuBarTokens() {
+        // English
+        XCTAssertEqual(Fmt.menuBarTokens(999, language: "en"), "999")
+        XCTAssertEqual(Fmt.menuBarTokens(1000, language: "en"), "1k")
+        XCTAssertEqual(Fmt.menuBarTokens(12_345, language: "en"), "12.3k")
+        XCTAssertEqual(Fmt.menuBarTokens(124_400, language: "en"), "124k")
+        XCTAssertEqual(Fmt.menuBarTokens(999_500, language: "en"), "1M")
+        XCTAssertEqual(Fmt.menuBarTokens(1_244_000, language: "en"), "1.2M")
+        XCTAssertEqual(Fmt.menuBarTokens(188_000_000, language: "en"), "188M")
+        XCTAssertEqual(Fmt.menuBarTokens(-124_400, language: "en"), "-124k")
+
+        // Simplified Chinese
+        XCTAssertEqual(Fmt.menuBarTokens(9999, language: "zh-Hans"), "9999")
+        XCTAssertEqual(Fmt.menuBarTokens(10_000, language: "zh-Hans"), "1万")
+        XCTAssertEqual(Fmt.menuBarTokens(12_345, language: "zh-Hans"), "1.2万")
+        XCTAssertEqual(Fmt.menuBarTokens(1_244_000, language: "zh-Hans"), "124万")
+        XCTAssertEqual(Fmt.menuBarTokens(999_500, language: "zh-Hans"), "100万")
+        XCTAssertEqual(Fmt.menuBarTokens(99_995_000, language: "zh-Hans"), "1亿")
+        XCTAssertEqual(Fmt.menuBarTokens(-1_244_000, language: "zh-Hans"), "-124万")
+
+        // French
+        XCTAssertEqual(Fmt.menuBarTokens(1000, language: "fr"), "1k")
+        XCTAssertEqual(Fmt.menuBarTokens(12_345, language: "fr"), "12,3k")
+        XCTAssertEqual(Fmt.menuBarTokens(124_400, language: "fr"), "124k")
+        XCTAssertEqual(Fmt.menuBarTokens(1_244_000, language: "fr"), "1,2M")
+        XCTAssertEqual(Fmt.menuBarTokens(188_000_000, language: "fr"), "188M")
     }
 
     func testTokens() {

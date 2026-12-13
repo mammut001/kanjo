@@ -534,18 +534,27 @@ def _build_antigravity_accounts(sessions: List[Session],
     except Exception:
         agy_index = None
 
+    try:
+        from .antigravity_accounts import _normalize_account_email, compute_antigravity_by_day
+    except Exception:
+        _normalize_account_email = lambda r: r.strip().lower() if isinstance(r, str) and r.strip() else None  # noqa: E731
+        compute_antigravity_by_day = None
+
+    from .subscriptions import resolve_antigravity_account_plan
+
+    cfg_by_email: Dict[str, dict] = {}
+    if isinstance(antigravity_accounts_cfg, dict):
+        for raw_email, spec in antigravity_accounts_cfg.items():
+            norm_email = _normalize_account_email(raw_email)
+            if norm_email and isinstance(spec, dict):
+                cfg_by_email[norm_email] = spec
+
     all_emails: Set[str] = set(saved_accounts)
     if agy_index is not None:
         for span in agy_index.spans:
             for em in span.emails:
                 if em:
                     all_emails.add(em.lower())
-
-    try:
-        from .antigravity_accounts import _normalize_account_email, compute_antigravity_by_day
-    except Exception:
-        _normalize_account_email = lambda r: r.strip().lower() if isinstance(r, str) and r.strip() else None  # noqa: E731
-        compute_antigravity_by_day = None
 
     for s in sessions:
         if s.agent == "antigravity":
@@ -554,7 +563,11 @@ def _build_antigravity_accounts(sessions: List[Session],
                 if acc:
                     all_emails.add(acc)
 
-    # Omit key entirely when no account has ever been seen and nothing is saved
+    for cfg_email, cfg_spec in cfg_by_email.items():
+        if resolve_antigravity_account_plan(cfg_spec) is not None:
+            all_emails.add(cfg_email)
+
+    # Omit key entirely when no account has ever been seen, saved, or configured with a plan
     if not all_emails:
         return None
 
@@ -609,8 +622,6 @@ def _build_antigravity_accounts(sessions: List[Session],
     except Exception:
         account_quotas = {}
 
-    from .subscriptions import resolve_antigravity_account_plan
-
     accounts_rows = []
     for em, st in account_stats.items():
         row = {
@@ -621,7 +632,7 @@ def _build_antigravity_accounts(sessions: List[Session],
             "last_seen": iso_utc(st["last_seen_ts"]) if st["last_seen_ts"] is not None else None,
             "saved_login": st["saved_login"],
         }
-        plan_obj = resolve_antigravity_account_plan((antigravity_accounts_cfg or {}).get(em))
+        plan_obj = resolve_antigravity_account_plan(cfg_by_email.get(em))
         if plan_obj is not None:
             row["plan"] = plan_obj
         quota_obj = account_quotas.get(em)
@@ -1517,7 +1528,7 @@ def check_invariants(doc: dict, tolerance: float = 0.01) -> List[str]:
 def source_fingerprint(dirs: Optional[Dict[str, List[str]]] = None,
                        config: Optional[Config] = None) -> str:
     """Stat fingerprint of all source log files/dbs + config files."""
-    items = [("__export_layout__", "model-days-v2", 0)]
+    items = [("__export_layout__", "model-days-v3", 0)]
     if dirs is None or "antigravity" in dirs:
         # The record decides app accounts: note the current login first, then
         # fingerprint the file so a new line invalidates cached exports.
