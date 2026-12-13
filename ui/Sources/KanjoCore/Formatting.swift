@@ -124,6 +124,71 @@ public enum Fmt {
         }
     }
 
+    /// 菜单栏专用紧凑 Token 格式化：保留各语言本地化单位，但在数量 >= 100 时省略小数、整数部分去除尾部 `.0` / `,0`，
+    /// 以减少菜单栏占用宽度（如 `124.4万` → `124万`，`1.0k` → `1k`，`188.0M` → `188M`）。
+    public static func menuBarTokens(_ n: Int) -> String {
+        menuBarTokens(n, language: L10n.currentLanguage)
+    }
+
+    public static func menuBarTokens(_ n: Int, language: String) -> String {
+        if language.hasPrefix("zh") {
+            return compactMenuBarTokens(
+                n,
+                threshold: 10_000,
+                stepLimit: 10_000,
+                units: [(1e4, "万"), (1e8, "亿"), (1e12, "万亿")],
+                decimalSeparator: "."
+            )
+        } else if language.hasPrefix("fr") {
+            return compactMenuBarTokens(
+                n,
+                threshold: 1000,
+                stepLimit: 1000,
+                units: [(1e3, "k"), (1e6, "M"), (1e9, "Md")],
+                decimalSeparator: ","
+            )
+        } else {
+            return compactMenuBarTokens(
+                n,
+                threshold: 1000,
+                stepLimit: 1000,
+                units: [(1e3, "k"), (1e6, "M"), (1e9, "B")],
+                decimalSeparator: "."
+            )
+        }
+    }
+
+    private static func compactMenuBarTokens(
+        _ n: Int,
+        threshold: Double,
+        stepLimit: Double,
+        units: [(Double, String)],
+        decimalSeparator: String
+    ) -> String {
+        let v = abs(Double(n))
+        let sign = n < 0 ? "-" : ""
+        if v < threshold { return sign + String(Int(v)) }
+
+        for (i, (base, suffix)) in units.enumerated() {
+            let scaled = v / base
+            let oneDecimal = (scaled * 10).rounded() / 10
+            if scaled >= 100 || oneDecimal >= 100 {
+                let roundedInt = scaled.rounded()
+                if roundedInt < stepLimit || i == units.count - 1 {
+                    return sign + String(Int(roundedInt)) + suffix
+                }
+                continue
+            }
+            if oneDecimal < stepLimit || i == units.count - 1 {
+                let raw = String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), oneDecimal)
+                let localized = decimalSeparator == "." ? raw : raw.replacingOccurrences(of: ".", with: decimalSeparator)
+                let body = localized.hasSuffix("\(decimalSeparator)0") ? String(localized.dropLast(2)) : localized
+                return sign + body + suffix
+            }
+        }
+        return sign + String(Int(v))
+    }
+
     /// credits：按 credits 计费的 agent 消耗的点数。带千分位，最多两位小数（去尾零）；0 < |v| < 0.01 显示「<0.01」。
     public static func credits(_ v: Double) -> String {
         let mag = abs(v)
@@ -290,31 +355,47 @@ public enum Fmt {
 
 /// 菜单栏文本生成器：纯逻辑，方便测试。
 public enum MenuBarText {
-    /// 菜单栏文本（金额）：金额优先，固定窗口显示后缀（如 `$3,057 · 30d`）；其他范围无后缀。
-    public static func make(cost: Double, currency: String = "USD", range: TimeRange) -> String {
+    /// 菜单栏文本（金额）：金额优先，开启 `showRange` 且为固定窗口时显示后缀（如 `$3,057 · 30d`）；其他情况无后缀。
+    public static func make(cost: Double, currency: String = "USD", range: TimeRange, showRange: Bool = true) -> String {
         let amount = Fmt.menuBarMoney(cost, currency: currency)
-        guard let suffix = range.menuBarSuffix, !suffix.isEmpty else {
+        guard showRange, let suffix = range.menuBarSuffix, !suffix.isEmpty else {
             return amount
         }
         return "\(amount) · \(suffix)"
     }
 
-    /// 菜单栏文本（Token）：数字带 `tok` 单位，固定窗口显示后缀（如 `23.5B tok · 30d`）；其他范围无后缀。
-    public static func make(tokens: Int, range: TimeRange, language: String? = nil) -> String {
-        let formatted = (language.map { Fmt.tokens(tokens, language: $0) } ?? Fmt.tokens(tokens)) + " tok"
-        guard let suffix = range.menuBarSuffix, !suffix.isEmpty else {
+    /// 菜单栏文本（Token）：使用紧凑 `Fmt.menuBarTokens`，可选带 `tok` 单位与时间范围后缀。
+    public static func make(
+        tokens: Int,
+        range: TimeRange,
+        language: String? = nil,
+        includeUnit: Bool = true,
+        showRange: Bool = true
+    ) -> String {
+        let number = language.map { Fmt.menuBarTokens(tokens, language: $0) } ?? Fmt.menuBarTokens(tokens)
+        let formatted = includeUnit ? "\(number) tok" : number
+        guard showRange, let suffix = range.menuBarSuffix, !suffix.isEmpty else {
             return formatted
         }
         return "\(formatted) · \(suffix)"
     }
 
     /// 统一入口，支持按模式格式化。
-    public static func make(mode: MenuBarMode, cost: Double, tokens: Int, currency: String = "USD", range: TimeRange, language: String? = nil) -> String {
+    public static func make(
+        mode: MenuBarMode,
+        cost: Double,
+        tokens: Int,
+        currency: String = "USD",
+        range: TimeRange,
+        language: String? = nil,
+        includeTokenUnit: Bool = true,
+        showRange: Bool = true
+    ) -> String {
         switch mode {
         case .cost:
-            return make(cost: cost, currency: currency, range: range)
+            return make(cost: cost, currency: currency, range: range, showRange: showRange)
         case .tokens:
-            return make(tokens: tokens, range: range, language: language)
+            return make(tokens: tokens, range: range, language: language, includeUnit: includeTokenUnit, showRange: showRange)
         }
     }
 }

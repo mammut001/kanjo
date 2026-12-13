@@ -105,4 +105,22 @@ final class AntigravityAggregationTests: XCTestCase {
         XCTAssertEqual(AntigravityAggregation.normalizedPlanKey(" None "), "")
         XCTAssertEqual(AntigravityAggregation.normalizedPlanKey("google_ai_pro"), "google_ai_pro")
     }
+
+    func testRemainingPendingClearsRemovedConfigOnlyAccountWhenWantedNone() {
+        let pending = [
+            "gone-empty@test.com": "",
+            "gone-none@test.com": "none",
+            "gone-pro@test.com": "google_ai_pro",
+            "busy-empty@test.com": "",
+        ]
+        let remaining = AntigravityAggregation.remainingPending(
+            pending,
+            report: [],
+            busy: ["busy-empty@test.com"]
+        )
+        XCTAssertEqual(remaining, [
+            "gone-pro@test.com": "google_ai_pro",
+            "busy-empty@test.com": "",
+        ])
+    }
 }

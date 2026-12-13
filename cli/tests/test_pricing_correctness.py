@@ -188,3 +188,23 @@ class PricingCorrectness(unittest.TestCase):
             overrides.write_text(json.dumps({'aliases': {'alias': 'openai/gpt-5-mini'}}))
             second = PriceBook(overrides_path=str(overrides))
             self.assertNotEqual(first.sig, second.sig)
+
+    def test_gpt_6_3_astra_exact_and_long_context(self):
+        for name in (
+            'gpt-6.3-astra',
+            'openai/gpt-6.3-astra',
+            'gpt-6-3-astra',
+            'gpt-6.3-astra-high',
+            'gpt-6.3-astra-xhigh',
+            'gpt-6.3-astra-2026-12-11',
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(self.book.resolve(name), ('openai/gpt-6.3-astra', False))
+
+        standard_cost, standard_est = self.book.cost('gpt-6.3-astra', 'codex', 200_000, 10_000, 72_000, 0)
+        self.assertFalse(standard_est)
+        self.assertAlmostEqual(standard_cost, (200_000 * 8.0 + 72_000 * 0.40 + 10_000 * 40.0) / 1e6)
+
+        long_cost, long_est = self.book.cost('gpt-6.3-astra', 'codex', 200_001, 10_000, 72_000, 0)
+        self.assertFalse(long_est)
+        self.assertAlmostEqual(long_cost, (200_001 * 16.0 + 72_000 * 0.80 + 10_000 * 60.0) / 1e6)

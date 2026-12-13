@@ -54,8 +54,8 @@ public struct ReportPanelState {
     ) {
         pendingReport = nil
         inFlightRangeRaw = nil
-        guard !pendingAccountPlans.isEmpty,
-              let accounts = report.antigravityAccounts?.accounts else { return }
+        guard !pendingAccountPlans.isEmpty else { return }
+        let accounts = report.antigravityAccounts?.accounts ?? []
         let remaining = AntigravityAggregation.remainingPending(
             pendingAccountPlans,
             report: accounts,

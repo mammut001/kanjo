@@ -80,19 +80,27 @@ public enum AntigravityAggregation {
     }
 
     /// 新报告到达后仍需保留的 pending：报告已显示所选套餐的账号去掉；
+    /// 仅靠配置存在的账号在设为 `none`（清空）后会从新报告里消失，此时若不在 `busy` 中也一并去掉；
     /// `busy` 里的账号（还有写入排队或正在写）一律保留，免得旧报告把较新的选择冲掉。
     public static func remainingPending(_ pending: [String: String], report accounts: [AntigravityAccount],
                                        busy: Set<String> = []) -> [String: String] {
         guard !pending.isEmpty else { return pending }
+        let byEmail: [String: AntigravityAccount] = Dictionary(
+            accounts.map { ($0.email.lowercased(), $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let busyLower = Set(busy.map { $0.lowercased() })
         var remaining = pending
-        for acc in accounts {
-            let normEmail = acc.email.lowercased()
-            guard !busy.contains(normEmail), !busy.contains(acc.email) else { continue }
-            let wanted = pending[normEmail] ?? pending[acc.email]
-            guard let wanted else { continue }
-            if normalizedPlanKey(acc.plan?.plan) == normalizedPlanKey(wanted) {
-                remaining.removeValue(forKey: normEmail)
-                remaining.removeValue(forKey: acc.email)
+        for (emailKey, wanted) in pending {
+            let normEmail = emailKey.lowercased()
+            guard !busyLower.contains(normEmail) else { continue }
+            let wantedNorm = normalizedPlanKey(wanted)
+            if let acc = byEmail[normEmail] {
+                if normalizedPlanKey(acc.plan?.plan) == wantedNorm {
+                    remaining.removeValue(forKey: emailKey)
+                }
+            } else if wantedNorm.isEmpty {
+                remaining.removeValue(forKey: emailKey)
             }
         }
         return remaining

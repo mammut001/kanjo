@@ -31,6 +31,12 @@
       "cache_read": 0.015,
       "cache_write": 0.15
     },
+    "openai/gpt-6.3-astra": {
+      "in": 8.0,
+      "out": 40.0,
+      "cache_read": 0.40,
+      "cache_write": 10.0
+    },
     "openai/gpt-6.2-astra": {
       "in": 8.0,
       "out": 40.0,

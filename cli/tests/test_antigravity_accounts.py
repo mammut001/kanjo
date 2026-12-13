@@ -674,5 +674,71 @@ class AntigravityExportAccountsTest(unittest.TestCase):
                 doc = build_export(scan_result=scan_result, now=now)
                 self.assertNotIn("antigravity_accounts", doc)
 
+    def test_antigravity_accounts_includes_configured_plan_only_accounts(self):
+        from datetime import timezone
+        from kanjo.config import Config
+        from kanjo.export import build_export, mobile_document, build_public_summary, build_family_report, ScanResult
+        from kanjo.agy_login import set_backend
+        from tests.test_agy_login import FakeKeychainBackend, FakeAccountIndex
+
+        now = datetime(2026, 11, 13, 12, 0, 0, tzinfo=timezone.utc)
+        now_ts = now.timestamp()
+
+        m1 = Message(ts=now_ts - 3600, model="gemini-2.5-pro", input=1000, output=500, cache_read=0, cache_write=0)
+        m1.account = "alice@example.com"
+        s_ag = Session(id="ag-sess-cfg", agent="antigravity", file="fake.db", cwd="/repo", messages=[m1])
+        scan_result = ScanResult(sessions=[s_ag], failed_files=[], stats={})
+
+        backend = FakeKeychainBackend(slot=b"alice_tok", slot_mdat=now_ts - 7200, saved={"alice@example.com": b"alice_tok"})
+        set_backend(backend)
+        fake_idx = FakeAccountIndex(
+            spans=[LaunchSpan(path="cli-1.log", start=now_ts - 7000, end=now_ts - 3000, emails={"alice@example.com"})],
+            current="alice@example.com",
+        )
+
+        cfg = Config(
+            antigravity_accounts={
+                "alice@example.com": {"plan": "google_ai_pro"},
+                "ConfiguredOnly@Example.com": {"plan": "google_ai_ultra"},
+                "cleared@example.com": {"plan": "none"},
+            }
+        )
+
+        with mock.patch("kanjo.antigravity_accounts.get_account_index", return_value=fake_idx):
+            doc = build_export(scan_result=scan_result, config=cfg, now=now)
+
+            self.assertEqual(doc["subscriptions"]["antigravity"]["accounts_priced"], 2)
+            agy_data = doc["antigravity_accounts"]
+            by_email = {row["email"]: row for row in agy_data["accounts"]}
+
+            self.assertEqual(set(by_email.keys()), {"alice@example.com", "configuredonly@example.com"})
+            self.assertNotIn("cleared@example.com", by_email)
+
+            cfg_row = by_email["configuredonly@example.com"]
+            self.assertEqual(cfg_row["tokens"], 0)
+            self.assertEqual(cfg_row["cost_usd"], 0.0)
+            self.assertEqual(cfg_row["messages"], 0)
+            self.assertIsNone(cfg_row["last_seen"])
+            self.assertFalse(cfg_row["saved_login"])
+            self.assertEqual(cfg_row["plan"]["plan"], "google_ai_ultra")
+
+            # Privacy invariants still hold
+            self.assertNotIn("antigravity_accounts", mobile_document(doc))
+            self.assertNotIn("antigravity_accounts", build_public_summary(scan_result=scan_result, config=cfg, now=now))
+            fam = build_family_report(scan_result=scan_result, config=cfg, now=now)
+            self.assertNotIn("antigravity_accounts", fam)
+            self.assertNotIn("@", json.dumps(fam))
+
+        # When only plan="none" configured accounts exist (no saved/logs/sessions), omit antigravity_accounts
+        s_claude = Session(id="c-1", agent="claude", file="fake.db", cwd="/repo", messages=[])
+        scan_empty = ScanResult(sessions=[s_claude], failed_files=[], stats={})
+        cfg_none_only = Config(antigravity_accounts={"cleared@example.com": {"plan": "none"}})
+        backend_empty = FakeKeychainBackend(saved={})
+        fake_empty_idx = FakeAccountIndex(spans=[], current=None)
+        with mock.patch("kanjo.agy_login.get_backend", return_value=backend_empty):
+            with mock.patch("kanjo.antigravity_accounts.get_account_index", return_value=fake_empty_idx):
+                doc_none = build_export(scan_result=scan_empty, config=cfg_none_only, now=now)
+                self.assertNotIn("antigravity_accounts", doc_none)
+
 
 

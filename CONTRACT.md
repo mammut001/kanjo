@@ -77,11 +77,11 @@ UI 是 macOS 菜单栏 SwiftUI 应用。它有两种取数方式：
       }
     }
   },
-  "antigravity_accounts": {                   // 可选：Antigravity 账号使用量与登录状态；无历史账号且无保存登录时不出现；--mobile / --family-report / --public-summary 导出不含该字段
+  "antigravity_accounts": {                   // 可选：Antigravity 账号使用量与登录状态；无历史账号、无保存登录且无有效逐账号套餐配置时不出现；--mobile / --family-report / --public-summary 导出不含该字段
     "window_start": "2026-11-06T10:00:00Z",   // 本额度周起点（优先取 live quota window 下 weekly_resets_at - weekly_window_hours；无有效额度周则取 subscriptions 账期起点；否则为 now - 7 天）
     "window_kind": "quota_week",              // "quota_week" | "billing_cycle" | "last_7_days"
     "current": "alex@example.com",            // 最新 launch span 检测到的当前 agy 账号，或 null
-    "accounts": [                             // 所有历史记录中见过的账号（全周期），加上已保存登录的账号；用量指标覆盖 [window_start, now]
+    "accounts": [                             // 所有历史记录中见过的账号（全周期）、已保存登录的账号，以及配置了有效逐账号套餐（antigravity_accounts.<email>.plan，非 "none"）的账号；用量指标覆盖 [window_start, now]
       {
         "email": "alex@example.com",
         "tokens": 482000,
