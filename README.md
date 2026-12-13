@@ -1,42 +1,106 @@
-<p align="center">
-  <img src="ui/Resources/Kanjo-icon-256.png" width="96" alt="Kanjo icon">
-</p>
-
-<h1 align="center">Kanjo 勘定</h1>
+<a name="english"></a>
+<h1 align="center"><img src="ui/Resources/Kanjo-icon-256.png" width="40" align="absmiddle" alt=""> Kanjo 勘定</h1>
 
 <p align="center">
-  <strong>How much AI money did each git repo cost?</strong><br>
-  <sub>A macOS menu bar app, a Windows tray app and a CLI that turn the logs of Claude Code, Codex, Antigravity, Grok, Copilot CLI, Qwen, Command Code, MiniMax, OpenCode and 20 more coding agents into one bill per repo.</sub><br><br>
-  <a href="#中文">中文</a> · <a href="https://github.com/mammut001/kanjo/releases/latest">Download</a> · <a href="https://apps.apple.com/app/id6845208563">iPhone app on the App Store</a> · <a href="ATTRIBUTION.md">How attribution works</a>
+  <strong>What did it cost to build this repo?</strong><br>
+  Kanjo reads local logs from 30+ coding agents, including Claude Code and Codex, to show API costs by Git repository.
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/platform-macOS_13+-black?style=flat-square&logo=apple&logoColor=white" alt="macOS 13+">
-  <img src="https://img.shields.io/badge/platform-Windows_10+-0078D4?style=flat-square&logo=windows&logoColor=white" alt="Windows 10+">
-  <img src="https://img.shields.io/badge/swift-5.9+-F05138?style=flat-square&logo=swift&logoColor=white" alt="Swift 5.9+">
-  <img src="https://img.shields.io/badge/python-3.9+-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.9+">
-  <img src="https://img.shields.io/badge/license-MIT-green?style=flat-square" alt="MIT">
-  <a href="https://github.com/mammut001/kanjo/actions"><img src="https://img.shields.io/github/actions/workflow/status/mammut001/kanjo/ci.yml?style=flat-square" alt="CI"></a>
+  <a href="https://github.com/mammut001/kanjo/releases/latest"><strong>Download macOS / Windows</strong></a> ·
+  <a href="https://apps.apple.com/app/id6845208563">iPhone</a> ·
+  <a href="#cli">CLI</a> ·
+  <a href="#supported-agents">Supported agents</a> ·
+  <a href="#中文">简体中文</a>
 </p>
-
----
 
 <p align="center">
-  <img src="docs/screenshots/overview-dark.png" width="360" alt="Kanjo overview, dark (default)">
-  <img src="docs/screenshots/overview-light.png" width="360" alt="Kanjo overview, light">
+  <img src="docs/screenshots/hero.png" width="100%" alt="Kanjo on Mac, from the project map to PocketTimer’s cost by agent"><br>
+  <sub>Sample data · Costs show what the tokens would cost at public API rates. Your subscription bill may differ. <a href="ui/fixtures/sample.json">Sample report</a></sub>
 </p>
 
-<p align="center"><sub>All screenshots use the bundled sample data (<code>ui/fixtures/sample.json</code>), not real usage.</sub></p>
+## Where did the $275.99 go?
 
-## Why
+In the sample above, **PocketTimer accounts for $139.98 of $275.99** across eight projects. Open its tile and you can see that Claude Code accounts for $120.22 across 25 of the project's 49 sessions.
 
-Usage dashboards tell you what you spent **today**. They don't tell you what **this repo** has cost since you started it, across every agent you threw at it.
+| Question | Where to look |
+| --- | --- |
+| Which change drove the spike? | Open a project and check the daily chart, branches and individual sessions. |
+| How many tokens came from cache? | Compare cache reads and writes with input and output tokens in the project breakdown. |
+| How much of my plan have I used? | Switch to **Agents** for quota windows and reset times. Under **Projects**, scroll past the repo list to compare plan fees with API costs. |
 
-Kanjo scans the local logs of your AI coding agents once, attributes every session to a git repo, and answers one question per project: what did it cost, in total. Not per day. Not per agent. Per repo, across all of them.
+**[New in v0.6.19](CHANGELOG.md#0619---2026-12-13)** · GPT-6.3 Astra pricing includes the long-context tier. On Mac, Settings now has four tabs and you can hide the time range in the menu bar.
 
-## What you get
+## Install
 
-### Overview: every repo, one bill
+**macOS 13+** · Install with [Homebrew](https://brew.sh):
+
+```sh
+brew install --cask mammut001/kanjo/kanjo
+```
+
+| Platform | Get started |
+| --- | --- |
+| [Mac](https://github.com/mammut001/kanjo/releases/latest) | Open the universal DMG and drag Kanjo to Applications. The app includes the CLI and needs Python 3.9+. |
+| [Windows](https://github.com/mammut001/kanjo/releases/latest) | Choose the x64 or Arm64 installer. Python is bundled. The installer is unsigned, so SmartScreen may warn. |
+| [iPhone](https://apps.apple.com/app/id6845208563) | Enable iCloud sync on your Mac and use the same Apple Account on your iPhone. |
+
+<details>
+<summary>Installer filenames, permissions and upgrades</summary>
+
+Upgrade later with `brew upgrade --cask kanjo`. Or download `Kanjo-<version>-macos.dmg` from [Releases](https://github.com/mammut001/kanjo/releases/latest), open the DMG, drag `Kanjo.app` to Applications, then open the app. One universal build runs on both Apple silicon and Intel Macs (macOS 13 or later). Releases from v0.5.0 on are signed with a Developer ID and notarized by Apple, so they open without a Gatekeeper warning. The CLI is included: no separate CLI installation is needed. Python 3.9+ via Apple’s Xcode Command Line Tools is required; the app offers to open Apple’s installer when the tools are missing. It will ask once for access to the folders that hold your repos, because attribution reads `.git` files there.
+
+**iPhone:** install [Kanjo from the App Store](https://apps.apple.com/app/id6845208563), then turn on iCloud sync in Kanjo for Mac (same Apple Account).
+
+**Windows:** download `KanjoApp-win-x64-Setup.exe` from [Releases](https://github.com/mammut001/kanjo/releases/latest) (Arm64: `KanjoApp-win-arm64-Setup.exe`) and run it — per user, no admin, Python bundled; unsigned, so SmartScreen may warn (**More info → Run anyway**). See [windows/README.md](windows/README.md). [Code signing policy](CODE_SIGNING_POLICY.md).
+
+</details>
+
+### CLI
+
+```bash
+git clone https://github.com/mammut001/kanjo.git
+cd kanjo && ./install.sh
+```
+
+This installs `kanjo` for terminal use; the app already includes its own CLI. Python 3.9+ and the standard library only.
+
+The CLI also runs on Windows (Python 3.9+): agent logs are read from `%USERPROFILE%\.claude`, `%USERPROFILE%\.codex`, `%APPDATA%` and `%LOCALAPPDATA%`, and `kanjo disk clean` moves files to the Recycle Bin.
+
+```bash
+kanjo usage       # htop-style full-screen terminal UI (or `kanjo top`)
+kanjo doctor      # which logs were found
+kanjo projects    # table of repos by cost
+kanjo export      # the full JSON the app renders
+kanjo export --public-summary  # public high-level summary JSON
+```
+
+<details>
+<summary><strong>Terminal controls, live quotas and account switching</strong></summary>
+
+`kanjo usage` (or `kanjo top`) provides an htop-style live terminal dashboard:
+- Quota meters for active subscription windows (weekly, 5-hour, extra windows); subscriptions with no live quota data show an explicit `quota — (no live data)` row instead of a blank meter
+- Antigravity Google account attribution breakdown
+- Interactive scrollable tables for Projects (with 8-week heat strip), Models, Agents, Days, and Accounts (email, window tokens/cost, messages, last seen, saved login, current marker)
+- Filter by name (`/`), switch views (`Tab` or `p`/`m`/`a`/`d`/`g`), switch ranges (`1`-`6` or `←`/`→`), project details (`Enter`)
+- Mouse support like htop: click a range tab, an F-key in the bottom bar, a table row (a second click on the selected row opens it) or a column header to sort (click again to flip the direction); the wheel scrolls the table by three rows. `--no-mouse` turns it off so the terminal can select text as usual
+- On macOS, `Enter` on an Antigravity account with a saved login (view `Accounts`) asks for confirmation and switches the Antigravity CLI login in the background; the result is shown in a temporary status line and running `agy` sessions keep the old account until restarted
+- English and Simplified Chinese UI (`--lang auto|en|zh`, default `auto`: the macOS app language, then `LC_ALL`/`LC_MESSAGES`/`LANG`); compact token counts use 万/亿 in Chinese, and dates read `10月14日 00:00` (`今天 13:00` for today)
+- Pure Python standard library only, 256-color / truecolor with monochrome/ASCII fallback (`--ascii`, `--no-color`, `--once`); static snapshots show the top 15 projects with no selection highlight or F-key bar
+
+</details>
+
+## Explore Kanjo
+
+Switch between the project map and the agent list to see the same usage from both sides. Hover over an agent to inspect models, response speed and quota resets.
+
+<p align="center">
+  <img src="docs/screenshots/overview-light.png" width="46%" alt="Projects in light mode with eight weeks of activity">
+  <img src="docs/screenshots/agents-dark.png" width="46%" alt="Agents in dark mode with quota reset times">
+</p>
+
+<details>
+<summary><strong>Project details and time ranges</strong></summary>
 
 - **A treemap of your repos by cost.** One glance tells you where the money went. Hover a tile for its per-agent cost and tokens.
 - **Total cost and this week's tokens** (since Monday) at the top, with the date span, project, session and token counts below.
@@ -45,32 +109,34 @@ Kanjo scans the local logs of your AI coding agents once, attributes every sessi
 - **By model**: tokens and cost per model across all repos, and a *Not in any project* section for sessions that could not be attributed or were excluded — so the total always reconciles.
 - **Hide and pin** repos you don't care about or care about most.
 
-### Subscriptions and quotas
+- **Per repo**: tokens by type (input, output, thinking, cache read/write), by agent, by model, by day, by branch, every session with how it was attributed, and the repo's share of each plan's cycle.
+
+<p align="center">
+  <img src="docs/screenshots/overview-dark.png" width="46%" alt="Projects in dark mode">
+  <img src="docs/screenshots/detail-light.png" width="46%" alt="PocketTimer token and model breakdown">
+</p>
+
+</details>
+
+<details>
+<summary><strong>Subscriptions, quotas and network access</strong></summary>
 
 - **Subscription value for all agents.** Your plan's flat fee next to what this billing cycle's work would have cost on API billing, and the multiplier. Shows the top 3 rows with a "Show N more" toggle; drag rows to choose which 3 stay on top. Detected automatically for Claude, Codex, Grok and Antigravity, or set manually in Settings for any agent.
 - **Quota on hover.** Hover a plan to see its 5-hour and weekly windows: how much is used and when each one resets (Antigravity also shows its Claude/GPT windows; Command Code has no quota bar).
 - **Standalone quota fetching.** Kanjo reads local agent logs and fetches quota itself with your local credentials (Antigravity via its local language server on 127.0.0.1, ChatGPT, Claude and Grok). Read-only, credentials stay in memory, nothing is uploaded, and `KANJO_NO_NETWORK=1` (or `no_network = true` in config) turns off all network requests. Tokei caches are only an optional fallback.
 
 <p align="center">
-  <img src="docs/screenshots/quota-hover-claude.png" width="360" alt="Quota card on hover: Claude Max 5-hour and weekly windows">
-  <img src="docs/screenshots/quota-hover-antigravity.png" width="360" alt="Quota card on hover: Google AI Ultra with Gemini and Claude/GPT windows">
+  <img src="docs/screenshots/quota-hover-claude.png" width="46%" alt="Quota card on hover: Claude Max 5-hour and weekly windows">
+  <img src="docs/screenshots/quota-hover-antigravity.png" width="46%" alt="Quota card on hover: Google AI Ultra with Gemini and Claude/GPT windows">
 </p>
-
-### Agents view
 
 - **One row per agent** (toggle *Projects / Agents* at the top of the panel): tokens, cost, value multiplier and quota tick bars for each window with its reset countdown.
 - **Hover or click an agent** for its token breakdown, output speed, time to first token, models and where the money went. Antigravity also shows each Google account's share.
 
-### Project detail
+</details>
 
-- **Per repo**: tokens by type (input, output, thinking, cache read/write), by agent, by model, by day, by branch, every session with how it was attributed, and the repo's share of each plan's cycle.
-
-<p align="center">
-  <img src="docs/screenshots/agents-dark.png" width="360" alt="Agents view: per-agent tokens, cost, multiplier and quota bars">
-  <img src="docs/screenshots/detail-light.png" width="360" alt="Project detail">
-</p>
-
-### Share your usage as an image
+<details>
+<summary><strong>Share a usage card</strong></summary>
 
 - **One click copies a share card** (the photo button in the panel footer): total cost, your projects as a mosaic, each agent with tokens, cost and value multiplier, and input / output / cache totals for the selected range. Paste it into a chat or a post. Mac and Windows render the same card.
 
@@ -78,42 +144,64 @@ Kanjo scans the local logs of your AI coding agents once, attributes every sessi
   <img src="docs/screenshots/share.png" width="640" alt="Share image: total, project mosaic, agents and token totals">
 </p>
 
-### Disk
+</details>
+
+<details>
+<summary><strong>Reclaim disk space</strong></summary>
 
 - **How much space** each agent's logs, scratch worktrees and caches take, and what is safe to reclaim. Cleanup goes through the Trash.
 - **Merged worktrees.** Finds git worktrees inside Claude Code scratch folders and `.claude/worktrees`, tells you which are already merged (squash merges too), and can clean merged, unchanged ones automatically.
 - Your statistics stay in a permanent ledger, so deleting logs never deletes history.
 
 <p align="center">
-  <img src="docs/screenshots/mosaic-hover.png" width="360" alt="Treemap hover card: per-agent cost and tokens">
-  <img src="docs/screenshots/disk-light.png" width="360" alt="Disk page">
+<img src="docs/screenshots/disk-light.png" width="360" alt="Disk page">
 </p>
 
-### Everyday use
+</details>
+
+<details>
+<summary><strong>Menu bar, languages and updates</strong></summary>
 
 - **Opens instantly.** Kanjo refreshes in the background when agents write new usage, at an interval you choose (30 s, 1 min, 5 min or 10 min), and waits while the Mac is busy or in Low Power Mode. Opening the panel never waits for a refresh.
-- **Menu bar in cost or tokens mode**, with compact formatting and range suffixes.
+- **Menu bar in cost or tokens mode**, with compact formatting and optional range suffixes.
 - **Dark by default**; Settings → General → Appearance switches to light or follows the system.
 - **Languages.** English, 简体中文 and Français, with localized token units (`k`/`M`/`B`, `万`/`亿`, `k`/`M`/`Md`).
 - **In-app updates** (Sparkle on macOS; the Windows app updates itself), or `brew upgrade --cask kanjo`.
 - **In a terminal:** `kanjo usage` is an htop-style view of the same numbers, for Linux servers over SSH.
 
-### Windows
+</details>
+
+<details>
+<summary><strong>Windows tray app</strong></summary>
 
 Kanjo for Windows is a native tray app with the same pages, hover cards, share image and background refresh as the Mac app, and the Python CLI bundled. See [Install](#install).
 
 <p align="center">
-  <img src="docs/screenshots/windows-overview-dark.png" width="360" alt="Kanjo for Windows: overview">
-  <img src="docs/screenshots/windows-project-dark.png" width="360" alt="Kanjo for Windows: project detail">
+  <img src="docs/screenshots/windows-overview-dark.png" width="46%" alt="Kanjo for Windows: overview">
+  <img src="docs/screenshots/windows-project-dark.png" width="46%" alt="Kanjo for Windows: project detail">
 </p>
 
-### iPhone
+</details>
+
+<details>
+<summary><strong>iPhone companion and widgets</strong></summary>
 
 [Kanjo for iPhone](https://apps.apple.com/app/id6845208563) is a free, read-only companion on the App Store: it shows the numbers your Mac works out (cost, tokens and sessions by project, agent and model, plus quotas), synced through your own iCloud, with Home Screen and Lock Screen widgets. It needs Kanjo for Mac signed in to the same iCloud account.
 
-Every number is an **API-equivalent cost**: tokens × public API price. It is what the same work would have cost on pay-as-you-go billing. If you pay a subscription, it is not what you paid. The app shows this note via an ⓘ tooltip next to Total cost and does not let you hide it.
+</details>
+
+## How attribution works
+
+A session is attributed by **what it touched**, not where it was started. Every file the agent read, wrote, or ran a command on scores a point for the repo that file lives in. One repo with 80 % or more of the points takes the whole session; otherwise the cost is split by points. Sessions that touched nothing fall back to their working directory, and sessions that cannot be placed go to an explicit *unattributed* bucket that is always shown.
+
+A project is identified by its **git remote**, so worktrees, forks on disk, nested sub-repos without a remote and multiple clones all count as one project.
+
+The full rules are in [ATTRIBUTION.md](ATTRIBUTION.md). The code implements them as written, and the totals reconcile on screen.
 
 ## Supported agents
+
+<details>
+<summary><strong>Agent log paths and attribution methods</strong></summary>
 
 | Agent | Logs read | Attributed by |
 |---|---|---|
@@ -153,58 +241,12 @@ Antigravity sessions are detected automatically from both `~/.gemini/antigravity
 
 **Credits.** Qoder and WorkBuddy report a credit charge next to their token counts; Trae keeps its session database encrypted, so no token counts are readable and Kanjo bills it from the credits balance the app writes to its log. All three carry a `credits` figure per session, project and total; the API-equivalent cost stays 0 where no tokens are visible.
 
-## How attribution works
+</details>
 
-A session is attributed by **what it touched**, not where it was started. Every file the agent read, wrote, or ran a command on scores a point for the repo that file lives in. One repo with 80 % or more of the points takes the whole session; otherwise the cost is split by points. Sessions that touched nothing fall back to their working directory, and sessions that cannot be placed go to an explicit *unattributed* bucket that is always shown.
+## Guides
 
-A project is identified by its **git remote**, so worktrees, forks on disk, nested sub-repos without a remote and multiple clones all count as one project.
-
-The full rules are in [ATTRIBUTION.md](ATTRIBUTION.md). The code implements them as written, and the totals reconcile on screen.
-
-## Install
-
-### App
-
-With [Homebrew](https://brew.sh):
-
-```sh
-brew install --cask mammut001/kanjo/kanjo
-```
-
-Upgrade later with `brew upgrade --cask kanjo`. Or download `Kanjo-<version>-macos.dmg` from [Releases](https://github.com/mammut001/kanjo/releases/latest), open the DMG, drag `Kanjo.app` to Applications, then open the app. One universal build runs on both Apple silicon and Intel Macs (macOS 13 or later). Releases from v0.5.0 on are signed with a Developer ID and notarized by Apple, so they open without a Gatekeeper warning. The CLI is included: no separate CLI installation is needed. Python 3.9+ via Apple’s Xcode Command Line Tools is required; the app offers to open Apple’s installer when the tools are missing. It will ask once for access to the folders that hold your repos, because attribution reads `.git` files there.
-
-**iPhone:** install [Kanjo from the App Store](https://apps.apple.com/app/id6845208563), then turn on iCloud sync in Kanjo for Mac (same Apple Account).
-
-**Windows:** download `KanjoApp-win-x64-Setup.exe` from [Releases](https://github.com/mammut001/kanjo/releases/latest) (Arm64: `KanjoApp-win-arm64-Setup.exe`) and run it — per user, no admin, Python bundled; unsigned, so SmartScreen may warn (**More info → Run anyway**). See [windows/README.md](windows/README.md). [Code signing policy](CODE_SIGNING_POLICY.md).
-
-### CLI only / use in a terminal
-
-```bash
-git clone https://github.com/mammut001/kanjo.git
-cd kanjo && ./install.sh
-```
-
-This installs `kanjo` for terminal use; the app already includes its own CLI. Python 3.9+ and the standard library only.
-
-The CLI also runs on Windows (Python 3.9+): agent logs are read from `%USERPROFILE%\.claude`, `%USERPROFILE%\.codex`, `%APPDATA%` and `%LOCALAPPDATA%`, and `kanjo disk clean` moves files to the Recycle Bin.
-
-```bash
-kanjo usage       # htop-style full-screen terminal UI (or `kanjo top`)
-kanjo doctor      # which logs were found
-kanjo projects    # table of repos by cost
-kanjo export      # the full JSON the app renders
-kanjo export --public-summary  # public high-level summary JSON
-```
-
-`kanjo usage` (or `kanjo top`) provides an htop-style live terminal dashboard:
-- Quota meters for active subscription windows (weekly, 5-hour, extra windows); subscriptions with no live quota data show an explicit `quota — (no live data)` row instead of a blank meter
-- Antigravity Google account attribution breakdown
-- Interactive scrollable tables for Projects (with 8-week heat strip), Models, Agents, Days, and Accounts (email, window tokens/cost, messages, last seen, saved login, current marker)
-- Filter by name (`/`), switch views (`Tab` or `p`/`m`/`a`/`d`/`g`), switch ranges (`1`-`6` or `←`/`→`), project details (`Enter`)
-- Mouse support like htop: click a range tab, an F-key in the bottom bar, a table row (a second click on the selected row opens it) or a column header to sort (click again to flip the direction); the wheel scrolls the table by three rows. `--no-mouse` turns it off so the terminal can select text as usual
-- On macOS, `Enter` on an Antigravity account with a saved login (view `Accounts`) asks for confirmation and switches the Antigravity CLI login in the background; the result is shown in a temporary status line and running `agy` sessions keep the old account until restarted
-- English and Simplified Chinese UI (`--lang auto|en|zh`, default `auto`: the macOS app language, then `LC_ALL`/`LC_MESSAGES`/`LANG`); compact token counts use 万/亿 in Chinese, and dates read `10月14日 00:00` (`今天 13:00` for today)
-- Pure Python standard library only, 256-color / truecolor with monochrome/ASCII fallback (`--ascii`, `--no-color`, `--once`); static snapshots show the top 15 projects with no selection highlight or F-key bar
+<details>
+<summary><strong>Publish a usage summary</strong></summary>
 
 ### Publish usage to a website (optional)
 
@@ -217,6 +259,11 @@ Kanjo can periodically summarize your AI token usage and publish it to a website
   ```bash
   kanjo publish-usage --repo /path/to/website-repo [--file src/data/token-usage.json] [--branch main]
   ```
+
+</details>
+
+<details>
+<summary><strong>Family reporting and self-hosting</strong></summary>
 
 ### Family usage reporting (optional)
 
@@ -279,6 +326,11 @@ If you manage a shared plan and want to host your own server:
   # Send report to family server (token passed via environment only)
   KANJO_FAMILY_TOKEN="<token>" kanjo report-family --url https://usage.example.com [--member-label "Alice (MacBook)"]
   ```
+
+</details>
+
+<details>
+<summary><strong>Run from source, sign releases and enable iCloud</strong></summary>
 
 ### From source
 
@@ -351,6 +403,11 @@ KANJO_PROVISION_PROFILE=~/Downloads/Kanjo_macOS_Developer_ID.provisionprofile \
 The profile is embedded in `Kanjo.app` and the main executable is signed with the iCloud entitlements.
 Without a profile the build is unchanged (no entitlements, sync stays off). Profiles are ignored by git.
 
+</details>
+
+<details>
+<summary><strong>Configuration</strong></summary>
+
 ## Configuration
 
 Optional, at `~/.config/kanjo/attribution.toml`:
@@ -373,6 +430,11 @@ weekly_window_hours = 168
 
 Quota reset times are read from [Tokei](https://github.com/cclank/tokei)'s cache when it is installed (Claude, Codex, Grok), and can be set by hand in Settings or as above.
 
+</details>
+
+<details>
+<summary><strong>Repository layout and pricing data</strong></summary>
+
 ## Repository layout
 
 ```
@@ -388,6 +450,8 @@ docs/screenshots README screenshots, rendered from ui/fixtures/sample.json
 
 The CLI and the apps are developed independently and meet only at the JSON in [CONTRACT.md](CONTRACT.md). Pricing comes from Tokei's `pricing.json` (MIT); models missing from the table are priced by their closest known relative and marked *estimated*.
 
+</details>
+
 ## Kanjo and Tokei
 
 [Tokei](https://github.com/cclank/tokei) (時計, clock) watches your quotas and daily usage across 30+ tools. Kanjo (勘定, the bill) asks a different question: the total bill of one repo. They read the same logs and share a price table, nothing else. Use both.
@@ -396,32 +460,108 @@ Parsers for workbuddy, workbuddy_ai, grok_bot, qoderwork, qodercli, qodercli_cn,
 
 ## License
 
-MIT.
+[MIT](LICENSE).
 
 ---
 
 <a name="中文"></a>
-
-<h1 align="center">Kanjo 勘定</h1>
-
-<p align="center"><strong>每个 git repo 一共花了多少 AI 钱？</strong></p>
-
-<p align="center"><a href="https://github.com/mammut001/kanjo/releases/latest">下载 Mac / Windows 版</a> · <a href="https://apps.apple.com/app/id6845208563">iPhone 版（App Store）</a></p>
-
-用量面板告诉你**今天**花了多少。它不会告诉你**这个项目**从开工到现在、换了几个 agent，一共烧了多少。
-
-Kanjo 扫一遍本机 AI 编程工具的日志，把每个会话归到一个 git 仓库，然后按项目算账：不按天，不按工具，按 repo，跨所有 agent。
+<h1 align="center"><img src="ui/Resources/Kanjo-icon-256.png" width="40" align="absmiddle" alt=""> Kanjo 勘定</h1>
 
 <p align="center">
-  <img src="docs/screenshots/overview-dark-zh.png" width="360" alt="Kanjo 总览（中文界面）">
-  <img src="docs/screenshots/agents-dark-zh.png" width="360" alt="Agent 视图（中文界面）">
+  <strong>一个项目，用了好几个 AI 编程工具，加起来花了多少？</strong><br>
+  Kanjo 读取本机日志，把 Claude Code、Codex 等 30 多种工具的用量按 Git 仓库汇总。
 </p>
 
-<p align="center"><sub>截图均使用内置示例数据（<code>ui/fixtures/sample.json</code>），不是真实用量。</sub></p>
+<p align="center">
+  <a href="https://github.com/mammut001/kanjo/releases/latest"><strong>下载 macOS / Windows</strong></a> ·
+  <a href="https://apps.apple.com/app/id6845208563">iPhone</a> ·
+  <a href="#终端">CLI</a> ·
+  <a href="#支持的工具">支持的工具</a> ·
+  <a href="#english">English</a>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/hero-zh.png" width="100%" alt="从项目总览进入 PocketTimer，查看每个 Agent 的用量和费用"><br>
+  <sub>示例数据 · 金额按公开 API 单价折算，实际订阅支出以账单为准。 <a href="ui/fixtures/sample.json">示例数据源</a></sub>
+</p>
+
+## 这 275.99 美元花在哪了？
+
+上图的 8 个项目合计 **275.99 美元**，其中 **PocketTimer 占了 139.98 美元**。点开最大的色块，就能看到这个项目的 49 次会话中，Claude Code 占了 25 次，折合 120.22 美元。
+
+| 想查什么 | 去哪里看 |
+| --- | --- |
+| 哪次改动让用量突然增加了？ | 打开项目详情，按天查看用量，再看分支和会话记录。 |
+| 有多少 token 命中了缓存？ | 在项目详情中对照输入、输出、缓存读取和写入量。 |
+| 订阅用得值吗？ | 在项目列表下方对比月费和 API 等价成本。切到「Agent」查看额度用量和重置时间。 |
+
+**[v0.6.19 更新](CHANGELOG.md#0619---2026-12-13)** · GPT-6.3 Astra 已支持长上下文分档计价。Mac 设置分为通用、订阅、同步和数据四个标签页，菜单栏也可以隐藏时间范围。
+
+### 安装
+
+**macOS 13+** · 用 [Homebrew](https://brew.sh) 安装：
+
+```sh
+brew install --cask mammut001/kanjo/kanjo
+```
+
+| 平台 | 安装方式 |
+| --- | --- |
+| [Mac](https://github.com/mammut001/kanjo/releases/latest) | 打开通用版 DMG，把 Kanjo 拖到「应用程序」。已内置 CLI，需要 Python 3.9+。 |
+| [Windows](https://github.com/mammut001/kanjo/releases/latest) | 选择 x64 或 Arm64 安装包，已内置 Python。安装包尚未签名，可能出现 SmartScreen 提示。 |
+| [iPhone](https://apps.apple.com/app/id6845208563) | 在 Mac 端打开 iCloud 同步，两台设备使用同一个 Apple 账户。 |
+
+<details>
+<summary>安装包名称、权限与升级说明</summary>
+
+以后用 `brew upgrade --cask kanjo` 升级。也可以从 [Releases](https://github.com/mammut001/kanjo/releases/latest) 下载 `Kanjo-<版本>-macos.dmg`，打开 DMG，把 `Kanjo.app` 拖进「应用程序」，再打开应用。同一个安装包同时支持 Apple 芯片和 Intel 芯片的 Mac（macOS 13 及以上）。从 v0.5.0 起，发布包使用 Developer ID 签名并经过 Apple 公证，打开时不会被系统拦截。CLI 已内置，无需另外安装。需要 Xcode Command Line Tools 提供的 Python 3.9+；缺少工具时，应用可打开 Apple 安装对话框。首次运行可能请求访问仓库文件夹。
+
+**iPhone：** 从 [App Store 安装 Kanjo](https://apps.apple.com/app/id6845208563)，然后在 Mac 版 Kanjo 里打开 iCloud 同步（两台设备登录同一个 Apple 账户）。iPhone 版免费、只读，带主屏幕和锁屏小组件。
+
+**Windows：** 从 [Releases](https://github.com/mammut001/kanjo/releases/latest) 下载 `KanjoApp-win-x64-Setup.exe`（Arm64 用 `KanjoApp-win-arm64-Setup.exe`）运行即可——按用户安装、不需要管理员权限、Python 已内置；安装包没有代码签名，SmartScreen 可能提示，点「更多信息 → 仍要运行」。详见 [windows/README.md](windows/README.md)。[代码签名政策（Code signing policy）](CODE_SIGNING_POLICY.md)。
+
+</details>
+
+### 终端
+
+```bash
+git clone https://github.com/mammut001/kanjo.git
+cd kanjo && ./install.sh
+```
+
+```bash
+kanjo usage       # 类似 htop 的全终端交互看板（别名 `kanjo top`）
+kanjo doctor      # 查看发现了哪些日志
+kanjo projects    # 按花费排序的仓库表格
+kanjo export      # 导出完整 JSON 数据
+```
+
+<details>
+<summary><strong>终端快捷键、额度和账号切换</strong></summary>
+
+`kanjo usage`（或 `kanjo top`）提供了类似 htop 的全屏终端仪表盘：
+- 订阅额度仪表条（周额度、5 小时额度及各 agent 额外窗口，按占用比例实时变色）；没有实时额度数据的订阅会明确显示 `额度 — （暂无实时数据）`，而不是留空
+- Antigravity 账号归属统计与当前登录账号高亮
+- 交互式表格：Projects（含 8 周燃烧热力条）、Models、Agents、Days、Accounts（邮箱、当前窗口 token/花费、消息数、最后活跃、是否已保存登录、当前账号标记）
+- 键盘导航：`/` 搜索过滤、`Tab` 或 `p`/`m`/`a`/`d`/`g` 切换视图、`1`-`6` 切换时间范围、`Enter` 查看项目详情
+- 鼠标操作（类似 htop）：点击范围标签、底部 F 键、表格行（再点一次选中的行即打开）或表头排序（再点一次反向）；滚轮上下滚动表格三行。`--no-mouse` 可关闭鼠标，方便终端自行选中复制文本
+- macOS 上，在 `Accounts` 视图对已保存登录的账号按 `Enter`，确认后会在后台切换 Antigravity CLI 登录，结果在状态行短暂显示；正在运行的 `agy` 会话在重启前仍使用旧账号
+- 中英文界面（`--lang auto|en|zh`，默认 `auto`：优先读取 macOS App 语言，其次 `LC_ALL`/`LC_MESSAGES`/`LANG`）；中文紧凑 token 使用万/亿，日期写作 `10月14日 00:00`（今天则写 `今天 13:00`）
+- 仅依赖 Python 标准库，支持 256 色/真彩色与 `--once` / `--ascii` / `--no-color` 静态输出；静态快照只显示前 15 个项目，没有选中高亮和 F 键栏
+
+CLI 现在也能在 Windows 上运行（Python 3.9+）：日志从 `%USERPROFILE%\.claude`、`%USERPROFILE%\.codex`、`%APPDATA%`、`%LOCALAPPDATA%` 读取，`kanjo disk clean` 会移到回收站。
+
+</details>
 
 ### 功能
 
-**总览：每个 repo 一张账单**
+<p align="center">
+  <img src="docs/screenshots/overview-dark-zh.png" width="46%" alt="项目总览和近八周用量">
+  <img src="docs/screenshots/agents-dark-zh.png" width="46%" alt="按 Agent 查看用量和额度">
+</p>
+
+<details>
+<summary><strong>项目、时间范围与会话明细</strong></summary>
 
 - **按花费的 treemap**：一眼看出钱去哪了。悬停色块可看各 agent 的花费和 token。
 - **总花费与本周 token**（从周一算起），下方是日期范围、项目数、会话数和 token 总量。
@@ -430,7 +570,12 @@ Kanjo 扫一遍本机 AI 编程工具的日志，把每个会话归到一个 git
 - **按模型**：所有 repo 合计的各模型 token 与花费；「不属于任何项目」一栏列出无法归属或被排除的会话，总数始终对得上。
 - **隐藏与置顶**。
 
-**订阅与额度**
+- 按 token 类型（输入、输出、思考、缓存读写）、按 agent、按模型、按天、按分支，每个会话是怎么归属的，以及这个 repo 占了你各订阅本账期的多少。
+
+</details>
+
+<details>
+<summary><strong>订阅价值、额度与联网选项</strong></summary>
 
 - **所有 agent 的订阅价值**：左边是你实际付的月费，右边是本账期的活按 API 计费要多少，以及倍数。默认展示前 3 行，可「展开其余 N 项」，也可拖拽决定哪 3 项排在前面。Claude、Codex、Grok 和 Antigravity 自动识别，其他 agent 可在设置中手动配置。
 - **悬停看额度**：5 小时与每周窗口用了多少、什么时候重置（Antigravity 额外显示 Claude/GPT 窗口；Command Code 没有额度条）。
@@ -441,11 +586,10 @@ Kanjo 扫一遍本机 AI 编程工具的日志，把每个会话归到一个 git
 - 面板顶部切换「项目 / Agent」：每个 agent 一行，显示 token、花费、价值倍数，以及每个额度窗口的刻度条和重置倒计时。
 - 悬停或点击某个 agent，可看 token 构成、输出速度、首 token 延迟、模型分布和钱花在哪；Antigravity 还会显示每个 Google 账号的占比。
 
-**项目详情**
+</details>
 
-- 按 token 类型（输入、输出、思考、缓存读写）、按 agent、按模型、按天、按分支，每个会话是怎么归属的，以及这个 repo 占了你各订阅本账期的多少。
-
-**分享图**
+<details>
+<summary><strong>分享用量卡片</strong></summary>
 
 - 面板底部的图片按钮一键复制分享卡片：总花费、项目马赛克、各 agent 的 token、花费和价值倍数，以及输入 / 输出 / 缓存合计。可以直接粘贴到聊天或帖子里。Mac 和 Windows 生成的是同一张卡片。
 
@@ -453,7 +597,10 @@ Kanjo 扫一遍本机 AI 编程工具的日志，把每个会话归到一个 git
   <img src="docs/screenshots/share-zh.png" width="640" alt="分享图（中文界面）">
 </p>
 
-**Disk**
+</details>
+
+<details>
+<summary><strong>磁盘清理与日常设置</strong></summary>
 
 - 每个工具的日志、临时 worktree、缓存各占多少空间，哪些能安全回收，清理走废纸篓。
 - 能找到 Claude Code 临时目录和 `.claude/worktrees` 里的 git worktree，告诉你哪些已经合并（包括 squash 合并），并可自动清理已合并且无改动的 worktree。
@@ -462,24 +609,34 @@ Kanjo 扫一遍本机 AI 编程工具的日志，把每个会话归到一个 git
 **日常使用**
 
 - **打开即用**：agent 写入新用量时在后台刷新，间隔可选（30 秒、1 分钟、5 分钟、10 分钟）；电脑忙或低电量模式时会推迟。打开面板从不等待刷新。
-- **菜单栏金额或 Token 模式**，带紧凑进位与时间范围后缀。
+- **菜单栏金额或 Token 模式**，带紧凑进位与可选的时间范围后缀。
 - **默认深色**；设置 → 通用 → 外观可切换浅色或跟随系统。
 - **多语言界面**：English、简体中文与 Français，以及本地化的 Token 单位（万/亿、k/M/B、k/M/Md）。
 - **应用内更新**（macOS 用 Sparkle，Windows 版自动更新），或 `brew upgrade --cask kanjo`。
 - **终端里**：`kanjo usage` 是同样数据的 htop 风格视图，适合通过 SSH 看 Linux 服务器。
 
-**Windows 版**
+</details>
+
+<details>
+<summary><strong>Windows 托盘应用</strong></summary>
 
 原生托盘应用，页面、悬停卡片、分享图和后台刷新与 Mac 版一致，内置 Python CLI。安装方法见下方「安装」。
 
 <p align="center">
-  <img src="docs/screenshots/windows-overview-dark.png" width="360" alt="Windows 版总览">
-  <img src="docs/screenshots/windows-project-dark.png" width="360" alt="Windows 版项目详情">
+  <img src="docs/screenshots/windows-overview-dark.png" width="46%" alt="Windows 版总览">
+  <img src="docs/screenshots/windows-project-dark.png" width="46%" alt="Windows 版项目详情">
 </p>
 
-所有数字都是 **API 等价成本**：token 乘以公开 API 单价。订阅用户的实际支出不是这个数，app 在 Total cost 旁的 ⓘ 提示中醒目标注，并且不能隐藏。
+</details>
+
+### 归属规则
+
+会话按**它碰过的文件**归属，而不是在哪里启动。每个文件操作给文件所在的仓库记一分；一个仓库拿到 80% 以上就整个会话归它，否则按比例拆分。什么都没碰的按工作目录兜底，兜不住的进一个永远显示的「未归属」桶。项目身份是 git remote，所以 worktree、fork、无 remote 的子仓库和多个 clone 都算一个项目。完整规则见 [ATTRIBUTION.md](ATTRIBUTION.md)。
 
 ### 支持的工具
+
+<details>
+<summary><strong>各工具的日志路径与归属方式</strong></summary>
 
 | 工具 | 读取的日志 | 归属依据 |
 |---|---|---|
@@ -519,49 +676,12 @@ Antigravity 会话自动识别 `~/.gemini/antigravity-cli` 与 `~/.gemini/antigr
 
 **Credits。** Qoder 与 WorkBuddy 会在 token 数旁边给出每条消息的 credits 扣费；Trae 的会话库是加密的，读不到 token 数，Kanjo 只能按它写进日志的 credits 余额来计。三者在会话、项目和总计上都带 `credits` 字段；看不到 token 的地方，API 等值花费保持为 0。
 
-### 归属规则
+</details>
 
-会话按**它碰过的文件**归属，而不是在哪里启动。每个文件操作给文件所在的仓库记一分；一个仓库拿到 80% 以上就整个会话归它，否则按比例拆分。什么都没碰的按工作目录兜底，兜不住的进一个永远显示的「未归属」桶。项目身份是 git remote，所以 worktree、fork、无 remote 的子仓库和多个 clone 都算一个项目。完整规则见 [ATTRIBUTION.md](ATTRIBUTION.md)。
+### 更多指南
 
-### 安装
-
-用 [Homebrew](https://brew.sh) 安装：
-
-```sh
-brew install --cask mammut001/kanjo/kanjo
-```
-
-以后用 `brew upgrade --cask kanjo` 升级。也可以从 [Releases](https://github.com/mammut001/kanjo/releases/latest) 下载 `Kanjo-<版本>-macos.dmg`，打开 DMG，把 `Kanjo.app` 拖进「应用程序」，再打开应用。同一个安装包同时支持 Apple 芯片和 Intel 芯片的 Mac（macOS 13 及以上）。从 v0.5.0 起，发布包使用 Developer ID 签名并经过 Apple 公证，打开时不会被系统拦截。CLI 已内置，无需另外安装。需要 Xcode Command Line Tools 提供的 Python 3.9+；缺少工具时，应用可打开 Apple 安装对话框。首次运行可能请求访问仓库文件夹。
-
-**iPhone：** 从 [App Store 安装 Kanjo](https://apps.apple.com/app/id6845208563)，然后在 Mac 版 Kanjo 里打开 iCloud 同步（两台设备登录同一个 Apple 账户）。iPhone 版免费、只读，带主屏幕和锁屏小组件。
-
-**Windows：** 从 [Releases](https://github.com/mammut001/kanjo/releases/latest) 下载 `KanjoApp-win-x64-Setup.exe`（Arm64 用 `KanjoApp-win-arm64-Setup.exe`）运行即可——按用户安装、不需要管理员权限、Python 已内置；安装包没有代码签名，SmartScreen 可能提示，点「更多信息 → 仍要运行」。详见 [windows/README.md](windows/README.md)。[代码签名政策（Code signing policy）](CODE_SIGNING_POLICY.md)。
-
-仅需 CLI／在终端中使用：
-
-```bash
-git clone https://github.com/mammut001/kanjo.git
-cd kanjo && ./install.sh
-```
-
-```bash
-kanjo usage       # 类似 htop 的全终端交互看板（别名 `kanjo top`）
-kanjo doctor      # 查看发现了哪些日志
-kanjo projects    # 按花费排序的仓库表格
-kanjo export      # 导出完整 JSON 数据
-```
-
-`kanjo usage`（或 `kanjo top`）提供了类似 htop 的全屏终端仪表盘：
-- 订阅额度仪表条（周额度、5 小时额度及各 agent 额外窗口，按占用比例实时变色）；没有实时额度数据的订阅会明确显示 `额度 — （暂无实时数据）`，而不是留空
-- Antigravity 账号归属统计与当前登录账号高亮
-- 交互式表格：Projects（含 8 周燃烧热力条）、Models、Agents、Days、Accounts（邮箱、当前窗口 token/花费、消息数、最后活跃、是否已保存登录、当前账号标记）
-- 键盘导航：`/` 搜索过滤、`Tab` 或 `p`/`m`/`a`/`d`/`g` 切换视图、`1`-`6` 切换时间范围、`Enter` 查看项目详情
-- 鼠标操作（类似 htop）：点击范围标签、底部 F 键、表格行（再点一次选中的行即打开）或表头排序（再点一次反向）；滚轮上下滚动表格三行。`--no-mouse` 可关闭鼠标，方便终端自行选中复制文本
-- macOS 上，在 `Accounts` 视图对已保存登录的账号按 `Enter`，确认后会在后台切换 Antigravity CLI 登录，结果在状态行短暂显示；正在运行的 `agy` 会话在重启前仍使用旧账号
-- 中英文界面（`--lang auto|en|zh`，默认 `auto`：优先读取 macOS App 语言，其次 `LC_ALL`/`LC_MESSAGES`/`LANG`）；中文紧凑 token 使用万/亿，日期写作 `10月14日 00:00`（今天则写 `今天 13:00`）
-- 仅依赖 Python 标准库，支持 256 色/真彩色与 `--once` / `--ascii` / `--no-color` 静态输出；静态快照只显示前 15 个项目，没有选中高亮和 F 键栏
-
-CLI 现在也能在 Windows 上运行（Python 3.9+）：日志从 `%USERPROFILE%\.claude`、`%USERPROFILE%\.codex`、`%APPDATA%`、`%LOCALAPPDATA%` 读取，`kanjo disk clean` 会移到回收站。
+<details>
+<summary><strong>家庭用量与自托管</strong></summary>
 
 ### 家庭用量（可选）
 
@@ -594,6 +714,11 @@ CLI 现在也能在 Windows 上运行（Python 3.9+）：日志从 `%USERPROFILE
    docker exec family-app python -m family_server member revoke "<名字>"
    ```
 3. 管理员自己的 Mac 如果也想上报用量，直接在 Kanjo 设置中切到「加入家庭」填入自己的令牌即可。
+
+</details>
+
+<details>
+<summary><strong>构建、公证与发布 Mac 版</strong></summary>
 
 ### 构建公证发布包
 
@@ -640,6 +765,8 @@ gh release create v0.6.0 \
 `CFBundleVersion` 由版本号派生（`major * 10000 + minor * 100 + patch`，例如 `0.6.0` → `600`），每次发布必须变大。
 发现更新时，菜单栏面板顶部会出现一行「Kanjo X 可供更新 — 更新」；点它会打开 Sparkle 的窗口，
 点「安装」即就地安装并重新启动。
+
+</details>
 
 ### 和 Tokei 的关系
 
