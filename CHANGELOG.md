@@ -6,6 +6,19 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.19] - 2026-12-13
+
+### Added
+
+- macOS: split Settings into four tabs (**General**, **Subscriptions**, **Sync**, and **Data**) with a cleaner layout and disclosure sections for advanced CLI options and quota reset schedules.
+- macOS: compact menu bar token formatting (e.g. `1.2M`, `124万`) and a new **Show time range in menu bar** toggle so you can hide the time-range suffix for a narrower menu bar footprint.
+- Pricing: added official API pricing for OpenAI **GPT-6.3 Astra** (`$8/$40` per 1M tokens up to 272K context, `$16/$60` long-context tier above 272K) so `gpt-6.3-astra` sessions are no longer marked as estimated.
+
+### Fixed
+
+- macOS: prevented the **Agents** summary header from truncating cost, tokens, and credits on narrower widths by wrapping cleanly onto two lines when needed.
+- Antigravity accounts: included accounts with configured per-account subscription plans in `antigravity_accounts` exports even when no recent local logs or Keychain login exist, so every account counted toward the monthly total appears in Settings and can be edited or cleared cleanly.
+
 ## [0.6.18] - 2026-12-12
 
 ### Added
