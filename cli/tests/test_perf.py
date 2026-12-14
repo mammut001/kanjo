@@ -366,9 +366,9 @@ class ExportAndCachePerfTest(unittest.TestCase):
         )
         self.assertEqual(doc2["perf_by_day"], rows)
 
-        # Absent in --mobile, --public-summary, --family-report
+        # Kept in --mobile (the iPhone Agents detail shows speed / TTFT), absent in the rest
         mob = mobile_document(doc)
-        self.assertNotIn("perf_by_day", mob)
+        self.assertEqual(mob["perf_by_day"], rows)
 
         pub = build_public_summary(
             dirs=self._perf_dirs(),

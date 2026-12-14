@@ -17,15 +17,17 @@ struct ProjectDetailView: View {
     private var currency: String { report.currency }
 
     var body: some View {
-        let spec = RangeEngine.spec(range, report: report)
+        let resolved = resolvedRange(range, in: report)
+        let spec = resolved.spec
         let result = RangeEngine.filter(project, range: spec, fallbackAgent: OverviewView.fallbackAgent(project))
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 22) {
-                header(result)
+                header(result, range: resolved.range)
                 tokensSection(result)
                 agentsSection(result)
                 modelsSection(ModelAggregation.aggregate(project: result, spec: spec))
                 dayChartSection(result)
+                sessionsSection(result)
             }
             .padding(.horizontal, 16)
             .padding(.top, 12)
@@ -36,12 +38,12 @@ struct ProjectDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private func header(_ result: FilteredProject) -> some View {
+    private func header(_ result: FilteredProject, range: TimeRange) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(project.name)
                 .font(.title2.weight(.semibold))
                 .lineLimit(2)
-            RangeSegmentedPicker(selection: $range)
+            RangeSegmentedPicker(selection: $range, report: report)
             HStack(alignment: .bottom, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -77,6 +79,7 @@ struct ProjectDetailView: View {
                 }
                 .padding(.bottom, 4)
             }
+            RangeCaptionText(range: range, report: report)
         }
     }
 
@@ -92,7 +95,8 @@ struct ProjectDetailView: View {
 
     /// 全量范围显示按类型的拆分；其他范围只有 total（和 Mac 一样给一句说明）。
     private func tokensSection(_ result: FilteredProject) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let isAll = resolvedRange(range, in: report).range == .all
+        return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 SectionHeader(title: L10n.tr("project.section.tokens"))
                 Spacer(minLength: 8)
@@ -102,7 +106,7 @@ struct ProjectDetailView: View {
                     .monospacedDigit()
             }
             VStack(alignment: .leading, spacing: 12) {
-                if range == .all {
+                if isAll {
                     tokenBar(project.tokens)
                     VStack(alignment: .leading, spacing: 10) {
                         HStack(spacing: 12) {
@@ -329,6 +333,14 @@ struct ProjectDetailView: View {
             }
             .padding(14)
             .kanjoCard()
+        }
+    }
+
+    private func sessionsSection(_ result: FilteredProject) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionHeader(title: L10n.tr("project.section.sessions", result.sessionsDetail.count))
+            SessionListView(sessions: result.sessionsDetail, currency: currency)
+                .kanjoCard()
         }
     }
 

@@ -9,14 +9,18 @@ struct OverviewView: View {
     var store: SnapshotStore? = nil
     @State private var range: TimeRange = .all
     @State private var showsCostNote = false
+    @State private var showsHidden = false
+    @State private var shareItem: ShareItem?
+    @AppStorage(SettingsKeys.hiddenProjects, store: AppDefaults.store) private var hiddenRaw = ""
+    @AppStorage(SettingsKeys.pinnedProjects, store: AppDefaults.store) private var pinnedRaw = ""
 
     private static let projectPreviewCount = 3
 
     private var currency: String { report.currency }
 
-    private var spec: RangeSpec {
-        RangeEngine.spec(range, report: report)
-    }
+    private var resolved: (range: TimeRange, spec: RangeSpec) { resolvedRange(range, in: report) }
+
+    private var spec: RangeSpec { resolved.spec }
 
     private var filtered: FilteredReport {
         RangeEngine.filtered(report, range: spec, fallbackAgentFor: Self.fallbackAgent)
@@ -28,7 +32,10 @@ struct OverviewView: View {
 
     var body: some View {
         let result = filtered
-        let projects = result.projects.filter(\.hasUsage)
+        let lists = ProjectPrefs.arrange(result.projects.filter(\.hasUsage), id: { $0.project.name },
+                                         pinned: ProjectPrefs.parse(pinnedRaw),
+                                         hidden: ProjectPrefs.parse(hiddenRaw))
+        let projects = lists.visible
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 22) {
                 if store?.isSampleMode == true {
@@ -45,8 +52,12 @@ struct OverviewView: View {
                     subscriptionLink
                 }
                 agentsLink
-                projectsSection(projects)
+                projectsSection(projects, hidden: lists.hidden)
                 modelsSection(result)
+                bucketsSection(result)
+                if resolved.range == .all {
+                    reconciliationSection
+                }
                 footer
             }
             .padding(.horizontal, 16)
@@ -54,6 +65,9 @@ struct OverviewView: View {
             .padding(.bottom, 24)
         }
         .background(Color(uiColor: .systemGroupedBackground))
+        .sheet(item: $shareItem) { item in
+            ShareSheet(items: [item.image])
+        }
     }
 
     private var sampleBanner: some View {
@@ -86,7 +100,7 @@ struct OverviewView: View {
 
     private func header(_ result: FilteredReport, projectCount: Int) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            RangeSegmentedPicker(selection: $range)
+            RangeSegmentedPicker(selection: $range, report: report)
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L10n.tr("overview.total_cost"))
@@ -106,6 +120,17 @@ struct OverviewView: View {
                 }
                 .accessibilityElement(children: .combine)
                 Spacer(minLength: 0)
+                Button {
+                    shareItem = renderShareImage().map(ShareItem.init)
+                } label: {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.title3)
+                        .foregroundStyle(.secondary)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(L10n.tr("menu.copy_usage_image"))
                 if let note = report.costNoteDisplayText {
                     Button {
                         showsCostNote = true
@@ -130,6 +155,7 @@ struct OverviewView: View {
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
                 .fixedSize(horizontal: false, vertical: true)
+            RangeCaptionText(range: resolved.range, report: report)
         }
         .padding(16)
         .kanjoCard()
@@ -215,7 +241,7 @@ struct OverviewView: View {
         return "\(Fmt.day(first)) – \(Fmt.day(last))"
     }
 
-    private func projectsSection(_ projects: [FilteredProject]) -> some View {
+    private func projectsSection(_ projects: [FilteredProject], hidden: [FilteredProject]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 SectionHeader(title: L10n.tr("ios.projects"))
@@ -252,10 +278,223 @@ struct OverviewView: View {
                         ProjectRowView(project: item.projected, currency: currency)
                     }
                     .buttonStyle(.plain)
+                    .contextMenu { projectMenu(item) }
+                }
+                if !hidden.isEmpty {
+                    Divider().padding(.leading, 14)
+                    hiddenFooter(hidden)
                 }
             }
             .kanjoCard()
         }
+    }
+
+    /// 手机快照的 project id 是按导出顺序生成的（project-1…N），顺序一变就变，
+    /// 所以置顶 / 隐藏按项目名记；开了「隐藏项目名」时名字同样是序号，一样不稳定。
+    @ViewBuilder
+    private func projectMenu(_ item: FilteredProject) -> some View {
+        let name = item.project.name
+        Button(ProjectPrefs.parse(pinnedRaw).contains(name)
+               ? L10n.tr("overview.action.unpin")
+               : L10n.tr("overview.action.pin")) {
+            pinnedRaw = ProjectPrefs.toggle(name, in: pinnedRaw)
+        }
+        Button(L10n.tr("overview.action.hide"), role: .destructive) {
+            hiddenRaw = ProjectPrefs.serialize(ProjectPrefs.parse(hiddenRaw).union([name]))
+        }
+    }
+
+    @ViewBuilder
+    private func hiddenFooter(_ hidden: [FilteredProject]) -> some View {
+        let cost = hidden.reduce(0) { $0 + $1.cost }
+        VStack(spacing: 0) {
+            Button {
+                withAnimation(.easeOut(duration: 0.15)) { showsHidden.toggle() }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(L10n.tr("overview.hidden_footer", hidden.count, Fmt.money(cost, currency: currency)))
+                        .monospacedDigit()
+                    Image(systemName: showsHidden ? "chevron.up" : "chevron.down")
+                        .font(.caption2.weight(.semibold))
+                    Spacer(minLength: 0)
+                }
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 11)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if showsHidden {
+                ForEach(hidden) { item in
+                    Divider().padding(.leading, 14)
+                    HStack(spacing: 8) {
+                        Text(item.project.name)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
+                        Text(Fmt.money(item.cost, currency: currency))
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                        Button {
+                            hiddenRaw = ProjectPrefs.serialize(ProjectPrefs.parse(hiddenRaw)
+                                .subtracting([item.project.name]))
+                        } label: {
+                            Image(systemName: "eye")
+                                .frame(minWidth: 44, minHeight: 44)
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel(L10n.tr("overview.action.unhide"))
+                    }
+                    .padding(.leading, 14)
+                    .padding(.trailing, 4)
+                }
+            }
+        }
+    }
+
+    private func bucketsSection(_ result: FilteredReport) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionHeader(title: L10n.tr("overview.section.not_in_project"))
+            VStack(spacing: 0) {
+                bucketRow(title: L10n.tr("overview.unattributed"),
+                          desc: L10n.tr("overview.unattributed_desc"),
+                          bucket: result.unattributed,
+                          kind: .unattributed)
+                Divider().padding(.leading, 14)
+                bucketRow(title: L10n.tr("overview.excluded"),
+                          desc: L10n.tr("overview.excluded_desc"),
+                          bucket: result.excluded,
+                          kind: .excluded)
+                if report.buckets.parseFailed.sessions > 0 {
+                    Divider().padding(.leading, 14)
+                    HStack(spacing: 8) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(L10n.tr("overview.parse_failed"))
+                                .font(.subheadline.weight(.medium))
+                            Text(L10n.tr("overview.parse_failed_desc"))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 8)
+                        Text(L10n.tr("overview.count.session.plural", report.buckets.parseFailed.sessions))
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+                    .padding(14)
+                }
+            }
+            .kanjoCard()
+        }
+    }
+
+    @ViewBuilder
+    private func bucketRow(title: String, desc: String, bucket: FilteredBucket, kind: BucketKind) -> some View {
+        let row = HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.subheadline.weight(.medium))
+                Text(desc)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(Fmt.money(bucket.cost, currency: currency))
+                    .font(.subheadline.weight(.medium))
+                    .monospacedDigit()
+                Text(L10n.tr("overview.tokens_count", Fmt.tokens(bucket.tokens)))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            if !bucket.sessionsDetail.isEmpty {
+                Image(systemName: "chevron.right")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .padding(14)
+        .contentShape(Rectangle())
+
+        if bucket.sessionsDetail.isEmpty {
+            row
+        } else {
+            NavigationLink {
+                BucketDetailView(kind: kind, report: report, range: range)
+            } label: {
+                row
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private var reconciliationSection: some View {
+        let rec = Reconciliation(report: report)
+        let cur = report.currency
+        let diffCost = rec.cost.ok ? "" : L10n.tr("reconcile.diff", signedMoney(rec.cost.diff, cur))
+        let diffTokens = rec.tokens.ok ? "" : L10n.tr("reconcile.diff", "\(Int(rec.tokens.diff))")
+        let diffSessions = rec.sessions.ok ? "" : L10n.tr("reconcile.diff", "\(Int(rec.sessions.diff))")
+        let lines = [
+            (rec.cost.ok, L10n.tr("reconcile.cost_line", Fmt.money(rec.cost.reported, currency: cur),
+                                  Fmt.money(rec.projectsCost, currency: cur),
+                                  Fmt.money(rec.unattributedCost, currency: cur),
+                                  Fmt.money(rec.excludedCost, currency: cur),
+                                  Fmt.money(rec.cost.summed, currency: cur)) + diffCost),
+            (rec.tokens.ok, L10n.tr("reconcile.tokens_line", Fmt.tokens(Int(rec.tokens.reported)),
+                                    Fmt.tokens(Int(rec.tokens.summed))) + diffTokens),
+            (rec.sessions.ok, L10n.tr("reconcile.sessions_line", "\(Int(rec.sessions.reported))",
+                                      "\(Int(rec.sessions.summed))") + diffSessions),
+        ]
+        return Group {
+            if rec.ok {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: "checkmark.circle.fill")
+                    Text(L10n.tr("overview.reconciled", Fmt.money(rec.cost.reported, currency: cur)))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .font(.caption)
+                .foregroundStyle(IOSPalette.good)
+                .monospacedDigit()
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label(L10n.tr("overview.reconcile_failed"),
+                          systemImage: "exclamationmark.triangle.fill")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(IOSPalette.bad)
+                    ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                        Text(line.1)
+                            .font(.caption)
+                            .foregroundStyle(line.0 ? Color.secondary : IOSPalette.bad)
+                            .monospacedDigit()
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(14)
+                .kanjoCard()
+            }
+        }
+    }
+
+    private func signedMoney(_ v: Double, _ cur: String) -> String {
+        (v > 0 ? "+" : "") + Fmt.money(v, currency: cur)
+    }
+
+    @MainActor
+    private func renderShareImage() -> UIImage? {
+        // ShareSummary 按 project id 过滤隐藏项，而手机快照的 id 是序号，这里换算成当前的 id。
+        let hiddenNames = ProjectPrefs.parse(hiddenRaw)
+        let hiddenIDs = Set(report.projects.filter { hiddenNames.contains($0.name) }.map(\.id))
+        let summary = ShareSummary.build(report: report, rangeRaw: range.rawValue, hiddenProjects: hiddenIDs)
+        let renderer = ImageRenderer(content: ShareCardView(summary: summary))
+        renderer.scale = 3
+        return renderer.uiImage
     }
 
     private func modelsSection(_ result: FilteredReport) -> some View {
@@ -432,5 +671,223 @@ private struct SubscriptionValueSection: View {
                 .foregroundStyle(.tertiary)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+enum BucketKind {
+    case unattributed, excluded
+}
+
+/// 未归属 / 排除桶：桶没有 by_day，范围下按会话的 started 过滤。
+struct BucketDetailView: View {
+    let kind: BucketKind
+    let report: UsageReport
+    @State private var range: TimeRange
+
+    init(kind: BucketKind, report: UsageReport, range: TimeRange) {
+        self.kind = kind
+        self.report = report
+        _range = State(initialValue: range)
+    }
+
+    private var currency: String { report.currency }
+
+    var body: some View {
+        let resolved = resolvedRange(range, in: report)
+        let raw = kind == .unattributed ? report.buckets.unattributed : report.buckets.excluded
+        let bucket = RangeEngine.filter(raw, range: resolved.spec)
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 22) {
+                header(bucket, range: resolved.range)
+                VStack(alignment: .leading, spacing: 8) {
+                    SectionHeader(title: L10n.tr("project.section.sessions", bucket.sessionsDetail.count))
+                    SessionListView(sessions: bucket.sessionsDetail, currency: currency)
+                        .kanjoCard()
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
+            .padding(.bottom, 24)
+        }
+        .background(Color(uiColor: .systemGroupedBackground))
+        .navigationTitle(kind == .unattributed ? L10n.tr("overview.unattributed") : L10n.tr("overview.excluded"))
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func header(_ bucket: FilteredBucket, range: TimeRange) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            RangeSegmentedPicker(selection: $range, report: report)
+            Text(Fmt.money(bucket.cost, currency: currency))
+                .font(.system(size: 46, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.55)
+            if bucket.credits > 0 {
+                Text(L10n.tr("overview.credits_count", Fmt.credits(bucket.credits)))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            Text(AttributionInfo.explanation(kind == .unattributed ? "none" : "excluded",
+                                             threshold: report.config.dominantThreshold))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            RangeCaptionText(range: range, report: report)
+        }
+        .padding(16)
+        .kanjoCard()
+    }
+}
+
+struct ShareItem: Identifiable {
+    let id = UUID()
+    let image: UIImage
+}
+
+struct ShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
+}
+
+/// 分享用的用量卡片。数据来自 KanjoCore 的 ShareSummary（和 Mac 同一套口径），
+/// 版式按手机竖屏重画：Mac 那版依赖 AppKit 的图标、AgentDetailCard 和马赛克组件。
+struct ShareCardView: View {
+    let summary: ShareSummary
+
+    private static let shownAgents = 6
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            header
+            if !summary.topProjects.isEmpty {
+                projects
+            }
+            if !summary.agentRows.isEmpty {
+                agents
+            }
+            chips
+            footer
+        }
+        .padding(18)
+        .frame(width: 360)
+        .background(Color(white: 0.11))
+        .environment(\.colorScheme, .dark)
+    }
+
+    private var header: some View {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: "Kanjo")
+                    .font(.system(size: 15, weight: .semibold))
+                Text(summary.rangeLabel)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(Fmt.money(summary.totals.cost, currency: summary.currency))
+                    .font(.system(size: 24, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                Text(L10n.tr("share.tokens_sessions", Fmt.tokens(summary.totals.tokens), summary.totals.sessions))
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var projects: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(L10n.tr("share.top_projects"))
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.secondary)
+            ForEach(Array(summary.topProjects.enumerated()), id: \.offset) { _, project in
+                HStack(spacing: 8) {
+                    Text(project.name)
+                        .font(.system(size: 12))
+                        .lineLimit(1)
+                    Spacer(minLength: 6)
+                    Text(Fmt.percent(project.share))
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                    Text(Fmt.money(project.cost, currency: summary.currency))
+                        .font(.system(size: 12, design: .monospaced))
+                        .monospacedDigit()
+                }
+            }
+        }
+    }
+
+    private var agents: some View {
+        let shown = Array(summary.agentRows.prefix(Self.shownAgents))
+        let overflow = max(0, summary.agentRows.count - Self.shownAgents)
+        return VStack(alignment: .leading, spacing: 6) {
+            Text(L10n.tr("share.agents"))
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.secondary)
+            ForEach(shown, id: \.agent) { row in
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(IOSPalette.agent(row.agent))
+                        .frame(width: 6, height: 6)
+                    Text(row.label)
+                        .font(.system(size: 12))
+                        .lineLimit(1)
+                    Spacer(minLength: 6)
+                    Text(Fmt.tokens(row.tokens))
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                    Text(Fmt.money(row.cost, currency: summary.currency))
+                        .font(.system(size: 12, design: .monospaced))
+                        .monospacedDigit()
+                        .frame(minWidth: 60, alignment: .trailing)
+                }
+            }
+            if overflow > 0 {
+                Text(L10n.tr("share.more_agents", overflow))
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var chips: some View {
+        let total = summary.totals.input + summary.totals.cacheRead
+        let hitRate = total > 0 ? Double(summary.totals.cacheRead) / Double(total) : 0.0
+        return HStack(spacing: 18) {
+            chip(L10n.tr("share.input"), Fmt.tokens(summary.totals.input))
+            chip(L10n.tr("share.output"), Fmt.tokens(summary.totals.output))
+            chip(L10n.tr("share.cache_read"), Fmt.tokens(summary.totals.cacheRead))
+            chip(L10n.tr("share.cache_hit"), Fmt.percent(hitRate))
+        }
+    }
+
+    private func chip(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(.system(size: 10))
+                .foregroundStyle(.secondary)
+            Text(value)
+                .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                .monospacedDigit()
+        }
+    }
+
+    private var footer: some View {
+        HStack {
+            Text(L10n.tr("share.updated_format", Fmt.clock(summary.updated)))
+            Spacer()
+            Text(verbatim: "github.com/mammut001/kanjo")
+                .font(.system(size: 10, design: .monospaced))
+        }
+        .font(.system(size: 10))
+        .foregroundStyle(.secondary)
     }
 }

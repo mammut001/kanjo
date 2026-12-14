@@ -431,6 +431,8 @@ MOBILE_TOP_KEYS = {
     "cost_note", "quota_windows", "subscriptions", "totals", "projects", "buckets",
     "mobile",
 }
+# perf_by_day 只在没有性能样本时缺席（契约 §5.1）。
+MOBILE_OPTIONAL_TOP_KEYS = {"perf_by_day"}
 MOBILE_PROJECT_KEYS = {
     "id", "name", "cost", "credits", "tokens", "sessions", "first_active", "last_active",
     "by_agent", "by_model", "by_day", "sessions_detail",
@@ -450,7 +452,7 @@ DISK_DELETABLE = {"always", "after_import", "when_clean", "never"}
 
 def validate_mobile_schema(tc, doc):
     """Assert ``doc`` is a CONTRACT.md §11 phone snapshot (required fields only)."""
-    tc.assertEqual(set(doc), MOBILE_TOP_KEYS, "mobile top-level keys")
+    tc.assertEqual(set(doc) - MOBILE_OPTIONAL_TOP_KEYS, MOBILE_TOP_KEYS, "mobile top-level keys")
     tc.assertEqual(doc["schema_version"], 1)
     tc.assertRegex(doc["generated_at"], ISO_UTC)
     tc.assertTrue(doc["generated_by"].startswith("kanjo "))
@@ -459,7 +461,7 @@ def validate_mobile_schema(tc, doc):
     tc.assertEqual(set(doc["mobile"]), {"trimmed", "hidden_project_names"})
     tc.assertIs(doc["mobile"]["trimmed"], True)
     tc.assertIsInstance(doc["mobile"]["hidden_project_names"], bool)
-    for key in ("config", "ledger", "perf_by_day", "antigravity_accounts"):
+    for key in ("config", "ledger", "antigravity_accounts"):
         tc.assertNotIn(key, doc)
     check_quota_windows(tc, doc["quota_windows"])
     check_subscriptions(tc, doc["subscriptions"])

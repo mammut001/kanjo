@@ -38,7 +38,7 @@ class MobileDocumentTest(unittest.TestCase):
         cls.fs.cleanup()
 
     def test_top_level_keys_are_trimmed(self):
-        self.assertEqual(set(self.mobile), MOBILE_TOP_LEVEL)
+        self.assertEqual(set(self.mobile) - {"perf_by_day"}, MOBILE_TOP_LEVEL)
         self.assertEqual(self.mobile["mobile"], {"trimmed": True, "hidden_project_names": False})
         for key in ("config", "ledger"):
             self.assertNotIn(key, self.mobile)
