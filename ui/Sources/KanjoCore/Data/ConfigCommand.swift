@@ -236,7 +236,16 @@ public struct ConfigDataSource {
         }
     }
 
+    /// 删除订阅：写入 `plan = "none"` 墓碑。只 unset 挡不住检测源和 attribution.toml，
+    /// 下一轮 export 会把订阅原样重建出来。
     public func removeSubscription(agent: String) async throws {
+        try await execute(args: try ConfigCommand.fieldArguments(agent: agent, field: "plan", value: "none"))
+        try await execute(args: try ConfigCommand.fieldArguments(agent: agent, field: "monthly_price_usd", value: nil))
+        try await execute(args: try ConfigCommand.arguments(agent: agent, anchorDay: nil))
+    }
+
+    /// 重置：只清掉手动覆盖，让检测源重新接管。
+    public func resetSubscriptionOverrides(agent: String) async throws {
         try await execute(args: try ConfigCommand.fieldArguments(agent: agent, field: "plan", value: nil))
         try await execute(args: try ConfigCommand.fieldArguments(agent: agent, field: "monthly_price_usd", value: nil))
         try await execute(args: try ConfigCommand.arguments(agent: agent, anchorDay: nil))

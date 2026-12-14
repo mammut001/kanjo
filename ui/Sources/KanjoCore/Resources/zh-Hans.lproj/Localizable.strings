@@ -148,6 +148,7 @@
 "settings.plan_other" = "其他…";
 "settings.monthly_price_usd" = "月费 ($)";
 "settings.remove_subscription" = "移除";
+"settings.remove_account_plan" = "移除该账号的套餐";
 "settings.error.plan_required" = "套餐名称为必填项。";
 "settings.error.price_required" = "该套餐必须填写月费。";
 "settings.error.invalid_price" = "金额必须为非负数。";

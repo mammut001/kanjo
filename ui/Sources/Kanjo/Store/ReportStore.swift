@@ -557,6 +557,18 @@ final class ReportStore: ObservableObject {
         refresh()
     }
 
+    /// 重置：只清掉手动覆盖，让检测源重新接管（和「移除」相反）。
+    func resetSubscriptionOverrides(agent: String) async throws {
+        guard canEditSubscriptions else {
+            throw DataSourceError.launchFailed("Editing needs the CLI data source")
+        }
+        let source = ConfigDataSource(cliCommand: CLILaunch.command(defaults: defaults),
+                                      workingDirectory: CLILaunch.workingDirectory(defaults: defaults))
+        do { try await source.resetSubscriptionOverrides(agent: agent) }
+        catch { await checkPython(); throw error }
+        refresh()
+    }
+
     func setWeeklyReset(agent: String, reset: String?) async throws {
         guard canEditSubscriptions else {
             throw DataSourceError.launchFailed("Editing needs the CLI data source")

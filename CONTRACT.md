@@ -59,7 +59,7 @@ UI 是 macOS 菜单栏 SwiftUI 应用。它有两种取数方式：
       ]
     }
   },
-  "subscriptions": {                          // 各 agent 的订阅档位，供 UI 的「Subscription value」卡和「This billing cycle」范围用；拿不到的 agent 不出现
+  "subscriptions": {                          // 各 agent 的订阅档位，供 UI 的「Subscription value」卡和「This billing cycle」范围用；拿不到的 agent 不出现。配置里 `subscriptions.<agent>.plan = "none"` 是显式墓碑：该 agent 即使有检测源或 attribution.toml 的档位也不出现（unset 只清 overrides.json，挡不住这两者）；Antigravity 的逐账号套餐比墓碑更晚，仍能把它带回来
     "claude": {
       "plan": "max_5x",                       // 内部 key：claude 用 pro | max_5x | max_20x；codex 用 free | go | plus | pro | team | business；antigravity 用 google_ai_pro | google_ai_ultra；grok 用 supergrok | supergrok_lite | supergrok_heavy | premium | premium_plus；copilot 用 free | pro | pro_plus | business | enterprise；minimax 用 starter | plus | max；qwen 用 coding_plan | pro；commandcode 用 go | goat | provider | pro | max；opencode 用 go；未知档位原样给出
       "plan_label": "Claude Max 5x",          // 显示名
@@ -123,7 +123,7 @@ UI 是 macOS 菜单栏 SwiftUI 应用。它有两种取数方式：
   // 晚于最后一条记录 2 小时内归最后一条的账号，其余（含开始记录之前）为未知。
   "totals": { /* Aggregate */ },
   "projects": [ /* Project */ ],              // 按 cost 降序
-  "perf_by_day": [ /* PerfByDay */ ],         // 可选：按 day × agent × model 累加的输出速度与 TTFT 直方图；无样本时不出现；--mobile / --family-report / --public-summary 不含
+  "perf_by_day": [ /* PerfByDay */ ],         // 可选：按 day × agent × model 累加的输出速度与 TTFT 直方图；无样本时不出现；--family-report / --public-summary 不含
   "buckets": {
     "unattributed": { /* Aggregate */ },
     "excluded":     { /* Aggregate */ },
@@ -334,7 +334,7 @@ UI 是 macOS 菜单栏 SwiftUI 应用。它有两种取数方式：
 - 消费端（UI）任选一天/agent/模型集合时，将所选行的 `o`、`g`、`n` 及 `th` 各桶计数直接相加：
   - 平均输出速度 = `Σo / Σg`（tokens/s）。
   - TTFT 中位数 = 直方图分位数桶内线性插值（偶数样本取中间两个秩的均值）。
-- `--mobile`、`--family-report` 与 `--public-summary` 输出均**不包含** `perf_by_day`。
+- `--family-report` 与 `--public-summary` 输出**不包含** `perf_by_day`；`--mobile` 保留它（iPhone 的 Agents 详情靠它显示输出速度与 TTFT）。
 
 ---
 
@@ -458,7 +458,7 @@ CLI 把每个解析过的会话永久存入账本 `~/.local/share/kanjo/ledger.j
 
 `--mobile` 输出同一份报告的精简版，供 iOS 读取；数值和完整导出一致，只去掉体积大或含路径的字段。
 顶层只保留 `schema_version`、`generated_at`、`generated_by`、`timezone`、`currency`、`cost_note`、
-`quota_windows`、`subscriptions`、`totals`、`projects`、`buckets`，并新增：
+`quota_windows`、`subscriptions`、`totals`、`projects`、`buckets`、可选的 `perf_by_day`，并新增：
 
 ```jsonc
 "mobile": { "trimmed": true, "hidden_project_names": false }

@@ -25,6 +25,9 @@ quoted or bare keys, strings, numbers, booleans and string arrays).
     monthly_price_usd = 200         # optional; known plans fill it in
     anchor_day = 25                 # optional, 1-28; sets cycle_source = "manual"
 
+    [subscriptions.grok]            # tombstone: this agent has no subscription
+    plan = "none"                   # beats detection; overrides.json still wins over it
+
 Note: in TOML a bare key after a ``[table]`` header belongs to that table, so
 ``exclude`` and ``dominant_threshold`` are also accepted inside any table.
 """
@@ -42,7 +45,7 @@ from typing import Dict, List, Optional
 
 from .quota import parse_weekly_reset
 from .sources.base import AGENT_LABELS
-from .subscriptions import KNOWN_PLANS, _known, known_monthly_price
+from .subscriptions import KNOWN_PLANS, SUPPRESSED_PLAN, _known, known_monthly_price
 
 DEFAULT_THRESHOLD = 0.8
 
@@ -410,6 +413,7 @@ def _subscriptions(raw) -> Dict[str, dict]:
                 raise ConfigError("%s.monthly_price_usd must be a non-negative number" % where)
             fields["monthly_price_usd"] = float(price)
         if ("plan" in fields and "monthly_price_usd" not in fields
+                and fields["plan"].lower() != SUPPRESSED_PLAN
                 and known_monthly_price(str(agent), fields["plan"]) is None):
             raise ConfigError("[%s] plan %r is unknown; set monthly_price_usd" % (where, fields["plan"]))
         anchor = spec.get("anchor_day", None)

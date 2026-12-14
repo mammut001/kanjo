@@ -457,6 +457,7 @@ private struct SubscriptionSettingsRow: View {
                     syncInputs()
                     isEditingOverride = true
                 }
+                Button(L10n.tr("settings.remove_subscription")) { removeAll() }
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
@@ -479,6 +480,10 @@ private struct SubscriptionSettingsRow: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .disabled(!store.canEditSubscriptions || saving || store.isLoading)
+                Button(L10n.tr("settings.remove_subscription")) { removeAll() }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(!store.canEditSubscriptions || saving || store.isLoading)
             }
             .padding(.leading, 11)
         }
@@ -574,7 +579,7 @@ private struct SubscriptionSettingsRow: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 if sub != nil {
-                    Button(L10n.tr("settings.remove_subscription")) { removeManual() }
+                    Button(L10n.tr("settings.remove_subscription")) { removeAll() }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
                 }
@@ -630,6 +635,10 @@ private struct SubscriptionSettingsRow: View {
                     .controlSize(.small)
                     .fixedSize()
                     .disabled(!store.canEditSubscriptions)
+                    RowIconButton(systemName: "trash", help: L10n.tr("settings.remove_account_plan")) {
+                        saveAntigravityAccountPlan(email: emailKey, planKey: "")
+                    }
+                    .disabled(!store.canEditSubscriptions || currentSelection.isEmpty)
                 }
             }
         }
@@ -752,9 +761,35 @@ private struct SubscriptionSettingsRow: View {
         }
     }
 
+    /// 「重置」：只清掉手动覆盖，让检测源重新接管。
     private func removeManual() {
         saving = true
         actionError = nil
+        Task {
+            do {
+                try await store.resetSubscriptionOverrides(agent: agent)
+                isEditing = false
+            } catch {
+                actionError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            }
+            saving = false
+        }
+    }
+
+    /// 「移除」：删掉这一整条订阅。写入 `plan = "none"` 墓碑，挡掉检测源和 attribution.toml；
+    /// Antigravity 的订阅由逐账号套餐聚合而来，所以连每个账号的套餐一起清掉。
+    private func removeAll() {
+        saving = true
+        actionError = nil
+        if agent == "antigravity" {
+            for acc in antigravityAccounts?.accounts ?? [] {
+                let emailKey = acc.email.lowercased()
+                let current = store.pendingAntigravityAccountPlans[emailKey]
+                    ?? AntigravityAggregation.normalizedPlanKey(acc.plan?.plan)
+                guard !current.isEmpty else { continue }
+                store.setAntigravityAccountPlan(email: emailKey, plan: nil)
+            }
+        }
         Task {
             do {
                 try await store.removeSubscription(agent: agent)

@@ -148,6 +148,7 @@
 "settings.plan_other" = "Autre…";
 "settings.monthly_price_usd" = "Prix mensuel ($)";
 "settings.remove_subscription" = "Supprimer";
+"settings.remove_account_plan" = "Supprimer le forfait de ce compte";
 "settings.error.plan_required" = "Le nom du forfait est requis.";
 "settings.error.price_required" = "Le prix est requis pour ce forfait.";
 "settings.error.invalid_price" = "Le prix doit être un nombre positif ou nul.";

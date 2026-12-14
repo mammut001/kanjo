@@ -65,9 +65,10 @@ class SubscriptionTest(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.dir)
 
-    def collect(self, manual=None, now=None, tz="UTC"):
+    def collect(self, manual=None, now=None, tz="UTC", antigravity_accounts=None):
         return subscriptions(manual, directory=self.dir, claude_config=self.claude_path,
-                             now=NOW if now is None else now, timezone_name=tz)
+                             now=NOW if now is None else now, timezone_name=tz,
+                             antigravity_accounts=antigravity_accounts)
 
     def write_claude(self, tier="default_claude_max_5x", created="2026-09-25T18:33:26.854830123Z",
                      billing="stripe_subscription", extra=False, user_tier=None,
@@ -747,6 +748,55 @@ class SubscriptionTest(unittest.TestCase):
         self.assertIsNone(_aggregate_antigravity_accounts({
             "a@test.com": {"plan": "None", "monthly_price_usd": 5.0}, "b@test.com": {"plan": " "},
         }))
+
+    def test_tombstone_suppresses_detected_agents(self):
+        self.write_claude()
+        self.write_codex(plan="plus")
+        self.write_grok(plan="SuperGrok")
+        self.assertEqual(set(self.collect()), {"claude", "codex", "grok"})
+
+        for agent in ("claude", "codex", "grok"):
+            found = self.collect(manual={agent: {"plan": "none"}})
+            self.assertNotIn(agent, found, agent)
+        # One tombstone never touches the other agents.
+        found = self.collect(manual={"codex": {"plan": "none"}})
+        self.assertEqual(set(found), {"claude", "grok"})
+
+    def test_tombstone_is_case_insensitive_and_beats_a_manual_plan(self):
+        self.assertNotIn("claude", self.collect(manual={"claude": {"plan": "NONE"}}))
+        self.assertNotIn("claude", self.collect(manual={"claude": {"plan": " none "}}))
+        # A real plan in the same spec still wins: only plan == "none" suppresses.
+        self.assertEqual(self.collect(manual={"claude": {"plan": "max_20x"}})["claude"]["plan"], "max_20x")
+
+    def test_tombstone_accepts_no_price_and_survives_validation(self):
+        # "none" is not a known plan, so it must not trip the "unknown plan" check.
+        self.assertEqual(config._subscriptions({"grok": {"plan": "none"}}),
+                         {"grok": {"plan": "none"}})
+        with self.assertRaises(ConfigError):
+            config._subscriptions({"grok": {"plan": "not_a_plan"}})
+
+    def test_tombstone_yields_to_a_newer_per_account_plan(self):
+        accounts = {"a@test.com": {"plan": "google_ai_pro"}}
+        suppressed = self.collect(manual={"antigravity": {"plan": "none"}},
+                                  antigravity_accounts=accounts)
+        # 逐账号套餐是比墓碑更晚的显式选择，删完之后重新选套餐应当能把订阅带回来。
+        self.assertEqual(suppressed["antigravity"]["plan"], "google_ai_pro")
+        # 账号全部清成 none 时，墓碑才真正生效。
+        gone = self.collect(manual={"antigravity": {"plan": "none"}},
+                            antigravity_accounts={"a@test.com": {"plan": "none"}})
+        self.assertNotIn("antigravity", gone)
+
+    def test_tombstone_suppresses_a_toml_entry_through_overrides(self):
+        primary = os.path.join(self.dir, "attribution.toml")
+        with open(primary, "w", encoding="utf-8") as handle:
+            handle.write('[subscriptions.antigravity]\nplan = "google_ai_pro"\n')
+        self.assertEqual(config.load(primary).subscriptions["antigravity"]["plan"], "google_ai_pro")
+        # overrides.json wins over the toml table, so the tombstone lands on top of it.
+        cfg = config.load(primary, overrides={"subscriptions": {"antigravity": {"plan": "none"}}})
+        self.assertEqual(cfg.subscriptions["antigravity"]["plan"], "none")
+        self.assertNotIn("antigravity",
+                         subscriptions(cfg.subscriptions, directory=self.dir,
+                                       claude_config=self.claude_path, now=NOW, timezone_name="UTC"))
 
 
 if __name__ == "__main__":

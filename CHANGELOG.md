@@ -6,6 +6,22 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Subscriptions can be deleted for real. `subscriptions.<agent>.plan = "none"` is an explicit tombstone: the agent stays out of `subscriptions` even when a detection source or `attribution.toml` would otherwise produce it. **Remove** writes the tombstone; **Reset** only clears the manual overrides so detection takes over again.
+- macOS: **Remove** is now on the displayed subscription row (no need to open the edit form), and each Antigravity account row has its own button that clears just that account's plan.
+- Windows: same per-account button and a **Remove** button on the displayed row, matching macOS.
+- iPhone: the remaining time ranges (**Last week**, **Since reset**, **Billing cycle**), with a caption listing which agents are counted.
+- iPhone: **Not in any project** (unattributed / excluded / parse failed) with a session list per bucket, and the reconciliation row under **All**.
+- iPhone: session list on the project detail page, sortable by start time or cost.
+- iPhone: pin and hide projects (long-press a project row), with a collapsible "N hidden" footer.
+- iPhone: share button that renders a usage card and opens the system share sheet.
+- iPhone: output speed and TTFT now show up in the Agents detail — `perf_by_day` is part of the phone snapshot.
+
+### Fixed
+
+- `kanjo config unset` no longer leaves an empty `subscriptions` object behind in `overrides.json`.
+
 ## [0.6.19] - 2026-12-13
 
 ### Added

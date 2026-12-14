@@ -118,7 +118,16 @@ public sealed class ConfigDataSource
         return list;
     }
 
+    /// <summary>删除订阅：写入 <c>plan = "none"</c> 墓碑。只 unset 挡不住检测源和 attribution.toml。</summary>
     public void RemoveSubscription(string agent)
+    {
+        Execute(ConfigCommand.FieldArguments(agent, "plan", "none"));
+        Execute(ConfigCommand.FieldArguments(agent, "monthly_price_usd", null));
+        Execute(ConfigCommand.Arguments(agent, null));
+    }
+
+    /// <summary>重置：只清掉手动覆盖，让检测源重新接管。</summary>
+    public void ResetSubscriptionOverrides(string agent)
     {
         Execute(ConfigCommand.FieldArguments(agent, "plan", null));
         Execute(ConfigCommand.FieldArguments(agent, "monthly_price_usd", null));
