@@ -6,6 +6,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.20] - 2026-12-13
+
 ### Added
 
 - Subscriptions can be deleted for real. `subscriptions.<agent>.plan = "none"` is an explicit tombstone: the agent stays out of `subscriptions` even when a detection source or `attribution.toml` would otherwise produce it. **Remove** writes the tombstone; **Reset** only clears the manual overrides so detection takes over again.
@@ -14,13 +16,15 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - iPhone: the remaining time ranges (**Last week**, **Since reset**, **Billing cycle**), with a caption listing which agents are counted.
 - iPhone: **Not in any project** (unattributed / excluded / parse failed) with a session list per bucket, and the reconciliation row under **All**.
 - iPhone: session list on the project detail page, sortable by start time or cost.
-- iPhone: pin and hide projects (long-press a project row), with a collapsible "N hidden" footer.
+- iPhone: pin and hide projects (long-press a project row), with a pinned badge and a collapsible "N hidden" footer.
 - iPhone: share button that renders a usage card and opens the system share sheet.
 - iPhone: output speed and TTFT now show up in the Agents detail — `perf_by_day` is part of the phone snapshot.
 
 ### Fixed
 
 - `kanjo config unset` no longer leaves an empty `subscriptions` object behind in `overrides.json`.
+- macOS & Windows: clearing multiple Antigravity account plans via **Remove** now runs sequentially instead of racing on `overrides.json`.
+- Windows: prevented the 4-button subscription action row (e.g. French `Supprimer`) and high-anchor renewal hint from clipping at narrow widths, and dimmed disabled per-account clear buttons.
 
 ## [0.6.19] - 2026-12-13
 
