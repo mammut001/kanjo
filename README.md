@@ -29,7 +29,7 @@ In the sample above, **PocketTimer accounts for $139.98 of $275.99** across eigh
 | How many tokens came from cache? | Compare cache reads and writes with input and output tokens in the project breakdown. |
 | How much of my plan have I used? | Switch to **Agents** for quota windows and reset times. Under **Projects**, scroll past the repo list to compare plan fees with API costs. |
 
-**[New in v0.6.19](CHANGELOG.md#0619---2026-12-13)** · GPT-6.3 Astra pricing includes the long-context tier. On Mac, Settings now has four tabs and you can hide the time range in the menu bar.
+**[New in v0.6.20](CHANGELOG.md#0620---2026-12-13)** · Subscriptions can now be removed for real (with inline **Remove** and per-account Antigravity clear buttons on Mac and Windows). Kanjo for iPhone closes the gap with the Mac app: all time ranges, *Not in any project*, project session lists, pin/hide, share cards, and output speed & TTFT.
 
 ## Install
 
@@ -99,6 +99,16 @@ Switch between the project map and the agent list to see the same usage from bot
   <img src="docs/screenshots/agents-dark.png" width="46%" alt="Agents in dark mode with quota reset times">
 </p>
 
+### Windows tray app
+
+Kanjo for Windows is a native tray app with the same pages, hover cards, share image and background refresh as the Mac app, and the Python CLI bundled. See [Install](#install).
+
+<p align="center">
+  <img src="docs/screenshots/windows-overview-dark.png" width="31%" alt="Kanjo for Windows: overview">
+  <img src="docs/screenshots/windows-agents-dark.png" width="31%" alt="Kanjo for Windows: agents and quotas">
+  <img src="docs/screenshots/windows-project-dark.png" width="31%" alt="Kanjo for Windows: project detail">
+</p>
+
 <details>
 <summary><strong>Project details and time ranges</strong></summary>
 
@@ -121,7 +131,7 @@ Switch between the project map and the agent list to see the same usage from bot
 <details>
 <summary><strong>Subscriptions, quotas and network access</strong></summary>
 
-- **Subscription value for all agents.** Your plan's flat fee next to what this billing cycle's work would have cost on API billing, and the multiplier. Shows the top 3 rows with a "Show N more" toggle; drag rows to choose which 3 stay on top. Detected automatically for Claude, Codex, Grok and Antigravity, or set manually in Settings for any agent.
+- **Subscription value for all agents.** Your plan's flat fee next to what this billing cycle's work would have cost on API billing, and the multiplier. Shows the top 3 rows with a "Show N more" toggle; drag rows to choose which 3 stay on top. Detected automatically for Claude, Codex, Grok and Antigravity, or set manually in Settings for any agent — **Remove** hides detected plans permanently (even across restarts), while **Reset** reverts manual overrides to auto-detection, and Antigravity accounts can be cleared individually.
 - **Quota on hover.** Hover a plan to see its 5-hour and weekly windows: how much is used and when each one resets (Antigravity also shows its Claude/GPT windows; Command Code has no quota bar).
 - **Standalone quota fetching.** Kanjo reads local agent logs and fetches quota itself with your local credentials (Antigravity via its local language server on 127.0.0.1, ChatGPT, Claude and Grok). Read-only, credentials stay in memory, nothing is uploaded, and `KANJO_NO_NETWORK=1` (or `no_network = true` in config) turns off all network requests. Tokei caches are only an optional fallback.
 
@@ -172,21 +182,9 @@ Switch between the project map and the agent list to see the same usage from bot
 </details>
 
 <details>
-<summary><strong>Windows tray app</strong></summary>
-
-Kanjo for Windows is a native tray app with the same pages, hover cards, share image and background refresh as the Mac app, and the Python CLI bundled. See [Install](#install).
-
-<p align="center">
-  <img src="docs/screenshots/windows-overview-dark.png" width="46%" alt="Kanjo for Windows: overview">
-  <img src="docs/screenshots/windows-project-dark.png" width="46%" alt="Kanjo for Windows: project detail">
-</p>
-
-</details>
-
-<details>
 <summary><strong>iPhone companion and widgets</strong></summary>
 
-[Kanjo for iPhone](https://apps.apple.com/app/id6845208563) is a free, read-only companion on the App Store: it shows the numbers your Mac works out (cost, tokens and sessions by project, agent and model, plus quotas), synced through your own iCloud, with Home Screen and Lock Screen widgets. It needs Kanjo for Mac signed in to the same iCloud account.
+[Kanjo for iPhone](https://apps.apple.com/app/id6845208563) is a free, read-only companion on the App Store: it shows the numbers your Mac works out across all time ranges (Today, 7d, 30d, Last week, Since reset, Billing cycle and All), including *Not in any project* reconciliation, sortable project session lists, long-press pin and hide, output speed & TTFT on Agents, usage share cards, and Home Screen / Lock Screen widgets, synced through your own iCloud. It needs Kanjo for Mac signed in to the same iCloud account.
 
 </details>
 
@@ -495,7 +493,7 @@ Parsers for workbuddy, workbuddy_ai, grok_bot, qoderwork, qodercli, qodercli_cn,
 | 有多少 token 命中了缓存？ | 在项目详情中对照输入、输出、缓存读取和写入量。 |
 | 订阅用得值吗？ | 在项目列表下方对比月费和 API 等价成本。切到「Agent」查看额度用量和重置时间。 |
 
-**[v0.6.19 更新](CHANGELOG.md#0619---2026-12-13)** · GPT-6.3 Astra 已支持长上下文分档计价。Mac 设置分为通用、订阅、同步和数据四个标签页，菜单栏也可以隐藏时间范围。
+**[v0.6.20 更新](CHANGELOG.md#0620---2026-12-13)** · 订阅支持真正移除（Mac 与 Windows 端支持行内一键移除及 Antigravity 按账号清除）。iPhone 版补齐 Mac 版核心视图：全部时间范围、「不属于任何项目」、项目会话列表、长按置顶/隐藏、分享卡片与 Agent 输出速度/TTFT。
 
 ### 安装
 
@@ -516,7 +514,7 @@ brew install --cask mammut001/kanjo/kanjo
 
 以后用 `brew upgrade --cask kanjo` 升级。也可以从 [Releases](https://github.com/mammut001/kanjo/releases/latest) 下载 `Kanjo-<版本>-macos.dmg`，打开 DMG，把 `Kanjo.app` 拖进「应用程序」，再打开应用。同一个安装包同时支持 Apple 芯片和 Intel 芯片的 Mac（macOS 13 及以上）。从 v0.5.0 起，发布包使用 Developer ID 签名并经过 Apple 公证，打开时不会被系统拦截。CLI 已内置，无需另外安装。需要 Xcode Command Line Tools 提供的 Python 3.9+；缺少工具时，应用可打开 Apple 安装对话框。首次运行可能请求访问仓库文件夹。
 
-**iPhone：** 从 [App Store 安装 Kanjo](https://apps.apple.com/app/id6845208563)，然后在 Mac 版 Kanjo 里打开 iCloud 同步（两台设备登录同一个 Apple 账户）。iPhone 版免费、只读，带主屏幕和锁屏小组件。
+**iPhone：** 从 [App Store 安装 Kanjo](https://apps.apple.com/app/id6845208563)，然后在 Mac 版 Kanjo 里打开 iCloud 同步（两台设备登录同一个 Apple 账户）。iPhone 版免费、只读，支持全部时间范围、项目会话明细、长按置顶/隐藏、分享卡片与主屏/锁屏小组件。
 
 **Windows：** 从 [Releases](https://github.com/mammut001/kanjo/releases/latest) 下载 `KanjoApp-win-x64-Setup.exe`（Arm64 用 `KanjoApp-win-arm64-Setup.exe`）运行即可——按用户安装、不需要管理员权限、Python 已内置；安装包没有代码签名，SmartScreen 可能提示，点「更多信息 → 仍要运行」。详见 [windows/README.md](windows/README.md)。[代码签名政策（Code signing policy）](CODE_SIGNING_POLICY.md)。
 
@@ -560,6 +558,16 @@ CLI 现在也能在 Windows 上运行（Python 3.9+）：日志从 `%USERPROFILE
   <img src="docs/screenshots/agents-dark-zh.png" width="46%" alt="按 Agent 查看用量和额度">
 </p>
 
+#### Windows 托盘应用
+
+原生托盘应用，页面、悬停卡片、分享图和后台刷新与 Mac 版一致，内置 Python CLI。安装方法见上方「安装」。
+
+<p align="center">
+  <img src="docs/screenshots/windows-overview-dark.png" width="31%" alt="Windows 版总览">
+  <img src="docs/screenshots/windows-agents-dark.png" width="31%" alt="Windows 版 Agent 与额度">
+  <img src="docs/screenshots/windows-project-dark.png" width="31%" alt="Windows 版项目详情">
+</p>
+
 <details>
 <summary><strong>项目、时间范围与会话明细</strong></summary>
 
@@ -577,7 +585,7 @@ CLI 现在也能在 Windows 上运行（Python 3.9+）：日志从 `%USERPROFILE
 <details>
 <summary><strong>订阅价值、额度与联网选项</strong></summary>
 
-- **所有 agent 的订阅价值**：左边是你实际付的月费，右边是本账期的活按 API 计费要多少，以及倍数。默认展示前 3 行，可「展开其余 N 项」，也可拖拽决定哪 3 项排在前面。Claude、Codex、Grok 和 Antigravity 自动识别，其他 agent 可在设置中手动配置。
+- **所有 agent 的订阅价值**：左边是你实际付的月费，右边是本账期的活按 API 计费要多少，以及倍数。默认展示前 3 行，可「展开其余 N 项」，也可拖拽决定哪 3 项排在前面。Claude、Codex、Grok 和 Antigravity 自动识别，其他 agent 可在设置中手动配置；**移除** 会写入墓碑标记彻底隐藏自动识别到的订阅，**重置** 仅清除手动覆盖恢复自动识别，Antigravity 也支持按单个账号清除。
 - **悬停看额度**：5 小时与每周窗口用了多少、什么时候重置（Antigravity 额外显示 Claude/GPT 窗口；Command Code 没有额度条）。
 - **完全独立取数**：直接读本机日志，并用本地凭据获取额度（Antigravity 走本地 127.0.0.1 语言服务、ChatGPT、Claude、Grok）。只读，凭据只留在内存，绝不上传；设 `KANJO_NO_NETWORK=1`（或配置里 `no_network = true`）可禁用全部联网。Tokei 缓存仅作可选后备。Antigravity 同时自动识别 `~/.gemini/antigravity-cli` 与 `~/.gemini/antigravity`。
 
@@ -614,18 +622,6 @@ CLI 现在也能在 Windows 上运行（Python 3.9+）：日志从 `%USERPROFILE
 - **多语言界面**：English、简体中文与 Français，以及本地化的 Token 单位（万/亿、k/M/B、k/M/Md）。
 - **应用内更新**（macOS 用 Sparkle，Windows 版自动更新），或 `brew upgrade --cask kanjo`。
 - **终端里**：`kanjo usage` 是同样数据的 htop 风格视图，适合通过 SSH 看 Linux 服务器。
-
-</details>
-
-<details>
-<summary><strong>Windows 托盘应用</strong></summary>
-
-原生托盘应用，页面、悬停卡片、分享图和后台刷新与 Mac 版一致，内置 Python CLI。安装方法见下方「安装」。
-
-<p align="center">
-  <img src="docs/screenshots/windows-overview-dark.png" width="46%" alt="Windows 版总览">
-  <img src="docs/screenshots/windows-project-dark.png" width="46%" alt="Windows 版项目详情">
-</p>
 
 </details>
 
