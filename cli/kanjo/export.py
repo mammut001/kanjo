@@ -1488,6 +1488,9 @@ def mobile_document(doc: dict, hide_project_names: bool = False) -> dict:
         mobile["subscriptions"] = clean_subs
     mobile["projects"] = projects
     mobile["buckets"] = mobile_buckets
+    # perf_by_day 只有 day / agent / model / 计数，不含路径或账号；iPhone 的 Agents 详情靠它显示速度与 TTFT。
+    if "perf_by_day" in doc:
+        mobile["perf_by_day"] = doc["perf_by_day"]
     mobile["mobile"] = {"trimmed": True, "hidden_project_names": bool(hide_project_names)}
     return mobile
 

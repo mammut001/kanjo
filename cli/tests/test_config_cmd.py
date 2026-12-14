@@ -75,7 +75,8 @@ class ConfigCommandTest(unittest.TestCase):
             self.assert_line(("get", key), "%s = %s (overrides)" % (key, effective))
             self.assertIn(field, self.read_overrides()["subscriptions"]["codex"])
             self.assert_line(("unset", key), "%s = %s (%s)" % (key, fallback, origin))
-            self.assertNotIn("codex", self.read_overrides()["subscriptions"])
+            # 最后一个字段被 unset 后整个 subscriptions 段会被清掉，所以用 .get。
+            self.assertNotIn("codex", self.read_overrides().get("subscriptions", {}))
 
     def test_precedence_overrides_toml_detected_default(self):
         key = "subscriptions.claude.anchor_day"

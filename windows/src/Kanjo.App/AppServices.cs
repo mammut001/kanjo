@@ -394,6 +394,45 @@ public sealed class AppServices
         });
     }
 
+    /// <summary>
+    /// 顺序清除多个 Antigravity 账号的套餐（写显式 "none"），供整行移除在后台线程同步调用，
+    /// 避免并发触发多次 <see cref="Refresh"/>。
+    /// </summary>
+    public void ClearAntigravityAccountPlansSync(IReadOnlyList<string> emails)
+    {
+        if (!CanEditSubscriptions || emails.Count == 0) return;
+        var normEmails = emails
+            .Select(e => e.Trim().ToLowerInvariant())
+            .Where(e => e.Length > 0)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        if (normEmails.Count == 0) return;
+
+        lock (_pendingAntigravityAccountPlans)
+        {
+            foreach (var e in normEmails) _pendingAntigravityAccountPlans[e] = "";
+        }
+        AccountPlanError = null;
+        lock (_writingAntigravityEmails)
+        {
+            foreach (var e in normEmails) _writingAntigravityEmails.Add(e);
+        }
+        try
+        {
+            foreach (var e in normEmails)
+            {
+                Config.SetAntigravityAccountPlan(e, "none");
+            }
+        }
+        finally
+        {
+            lock (_writingAntigravityEmails)
+            {
+                foreach (var e in normEmails) _writingAntigravityEmails.Remove(e);
+            }
+        }
+    }
+
     private void ReconcilePendingAccountPlans(UsageReport? report)
     {
         if (report?.AntigravityAccounts?.Accounts is not { } accounts) return;

@@ -15,7 +15,7 @@ struct AgentsView: View {
     private var currency: String { report.currency }
 
     private var summary: AgentSummaryReport {
-        let spec = RangeEngine.spec(range, report: report)
+        let spec = resolvedRange(range, in: report).spec
         let filtered = RangeEngine.filtered(report, range: spec, fallbackAgentFor: OverviewView.fallbackAgent)
         return AgentSummary.build(report: report, filtered: filtered)
     }
@@ -60,7 +60,7 @@ struct AgentsView: View {
 
     private func header(_ result: AgentSummaryReport) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            RangeSegmentedPicker(selection: $range)
+            RangeSegmentedPicker(selection: $range, report: report)
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(Fmt.money(result.totalCost, currency: currency))
                     .font(.system(size: 30, weight: .semibold, design: .rounded))
@@ -79,6 +79,7 @@ struct AgentsView: View {
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
             }
+            RangeCaptionText(range: resolvedRange(range, in: report).range, report: report)
         }
     }
 }

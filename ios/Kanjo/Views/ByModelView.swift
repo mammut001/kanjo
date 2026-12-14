@@ -6,7 +6,7 @@ struct ByModelView: View {
     let range: TimeRange
 
     private var models: [ModelCost] {
-        let spec = RangeEngine.spec(range, report: report)
+        let spec = resolvedRange(range, in: report).spec
         let filtered = RangeEngine.filtered(report, range: spec, fallbackAgentFor: OverviewView.fallbackAgent)
         return ModelAggregation.aggregate(in: filtered)
     }

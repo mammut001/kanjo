@@ -214,7 +214,7 @@ def cmd_config(args):
                     spec.pop(key, None)
                     if not spec:
                         raw.pop(target_key, None)
-                    if section == "antigravity_accounts" and not raw:
+                    if not raw:
                         data.pop(section, None)
             cfg = load(args.config, overrides=data)
             _write(path, data)

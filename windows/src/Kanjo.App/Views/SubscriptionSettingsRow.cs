@@ -157,12 +157,14 @@ public sealed class SubscriptionSettingsRow : StackPanel
                 : L10n.Tr("settings.renews_day_disabled_help"));
             box.Children.Add(stepper);
 
-            // 三个按钮（Apply / Reset / Edit）右对齐。
-            // 用 Grid 的 `*,Auto` 列来右推，而不是靠 HorizontalAlignment.Right ——
-            // 后者会让 StackPanel 先按内容定宽、再溢出可用宽度。
-            // 左右 12px 内边距**只由外层 Border 提供一次**：这里再包一层 Padding 会变成 24，
-            // 按钮就会比同一行的文字窄进半格（review 里「右侧留白不均」的来源）。
-            var actions = Ui.H(8);
+            // 四个按钮（Apply / Reset / Edit / Remove）右对齐，法语等长文案自动折行，避免右侧被裁剪。
+            // 左右 12px 内边距**只由外层 Border 提供一次**。
+            var actions = new WrapPanel
+            {
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Margin = new Thickness(0, 0, 0, -6),
+            };
             var apply = Ui.AccentButton(L10n.Tr("common.apply"), () => SaveAnchor(_day), enabled: CanEdit);
             var reset = Ui.StandardButton(L10n.Tr("common.reset"), ResetAll, enabled: CanEdit, compact: true);
             // Edit 只切换本地的「编辑表单」，不碰 CLI，所以**始终可用**（Mac 版把它和 Apply / Reset
@@ -174,19 +176,21 @@ public sealed class SubscriptionSettingsRow : StackPanel
                 _editing = true;
                 Rebuild();
             }, compact: true);
-            actions.Children.Add(apply);
-            actions.Children.Add(reset);
-            actions.Children.Add(edit);
-            var actionRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-            Grid.SetColumn(actions, 1);
-            actionRow.Children.Add(actions);
-            box.Children.Add(actionRow);
+            // 移除直接放在展示态，不用先进编辑表单（和 Mac 一致）。
+            var remove = Ui.StandardButton(L10n.Tr("settings.remove_subscription"), RemoveAll,
+                enabled: CanEdit, compact: true);
+            foreach (var btn in new[] { apply, reset, edit, remove })
+            {
+                btn.Margin = new Thickness(6, 0, 0, 6);
+                actions.Children.Add(btn);
+            }
+            box.Children.Add(actions);
         }
         else if (sub.AnchorDay is { } detected)
         {
             // 检测续费日 29–31：只读展示真实日与账期，避免步进器压成 28 后点 Apply 写坏 overrides。
             box.Children.Add(Ui.Text(L10n.Tr("settings.renews_on_detected_day", detected),
-                Type.CaptionSize, mono: true));
+                Type.CaptionSize, mono: true, wrap: true));
             var tz = _services.Report is { } report
                 ? RangeEngine.TimezoneOf(report)
                 : TimeZoneInfo.Local;
@@ -198,9 +202,14 @@ public sealed class SubscriptionSettingsRow : StackPanel
                 _editing = true;
                 Rebuild();
             }, enabled: CanEdit, compact: true);
+            var remove = Ui.StandardButton(L10n.Tr("settings.remove_subscription"), RemoveAll,
+                enabled: CanEdit, compact: true);
+            var setActions = Ui.H(8);
+            setActions.Children.Add(setDay);
+            setActions.Children.Add(remove);
             var setRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-            Grid.SetColumn(setDay, 1);
-            setRow.Children.Add(setDay);
+            Grid.SetColumn(setActions, 1);
+            setRow.Children.Add(setActions);
             box.Children.Add(setRow);
         }
 
@@ -318,7 +327,7 @@ public sealed class SubscriptionSettingsRow : StackPanel
         actions.Children.Add(cancelButton);
         if (sub is not null)
         {
-            actions.Children.Add(Ui.StandardButton(L10n.Tr("settings.remove_subscription"), RemoveManual,
+            actions.Children.Add(Ui.StandardButton(L10n.Tr("settings.remove_subscription"), RemoveAll,
                 enabled: !_saving));
         }
         var actionRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
@@ -512,7 +521,9 @@ public sealed class SubscriptionSettingsRow : StackPanel
             }
             rows.Add((acc, current, options, index));
         }
-        pickerWidth = Math.Max(150, Math.Ceiling(pickerWidth));
+        // 第三个 Auto 列放 32×32 的单条删除按钮；给账号名留 72px，否则长套餐文案会把名字挤成省略号。
+        var maxPickerWidth = Math.Max(120, Metrics.RowContentWidth - 32 - 72);
+        pickerWidth = Math.Max(120, Math.Min(Math.Ceiling(pickerWidth), maxPickerWidth));
 
         var box = Ui.V(6);
         foreach (var (acc, current, options, index) in rows)
@@ -525,6 +536,7 @@ public sealed class SubscriptionSettingsRow : StackPanel
                 {
                     new ColumnDefinition(new GridLength(1, GridUnitType.Star)) { MinWidth = 0 },
                     new ColumnDefinition(new GridLength(pickerWidth)),
+                    new ColumnDefinition(GridLength.Auto),
                 },
             };
             var name = Ui.Text(AntigravityAccountLogic.DisplayName(acc, accounts), Type.CaptionSize, maxLines: 1);
@@ -550,6 +562,16 @@ public sealed class SubscriptionSettingsRow : StackPanel
             picker.HorizontalAlignment = HorizontalAlignment.Stretch;
             Grid.SetColumn(picker, 1);
             row.Children.Add(picker);
+            // 单条删除：只清掉这一个账号的套餐（写显式 "none"，不会回落到 attribution.toml）。
+            var clearEnabled = _services.CanEditSubscriptions && current.Length > 0;
+            var clearAccount = Ui.IconButton(
+                Icons.Close(9, clearEnabled ? Palette.Secondary : Palette.Disabled),
+                () => _services.SetAntigravityAccountPlan(acc.Email, null),
+                L10n.Tr("settings.remove_account_plan"));
+            clearAccount.IsEnabled = clearEnabled;
+            if (!clearEnabled) clearAccount.Opacity = 0.45;
+            Grid.SetColumn(clearAccount, 2);
+            row.Children.Add(clearAccount);
             box.Children.Add(row);
         }
         return new Border
@@ -628,16 +650,37 @@ public sealed class SubscriptionSettingsRow : StackPanel
         });
     }
 
-    private void RemoveManual()
+    /// <summary>
+    /// 「移除」：删掉这一整条订阅。写入 <c>plan = "none"</c> 墓碑，挡掉检测源和 attribution.toml；
+    /// Antigravity 的订阅由逐账号套餐聚合而来，所以连每个账号的套餐一起清掉。
+    /// </summary>
+    private void RemoveAll()
     {
         _saving = true;
         _error = null;
         _services.RecordConfigWriteError(ConfigWriteKind.Subscription, _agent, null);
+        var emailsToClear = new List<string>();
+        if (_agent == "antigravity" && EffectiveAntigravityAccounts() is { } accounts)
+        {
+            foreach (var acc in accounts)
+            {
+                var current = _services.PendingAntigravityAccountPlans.GetValueOrDefault(acc.Email)
+                              ?? _services.PendingAntigravityAccountPlans.GetValueOrDefault(
+                                  acc.Email.ToLowerInvariant())
+                              ?? AntigravityAggregation.NormalizedPlanKey(acc.Plan?.Plan);
+                if (current.Length == 0) continue;
+                emailsToClear.Add(acc.Email);
+            }
+        }
         Rebuild();
         Task.Run(() =>
         {
             try
             {
+                if (emailsToClear.Count > 0)
+                {
+                    _services.ClearAntigravityAccountPlansSync(emailsToClear);
+                }
                 _services.Config.RemoveSubscription(_agent);
                 _editing = false;
                 _services.Refresh();
@@ -652,10 +695,35 @@ public sealed class SubscriptionSettingsRow : StackPanel
         });
     }
 
-    /// <summary>source 是 manual 时 Reset 等于移除覆盖，否则是清掉续费日。</summary>
+    /// <summary>source 是 manual 时 Reset 等于清掉手动覆盖（恢复检测），否则是清掉续费日。</summary>
     private void ResetAll()
     {
-        if (Current?.Source == "manual") RemoveManual();
+        if (Current?.Source == "manual") ResetOverrides();
         else SaveAnchor(null);
+    }
+
+    /// <summary>只清掉手动覆盖，让检测源重新接管；和 Remove（写墓碑）相反。</summary>
+    private void ResetOverrides()
+    {
+        _saving = true;
+        _error = null;
+        _services.RecordConfigWriteError(ConfigWriteKind.Subscription, _agent, null);
+        Rebuild();
+        Task.Run(() =>
+        {
+            try
+            {
+                _services.Config.ResetSubscriptionOverrides(_agent);
+                _editing = false;
+                _services.Refresh();
+            }
+            catch (Exception e)
+            {
+                _error = e.Message;
+                _services.RecordConfigWriteError(ConfigWriteKind.Subscription, _agent, e.Message);
+            }
+            _saving = false;
+            _services.NotifyChanged();
+        });
     }
 }

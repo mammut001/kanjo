@@ -26,18 +26,91 @@ extension View {
     func kanjoCard() -> some View { modifier(KanjoCard()) }
 }
 
+/// 报告里没有 quota_windows / subscriptions 时，Since reset / Billing cycle 没有可用起点。
+/// 视图统一走 `RangeEngine.resolve`，它会把这两个范围退回 All。
+func resolvedRange(_ range: TimeRange, in report: UsageReport) -> (range: TimeRange, spec: RangeSpec) {
+    let resolved = RangeEngine.resolve(raw: range.rawValue, report: report, now: Date())
+    return (resolved.range, resolved.spec)
+}
+
+/// 七个范围全部列出（和 Mac 一致）。没有对应数据的两段画成三级色、不可点。
+/// 七个短名在 iPhone 上放不进系统分段控件，所以自己画一条可横向滚动的胶囊。
 struct RangeSegmentedPicker: View {
     @Binding var selection: TimeRange
-    private let ranges: [TimeRange] = [.all, .today, .days7, .days30]
+    let report: UsageReport
+
+    private var resetAvailable: Bool { !(report.quotaWindows ?? [:]).isEmpty }
+    private var cycleAvailable: Bool { !(report.subscriptions ?? [:]).isEmpty }
+
+    private func isAvailable(_ range: TimeRange) -> Bool {
+        switch range {
+        case .sinceReset: return resetAvailable
+        case .billingCycle: return cycleAvailable
+        default: return true
+        }
+    }
+
+    private var effective: TimeRange { isAvailable(selection) ? selection : .all }
 
     var body: some View {
-        Picker(L10n.tr("overview.total_cost"), selection: $selection) {
-            ForEach(ranges) { range in
-                Text(range.shortLabel).tag(range)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 2) {
+                ForEach(TimeRange.allCases) { range in
+                    segment(range)
+                }
             }
+            .padding(2)
+            .background(Capsule().fill(Color.primary.opacity(0.06)))
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
+        .onChange(of: resetAvailable) { _, available in
+            if !available, selection == .sinceReset { selection = .all }
+        }
+        .onChange(of: cycleAvailable) { _, available in
+            if !available, selection == .billingCycle { selection = .all }
+        }
+    }
+
+    @ViewBuilder
+    private func segment(_ range: TimeRange) -> some View {
+        let selected = range == effective
+        let label = Text(range.shortLabel)
+            .font(.footnote.weight(selected ? .semibold : .regular))
+            .lineLimit(1)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .frame(minHeight: 32)
+            .background(Capsule().fill(selected ? Color.primary.opacity(0.14) : Color.clear))
+            .contentShape(Capsule())
+        if isAvailable(range) {
+            Button {
+                withAnimation(.easeOut(duration: 0.15)) { selection = range }
+            } label: {
+                label.foregroundStyle(selected ? Color.primary : Color.secondary)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(range.longLabel)
+        } else {
+            label.foregroundStyle(.tertiary)
+                .accessibilityLabel(range.longLabel)
+        }
+    }
+}
+
+/// Since reset / Billing cycle 下的范围说明（哪些 agent 计入、哪些没有数据）。
+struct RangeCaptionText: View {
+    let range: TimeRange
+    let report: UsageReport
+
+    var body: some View {
+        if let caption = RangeCaptionBuilder.caption(for: range, report: report) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Image(systemName: "calendar")
+                Text(caption.text).fixedSize(horizontal: false, vertical: true)
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .monospacedDigit()
+        }
     }
 }
 
@@ -121,12 +194,19 @@ struct QuotaBarRow: View {
 struct ProjectRowView: View {
     let project: Project
     let currency: String
+    var isPinned = false
     var showsChevron = true
 
     var body: some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
+                    if isPinned {
+                        Image(systemName: "pin.fill")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(Color.accentColor)
+                            .accessibilityLabel(L10n.tr("overview.badge.pinned"))
+                    }
                     Text(project.name)
                         .font(.subheadline.weight(.medium))
                         .lineLimit(1)
@@ -226,5 +306,133 @@ struct LanguageMenu: View {
             Image(systemName: "globe")
         }
         .accessibilityLabel(L10n.tr("ios.language"))
+    }
+}
+
+/// 手机快照的会话只有 agent / started / ended / cost / credits / tokens / models，
+/// 没有标题、branch、share、attribution，所以这一行比 Mac 的 SessionRow 简单。
+struct SessionRowView: View {
+    let session: Session
+    let currency: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                AgentDot(agent: session.agent, size: 7)
+                Text(session.label)
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(1)
+                Spacer(minLength: 6)
+                Text(Fmt.money(session.cost, currency: currency))
+                    .font(.subheadline.weight(.medium))
+                    .monospacedDigit()
+            }
+            HStack(spacing: 5) {
+                Text(Fmt.timestamp(session.started)).monospacedDigit()
+                Text("·")
+                Text(L10n.tr("overview.tokens_count", Fmt.tokens(session.tokens.total))).monospacedDigit()
+                if session.credits > 0 {
+                    Text("·")
+                    Text(L10n.tr("overview.credits_count", Fmt.credits(session.credits))).monospacedDigit()
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            if !session.models.isEmpty {
+                Text(session.models.joined(separator: ", "))
+                    .font(.system(.caption2, design: .monospaced))
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
+    }
+}
+
+/// 会话列表：可按开始时间 / 花费排序，默认只展示前 25 条。
+struct SessionListView: View {
+    enum SortKey: String, CaseIterable, Identifiable {
+        case started, cost
+        var id: String { rawValue }
+        var label: String { self == .started ? L10n.tr("session.sort.started") : L10n.tr("session.sort.cost") }
+    }
+
+    let sessions: [Session]
+    let currency: String
+    @State private var sortKey: SortKey = .started
+    @State private var descending = true
+    @State private var showAll = false
+    private let initialLimit = 25
+
+    private var sorted: [Session] {
+        let s: [Session]
+        switch sortKey {
+        case .started:
+            s = sessions.sorted { ($0.startedDate ?? .distantPast) < ($1.startedDate ?? .distantPast) }
+        case .cost:
+            s = sessions.sorted { $0.cost < $1.cost }
+        }
+        return descending ? s.reversed() : s
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Picker(L10n.tr("session.sort"), selection: $sortKey) {
+                    ForEach(SortKey.allCases) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                Button {
+                    descending.toggle()
+                } label: {
+                    Image(systemName: descending ? "arrow.down" : "arrow.up")
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel(descending ? L10n.tr("session.sort.descending") : L10n.tr("session.sort.ascending"))
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 10)
+
+            if sessions.isEmpty {
+                Text(L10n.tr("session.empty"))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(14)
+            } else {
+                let list = sorted
+                let shown = showAll ? list : Array(list.prefix(initialLimit))
+                ForEach(Array(shown.enumerated()), id: \.element.id) { index, session in
+                    if index > 0 {
+                        Divider().padding(.leading, 14)
+                    }
+                    SessionRowView(session: session, currency: currency)
+                }
+                if list.count > initialLimit {
+                    Divider().padding(.leading, 14)
+                    Button {
+                        withAnimation(.easeOut(duration: 0.15)) { showAll.toggle() }
+                    } label: {
+                        Text(showAll
+                             ? L10n.tr("overview.subscription_value.show_less")
+                             : L10n.tr("overview.subscription_value.show_more", list.count - initialLimit))
+                            .font(.footnote)
+                            .foregroundStyle(Color.accentColor)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 11)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
     }
 }

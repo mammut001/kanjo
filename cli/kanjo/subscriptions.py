@@ -47,6 +47,11 @@ from .sources.base import iso_utc, local_timezone_name
 
 GROK_FILE = "grok_quota_cache.json"
 
+# `subscriptions.<agent>.plan = "none"` 是显式墓碑：这个 agent 没有订阅。
+# 检测源（~/.claude.json、Tokei 缓存、quota 缓存）和 attribution.toml 都不再把它重建出来，
+# unset 只清 overrides.json，挡不住这两者。逐账号的 Antigravity 套餐用的是同一个哨兵。
+SUPPRESSED_PLAN = "none"
+
 # Claude keys are also substring needles and must stay longest-first.
 KNOWN_PLANS = {
     # https://claude.ai/pricing
@@ -369,6 +374,14 @@ def _detect_grok(directory: str, now: datetime, tz_name: str) -> Optional[dict]:
     return _finish(plan, label, price, None, "rolling_30d", False, "detected", now, tz_name)
 
 
+def _is_suppressed(spec) -> bool:
+    """``plan = "none"`` marks an agent as deliberately subscription-less."""
+    if not isinstance(spec, dict):
+        return False
+    plan = spec.get("plan")
+    return isinstance(plan, str) and plan.strip().lower() == SUPPRESSED_PLAN
+
+
 def _from_manual(agent: str, spec, now: datetime, tz_name: str,
                  detected: Optional[dict] = None) -> Optional[dict]:
     if not isinstance(spec, dict) or not spec:
@@ -600,10 +613,14 @@ def subscriptions(manual: Optional[Dict[str, dict]] = None, directory: Optional[
     """agent -> contract ``subscriptions`` entry. ``manual`` is ``Config.subscriptions``.
 
     Agents with no detected or manual plan are absent. Manual wins per field.
+    ``manual[agent]["plan"] == "none"`` suppresses the agent entirely: it stays absent
+    even when a detection source or attribution.toml would otherwise produce it.
     """
     now_dt = _as_utc(now)
     tz_name = timezone_name or local_timezone_name()
     directory = directory or tokei_dir()
+    manual = manual or {}
+    suppressed = {str(agent) for agent, spec in manual.items() if _is_suppressed(spec)}
     out: Dict[str, dict] = {}
     try:
         detected = _detect_claude(claude_config, now_dt, tz_name)
@@ -650,10 +667,16 @@ def subscriptions(manual: Optional[Dict[str, dict]] = None, directory: Optional[
                 out["grok"] = _finish(plan, label, price, None, "rolling_30d", False, "detected", now_dt, tz_name)
         except Exception:
             pass
-    for agent, spec in (manual or {}).items():
+    for agent, spec in manual.items():
+        if str(agent) in suppressed:
+            continue
         entry = _from_manual(str(agent), spec, now_dt, tz_name, out.get(str(agent)))
         if entry:
             out[str(agent)] = entry
+    # 墓碑挡掉检测源和 attribution.toml 重建出来的条目。逐账号套餐在下面再算：
+    # 那是比墓碑更晚的显式选择，用户删完之后重新给某个账号选套餐应当能把订阅带回来。
+    for agent in suppressed:
+        out.pop(agent, None)
     agy_agg = _aggregate_antigravity_accounts(antigravity_accounts)
     if agy_agg is not None:
         existing = out.get("antigravity")
