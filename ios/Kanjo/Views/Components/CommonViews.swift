@@ -194,12 +194,19 @@ struct QuotaBarRow: View {
 struct ProjectRowView: View {
     let project: Project
     let currency: String
+    var isPinned = false
     var showsChevron = true
 
     var body: some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
+                    if isPinned {
+                        Image(systemName: "pin.fill")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(Color.accentColor)
+                            .accessibilityLabel(L10n.tr("overview.badge.pinned"))
+                    }
                     Text(project.name)
                         .font(.subheadline.weight(.medium))
                         .lineLimit(1)

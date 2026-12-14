@@ -275,7 +275,8 @@ struct OverviewView: View {
                     NavigationLink {
                         ProjectDetailView(project: item.project, report: report, range: range)
                     } label: {
-                        ProjectRowView(project: item.projected, currency: currency)
+                        ProjectRowView(project: item.projected, currency: currency,
+                                       isPinned: ProjectPrefs.parse(pinnedRaw).contains(item.project.name))
                     }
                     .buttonStyle(.plain)
                     .contextMenu { projectMenu(item) }
@@ -557,19 +558,37 @@ private struct AllProjectsView: View {
     let report: UsageReport
     let range: TimeRange
     @State private var query = ""
+    @AppStorage(SettingsKeys.hiddenProjects, store: AppDefaults.store) private var hiddenRaw = ""
+    @AppStorage(SettingsKeys.pinnedProjects, store: AppDefaults.store) private var pinnedRaw = ""
 
     var body: some View {
+        let pinnedSet = ProjectPrefs.parse(pinnedRaw)
+        let hiddenSet = ProjectPrefs.parse(hiddenRaw)
+        let arranged = ProjectPrefs.arrange(projects, id: { $0.project.name },
+                                            pinned: pinnedSet, hidden: hiddenSet).visible
         let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let visible = search.isEmpty ? projects : projects.filter {
+        let visible = search.isEmpty ? arranged : arranged.filter {
             $0.project.name.localizedStandardContains(search)
         }
         List(visible) { item in
+            let name = item.project.name
             NavigationLink {
                 ProjectDetailView(project: item.project, report: report, range: range)
             } label: {
-                ProjectRowView(project: item.projected, currency: report.currency, showsChevron: false)
+                ProjectRowView(project: item.projected, currency: report.currency,
+                               isPinned: pinnedSet.contains(name), showsChevron: false)
             }
             .listRowInsets(EdgeInsets())
+            .contextMenu {
+                Button(pinnedSet.contains(name)
+                       ? L10n.tr("overview.action.unpin")
+                       : L10n.tr("overview.action.pin")) {
+                    pinnedRaw = ProjectPrefs.toggle(name, in: pinnedRaw)
+                }
+                Button(L10n.tr("overview.action.hide"), role: .destructive) {
+                    hiddenRaw = ProjectPrefs.serialize(hiddenSet.union([name]))
+                }
+            }
         }
         .overlay {
             if visible.isEmpty {

@@ -157,12 +157,14 @@ public sealed class SubscriptionSettingsRow : StackPanel
                 : L10n.Tr("settings.renews_day_disabled_help"));
             box.Children.Add(stepper);
 
-            // 三个按钮（Apply / Reset / Edit）右对齐。
-            // 用 Grid 的 `*,Auto` 列来右推，而不是靠 HorizontalAlignment.Right ——
-            // 后者会让 StackPanel 先按内容定宽、再溢出可用宽度。
-            // 左右 12px 内边距**只由外层 Border 提供一次**：这里再包一层 Padding 会变成 24，
-            // 按钮就会比同一行的文字窄进半格（review 里「右侧留白不均」的来源）。
-            var actions = Ui.H(8);
+            // 四个按钮（Apply / Reset / Edit / Remove）右对齐，法语等长文案自动折行，避免右侧被裁剪。
+            // 左右 12px 内边距**只由外层 Border 提供一次**。
+            var actions = new WrapPanel
+            {
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Margin = new Thickness(0, 0, 0, -6),
+            };
             var apply = Ui.AccentButton(L10n.Tr("common.apply"), () => SaveAnchor(_day), enabled: CanEdit);
             var reset = Ui.StandardButton(L10n.Tr("common.reset"), ResetAll, enabled: CanEdit, compact: true);
             // Edit 只切换本地的「编辑表单」，不碰 CLI，所以**始终可用**（Mac 版把它和 Apply / Reset
@@ -177,20 +179,18 @@ public sealed class SubscriptionSettingsRow : StackPanel
             // 移除直接放在展示态，不用先进编辑表单（和 Mac 一致）。
             var remove = Ui.StandardButton(L10n.Tr("settings.remove_subscription"), RemoveAll,
                 enabled: CanEdit, compact: true);
-            actions.Children.Add(apply);
-            actions.Children.Add(reset);
-            actions.Children.Add(edit);
-            actions.Children.Add(remove);
-            var actionRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-            Grid.SetColumn(actions, 1);
-            actionRow.Children.Add(actions);
-            box.Children.Add(actionRow);
+            foreach (var btn in new[] { apply, reset, edit, remove })
+            {
+                btn.Margin = new Thickness(6, 0, 0, 6);
+                actions.Children.Add(btn);
+            }
+            box.Children.Add(actions);
         }
         else if (sub.AnchorDay is { } detected)
         {
             // 检测续费日 29–31：只读展示真实日与账期，避免步进器压成 28 后点 Apply 写坏 overrides。
             box.Children.Add(Ui.Text(L10n.Tr("settings.renews_on_detected_day", detected),
-                Type.CaptionSize, mono: true));
+                Type.CaptionSize, mono: true, wrap: true));
             var tz = _services.Report is { } report
                 ? RangeEngine.TimezoneOf(report)
                 : TimeZoneInfo.Local;
@@ -563,11 +563,13 @@ public sealed class SubscriptionSettingsRow : StackPanel
             Grid.SetColumn(picker, 1);
             row.Children.Add(picker);
             // 单条删除：只清掉这一个账号的套餐（写显式 "none"，不会回落到 attribution.toml）。
-            var clearAccount = Ui.IconButton(Icons.Close(9, Palette.Secondary), () =>
-            {
-                _services.SetAntigravityAccountPlan(acc.Email, null);
-            }, L10n.Tr("settings.remove_account_plan"));
-            clearAccount.IsEnabled = _services.CanEditSubscriptions && current.Length > 0;
+            var clearEnabled = _services.CanEditSubscriptions && current.Length > 0;
+            var clearAccount = Ui.IconButton(
+                Icons.Close(9, clearEnabled ? Palette.Secondary : Palette.Disabled),
+                () => _services.SetAntigravityAccountPlan(acc.Email, null),
+                L10n.Tr("settings.remove_account_plan"));
+            clearAccount.IsEnabled = clearEnabled;
+            if (!clearEnabled) clearAccount.Opacity = 0.45;
             Grid.SetColumn(clearAccount, 2);
             row.Children.Add(clearAccount);
             box.Children.Add(row);
@@ -657,6 +659,7 @@ public sealed class SubscriptionSettingsRow : StackPanel
         _saving = true;
         _error = null;
         _services.RecordConfigWriteError(ConfigWriteKind.Subscription, _agent, null);
+        var emailsToClear = new List<string>();
         if (_agent == "antigravity" && EffectiveAntigravityAccounts() is { } accounts)
         {
             foreach (var acc in accounts)
@@ -666,7 +669,7 @@ public sealed class SubscriptionSettingsRow : StackPanel
                                   acc.Email.ToLowerInvariant())
                               ?? AntigravityAggregation.NormalizedPlanKey(acc.Plan?.Plan);
                 if (current.Length == 0) continue;
-                _services.SetAntigravityAccountPlan(acc.Email, null);
+                emailsToClear.Add(acc.Email);
             }
         }
         Rebuild();
@@ -674,6 +677,10 @@ public sealed class SubscriptionSettingsRow : StackPanel
         {
             try
             {
+                if (emailsToClear.Count > 0)
+                {
+                    _services.ClearAntigravityAccountPlansSync(emailsToClear);
+                }
                 _services.Config.RemoveSubscription(_agent);
                 _editing = false;
                 _services.Refresh();

@@ -546,14 +546,32 @@ final class ReportStore: ObservableObject {
         refresh()
     }
 
-    func removeSubscription(agent: String) async throws {
+    func removeSubscription(agent: String, clearAntigravityEmails: [String] = []) async throws {
         guard canEditSubscriptions else {
             throw DataSourceError.launchFailed("Editing needs the CLI data source")
         }
         let source = ConfigDataSource(cliCommand: CLILaunch.command(defaults: defaults),
                                       workingDirectory: CLILaunch.workingDirectory(defaults: defaults))
-        do { try await source.removeSubscription(agent: agent) }
-        catch { await checkPython(); throw error }
+        var seen = Set<String>()
+        let normEmails = clearAntigravityEmails
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+            .filter { !$0.isEmpty && seen.insert($0).inserted }
+        for email in normEmails {
+            pendingAntigravityAccountPlans[email] = ""
+        }
+        accountPlanError = nil
+        do {
+            for email in normEmails {
+                writingAccountEmail = email
+                try await source.setAntigravityAccountPlan(email: email, plan: "none")
+                writingAccountEmail = nil
+            }
+            try await source.removeSubscription(agent: agent)
+        } catch {
+            writingAccountEmail = nil
+            await checkPython()
+            throw error
+        }
         refresh()
     }
 

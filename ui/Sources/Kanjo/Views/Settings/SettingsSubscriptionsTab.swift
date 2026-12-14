@@ -781,18 +781,19 @@ private struct SubscriptionSettingsRow: View {
     private func removeAll() {
         saving = true
         actionError = nil
+        var emailsToClear: [String] = []
         if agent == "antigravity" {
             for acc in antigravityAccounts?.accounts ?? [] {
                 let emailKey = acc.email.lowercased()
                 let current = store.pendingAntigravityAccountPlans[emailKey]
                     ?? AntigravityAggregation.normalizedPlanKey(acc.plan?.plan)
                 guard !current.isEmpty else { continue }
-                store.setAntigravityAccountPlan(email: emailKey, plan: nil)
+                emailsToClear.append(emailKey)
             }
         }
         Task {
             do {
-                try await store.removeSubscription(agent: agent)
+                try await store.removeSubscription(agent: agent, clearAntigravityEmails: emailsToClear)
                 isEditing = false
             } catch {
                 actionError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
