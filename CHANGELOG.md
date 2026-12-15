@@ -6,6 +6,20 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.21] - 2026-12-15
+
+### Changed
+
+- Dropped the Tokei runtime dependency. Quota windows and Codex/Grok/Antigravity plans no longer fall back to `~/.tokei` caches: Kanjo fetches them itself and falls back to its own `~/.local/share/kanjo/quota_cache.json`, reported as `source: "cache"` instead of `"tokei"` (`live` stays for a fresh fetch). Removed the `TOKEI_*` environment aliases, `KANJO_TOKEI_DIR`, and the `tokei_dir` / `directory` parameters of `build_export`, `build_family_report`, `quota_windows` and `subscriptions`.
+- DeepSeek Harness sessions are read directly from the harness's own `~/.dsh/sessions/**/*.jsonl.zstd` (multi-frame zstd; uses `zstandard`, Python 3.14's `compression.zstd`, or the `zstd` CLI). The legacy `~/.tokei/cache/dsh-sessions` directory is still read as a fallback when no zstd decoder is available.
+
+### Fixed
+
+- Fast export cache fingerprint now includes Kanjo's own `quota_cache.json`, so refreshed quotas and plans invalidate cached exports instead of serving stale `quota_windows` / `subscriptions`.
+- Cached Codex/Grok/Antigravity plans expire after 14 days (per-provider fetch time) instead of staying detected forever.
+- Family reports with an account filter keep cached Antigravity quota windows (the email lookup previously only ran for `source: "live"`).
+- `kanjo doctor` and `kanjo config get subscriptions.*` populate the quota cache on a fresh install, so Codex/Grok/Antigravity plans are detected before the first export.
+
 ## [0.6.20] - 2026-12-13
 
 ### Added
