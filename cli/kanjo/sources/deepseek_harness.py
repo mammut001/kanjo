@@ -73,6 +73,9 @@ class _ZstdProcessStream:
         self._proc = proc
         self._text = io.TextIOWrapper(proc.stdout, encoding="utf-8", errors="ignore")
 
+    def __iter__(self):
+        return iter(self._text)
+
     def __enter__(self):
         return self._text
 
@@ -80,10 +83,11 @@ class _ZstdProcessStream:
         try:
             self._text.close()
         finally:
-            try:
-                self._proc.terminate()
-            except OSError:
-                pass
+            if self._proc.poll() is None:
+                try:
+                    self._proc.terminate()
+                except OSError:
+                    pass
             try:
                 self._proc.wait(timeout=2)
             except Exception:
@@ -176,8 +180,8 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
     candidates: Dict[Tuple[int, int], dict] = {}
     title_candidate: Optional[str] = None
 
-    with handle:
-        for line_no, line in enumerate(handle, start=1):
+    with handle as stream:
+        for line_no, line in enumerate(stream, start=1):
             line = line.strip()
             if not line or '"type"' not in line:
                 continue

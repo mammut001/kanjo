@@ -1,5 +1,6 @@
 import os
 import json
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -96,6 +97,23 @@ class DeepSeekHarnessZstdTest(unittest.TestCase):
         self.assertEqual(msg.cache_read, 500)
         self.assertEqual(msg.cache_write, 10)
         self.assertEqual(msg.thinking, 50)
+
+    def test_parse_multiframe_zstd_via_cli_fallback(self):
+        if deepseek_harness._zstd_executable() is None:
+            self.skipTest("zstd CLI not installed")
+        discovered = deepseek_harness.discover([FIXTURE_DSH_RAW])
+        self.assertEqual(len(discovered), 1)
+        path, parent = discovered[0]
+        with mock.patch.dict(sys.modules, {"zstandard": None, "compression": None, "compression.zstd": None}):
+            session = deepseek_harness.parse_file(path, parent)
+        self.assertEqual(session.id, "dsh-sess-1")
+        self.assertEqual(session.cwd, "/Users/alice/Projects/dsh-proj")
+        self.assertEqual(len(session.messages), 1)
+        msg = session.messages[0]
+        self.assertEqual(
+            (msg.input, msg.output, msg.cache_read, msg.cache_write, msg.thinking),
+            (1000, 350, 500, 10, 50),
+        )
 
     def test_roots_prefer_raw_sessions_and_fall_back_to_legacy_cache(self):
         with tempfile.TemporaryDirectory() as tmp:
