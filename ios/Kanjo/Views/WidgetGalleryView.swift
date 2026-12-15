@@ -8,6 +8,13 @@ import WidgetKit
 struct WidgetGalleryView: View {
     private let states = WidgetGalleryState.makeAll()
 
+    private var visibleKinds: [WidgetGalleryKind] {
+        if CommandLine.arguments.contains("-widgetGalleryQuotas") {
+            return [.quotasBoardMedium, .quotasBoardLarge, .usageMedium, .quotaSmall, .quotaMedium]
+        }
+        return WidgetGalleryKind.allCases
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -17,7 +24,7 @@ struct WidgetGalleryView: View {
                             Text(state.title)
                                 .font(.headline)
                             GalleryFlowLayout(spacing: 16, lineSpacing: 16) {
-                                ForEach(WidgetGalleryKind.allCases) { kind in
+                                ForEach(visibleKinds) { kind in
                                     galleryCard(kind: kind, entry: state.entry)
                                 }
                             }
@@ -238,6 +245,8 @@ private enum WidgetGalleryKind: String, CaseIterable, Identifiable {
     case rectangular
     case inline
     case usageMedium
+    case quotasBoardMedium
+    case quotasBoardLarge
 
     var id: String { rawValue }
 
@@ -251,13 +260,16 @@ private enum WidgetGalleryKind: String, CaseIterable, Identifiable {
         case .rectangular: return "Rectangular"
         case .inline: return "Inline"
         case .usageMedium: return "Usage · medium"
+        case .quotasBoardMedium: return "Quotas Board · medium"
+        case .quotasBoardLarge: return "Quotas Board · large"
         }
     }
 
     var family: WidgetFamily {
         switch self {
         case .todaySmall, .quotaSmall: return .systemSmall
-        case .todayMedium, .quotaMedium, .usageMedium: return .systemMedium
+        case .todayMedium, .quotaMedium, .usageMedium, .quotasBoardMedium: return .systemMedium
+        case .quotasBoardLarge: return .systemLarge
         case .ring: return .accessoryCircular
         case .rectangular: return .accessoryRectangular
         case .inline: return .accessoryInline
@@ -267,7 +279,8 @@ private enum WidgetGalleryKind: String, CaseIterable, Identifiable {
     var accessory: Bool {
         switch self {
         case .ring, .rectangular, .inline: return true
-        case .todaySmall, .todayMedium, .quotaSmall, .quotaMedium, .usageMedium: return false
+        case .todaySmall, .todayMedium, .quotaSmall, .quotaMedium, .usageMedium,
+             .quotasBoardMedium, .quotasBoardLarge: return false
         }
     }
 
@@ -281,6 +294,7 @@ private enum WidgetGalleryKind: String, CaseIterable, Identifiable {
         switch family {
         case .systemSmall: return CGSize(width: 158, height: 158)
         case .systemMedium: return CGSize(width: 338, height: 158)
+        case .systemLarge: return CGSize(width: 338, height: 354)
         case .accessoryCircular: return CGSize(width: 76, height: 76)
         case .accessoryRectangular: return CGSize(width: 172, height: 76)
         case .accessoryInline: return CGSize(width: 257, height: 26)
@@ -307,6 +321,8 @@ private enum WidgetGalleryKind: String, CaseIterable, Identifiable {
             TodayInlineWidgetView(entry: entry)
         case .usageMedium:
             UsageWidgetView(entry: entry)
+        case .quotasBoardMedium, .quotasBoardLarge:
+            QuotasBoardWidgetView(entry: entry)
         }
     }
 }

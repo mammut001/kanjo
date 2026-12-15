@@ -1,16 +1,14 @@
 import KanjoCore
 import SwiftUI
 
-/// 独立额度与余额面板：展示各工具剩余额度、倒计时与按量 API 账号余额。
+/// 一级主界面「额度」视图：展示所有工具的剩余额度、倒计时与按量 API 账号余额。
 /// 所有数据由 Mac 抓取后通过 iCloud 私有库同步，iPhone 端纯只读展示。
-struct UsageQuotaSheetView: View {
+struct UsageQuotasView: View {
     let report: UsageReport
     var deviceName: String? = nil
     var store: SnapshotStore? = nil
 
-    @Environment(\.dismiss) private var dismiss
     @AppStorage(SettingsKeys.appLanguage, store: AppDefaults.store) private var language = AppLanguage.system.rawValue
-    @State private var isRefreshing = false
 
     private var activeReport: UsageReport {
         if case .loaded(let latest) = store?.state {
@@ -32,72 +30,109 @@ struct UsageQuotaSheetView: View {
 
     var body: some View {
         let current = board
-        NavigationStack {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 14) {
-                    if store?.refreshFailed == true {
-                        Text(L10n.tr("menu.refresh_failed_banner"))
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 14) {
+                if store?.isSampleMode == true {
+                    sampleBanner
+                }
+
+                if store?.refreshFailed == true {
+                    Text(L10n.tr("menu.refresh_failed_banner"))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                if !current.isEmpty {
+                    statusHeader(current)
+                }
+
+                if current.isEmpty {
+                    emptyCard
+                } else {
+                    ForEach(current.cards) { card in
+                        QuotaAgentCardView(card: card)
                     }
 
-                    if current.isEmpty {
-                        emptyCard
-                    } else {
-                        ForEach(current.cards) { card in
-                            QuotaAgentCardView(card: card)
-                        }
+                    if !current.balances.isEmpty {
+                        balancesSection(current.balances)
+                    }
+                }
 
-                        if !current.balances.isEmpty {
-                            balancesSection(current.balances)
-                        }
-                    }
-
-                    footer
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
-                .padding(.bottom, 28)
+                footer
             }
-            .background(Color(uiColor: .systemGroupedBackground))
-            .refreshable {
-                await triggerRefresh()
-            }
-            .navigationTitle(L10n.tr("ios.usage_sheet.title"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if store != nil {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button {
-                            Task { await triggerRefresh() }
-                        } label: {
-                            if isRefreshing {
-                                ProgressView()
-                                    .controlSize(.small)
-                            } else {
-                                Image(systemName: "arrow.clockwise")
-                            }
-                        }
-                        .disabled(isRefreshing)
-                        .accessibilityLabel(L10n.tr("ios.usage_sheet.refresh"))
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(L10n.tr("common.done")) {
-                        dismiss()
-                    }
-                    .fontWeight(.semibold)
-                }
-            }
+            .padding(.horizontal, 16)
+            .padding(.top, 10)
+            .padding(.bottom, 28)
         }
+        .background(Color(uiColor: .systemGroupedBackground))
     }
 
-    private func triggerRefresh() async {
-        guard let store, !isRefreshing else { return }
-        isRefreshing = true
-        await store.refresh()
-        isRefreshing = false
+    private var sampleBanner: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "sparkles")
+                .foregroundStyle(IOSPalette.agent("claude"))
+            Text(L10n.tr("ios.sample.banner"))
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+            Spacer(minLength: 6)
+            Button {
+                Task { await store?.exitSampleMode() }
+            } label: {
+                Text(L10n.tr("ios.sample.exit"))
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Color(uiColor: .secondarySystemGroupedBackground))
+        )
+    }
+
+    private func statusHeader(_ current: UsageQuotaBoard) -> some View {
+        HStack(spacing: 8) {
+            Text(L10n.tr("ios.usage_sheet.remaining_label"))
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+
+            Spacer(minLength: 8)
+
+            if let lowest = current.lowestRemainingRow, let pct = lowest.row.remainingPercent {
+                let isLow = lowest.row.level != .normal
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(isLow
+                              ? (lowest.row.level == .critical ? IOSPalette.bad : IOSPalette.quotaWarn)
+                              : IOSPalette.good)
+                        .frame(width: 6, height: 6)
+                    Text(isLow
+                         ? L10n.tr("ios.usage_sheet.low_alert", lowest.card.title, pct)
+                         : L10n.tr("ios.usage_sheet.all_healthy"))
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(isLow && lowest.row.level == .critical ? IOSPalette.bad : .secondary)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(
+                    Capsule()
+                        .fill(Color(uiColor: .secondarySystemGroupedBackground))
+                )
+                .overlay(
+                    Capsule()
+                        .stroke(Color.primary.opacity(0.06), lineWidth: 0.5)
+                )
+            }
+        }
+        .padding(.horizontal, 4)
     }
 
     private var emptyCard: some View {
@@ -114,39 +149,39 @@ struct UsageQuotaSheetView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(24)
-        .kanjoCard()
+        .quotaCardSurface()
     }
 
     private func balancesSection(_ balances: [ProviderBalance]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(L10n.tr("ios.usage_sheet.provider_balances"))
-                .font(.subheadline.weight(.medium))
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 4)
-                .padding(.top, 6)
+                .padding(.top, 8)
 
             VStack(spacing: 0) {
                 ForEach(Array(balances.enumerated()), id: \.element.id) { index, item in
                     if index > 0 {
-                        Divider().padding(.leading, 44)
+                        Divider().padding(.leading, 46)
                     }
                     HStack(spacing: 10) {
-                        ProviderGlyph(provider: item.provider)
+                        BrandMarkView(id: item.provider, size: 20)
                         Text(item.label)
-                            .font(.subheadline.weight(.medium))
+                            .font(.subheadline.weight(.semibold))
                             .lineLimit(1)
                         Spacer(minLength: 8)
                         Text(Fmt.balance(item.balance, currency: item.currency))
-                            .font(.subheadline.weight(.medium))
+                            .font(.system(.body, design: .rounded).weight(.semibold))
                             .monospacedDigit()
                             .lineLimit(1)
                     }
                     .padding(.horizontal, 16)
-                    .padding(.vertical, 13)
+                    .padding(.vertical, 14)
                     .accessibilityElement(children: .combine)
                 }
             }
-            .kanjoCard()
+            .quotaCardSurface()
         }
     }
 
@@ -163,37 +198,125 @@ struct UsageQuotaSheetView: View {
             .font(.caption2)
             .foregroundStyle(.tertiary)
             .frame(maxWidth: .infinity, alignment: .center)
-            .padding(.top, 4)
+            .padding(.top, 6)
     }
+}
+
+/// 保留 Sheet 包装器（供深度链接或外部弹窗复用）。
+struct UsageQuotaSheetView: View {
+    let report: UsageReport
+    var deviceName: String? = nil
+    var store: SnapshotStore? = nil
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var isRefreshing = false
+
+    var body: some View {
+        NavigationStack {
+            UsageQuotasView(report: report, deviceName: deviceName, store: store)
+                .refreshable { await triggerRefresh() }
+                .navigationTitle(L10n.tr("ios.usage_sheet.title"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    if store != nil {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button {
+                                Task { await triggerRefresh() }
+                            } label: {
+                                if isRefreshing {
+                                    ProgressView().controlSize(.small)
+                                } else {
+                                    Image(systemName: "arrow.clockwise")
+                                }
+                            }
+                            .disabled(isRefreshing)
+                            .accessibilityLabel(L10n.tr("ios.usage_sheet.refresh"))
+                        }
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button(L10n.tr("common.done")) { dismiss() }
+                            .fontWeight(.semibold)
+                    }
+                }
+        }
+    }
+
+    private func triggerRefresh() async {
+        guard let store, !isRefreshing else { return }
+        isRefreshing = true
+        await store.refresh()
+        isRefreshing = false
+    }
+}
+
+private struct QuotaCardSurface: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        content
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: shape)
+            .overlay(
+                shape.stroke(Color.primary.opacity(scheme == .dark ? 0.08 : 0.05), lineWidth: 0.5)
+            )
+            .shadow(
+                color: Color.black.opacity(scheme == .dark ? 0 : 0.035),
+                radius: 10,
+                x: 0,
+                y: 3
+            )
+    }
+}
+
+private extension View {
+    func quotaCardSurface() -> some View { modifier(QuotaCardSurface()) }
 }
 
 private struct QuotaAgentCardView: View {
     let card: UsageQuotaCard
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                AgentGlyph(agent: card.agent)
+        VStack(alignment: .leading, spacing: 13) {
+            HStack(spacing: 9) {
+                BrandMarkView(id: card.agent, size: 20)
                 Text(card.title)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.system(.body, design: .rounded).weight(.semibold))
                     .lineLimit(1)
                 if let badge = card.planBadge {
                     Text(badge)
-                        .font(.caption)
+                        .font(.caption2.weight(.medium))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(Color.primary.opacity(0.06)))
                 }
                 Spacer(minLength: 0)
             }
 
             VStack(alignment: .leading, spacing: 11) {
-                ForEach(card.rows) { row in
+                ForEach(Array(card.rows.enumerated()), id: \.element.id) { index, row in
+                    if shouldInsertPoolDivider(before: index, in: card) {
+                        Divider()
+                            .opacity(0.45)
+                            .padding(.vertical, 1)
+                    }
                     QuotaWindowLineView(row: row)
                 }
             }
         }
-        .padding(16)
-        .kanjoCard()
+        .padding(.horizontal, 16)
+        .padding(.vertical, 15)
+        .quotaCardSurface()
+    }
+
+    private func shouldInsertPoolDivider(before index: Int, in card: UsageQuotaCard) -> Bool {
+        guard card.agent == "antigravity", index > 0 else { return false }
+        let prev = card.rows[index - 1].id
+        let curr = card.rows[index].id
+        let prevIsPrimary = (prev == "five_hour" || prev == "weekly")
+        let currIsExtra = (curr != "five_hour" && curr != "weekly")
+        return prevIsPrimary && currIsExtra
     }
 }
 
@@ -201,7 +324,7 @@ private struct QuotaWindowLineView: View {
     let row: UsageQuotaBarRow
 
     var body: some View {
-        HStack(alignment: .center, spacing: 10) {
+        HStack(alignment: .center, spacing: 8) {
             Text(row.label)
                 .font(.subheadline)
                 .foregroundStyle(.primary)
@@ -213,7 +336,7 @@ private struct QuotaWindowLineView: View {
             if let countText = row.countText {
                 Text(countText)
                     .font(.caption.weight(.medium))
-                    .foregroundStyle(IOSPalette.quotaBarHealthy)
+                    .foregroundStyle(row.level == .critical ? IOSPalette.bad : IOSPalette.quotaBarHealthy)
                     .monospacedDigit()
                     .lineLimit(1)
             } else if let countdown = row.countdownText {
@@ -235,15 +358,15 @@ private struct QuotaWindowLineView: View {
                             .frame(width: LayoutMath.barWidth(
                                 available: geo.size.width,
                                 fraction: fraction,
-                                minWidth: 3
+                                minWidth: 4
                             ))
                     }
                 }
             }
-            .frame(width: 82, height: 6)
+            .frame(width: 88, height: 7)
 
             Text(row.remainingPercent.map { String(format: "%.0f%%", $0) } ?? "—")
-                .font(.subheadline.weight(.medium))
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(percentColor)
                 .monospacedDigit()
                 .frame(width: 44, alignment: .trailing)
@@ -252,11 +375,23 @@ private struct QuotaWindowLineView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var barTint: Color {
+    private var barTint: AnyShapeStyle {
         switch row.level {
-        case .normal: return IOSPalette.quotaBarHealthy
-        case .warning: return IOSPalette.quotaWarn
-        case .critical: return IOSPalette.bad
+        case .normal:
+            return AnyShapeStyle(
+                LinearGradient(
+                    colors: [
+                        IOSPalette.quotaBarHealthy,
+                        IOSPalette.quotaBarHealthy.opacity(0.82),
+                    ],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+            )
+        case .warning:
+            return AnyShapeStyle(IOSPalette.quotaWarn)
+        case .critical:
+            return AnyShapeStyle(IOSPalette.bad)
         }
     }
 
@@ -264,50 +399,6 @@ private struct QuotaWindowLineView: View {
         switch row.level {
         case .critical: return IOSPalette.bad
         case .normal, .warning: return .primary
-        }
-    }
-}
-
-private struct AgentGlyph: View {
-    let agent: String
-
-    var body: some View {
-        Image(systemName: symbolName)
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(IOSPalette.agent(agent))
-            .frame(width: 18, height: 18)
-            .accessibilityHidden(true)
-    }
-
-    private var symbolName: String {
-        switch agent {
-        case "claude": return "sparkle"
-        case "antigravity": return "triangle"
-        case "codex": return "circle.hexagongrid"
-        case "grok": return "slash.circle"
-        case "copilot": return "person.crop.circle"
-        default: return "cpu"
-        }
-    }
-}
-
-private struct ProviderGlyph: View {
-    let provider: String
-
-    var body: some View {
-        Image(systemName: symbolName)
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(IOSPalette.provider(provider))
-            .frame(width: 18, height: 18)
-            .accessibilityHidden(true)
-    }
-
-    private var symbolName: String {
-        switch provider.lowercased() {
-        case "deepseek": return "water.waves"
-        case "openrouter": return "arrow.triangle.branch"
-        case "moonshot": return "moon.stars"
-        default: return "wallet.pass"
         }
     }
 }

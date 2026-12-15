@@ -79,6 +79,8 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     public var currency: String
     public var days: [WidgetDayCost]
     public var quotaWindows: [String: QuotaWindow]?
+    public var planLabels: [String: String]?
+    public var providerBalances: [ProviderBalance]?
 
     enum CodingKeys: String, CodingKey {
         case generatedAt = "generated_at"
@@ -87,6 +89,8 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         case currency
         case days
         case quotaWindows = "quota_windows"
+        case planLabels = "plan_labels"
+        case providerBalances = "provider_balances"
     }
 
     public init(
@@ -95,7 +99,9 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         timezone: String? = nil,
         currency: String = "USD",
         days: [WidgetDayCost],
-        quotaWindows: [String: QuotaWindow]? = nil
+        quotaWindows: [String: QuotaWindow]? = nil,
+        planLabels: [String: String]? = nil,
+        providerBalances: [ProviderBalance]? = nil
     ) {
         self.generatedAt = generatedAt
         self.deviceName = deviceName
@@ -103,6 +109,8 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         self.currency = currency
         self.days = days
         self.quotaWindows = quotaWindows
+        self.planLabels = planLabels
+        self.providerBalances = providerBalances
     }
 
     /// 从完整或移动端 `UsageReport` 生成小组件瘦身快照。
@@ -120,6 +128,26 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         self.currency = report.currency
         self.days = summary.days
         self.quotaWindows = report.quotaWindows
+        if let subs = report.subscriptions, !subs.isEmpty {
+            self.planLabels = subs.mapValues(\.planLabel)
+        } else {
+            self.planLabels = nil
+        }
+        if let balances = report.providerBalances, !balances.isEmpty {
+            self.providerBalances = balances
+        } else {
+            self.providerBalances = nil
+        }
+    }
+
+    public func usageQuotaBoard(now: Date = Date(), language: String? = nil) -> UsageQuotaBoard {
+        UsageQuotaBoard.build(
+            quotaWindows: quotaWindows,
+            planLabels: planLabels,
+            providerBalances: providerBalances,
+            now: now,
+            language: language
+        )
     }
 
     // MARK: - 时区与日期
@@ -476,6 +504,12 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
             if window.weeklyUsedPercent?.isFinite == true,
                let d = ReportDates.parseTimestamp(window.weeklyResetsAt), d > now {
                 dates.insert(d)
+            }
+            for extra in window.extraWindows ?? [] {
+                if extra.usedPercent?.isFinite == true,
+                   let d = extra.resetsAt.flatMap(ReportDates.parseTimestamp), d > now {
+                    dates.insert(d)
+                }
             }
         }
         return dates.sorted()

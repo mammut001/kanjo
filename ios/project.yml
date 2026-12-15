@@ -25,10 +25,11 @@ targets:
       # 真实小组件视图。Release 用 EXCLUDED_SOURCE_FILE_NAMES 排除，App Store 包里没有画廊。
       - path: KanjoWidget/KanjoWidgetViews.swift
       - path: KanjoWidget/UsageWidgetView.swift
+      - path: KanjoWidget/QuotasBoardWidgetView.swift
     settings:
       configs:
         Release:
-          EXCLUDED_SOURCE_FILE_NAMES: "KanjoWidgetViews.swift UsageWidgetView.swift WidgetGalleryView.swift"
+          EXCLUDED_SOURCE_FILE_NAMES: "KanjoWidgetViews.swift UsageWidgetView.swift QuotasBoardWidgetView.swift WidgetGalleryView.swift"
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.lanshuagent.kanjo.ios
         PRODUCT_NAME: Kanjo

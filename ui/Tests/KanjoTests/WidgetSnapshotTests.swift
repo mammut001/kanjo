@@ -475,4 +475,49 @@ final class WidgetSnapshotTests: KanjoTestCase {
         let roundTrip = try JSONDecoder().decode(WidgetDayCost.self, from: JSONEncoder().encode(decoded))
         XCTAssertEqual(roundTrip, decoded)
     }
+
+    func testWidgetSnapshotPreservesPlanLabelsProviderBalancesAndBuildsBoard() throws {
+        let now = Date(timeIntervalSince1970: 1_796_000_000)
+        var report = try ReportDecoder.decode(Data(contentsOf: DefaultPaths.sampleFixture))
+        report.generatedAt = iso(now)
+        report.quotaWindows = [
+            "claude": QuotaWindow(
+                weeklyResetsAt: iso(now.addingTimeInterval(3 * 86400)),
+                weeklyWindowHours: 168,
+                weeklyUsedPercent: 20,
+                fiveHourResetsAt: iso(now.addingTimeInterval(2 * 3600)),
+                fiveHourWindowHours: 5,
+                fiveHourUsedPercent: 10,
+                source: "live",
+                extraWindows: [
+                    ExtraQuotaWindow(id: "claude-7d-sonnet", title: "7d · Sonnet", usedPercent: 30, resetsAt: iso(now.addingTimeInterval(4 * 86400)), windowHours: 168)
+                ]
+            )
+        ]
+        report.providerBalances = [
+            ProviderBalance(provider: "deepseek", label: "DeepSeek", balance: 36.63, currency: "CNY", fetchedAt: iso(now), source: "live")
+        ]
+
+        let snapshot = WidgetSnapshot(report: report, deviceName: "Mac", now: now)
+        XCTAssertEqual(snapshot.planLabels?["claude"], "Claude Max 5x")
+        XCTAssertEqual(snapshot.providerBalances?.first?.balance, 36.63)
+
+        let data = try JSONEncoder().encode(snapshot)
+        let decoded = try JSONDecoder().decode(WidgetSnapshot.self, from: data)
+        XCTAssertEqual(decoded, snapshot)
+
+        let board = decoded.usageQuotaBoard(now: now, language: "en")
+        XCTAssertEqual(board.cards.first?.agent, "claude")
+        XCTAssertEqual(board.cards.first?.planBadge, "Max 5x")
+        XCTAssertEqual(board.balances.first?.label, "DeepSeek")
+
+        let resets = decoded.upcomingResetDates(after: now)
+        XCTAssertEqual(resets.count, 3)
+
+        // Old snapshot JSON without plan_labels / provider_balances still decodes cleanly
+        let legacyJSON = #"{"generated_at":"2026-10-23T02:00:00Z","currency":"USD","days":[]}"#
+        let legacy = try JSONDecoder().decode(WidgetSnapshot.self, from: Data(legacyJSON.utf8))
+        XCTAssertNil(legacy.planLabels)
+        XCTAssertNil(legacy.providerBalances)
+    }
 }

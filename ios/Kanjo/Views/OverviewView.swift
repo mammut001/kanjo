@@ -183,27 +183,62 @@ struct OverviewView: View {
                 showsUsageSheet = true
             }
         } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "gauge.with.dots.needle.67percent")
-                    .accessibilityHidden(true)
-                Text(L10n.tr("ios.usage_sheet.overview_link"))
-                    .font(.subheadline.weight(.semibold))
-                Spacer(minLength: 8)
-                if let subtitle = usageLinkSubtitle(board) {
-                    Text(subtitle)
-                        .font(.caption)
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    Text(L10n.tr("ios.usage_sheet.overview_link"))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                    Spacer(minLength: 6)
+                    if let first = board.balances.first {
+                        HStack(spacing: 4) {
+                            BrandMarkView(id: first.provider, size: 12)
+                            Text(Fmt.balance(first.balance, currency: first.currency))
+                                .font(.caption.weight(.medium))
+                                .monospacedDigit()
+                        }
                         .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                        .lineLimit(1)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(Color.primary.opacity(0.06)))
+                    }
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
                 }
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
+
+                let cards = Array(board.cards.prefix(4))
+                if !cards.isEmpty {
+                    LazyVGrid(
+                        columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)],
+                        alignment: .leading,
+                        spacing: 9
+                    ) {
+                        ForEach(cards) { card in
+                            if let primary = glanceRow(for: card) {
+                                HStack(spacing: 6) {
+                                    BrandMarkView(id: card.agent, size: 15)
+                                    Text(card.title)
+                                        .font(.caption.weight(.medium))
+                                        .lineLimit(1)
+                                    Spacer(minLength: 4)
+                                    Text(primary.remainingPercent.map { String(format: "%.0f%%", $0) } ?? "—")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(primary.level == .critical ? IOSPalette.bad : .secondary)
+                                        .monospacedDigit()
+                                }
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 7)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .fill(Color.primary.opacity(0.04))
+                                )
+                            }
+                        }
+                    }
+                }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .frame(minHeight: 44)
+            .padding(14)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -211,17 +246,10 @@ struct OverviewView: View {
         .accessibilityIdentifier("overview.usageQuotas")
     }
 
-    private func usageLinkSubtitle(_ board: UsageQuotaBoard) -> String? {
-        var parts: [String] = []
-        if !board.cards.isEmpty {
-            parts.append(board.cards.count == 1
-                ? L10n.tr("ios.usage_sheet.tool_singular")
-                : L10n.tr("ios.usage_sheet.tools_count", board.cards.count))
-        }
-        if let first = board.balances.first {
-            parts.append(Fmt.balance(first.balance, currency: first.currency))
-        }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    private func glanceRow(for card: UsageQuotaCard) -> UsageQuotaBarRow? {
+        card.rows.first(where: { $0.id == "weekly" && !$0.isEnded })
+            ?? card.rows.first(where: { !$0.isEnded && $0.remainingPercent != nil })
+            ?? card.rows.first
     }
 
     private var agentsLink: some View {

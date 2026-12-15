@@ -65,6 +65,20 @@ public struct UsageQuotaBoard: Equatable, Sendable {
         self.balances = balances
     }
 
+    /// 剩余百分比最低的活跃窗口（用于顶部状态指示 pill）。
+    public var lowestRemainingRow: (card: UsageQuotaCard, row: UsageQuotaBarRow)? {
+        var best: (card: UsageQuotaCard, row: UsageQuotaBarRow, pct: Double)?
+        for card in cards {
+            for row in card.rows where !row.isEnded {
+                guard let pct = row.remainingPercent else { continue }
+                if best == nil || pct < best!.pct {
+                    best = (card, row, pct)
+                }
+            }
+        }
+        return best.map { ($0.card, $0.row) }
+    }
+
     private static let priorityOrder: [String: Int] = [
         "claude": 0,
         "antigravity": 1,
@@ -82,8 +96,25 @@ public struct UsageQuotaBoard: Equatable, Sendable {
     ]
 
     public static func build(report: UsageReport, now: Date = Date(), language: String? = nil) -> UsageQuotaBoard {
-        let windows = report.quotaWindows ?? [:]
-        let subs = report.subscriptions ?? [:]
+        let planLabels = report.subscriptions?.mapValues(\.planLabel)
+        return build(
+            quotaWindows: report.quotaWindows,
+            planLabels: planLabels,
+            providerBalances: report.providerBalances,
+            now: now,
+            language: language
+        )
+    }
+
+    public static func build(
+        quotaWindows: [String: QuotaWindow]?,
+        planLabels: [String: String]?,
+        providerBalances: [ProviderBalance]?,
+        now: Date = Date(),
+        language: String? = nil
+    ) -> UsageQuotaBoard {
+        let windows = quotaWindows ?? [:]
+        let labels = planLabels ?? [:]
         let orderedAgents = windows.keys.sorted { a, b in
             let pa = priorityOrder[a] ?? 99
             let pb = priorityOrder[b] ?? 99
@@ -97,11 +128,11 @@ public struct UsageQuotaBoard: Equatable, Sendable {
             let rows = buildRows(agent: agent, window: window, now: now, language: language)
             guard !rows.isEmpty else { continue }
             let title = shortTitles[agent] ?? AgentColors.label(for: agent)
-            let badge = cleanPlanBadge(agent: agent, planLabel: subs[agent]?.planLabel)
+            let badge = cleanPlanBadge(agent: agent, planLabel: labels[agent])
             cards.append(UsageQuotaCard(agent: agent, title: title, planBadge: badge, rows: rows))
         }
 
-        let balances = report.providerBalances ?? []
+        let balances = providerBalances ?? []
         return UsageQuotaBoard(cards: cards, balances: balances)
     }
 

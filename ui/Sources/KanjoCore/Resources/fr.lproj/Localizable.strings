@@ -700,3 +700,10 @@
 "ios.usage_sheet.tools_count" = "%d outils";
 "ios.usage_sheet.tool_singular" = "1 outil";
 "ios.usage_sheet.refresh" = "Actualiser";
+"ios.tab.quotas" = "Quotas";
+"ios.tab.overview" = "Aperçu";
+"ios.usage_sheet.all_healthy" = "Tout est bon";
+"ios.usage_sheet.low_alert" = "%@ · %.0f%% restant";
+"ios.usage_sheet.remaining_label" = "Restant";
+"ios.widget.quotas_board.name" = "Quotas et soldes";
+"ios.widget.quotas_board.desc" = "Tous vos quotas IA restants et soldes API en un coup d’œil.";
