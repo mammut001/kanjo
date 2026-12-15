@@ -23,6 +23,7 @@ struct RootView: View {
     @AppStorage(SettingsKeys.appLanguage, store: AppDefaults.store) private var language = AppLanguage.system.rawValue
     @AppStorage("ios.mainTab", store: AppDefaults.store) private var mainTabRaw = MainTab.quotas.rawValue
     @State private var navigationResetID = UUID()
+    @State private var showsWidgetLayout = false
 
     private var activeTab: MainTab {
         MainTab(rawValue: mainTabRaw) ?? .quotas
@@ -57,7 +58,23 @@ struct RootView: View {
                         }
                     }
                     ToolbarItem(placement: .topBarTrailing) {
-                        LanguageMenu(language: $language)
+                        HStack(spacing: 4) {
+                            if case .loaded = store.state {
+                                Button {
+                                    showsWidgetLayout = true
+                                } label: {
+                                    Image(systemName: "widget.small")
+                                }
+                                .accessibilityLabel(L10n.tr("ios.widget_layout.menu"))
+                                .accessibilityIdentifier("toolbar.widgetLayout")
+                            }
+                            LanguageMenu(language: $language)
+                        }
+                    }
+                }
+                .sheet(isPresented: $showsWidgetLayout) {
+                    if case .loaded(let report) = store.state {
+                        WidgetLayoutView(report: report, isSampleMode: store.isSampleMode)
                     }
                 }
         }

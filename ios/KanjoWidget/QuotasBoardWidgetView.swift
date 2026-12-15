@@ -22,7 +22,7 @@ struct QuotasBoardWidgetView: View {
             if let snapshot = entry.snapshot {
                 let now = entry.date
                 let stale = snapshot.isStale(now: now)
-                let board = snapshot.usageQuotaBoard(now: now)
+                let board = Self.arranged(snapshot.usageQuotaBoard(now: now))
                 if board.isEmpty {
                     WidgetEmptySyncView()
                 } else if family == .systemLarge {
@@ -38,6 +38,13 @@ struct QuotasBoardWidgetView: View {
         .containerBackground(for: .widget) {
             Color(uiColor: .systemBackground)
         }
+    }
+
+    /// 按用户在「小组件排列」里的顺序重排卡片，隐藏的不显示。
+    private static func arranged(_ board: UsageQuotaBoard) -> UsageQuotaBoard {
+        var copy = board
+        copy.cards = WidgetAgentLayout.arrange(board.cards, id: { $0.agent })
+        return copy
     }
 
     private func mediumContent(
@@ -115,7 +122,7 @@ struct QuotasBoardWidgetView: View {
                 .frame(width: 34, alignment: .trailing)
             Text(row.countdownText ?? "")
                 .font(.system(size: 10))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)

@@ -27,7 +27,7 @@ struct UsageWidgetView: View {
     private func content(snapshot: WidgetSnapshot) -> some View {
         let now = entry.date
         let stale = snapshot.isStale(now: now)
-        let agents = Array(snapshot.quotaAgents(now: now).prefix(Self.maxAgents))
+        let agents = Array(snapshot.arrangedQuotaAgents(now: now).prefix(Self.maxAgents))
         return HStack(alignment: .top, spacing: 14) {
             todayColumn(snapshot: snapshot, now: now, stale: stale)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -101,14 +101,13 @@ struct UsageWidgetView: View {
                     .lineLimit(1)
                     .layoutPriority(1)
                 Spacer(minLength: 4)
-                // 重置时刻放在名称同一行右侧，用 10pt 而不是原来进度条下面 9pt 的小字。
-                if let bar, !bar.isReset, let resetsAt = bar.resetsAt {
-                    WidgetFormatting.resetClockText(resetsAt, weekly: bar.windowHours > 24)
+                // 重置倒计时放在名称同一行右侧（「4d 6h」），比具体时刻短，三个 agent 的名字都放得下。
+                if let bar, !bar.isReset, let resetsAt = bar.resetsAt, resetsAt > now {
+                    Text(SubscriptionValue.relative(from: now, to: resetsAt, language: nil))
                         .font(.system(size: 10))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                         .monospacedDigit()
                         .lineLimit(1)
-                        .minimumScaleFactor(0.8)
                 }
             }
             if let bar {

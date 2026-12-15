@@ -51,7 +51,8 @@ struct QuotaAgentEntityQuery: EntityStringQuery {
     private func availableQuotaAgents() -> [String] {
         // 只提供真实缓存里有额度的 agent，顺序与 WidgetSnapshot.quotaAgents 相同。
         // 库预览没有选择时仍走示例快照的默认 agent。
-        KanjoWidgetData.cached()?.quotaAgents() ?? []
+        // 选择列表按用户在「小组件排列」里的顺序，隐藏的也留着：手动选了就是想看它。
+        WidgetAgentLayout.arrange(KanjoWidgetData.cached()?.quotaAgents() ?? [], dropHidden: false)
     }
 }
 
