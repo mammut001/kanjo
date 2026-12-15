@@ -253,8 +253,13 @@ struct RootView: View {
             .background(Color(uiColor: .systemGroupedBackground))
         case .loaded(let report):
             if activeTab == .quotas {
-                UsageQuotasView(report: report, deviceName: store.deviceName, store: store)
-                    .refreshable { await store.refresh() }
+                UsageQuotasView(
+                    report: report,
+                    deviceName: store.deviceName,
+                    accountCode: store.accountCode,
+                    store: store
+                )
+                .refreshable { await store.refresh() }
             } else {
                 OverviewView(
                     report: report,

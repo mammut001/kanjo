@@ -6,9 +6,14 @@ import SwiftUI
 struct UsageQuotasView: View {
     let report: UsageReport
     var deviceName: String? = nil
+    var accountCode: String? = nil
     var store: SnapshotStore? = nil
 
     @AppStorage(SettingsKeys.appLanguage, store: AppDefaults.store) private var language = AppLanguage.system.rawValue
+
+    private var activeAccountCode: String? {
+        store?.accountCode ?? accountCode
+    }
 
     private var activeReport: UsageReport {
         if case .loaded(let latest) = store?.state {
@@ -155,19 +160,56 @@ struct UsageQuotasView: View {
                 }
             }
 
-            HStack(spacing: 5) {
-                Image(systemName: store?.isSampleMode == true ? "sparkles" : "icloud")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                Text(syncSummaryText)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-                    .lineLimit(1)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    syncTimestampView
+                    Spacer(minLength: 6)
+                    if let code = visibleAccountCode {
+                        accountBadgeView(code)
+                    }
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    syncTimestampView
+                    if let code = visibleAccountCode {
+                        accountBadgeView(code)
+                    }
+                }
             }
         }
         .padding(16)
         .kanjoCard()
+    }
+
+    private var visibleAccountCode: String? {
+        guard store?.isSampleMode != true, let code = activeAccountCode, !code.isEmpty else {
+            return nil
+        }
+        return code
+    }
+
+    private var syncTimestampView: some View {
+        HStack(spacing: 5) {
+            Image(systemName: store?.isSampleMode == true ? "sparkles" : "icloud")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+            Text(syncSummaryText)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+        }
+    }
+
+    private func accountBadgeView(_ code: String) -> some View {
+        Text(L10n.tr("sync.account_code", code))
+            .font(.system(.caption2, design: .monospaced).weight(.medium))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2.5)
+            .background(Capsule().fill(Color.primary.opacity(0.06)))
     }
 
     private var syncSummaryText: String {
@@ -177,6 +219,14 @@ struct UsageQuotasView: View {
             return L10n.tr("ios.updated_device", updated, activeDevice)
         }
         return L10n.tr("ios.updated", updated)
+    }
+
+    private var footerText: String {
+        var text = syncSummaryText
+        if store?.isSampleMode != true, let code = activeAccountCode, !code.isEmpty {
+            text += " · " + L10n.tr("sync.account_code", code)
+        }
+        return text
     }
 
     private var emptyCard: some View {
@@ -227,7 +277,7 @@ struct UsageQuotasView: View {
     }
 
     private var footer: some View {
-        Text(syncSummaryText)
+        Text(footerText)
             .font(.caption2)
             .foregroundStyle(.tertiary)
             .frame(maxWidth: .infinity, alignment: .center)
@@ -239,6 +289,7 @@ struct UsageQuotasView: View {
 struct UsageQuotaSheetView: View {
     let report: UsageReport
     var deviceName: String? = nil
+    var accountCode: String? = nil
     var store: SnapshotStore? = nil
 
     @Environment(\.dismiss) private var dismiss
@@ -246,7 +297,7 @@ struct UsageQuotaSheetView: View {
 
     var body: some View {
         NavigationStack {
-            UsageQuotasView(report: report, deviceName: deviceName, store: store)
+            UsageQuotasView(report: report, deviceName: deviceName, accountCode: accountCode, store: store)
                 .refreshable { await triggerRefresh() }
                 .navigationTitle(L10n.tr("ios.usage_sheet.title"))
                 .navigationBarTitleDisplayMode(.inline)

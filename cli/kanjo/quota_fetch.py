@@ -1043,10 +1043,11 @@ def fetch_claude_quota(now: float, timeout: int = REQUEST_TIMEOUT) -> Optional[d
 
 
 def extract_claude_extra_windows(payload: dict, now: float) -> List[dict]:
-    """Extract per-model 7-day sub-windows (``seven_day_*``) from a Claude usage payload."""
+    """Extract per-model 7-day sub-windows (``seven_day_*`` and ``limits`` ``weekly_scoped``)."""
     if not isinstance(payload, dict):
         return []
     extras: List[dict] = []
+    seen_ids = set()
     sec_hours = 168
     for key in sorted(payload):
         if not isinstance(key, str) or not key.startswith("seven_day_"):
@@ -1067,13 +1068,51 @@ def extract_claude_extra_windows(payload: dict, now: float) -> List[dict]:
             continue
         words = ["OAuth" if w.lower() == "oauth" else w.capitalize() for w in suffix.split("_") if w]
         model_title = " ".join(words)
+        wid = f"claude-7d-{suffix.replace('_', '-')}"
+        seen_ids.add(wid)
         extras.append({
-            "id": f"claude-7d-{suffix.replace('_', '-')}",
+            "id": wid,
             "title": f"7d · {model_title}",
             "used_percent": pct,
             "resets_at": _iso_utc(reset),
             "window_hours": sec_hours,
         })
+
+    limits = payload.get("limits")
+    if isinstance(limits, list):
+        for item in limits:
+            if not isinstance(item, dict) or item.get("kind") != "weekly_scoped":
+                continue
+            scope = item.get("scope")
+            model = scope.get("model") if isinstance(scope, dict) else None
+            display_name = model.get("display_name") if isinstance(model, dict) else None
+            if not isinstance(display_name, str) or not display_name.strip():
+                continue
+            display_name = display_name.strip()
+            slug = re.sub(r"[^a-z0-9]+", "-", display_name.lower()).strip("-")
+            if not slug:
+                continue
+            wid = f"claude-7d-{slug}"
+            if wid in seen_ids:
+                continue
+            raw_pct = item.get("percent_precise") if item.get("percent_precise") is not None else item.get("percent")
+            pct = _percentage(raw_pct)
+            reset = _parse_iso(item.get("resets_at"))
+            if reset is None and pct is None:
+                continue
+            if reset is not None and reset <= now:
+                period = sec_hours * 3600
+                reset += period * (math.floor((now - reset) / period) + 1)
+                pct = None
+            seen_ids.add(wid)
+            extras.append({
+                "id": wid,
+                "title": f"7d · {display_name}",
+                "used_percent": pct,
+                "resets_at": _iso_utc(reset),
+                "window_hours": sec_hours,
+            })
+
     return extras
 
 

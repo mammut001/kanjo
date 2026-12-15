@@ -799,6 +799,56 @@ class QuotaFetchTest(unittest.TestCase):
         self.assertEqual(cached["claude"]["_source"], "cache")
         self.assertEqual(cached["claude"]["weekly_used_percent"], 40.0)
 
+    def test_extract_claude_extra_windows_parses_weekly_scoped_limits(self):
+        now = datetime(2026, 12, 15, 0, 0, tzinfo=timezone.utc).timestamp()
+        payload = {
+            "seven_day": {"utilization": 94.0, "resets_at": "2026-12-20T00:00:00Z"},
+            "limits": [
+                {
+                    "kind": "weekly_scoped",
+                    "percent": 12,
+                    "percent_precise": 12.5,
+                    "resets_at": "2026-12-20T00:00:00Z",
+                    "scope": {"model": {"id": None, "display_name": "Fable"}, "surface": None},
+                }
+            ],
+        }
+        res = quota_fetch.parse_claude_usage(payload, now=now)
+        self.assertIsNotNone(res)
+        extras = {w["id"]: w for w in res.get("extra_windows", [])}
+        self.assertIn("claude-7d-fable", extras)
+        self.assertEqual(extras["claude-7d-fable"]["title"], "7d · Fable")
+        self.assertEqual(extras["claude-7d-fable"]["used_percent"], 12.5)
+        self.assertEqual(extras["claude-7d-fable"]["window_hours"], 168)
+
+    def test_scan_claude_desktop_cache_finds_usage_beyond_120_files_via_header_scan(self):
+        import gzip
+        from kanjo import quota_claude_cache
+
+        now = datetime(2026, 12, 15, 0, 0, tzinfo=timezone.utc).timestamp()
+        cdir = os.path.join(self.tmp, "claude_cache")
+        os.makedirs(cdir, exist_ok=True)
+        # Put an older Chromium-like /usage file + 140 newer dummy files
+        usage_body = json.dumps({
+            "seven_day": {"utilization": 55.0, "resets_at": "2026-12-20T00:00:00Z"},
+            "five_hour": {"utilization": 10.0, "resets_at": "2026-12-15T03:00:00Z"},
+        }).encode("utf-8")
+        usage_path = os.path.join(cdir, "aaaa_usage_0")
+        with open(usage_path, "wb") as f:
+            f.write(b"\x00\x01https://claude.ai/api/organizations/org-1/usage\x00" + gzip.compress(usage_body))
+        os.utime(usage_path, (now - 1000, now - 1000))
+
+        for i in range(140):
+            p = os.path.join(cdir, f"dummy_{i:03d}_0")
+            with open(p, "wb") as f:
+                f.write(b"not-usage-payload")
+            os.utime(p, (now - i, now - i))
+
+        res = quota_claude_cache.scan_claude_desktop_cache(now=now, cache_dir=cdir)
+        self.assertIsNotNone(res)
+        self.assertEqual(res["weekly_used_percent"], 55.0)
+        self.assertEqual(res["five_hour_used_percent"], 10.0)
+
 
 if __name__ == "__main__":
     unittest.main()
