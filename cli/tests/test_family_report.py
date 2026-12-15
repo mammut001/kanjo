@@ -914,6 +914,25 @@ class TestFamilyReportAccountsFilter(unittest.TestCase):
         self.assertNotIn("email", doc["quota_windows"]["antigravity"])
         self.assertNotIn("example.com", json.dumps(doc))
 
+    def test_quota_windows_uses_cached_email_over_log_index(self):
+        from kanjo.config import Config
+
+        cfg = Config(family_accounts=["kid@example.com"])
+        scan_res = export.ScanResult(sessions=[], failed_files=[], stats={})
+        # quota_windows never carries the email; the reading it used is in the cache.
+        cached_qw = {"antigravity": {"weekly_resets_at": "2099-11-14T12:00:00Z",
+                                      "weekly_used_percent": 40.0, "source": "cache"}}
+        cached_raw = {"antigravity": {"weekly_resets_at": "2099-11-14T12:00:00Z",
+                                       "weekly_used_percent": 40.0, "email": "kid@example.com",
+                                       "_source": "cache"}}
+        with mock.patch("kanjo.quota.quota_windows", return_value=cached_qw), \
+                mock.patch("kanjo.quota_fetch.fetch_all_quotas", return_value=cached_raw), \
+                mock.patch("kanjo.antigravity_accounts.AntigravityAccountIndex.get_current_account",
+                           return_value=None):
+            doc = export.build_family_report(config=cfg, scan_result=scan_res)
+        self.assertIn("antigravity", doc["quota_windows"])
+        self.assertNotIn("example.com", json.dumps(doc))
+
 
 class TestFamilyReportDevice(unittest.TestCase):
     def setUp(self):

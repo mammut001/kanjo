@@ -29,7 +29,7 @@ In the sample above, **PocketTimer accounts for $139.98 of $275.99** across eigh
 | How many tokens came from cache? | Compare cache reads and writes with input and output tokens in the project breakdown. |
 | How much of my plan have I used? | Switch to **Agents** for quota windows and reset times. Under **Projects**, scroll past the repo list to compare plan fees with API costs. |
 
-**[New in v0.6.20](CHANGELOG.md#0620---2026-12-13)** · Subscriptions can now be removed for real (with inline **Remove** and per-account Antigravity clear buttons on Mac and Windows). Kanjo for iPhone closes the gap with the Mac app: all time ranges, *Not in any project*, project session lists, pin/hide, share cards, and output speed & TTFT.
+**[New in v0.6.21](CHANGELOG.md#0621---2026-12-15)** · Completely independent of Tokei: Kanjo fetches quotas itself and falls back to its own local quota cache (`source: "cache"`), reads DeepSeek Harness's raw zstd sessions directly, and fixes cached-plan expiry, stale export caching and family report quota filtering.
 
 ## Install
 
@@ -230,7 +230,7 @@ The full rules are in [ATTRIBUTION.md](ATTRIBUTION.md). The code implements them
 | MiMo Code | `~/Library/Application Support/mimocode/data/*.db` | files touched, cwd |
 | Prime Agent | `~/.prime/agent/sessions/**/*.jsonl` | files touched, cwd |
 | OMP | `~/.omp/agent/sessions/**/*.jsonl` | files touched, cwd |
-| DeepSeek Harness | `~/.tokei/cache/dsh-sessions/**/*.jsonl` | files touched, cwd |
+| DeepSeek Harness | `~/.dsh/sessions/**/*.jsonl.zstd` (legacy `~/.tokei/cache/dsh-sessions` read as fallback) | files touched, cwd |
 | QwenWork | `~/.qwenworkcn/logs/sessions/**/segments/*.jsonl` | files touched, cwd |
 | Trae | `~/Library/Application Support/Trae/logs/*/window*/renderer.log` | repo bound to the session |
 | Trae CN | `~/Library/Application Support/Trae CN/logs/*/window*/renderer.log` | repo bound to the session |
@@ -452,7 +452,7 @@ The CLI and the apps are developed independently and meet only at the JSON in [C
 
 ## Kanjo and Tokei
 
-[Tokei](https://github.com/cclank/tokei) (時計, clock) watches your quotas and daily usage across 30+ tools. Kanjo (勘定, the bill) asks a different question: the total bill of one repo. They read the same logs and share a price table, nothing else. Use both.
+[Tokei](https://github.com/cclank/tokei) (時計, clock) watches your quotas and daily usage across 30+ tools. Kanjo (勘定, the bill) asks a different question: the total bill of one repo. They read the same logs and share a price table, nothing else; Kanjo fetches quotas itself and does not need Tokei installed. Use both.
 
 Parsers for workbuddy, workbuddy_ai, grok_bot, qoderwork, qodercli, qodercli_cn, zcode, kimicode, musecode, codebuddy, qoder_ide, hermes, openclaw, devin, mimocode, prime_agent, omp, deepseek_harness, and qwenwork are adapted from Tokei (MIT, github.com/cclank/tokei).
 
@@ -493,7 +493,7 @@ Parsers for workbuddy, workbuddy_ai, grok_bot, qoderwork, qodercli, qodercli_cn,
 | 有多少 token 命中了缓存？ | 在项目详情中对照输入、输出、缓存读取和写入量。 |
 | 订阅用得值吗？ | 在项目列表下方对比月费和 API 等价成本。切到「Agent」查看额度用量和重置时间。 |
 
-**[v0.6.20 更新](CHANGELOG.md#0620---2026-12-13)** · 订阅支持真正移除（Mac 与 Windows 端支持行内一键移除及 Antigravity 按账号清除）。iPhone 版补齐 Mac 版核心视图：全部时间范围、「不属于任何项目」、项目会话列表、长按置顶/隐藏、分享卡片与 Agent 输出速度/TTFT。
+**[v0.6.21 更新](CHANGELOG.md#0621---2026-12-15)** · 彻底移除对 Tokei 的运行时依赖：额度由 Kanjo 自己抓取并回退到自己的本地缓存（`source: "cache"`），DeepSeek Harness 直接读取原始 zstd 会话；同时修复套餐缓存过期、导出缓存过期和家庭报告额度过滤等问题。
 
 ### 安装
 
@@ -663,7 +663,7 @@ CLI 现在也能在 Windows 上运行（Python 3.9+）：日志从 `%USERPROFILE
 | MiMo Code | `~/Library/Application Support/mimocode/data/*.db` | 碰过的文件、当前工作目录 |
 | Prime Agent | `~/.prime/agent/sessions/**/*.jsonl` | 碰过的文件、当前工作目录 |
 | OMP | `~/.omp/agent/sessions/**/*.jsonl` | 碰过的文件、当前工作目录 |
-| DeepSeek Harness | `~/.tokei/cache/dsh-sessions/**/*.jsonl` | 碰过的文件、当前工作目录 |
+| DeepSeek Harness | `~/.dsh/sessions/**/*.jsonl.zstd`（旧版解压缓存 `~/.tokei/cache/dsh-sessions` 仍作回退） | 碰过的文件、当前工作目录 |
 | QwenWork | `~/.qwenworkcn/logs/sessions/**/segments/*.jsonl` | 碰过的文件、当前工作目录 |
 | Trae | `~/Library/Application Support/Trae/logs/*/window*/renderer.log` | 会话绑定的仓库 |
 | Trae CN | `~/Library/Application Support/Trae CN/logs/*/window*/renderer.log` | 会话绑定的仓库 |
@@ -766,7 +766,7 @@ gh release create v0.6.0 \
 
 ### 和 Tokei 的关系
 
-[Tokei](https://github.com/cclank/tokei)（時計）看额度和每日用量，Kanjo（勘定）看一个 repo 的总账。两者读同样的日志、共用一份价格表，仅此而已。
+[Tokei](https://github.com/cclank/tokei)（時計）看额度和每日用量，Kanjo（勘定）看一个 repo 的总账。两者读同样的日志、共用一份价格表，仅此而已；Kanjo 自己抓取额度，不需要安装 Tokei。
 
 workbuddy、workbuddy_ai、grok_bot、qoderwork、qodercli、qodercli_cn、zcode、kimicode、musecode、codebuddy、qoder_ide、hermes、openclaw、devin、mimocode、prime_agent、omp、deepseek_harness 与 qwenwork 的日志解析器改写自 Tokei（MIT 协议，github.com/cclank/tokei）。
 

@@ -272,6 +272,29 @@ class RealDataIsolationTest(unittest.TestCase):
                 continue  # Packaged pricing data may live in a checkout under the home directory.
             self.assertFalse(path == home or path.startswith(home + os.sep), path)
 
+    def test_source_fingerprint_tracks_quota_cache(self):
+        from kanjo.export import source_fingerprint
+
+        data = tempfile.mkdtemp(prefix="kanjo-fp-quota-")
+        self.addCleanup(shutil.rmtree, data, True)
+        env = {
+            "KANJO_DATA_DIR": os.path.join(data, "data"),
+            "KANJO_CACHE_DIR": os.path.join(data, "cache"),
+            "KANJO_CONFIG_DIR": os.path.join(data, "config"),
+            "KANJO_NO_NETWORK": "1",
+        }
+        for name in ("data", "cache", "config"):
+            os.makedirs(os.path.join(data, name))
+        with mock.patch.dict(os.environ, env, clear=True):
+            before = source_fingerprint(dirs={"antigravity": []})
+            quota_fetch.save_quota_cache({
+                "version": 1,
+                "fetched_at": 1.0,
+                "providers": {"codex": {"plan": "plus"}},
+            })
+            after = source_fingerprint(dirs={"antigravity": []})
+        self.assertNotEqual(before, after)
+
 
 if __name__ == "__main__":
     unittest.main()

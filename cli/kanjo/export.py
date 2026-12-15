@@ -1570,8 +1570,11 @@ def source_fingerprint(dirs: Optional[Dict[str, List[str]]] = None,
     pricing_ov = os.path.join(os.path.dirname(os.path.dirname(__file__)), "pricing_overrides.json")
     config_paths.append(pricing_ov)
     try:
-        from .quota_fetch import antigravity_account_quota_path
+        from .quota_fetch import antigravity_account_quota_path, quota_cache_path
         config_paths.append(antigravity_account_quota_path())
+        # Kanjo's own quota cache is the fallback for quota windows and the source of
+        # cached Codex/Grok/Antigravity plans: a refresh must invalidate the export cache.
+        config_paths.append(quota_cache_path())
     except Exception:
         pass
 
@@ -2051,9 +2054,10 @@ def build_family_report(config: Optional[Config] = None, dirs: Optional[Dict[str
         cleaned_entry = dict(entry)
         if agent == "antigravity" and filter_accounts is not None:
             live_email = cleaned_entry.get("email") or cleaned_entry.get("user_email")
-            if not live_email and cleaned_entry.get("source") == "live":
-                # quota_windows drops the email; the live reading it used is in
-                # the quota cache it just wrote (no network here).
+            if not live_email and cleaned_entry.get("source") in ("live", "cache"):
+                # quota_windows drops the email; the reading it used (fetched live, or
+                # read back from the cache on a later run) is in the quota cache file
+                # it just wrote or read (no network here).
                 try:
                     from .quota_fetch import fetch_all_quotas
                     raw = fetch_all_quotas(now=now.timestamp(), no_network=True).get("antigravity") or {}

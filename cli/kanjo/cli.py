@@ -235,6 +235,11 @@ def cmd_projects(args) -> int:
 
 def _print_subscriptions(cfg) -> None:
     cfg = cfg or Config()
+    try:
+        from .quota_fetch import ensure_quota_cache
+        ensure_quota_cache(no_network=getattr(cfg, "no_network", False))
+    except Exception:
+        pass
     found = load_subscriptions(cfg.subscriptions, antigravity_accounts=cfg.antigravity_accounts)
     print("subscriptions:")
     if not found:

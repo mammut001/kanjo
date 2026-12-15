@@ -239,7 +239,7 @@ def default_roots() -> dict:
         "mimocode": _dir("KANJO_MIMOCODE_DIR", "~/Library/Application Support/mimocode"),
         "prime_agent": _dir("KANJO_PRIME_AGENT_DIR", "~/.prime/agent/sessions", "~/.prime/agent/sessions"),
         "omp": _dir("KANJO_OMP_DIR", "~/.omp/agent/sessions", "~/.omp/agent/sessions"),
-        "deepseek_harness": _dir("KANJO_DEEPSEEK_HARNESS_DIR", "~/.tokei/cache/dsh-sessions", "~/.tokei/cache/dsh-sessions"),
+        "deepseek_harness": _dir("KANJO_DEEPSEEK_HARNESS_DIR", "~/.dsh/sessions", "~/.dsh/sessions"),
         "trae": _dir("KANJO_TRAE_DIR", "~/Library/Application Support/Trae"),
         "trae_cn": _dir("KANJO_TRAE_CN_DIR", "~/Library/Application Support/Trae CN"),
     }

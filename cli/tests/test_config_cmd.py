@@ -38,7 +38,7 @@ class ConfigCommandTest(unittest.TestCase):
         self.addCleanup(patch.stop)
         # Kanjo's own quota cache reports the Codex plan these tests detect.
         plans = mock.patch.object(quota_fetch, "get_cached_plan",
-                                  side_effect=lambda agent: "plus" if agent == "codex" else None)
+                                  side_effect=lambda agent, now=None: "plus" if agent == "codex" else None)
         plans.start()
         self.addCleanup(plans.stop)
         self.write_json(self.claude, {"oauthAccount": {

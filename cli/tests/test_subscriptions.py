@@ -69,7 +69,7 @@ class SubscriptionTest(unittest.TestCase):
     def cached_plans(self):
         """Kanjo's own quota cache is the only plan source for Codex and Grok."""
         return mock.patch.object(quota_fetch, "get_cached_plan",
-                                 side_effect=lambda agent: self.plans.get(agent))
+                                 side_effect=lambda agent, now=None: self.plans.get(agent))
 
     def collect(self, manual=None, now=None, tz="UTC", antigravity_accounts=None):
         with self.cached_plans():

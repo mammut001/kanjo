@@ -391,6 +391,41 @@ class QuotaFetchTest(unittest.TestCase):
         qw_manual = quota.quota_windows(manual=manual, now=now, no_network=True)
         self.assertEqual(qw_manual["claude"]["source"], "manual")
 
+    def test_cached_plan_expires_after_two_weeks(self):
+        now = 1730000000.0
+        day = 86400
+        quota_fetch.save_quota_cache({
+            "version": 1,
+            "fetched_at": now - 100,
+            "providers": {
+                "codex": {"plan": "plus"},
+                "grok": {"plan": "SuperGrok"},
+                "antigravity": {"plan": "Google AI Pro"},
+            },
+            "provider_fetched_at": {"codex": now - 15 * day, "grok": now - 13 * day},
+        })
+        self.assertIsNone(quota_fetch.get_cached_plan("codex", now=now))
+        self.assertEqual(quota_fetch.get_cached_plan("grok", now=now), "SuperGrok")
+        # No per-provider stamp: the cache file's fetched_at decides.
+        self.assertEqual(quota_fetch.get_cached_plan("antigravity", now=now), "Google AI Pro")
+        self.assertIsNone(quota_fetch.get_cached_plan("antigravity", now=now + 15 * day))
+
+    def test_ensure_quota_cache_fetches_only_when_missing(self):
+        calls = []
+
+        def fake_fetch(now=None, no_network=False):
+            calls.append(no_network)
+            return {"codex": {"plan": "plus"}}
+
+        with mock.patch.object(quota_fetch, "fetch_all_quotas", side_effect=fake_fetch):
+            self.assertIsNone(quota_fetch.load_quota_cache())
+            quota_fetch.ensure_quota_cache(no_network=False)
+            self.assertEqual(calls, [False])
+            # Once a cache file exists, do not fetch again.
+            quota_fetch.save_quota_cache({"version": 1, "fetched_at": 1.0, "providers": {}})
+            quota_fetch.ensure_quota_cache(no_network=False)
+        self.assertEqual(calls, [False])
+
     def test_claude_cache_skips_large_non_json_before_valid_entry(self):
         now = 1730000000.0
         cache_dir = os.path.join(self.tmp, "claude_cache")

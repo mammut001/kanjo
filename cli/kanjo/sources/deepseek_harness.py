@@ -1,8 +1,11 @@
-"""DeepSeek Harness: ``**/*.jsonl`` under the DSH session cache directory.
+"""DeepSeek Harness: sessions from the harness's own log directory.
 
-That directory defaults to ``~/.tokei/cache/dsh-sessions``, where Tokei keeps the
-decompressed harness sessions; ``KANJO_DEEPSEEK_HARNESS_DIR`` points at another
-directory with the same layout.
+Kanjo reads the harness's raw session store ``~/.dsh/sessions/**/*.jsonl.zstd``
+(multi-frame zstd JSONL), so no other tool is needed to decompress it.
+``KANJO_DEEPSEEK_HARNESS_DIR`` points at another directory with the same layout
+(plain ``.jsonl`` or ``.jsonl.zstd``). When no zstd decoder is available and the
+legacy decompressed cache ``~/.tokei/cache/dsh-sessions`` still exists, that
+directory is read as a fallback.
 
 Each JSONL file contains a harness session.
 Lines contain event objects with event types:
@@ -17,8 +20,11 @@ Lines contain event objects with event types:
 from __future__ import annotations
 
 import glob
+import io
 import json
 import os
+import shutil
+import subprocess
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from .. import winsupport
@@ -33,6 +39,90 @@ from .base import (
 )
 
 AGENT = "deepseek_harness"
+RAW_SESSIONS_DIR = "~/.dsh/sessions"
+LEGACY_CACHE_DIR = "~/.tokei/cache/dsh-sessions"
+
+
+def _zstd_executable() -> Optional[str]:
+    for candidate in (shutil.which("zstd"), "/opt/homebrew/bin/zstd",
+                      "/usr/local/bin/zstd", "/usr/bin/zstd"):
+        if candidate and os.path.exists(candidate):
+            return candidate
+    return None
+
+
+def _zstd_available() -> bool:
+    """True when a zstd decoder is importable or installed (stdlib 3.14+, zstandard, CLI)."""
+    try:
+        import zstandard  # noqa: F401
+        return True
+    except Exception:
+        pass
+    try:
+        from compression import zstd  # noqa: F401  (Python 3.14+)
+        return True
+    except Exception:
+        pass
+    return _zstd_executable() is not None
+
+
+class _ZstdProcessStream:
+    """Context manager yielding text lines from ``zstd -dc``; closes the child on exit."""
+
+    def __init__(self, proc: subprocess.Popen):
+        self._proc = proc
+        self._text = io.TextIOWrapper(proc.stdout, encoding="utf-8", errors="ignore")
+
+    def __enter__(self):
+        return self._text
+
+    def __exit__(self, *exc):
+        try:
+            self._text.close()
+        finally:
+            try:
+                self._proc.terminate()
+            except OSError:
+                pass
+            try:
+                self._proc.wait(timeout=2)
+            except Exception:
+                pass
+        return False
+
+
+def _open_session(path: str):
+    """Context manager yielding the text lines of a ``.jsonl`` or ``.jsonl.zstd`` session."""
+    if not path.endswith(".zstd"):
+        return open(path, "r", encoding="utf-8", errors="ignore")
+    try:
+        import zstandard
+        source = open(path, "rb", buffering=0)
+        try:
+            reader = zstandard.ZstdDecompressor().stream_reader(source, read_across_frames=True)
+        except TypeError:  # older python-zstandard without read_across_frames
+            reader = zstandard.ZstdDecompressor().stream_reader(source)
+        return io.TextIOWrapper(io.BufferedReader(reader), encoding="utf-8", errors="ignore")
+    except Exception:
+        pass
+    try:
+        from compression import zstd as _zstd  # Python 3.14+
+        return io.TextIOWrapper(_zstd.open(path, "rb"), encoding="utf-8", errors="ignore")
+    except Exception:
+        pass
+    exe = _zstd_executable()
+    if exe:
+        try:
+            proc = subprocess.Popen(
+                [exe, "-dc", "--", path],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            return _ZstdProcessStream(proc)
+        except OSError:
+            pass
+    raise OSError("no zstd decoder available for %s" % path)
 
 
 def roots() -> List[str]:
@@ -41,21 +131,26 @@ def roots() -> List[str]:
         return [winsupport.abspath(winsupport.expanduser(p)) for p in split_path_list(explicit) if p]
     if os.environ.get("KANJO_DATA_DIR"):
         return []
-    return [winsupport.abspath(winsupport.expanduser("~/.tokei/cache/dsh-sessions"))]
+    raw = winsupport.abspath(winsupport.expanduser(RAW_SESSIONS_DIR))
+    legacy = winsupport.abspath(winsupport.expanduser(LEGACY_CACHE_DIR))
+    if os.path.isdir(raw) and (_zstd_available() or glob.glob(os.path.join(raw, "**", "*.jsonl"), recursive=True)):
+        return [raw]
+    if os.path.isdir(legacy):
+        return [legacy]
+    return []
 
 
 def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]]:
-    """[(jsonl_path, parent session id)]"""
+    """[(session_path, parent session id)]"""
     found: List[Tuple[str, Optional[str]]] = []
     seen: Set[str] = set()
     for root in dirs if dirs is not None else roots():
         if not os.path.isdir(root):
             continue
-        candidates = (
-            glob.glob(os.path.join(root, "*.jsonl"))
-            + glob.glob(os.path.join(root, "*", "*.jsonl"))
-            + glob.glob(os.path.join(root, "**", "*.jsonl"), recursive=True)
-        )
+        candidates = []
+        for pattern in ("*.jsonl", "*.jsonl.zstd", "*/*.jsonl", "*/*.jsonl.zstd",
+                        "**/*.jsonl", "**/*.jsonl.zstd"):
+            candidates.extend(glob.glob(os.path.join(root, pattern), recursive=True))
         for path in sorted(candidates):
             real = os.path.realpath(path)
             if real not in seen:
@@ -65,11 +160,14 @@ def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]
 
 
 def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
-    stem = os.path.splitext(os.path.basename(path))[0]
+    name = os.path.basename(path)
+    if name.endswith(".zstd"):
+        name = name[:-len(".zstd")]
+    stem = os.path.splitext(name)[0]
     session = Session(id=stem, agent=AGENT, file=path, subagent_of=subagent_of)
 
     try:
-        handle = open(path, "r", encoding="utf-8", errors="ignore")
+        handle = _open_session(path)
     except OSError as exc:
         raise ParseError(str(exc))
 

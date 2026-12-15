@@ -582,7 +582,7 @@ def subscriptions(manual: Optional[Dict[str, dict]] = None,
     if "antigravity" not in out:
         try:
             from .quota_fetch import get_cached_plan
-            agy_plan = get_cached_plan("antigravity")
+            agy_plan = get_cached_plan("antigravity", now=now_dt.timestamp())
             if agy_plan:
                 plan, label, price = _resolve("antigravity", agy_plan, None)
                 out["antigravity"] = _finish(plan, label, price, None, "rolling_30d", False, "detected", now_dt, tz_name)
@@ -591,7 +591,7 @@ def subscriptions(manual: Optional[Dict[str, dict]] = None,
     if "codex" not in out:
         try:
             from .quota_fetch import get_cached_plan
-            codex_plan = get_cached_plan("codex")
+            codex_plan = get_cached_plan("codex", now=now_dt.timestamp())
             if codex_plan:
                 plan, label, price = _resolve("codex", codex_plan, None)
                 out["codex"] = _finish(plan, label, price, None, "rolling_30d", False, "detected", now_dt, tz_name)
@@ -600,7 +600,7 @@ def subscriptions(manual: Optional[Dict[str, dict]] = None,
     if "grok" not in out:
         try:
             from .quota_fetch import get_cached_plan
-            grok_plan = get_cached_plan("grok")
+            grok_plan = get_cached_plan("grok", now=now_dt.timestamp())
             if grok_plan:
                 plan, label, price = _resolve("grok", grok_plan, None)
                 out["grok"] = _finish(plan, label, price, None, "rolling_30d", False, "detected", now_dt, tz_name)

@@ -301,16 +301,53 @@ def load_antigravity_account_quotas(now: Optional[float] = None) -> Dict[str, di
     return out
 
 
-def get_cached_plan(agent: str) -> Optional[str]:
+MAX_PLAN_AGE_DAYS = 14
+
+
+def get_cached_plan(agent: str, now: Optional[float] = None) -> Optional[str]:
+    """Plan from the cached provider payload, ignoring entries older than 14 days.
+
+    Uses the provider's own fetch time (``provider_fetched_at``) so an old provider
+    merged into a recently refreshed cache file does not look fresh; falls back to the
+    cache file's ``fetched_at`` when per-provider times are absent.
+    """
     cache = load_quota_cache()
     if not cache:
         return None
     provider_data = (cache.get("providers") or {}).get(agent)
-    if isinstance(provider_data, dict):
-        plan = provider_data.get("plan")
-        if isinstance(plan, str) and plan.strip():
-            return plan.strip()
-    return None
+    if not isinstance(provider_data, dict):
+        return None
+    plan = provider_data.get("plan")
+    if not isinstance(plan, str) or not plan.strip():
+        return None
+    current = time.time() if now is None else float(now)
+    stamp = None
+    provider_times = cache.get("provider_fetched_at")
+    if isinstance(provider_times, dict):
+        stamp = provider_times.get(agent)
+    if isinstance(stamp, bool) or not isinstance(stamp, (int, float)) or not math.isfinite(float(stamp)):
+        stamp = cache.get("fetched_at")
+    if isinstance(stamp, bool) or not isinstance(stamp, (int, float)) or not math.isfinite(float(stamp)):
+        return None
+    if current - float(stamp) > MAX_PLAN_AGE_DAYS * 86400:
+        return None
+    return plan.strip()
+
+
+def ensure_quota_cache(no_network: bool = False) -> None:
+    """Populate the quota cache when Kanjo has never fetched quotas yet.
+
+    ``subscriptions`` detects Codex, Grok and Antigravity plans from cached provider
+    payloads, and commands that only print subscriptions (``doctor``, ``config get``)
+    never build an export. Without this, a fresh install would show none of those
+    plans until the first export.
+    """
+    if load_quota_cache() is not None:
+        return
+    try:
+        fetch_all_quotas(no_network=no_network)
+    except Exception:
+        pass
 
 
 # -----------------------------------------------------------------------------

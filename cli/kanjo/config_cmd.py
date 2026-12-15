@@ -220,6 +220,11 @@ def cmd_config(args):
             _write(path, data)
 
     if section == "subscriptions":
+        try:
+            from .quota_fetch import ensure_quota_cache
+            ensure_quota_cache(no_network=getattr(cfg, "no_network", False))
+        except Exception:
+            pass
         value, origin = subscription_value(
             cfg, agent, key, subscriptions(cfg.subscriptions, antigravity_accounts=cfg.antigravity_accounts)
         )
