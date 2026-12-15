@@ -23,7 +23,6 @@ struct RootView: View {
     @AppStorage(SettingsKeys.appLanguage, store: AppDefaults.store) private var language = AppLanguage.system.rawValue
     @AppStorage("ios.mainTab", store: AppDefaults.store) private var mainTabRaw = MainTab.quotas.rawValue
     @State private var navigationResetID = UUID()
-    @State private var isRefreshingQuotas = false
 
     private var activeTab: MainTab {
         MainTab(rawValue: mainTabRaw) ?? .quotas
@@ -58,22 +57,7 @@ struct RootView: View {
                         }
                     }
                     ToolbarItem(placement: .topBarTrailing) {
-                        HStack(spacing: 4) {
-                            if case .loaded = store.state, activeTab == .quotas {
-                                Button {
-                                    Task { await refreshQuotas() }
-                                } label: {
-                                    if isRefreshingQuotas {
-                                        ProgressView().controlSize(.small)
-                                    } else {
-                                        Image(systemName: "arrow.clockwise")
-                                    }
-                                }
-                                .disabled(isRefreshingQuotas)
-                                .accessibilityLabel(L10n.tr("ios.usage_sheet.refresh"))
-                            }
-                            LanguageMenu(language: $language)
-                        }
+                        LanguageMenu(language: $language)
                     }
                 }
         }
@@ -95,13 +79,6 @@ struct RootView: View {
         .onOpenURL { url in
             handleOpenURL(url)
         }
-    }
-
-    private func refreshQuotas() async {
-        guard !isRefreshingQuotas else { return }
-        isRefreshingQuotas = true
-        await store.refresh()
-        isRefreshingQuotas = false
     }
 
     private func handleOpenURL(_ url: URL) {

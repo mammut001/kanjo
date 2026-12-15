@@ -51,18 +51,6 @@ struct QuotasBoardWidgetView: View {
                 Text(L10n.tr("ios.tab.quotas"))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
-                if let firstBal = board.balances.first {
-                    HStack(spacing: 4) {
-                        BrandMarkView(id: firstBal.provider, size: 11)
-                        Text(Fmt.balance(firstBal.balance, currency: firstBal.currency))
-                            .font(.system(size: 10, weight: .semibold))
-                            .monospacedDigit()
-                    }
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(Capsule().fill(Color.primary.opacity(0.06)))
-                }
                 Spacer(minLength: 4)
                 Text(WidgetFormatting.compactStatusText(snapshot: snapshot, now: now))
                     .font(.caption2)
@@ -74,7 +62,7 @@ struct QuotasBoardWidgetView: View {
 
             VStack(alignment: .leading, spacing: 7) {
                 ForEach(Array(board.cards.prefix(4))) { card in
-                    if let primary = primaryRow(for: card) {
+                    if let primary = card.primaryRow {
                         mediumAgentRow(card: card, row: primary, stale: stale)
                     }
                 }
@@ -93,13 +81,7 @@ struct QuotasBoardWidgetView: View {
                 .lineLimit(1)
                 .frame(width: 72, alignment: .leading)
 
-            if let count = row.countText {
-                Text(count)
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(row.level == .critical && rendersInFullColor ? IOSPalette.bad : .secondary)
-                    .monospacedDigit()
-                    .lineLimit(1)
-            } else if let countdown = row.countdownText {
+            if let countdown = row.countdownText {
                 Text(countdown)
                     .font(.system(size: 10))
                     .foregroundStyle(.tertiary)
@@ -167,16 +149,12 @@ struct QuotasBoardWidgetView: View {
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
                                 Spacer(minLength: 4)
-                                if let count = row.countText {
-                                    Text(count)
-                                        .font(.system(size: 10, weight: .medium))
-                                        .foregroundStyle(row.level == .critical && rendersInFullColor ? IOSPalette.bad : IOSPalette.quotaBarHealthy)
-                                        .monospacedDigit()
-                                } else if let countdown = row.countdownText {
+                                if let countdown = row.countdownText {
                                     Text(countdown)
                                         .font(.system(size: 10))
                                         .foregroundStyle(.tertiary)
                                         .monospacedDigit()
+                                        .lineLimit(1)
                                 }
                                 remainingBar(agent: card.agent, row: row, height: 5, width: 78, stale: stale)
                                 Text(row.remainingPercent.map { String(format: "%.0f%%", $0) } ?? "—")
@@ -213,12 +191,6 @@ struct QuotasBoardWidgetView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-    }
-
-    private func primaryRow(for card: UsageQuotaCard) -> UsageQuotaBarRow? {
-        card.rows.first(where: { $0.id == "weekly" && !$0.isEnded })
-            ?? card.rows.first(where: { !$0.isEnded && $0.remainingPercent != nil })
-            ?? card.rows.first
     }
 
     private func remainingBar(agent: String, row: UsageQuotaBarRow, height: CGFloat, width: CGFloat, stale: Bool) -> some View {

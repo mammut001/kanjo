@@ -175,6 +175,8 @@ struct OverviewView: View {
         .kanjoCard()
     }
 
+    /// 总览里的额度入口：和「Agents」「订阅价值」同样的一行入口，只带一个「剩余最少」提示。
+    /// 完整额度在「额度」页，这里不再重复一整块进度条。
     private func usageQuotaLink(_ board: UsageQuotaBoard) -> some View {
         Button {
             if let onOpenUsage {
@@ -183,98 +185,43 @@ struct OverviewView: View {
                 showsUsageSheet = true
             }
         } label: {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 8) {
-                    Text(L10n.tr("ios.usage_sheet.overview_link"))
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-                    Spacer(minLength: 6)
-                    if let first = board.balances.first {
-                        HStack(spacing: 4) {
-                            BrandMarkView(id: first.provider, size: 12)
-                            Text(Fmt.balance(first.balance, currency: first.currency))
-                                .font(.caption.weight(.medium))
-                                .monospacedDigit()
+            HStack(spacing: 12) {
+                Image(systemName: "gauge.with.dots.needle.67percent")
+                    .accessibilityHidden(true)
+                Text(L10n.tr("ios.usage_sheet.overview_link"))
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                if let lowest = board.lowestRemainingRow, let pct = lowest.row.remainingPercent {
+                    let level = lowest.row.level
+                    HStack(spacing: 5) {
+                        if level != .normal {
+                            Circle()
+                                .fill(QuotaStyle.levelColor(level))
+                                .frame(width: 6, height: 6)
                         }
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(Capsule().fill(Color.primary.opacity(0.06)))
+                        BrandMarkView(id: lowest.card.agent, size: 14)
+                        Text(QuotaStyle.percentText(pct))
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(level == .critical ? IOSPalette.bad : Color.secondary)
+                            .monospacedDigit()
                     }
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .accessibilityHidden(true)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("\(lowest.card.title) \(lowest.row.label) \(QuotaStyle.percentText(pct))")
                 }
-
-                let cards = Array(board.cards.prefix(4))
-                if !cards.isEmpty {
-                    LazyVGrid(
-                        columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)],
-                        alignment: .leading,
-                        spacing: 9
-                    ) {
-                        ForEach(cards) { card in
-                            if let primary = glanceRow(for: card) {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    HStack(spacing: 6) {
-                                        BrandMarkView(id: card.agent, size: 15)
-                                        Text(card.title)
-                                            .font(.caption.weight(.medium))
-                                            .lineLimit(1)
-                                        Spacer(minLength: 4)
-                                        Text(primary.remainingPercent.map { String(format: "%.0f%%", $0) } ?? "—")
-                                            .font(.system(.caption, design: .rounded).weight(.semibold))
-                                            .foregroundStyle(primary.level == .critical ? IOSPalette.bad : .secondary)
-                                            .monospacedDigit()
-                                    }
-                                    GeometryReader { geo in
-                                        let fraction = (primary.remainingPercent ?? 0) / 100.0
-                                        let tint: Color = {
-                                            switch primary.level {
-                                            case .normal: return IOSPalette.agent(card.agent)
-                                            case .warning: return IOSPalette.quotaWarn
-                                            case .critical: return IOSPalette.bad
-                                            }
-                                        }()
-                                        ZStack(alignment: .leading) {
-                                            Capsule().fill(Color.primary.opacity(0.08))
-                                            if let pct = primary.remainingPercent, pct > 0 {
-                                                Capsule()
-                                                    .fill(tint)
-                                                    .frame(width: LayoutMath.barWidth(
-                                                        available: geo.size.width,
-                                                        fraction: fraction,
-                                                        minWidth: 3
-                                                    ))
-                                            }
-                                        }
-                                    }
-                                    .frame(height: 4)
-                                }
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 8)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .fill(Color.primary.opacity(0.04))
-                                )
-                            }
-                        }
-                    }
-                }
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
             }
-            .padding(14)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .kanjoCard()
         .accessibilityIdentifier("overview.usageQuotas")
-    }
-
-    private func glanceRow(for card: UsageQuotaCard) -> UsageQuotaBarRow? {
-        card.rows.first(where: { $0.id == "weekly" && !$0.isEnded })
-            ?? card.rows.first(where: { !$0.isEnded && $0.remainingPercent != nil })
-            ?? card.rows.first
     }
 
     private var agentsLink: some View {

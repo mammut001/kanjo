@@ -15,18 +15,9 @@ enum IOSPalette {
     static let good = dynamic(light: 0x2E7D4A, dark: 0x74C98F)
     static let bad = dynamic(light: 0xB3261E, dark: 0xFF8A80)
     static let quotaWarn = dynamic(light: 0xD08A12, dark: 0xF0B248)
-    static let quotaBarHealthy = dynamic(light: 0x2F747D, dark: 0x4EA3AE)
     static let quotaTrack = Color.primary.opacity(0.10)
     static let pin = dynamic(light: 0xC2861A, dark: 0xE8B44F)
 
-    static func provider(_ key: String) -> Color {
-        switch key.lowercased() {
-        case "deepseek": return dynamic(light: 0x3E79D6, dark: 0x6FA0F0)
-        case "openrouter": return dynamic(light: 0x6E56CF, dark: 0x9B8DF0)
-        case "moonshot": return dynamic(light: 0x248BB2, dark: 0x48BFFC)
-        default: return neutral
-        }
-    }
     static let heatEmpty = Color.primary.opacity(0.08)
     /// 小组件按天热力条里零花费的格子：中性灰，不带色相。
     static let heatZero = dynamic(light: 0xC8C8CD, dark: 0x3A3A3C)
