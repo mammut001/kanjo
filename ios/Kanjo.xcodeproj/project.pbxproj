@@ -41,6 +41,8 @@
 		C2CDF58128B44AE1BD478B44 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 74D7C52B5ED19C05A733582C /* PrivacyInfo.xcprivacy */; };
 		C41C7B6697DD2DCF7AD44397 /* OverviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21EAA7B0EADA196C2CAF2499 /* OverviewView.swift */; };
 		C8061586A8BEFE61041E99C9 /* SnapshotStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 624BFEF0D28FC81441D67019 /* SnapshotStore.swift */; };
+		CE462EA4C6402194E9696827 /* BrandIcons.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 09B43875F7229CDF9786A0B8 /* BrandIcons.xcassets */; };
+		DEF4B027671C7467292AEBAA /* BrandIcons.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 09B43875F7229CDF9786A0B8 /* BrandIcons.xcassets */; };
 		DFE16D80CD423274CE02FBFB /* KanjoCore in Frameworks */ = {isa = PBXBuildFile; productRef = 03D84B7F8593935447163C41 /* KanjoCore */; };
 		E7E2189D2377ADB0FE4EDBDA /* KanjoCore in Frameworks */ = {isa = PBXBuildFile; productRef = E9B8C72260EBD90BDF78E87A /* KanjoCore */; };
 		F091662BF0F2C749337BB615 /* KanjoWidgetBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85CB0F2BA1F22DD1F6E2939E /* KanjoWidgetBundle.swift */; };
@@ -85,6 +87,7 @@
 /* Begin PBXFileReference section */
 		044E994AE39AB51A03189673 /* KanjoTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = KanjoTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		073AF8EB1EE8E9134B76022C /* StressRenderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StressRenderTests.swift; sourceTree = "<group>"; };
+		09B43875F7229CDF9786A0B8 /* BrandIcons.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = BrandIcons.xcassets; sourceTree = "<group>"; };
 		0DF37EF14822735E35F74792 /* KanjoWidget.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = KanjoWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		11501081076B36A53170935D /* Kanjo.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Kanjo.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		11D8368B3215818121ED727D /* UsageQuotaSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageQuotaSheetView.swift; sourceTree = "<group>"; };
@@ -244,6 +247,7 @@
 		679ACBA74AD218BDD03AFE52 /* Shared */ = {
 			isa = PBXGroup;
 			children = (
+				09B43875F7229CDF9786A0B8 /* BrandIcons.xcassets */,
 				3C00D2E6F19DDB8C02DDE9D6 /* BrandMarkView.swift */,
 				3B9EE86B3C69D02ACDC209C1 /* SnapshotSource.swift */,
 				F7434796528CA7D71A413510 /* WidgetSnapshotCache.swift */,
@@ -401,6 +405,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A2CBF778CE45748A794082F9 /* Assets.xcassets in Resources */,
+				CE462EA4C6402194E9696827 /* BrandIcons.xcassets in Resources */,
 				3A5E091849903F5B059F1926 /* PrivacyInfo.xcprivacy in Resources */,
 				FDC1B631BBF60F50C8301407 /* sample-snapshot.json in Resources */,
 			);
@@ -410,6 +415,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				DEF4B027671C7467292AEBAA /* BrandIcons.xcassets in Resources */,
 				F8FE051F2D3F90D6C58FD854 /* Localizable.strings in Resources */,
 				C2CDF58128B44AE1BD478B44 /* PrivacyInfo.xcprivacy in Resources */,
 				35E36A1E36EB334DE9C6CA37 /* sample-snapshot.json in Resources */,

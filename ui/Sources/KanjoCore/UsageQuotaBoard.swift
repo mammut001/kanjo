@@ -245,9 +245,11 @@ public struct UsageQuotaBoard: Equatable, Sendable {
         }
 
         for ew in window.extraWindows ?? [] {
+            let label = ew.unit.map { shortWindowLabel(hours: ew.windowHours ?? 720, unit: $0, language: language) }
+                ?? SubscriptionValue.extraWindowTitle(ew, language: language)
             rows.append(makeRow(
                 id: ew.id,
-                label: SubscriptionValue.extraWindowTitle(ew, language: language),
+                label: label,
                 usedPercent: ew.usedPercent,
                 resetsAt: ew.resetsAt,
                 usedCount: ew.used,
@@ -268,6 +270,12 @@ public struct UsageQuotaBoard: Equatable, Sendable {
             if unit == "requests" {
                 return L10n.tr("ios.usage_sheet.premium_requests", language: language)
             }
+            if unit == "chat" {
+                return L10n.tr("ios.usage_sheet.copilot_chat", language: language)
+            }
+            if unit == "completions" {
+                return L10n.tr("ios.usage_sheet.copilot_completions", language: language)
+            }
         }
         switch hours {
         case 5: return L10n.tr("ios.widget.five_hour_short", language: language)
@@ -287,8 +295,11 @@ public struct UsageQuotaBoard: Equatable, Sendable {
         now: Date,
         language: String?
     ) -> UsageQuotaBarRow {
-        let resetDate = resetsAt.flatMap(ReportDates.parseTimestamp).flatMap { $0 > now ? $0 : nil }
-        let isEnded = resetDate == nil
+        let parsedReset = resetsAt.flatMap(ReportDates.parseTimestamp)
+        let isExpired = parsedReset.map { $0 <= now } ?? false
+        let resetDate = isExpired ? nil : parsedReset
+        let isFreshUnused = (parsedReset == nil) && (usedPercent.map { $0.isFinite && $0 <= 0.0 } ?? false)
+        let isEnded = isExpired || (resetDate == nil && !isFreshUnused)
         let clampedUsed: Double? = isEnded ? nil : usedPercent.flatMap { p in
             p.isFinite ? min(max(p, 0), 100) : nil
         }

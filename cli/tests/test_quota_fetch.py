@@ -740,6 +740,65 @@ class QuotaFetchTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"KANJO_DATA_DIR": self.data_dir}, clear=True):
             self.assertIsNone(quota_fetch._load_copilot_token())
 
+    def test_parse_copilot_usage_falls_back_to_chat_and_completions(self):
+        now = datetime(2026, 12, 15, 0, 0, tzinfo=timezone.utc).timestamp()
+        payload = {
+            "copilot_plan": "individual",
+            "quota_reset_date_utc": "2027-01-01T00:00:00Z",
+            "quota_snapshots": {
+                "premium_interactions": {"entitlement": 0, "remaining": 0, "unlimited": False},
+                "chat": {"entitlement": 200, "remaining": 200, "percent_remaining": 100.0, "unlimited": False},
+                "completions": {"entitlement": 2000, "remaining": 1500, "percent_remaining": 75.0, "unlimited": False},
+            },
+        }
+        res = quota_fetch.parse_copilot_usage(payload, now=now)
+        self.assertIsNotNone(res)
+        self.assertEqual(res["plan"], "pro")
+        self.assertEqual(res["weekly_unit"], "chat")
+        self.assertEqual(res["weekly_used"], 0.0)
+        self.assertEqual(res["weekly_limit"], 200.0)
+        self.assertEqual(res["weekly_used_percent"], 0.0)
+        extras = res.get("extra_windows") or []
+        self.assertEqual(len(extras), 1)
+        self.assertEqual(extras[0]["unit"], "completions")
+        self.assertEqual(extras[0]["used"], 500.0)
+        self.assertEqual(extras[0]["limit"], 2000.0)
+        self.assertEqual(extras[0]["used_percent"], 25.0)
+
+    def test_fetch_all_quotas_merges_cached_fallback_for_partial_live_run(self):
+        now = 1730000500.0
+        quota_fetch.save_quota_cache({
+            "version": 1,
+            "fetched_at": now - 1000,
+            "providers": {
+                "claude": {
+                    "weekly_resets_at": "2024-11-01T00:00:00Z",
+                    "weekly_window_hours": 168,
+                    "weekly_used_percent": 40.0,
+                }
+            },
+        })
+        live_codex = {
+            "weekly_resets_at": "2024-11-02T00:00:00Z",
+            "weekly_window_hours": 168,
+            "weekly_used_percent": 10.0,
+        }
+        with mock.patch.object(quota_fetch, "is_network_disabled", return_value=False), \
+                mock.patch.dict(quota_fetch.FETCHERS, {
+                    "codex": lambda now: live_codex,
+                    "claude": lambda now: None,
+                    "antigravity": lambda now: None,
+                    "grok": lambda now: None,
+                    "copilot": lambda now: None,
+                }):
+            res = quota_fetch.fetch_all_quotas(now=now, no_network=False)
+            self.assertEqual(res["codex"]["_source"], "live")
+            self.assertNotIn("claude", res)
+            cached = quota_fetch.fetch_all_quotas(now=now + 10, no_network=False)
+        self.assertEqual(cached["codex"]["_source"], "cache")
+        self.assertEqual(cached["claude"]["_source"], "cache")
+        self.assertEqual(cached["claude"]["weekly_used_percent"], 40.0)
+
 
 if __name__ == "__main__":
     unittest.main()

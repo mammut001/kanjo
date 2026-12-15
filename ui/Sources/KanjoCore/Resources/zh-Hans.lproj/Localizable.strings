@@ -692,6 +692,8 @@
 "ios.usage_sheet.remaining_ratio" = "剩余 %@/%@";
 "ios.usage_sheet.ai_credits" = "AI 额度";
 "ios.usage_sheet.premium_requests" = "高级请求";
+"ios.usage_sheet.copilot_chat" = "对话";
+"ios.usage_sheet.copilot_completions" = "补全";
 "ios.usage_sheet.gemini_five_hour" = "Gemini · 5小时";
 "ios.usage_sheet.gemini_weekly" = "Gemini · 7天";
 "ios.usage_sheet.claude_gpt_five_hour" = "Claude · 5小时";

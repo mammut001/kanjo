@@ -216,19 +216,44 @@ struct OverviewView: View {
                     ) {
                         ForEach(cards) { card in
                             if let primary = glanceRow(for: card) {
-                                HStack(spacing: 6) {
-                                    BrandMarkView(id: card.agent, size: 15)
-                                    Text(card.title)
-                                        .font(.caption.weight(.medium))
-                                        .lineLimit(1)
-                                    Spacer(minLength: 4)
-                                    Text(primary.remainingPercent.map { String(format: "%.0f%%", $0) } ?? "—")
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(primary.level == .critical ? IOSPalette.bad : .secondary)
-                                        .monospacedDigit()
+                                VStack(alignment: .leading, spacing: 6) {
+                                    HStack(spacing: 6) {
+                                        BrandMarkView(id: card.agent, size: 15)
+                                        Text(card.title)
+                                            .font(.caption.weight(.medium))
+                                            .lineLimit(1)
+                                        Spacer(minLength: 4)
+                                        Text(primary.remainingPercent.map { String(format: "%.0f%%", $0) } ?? "—")
+                                            .font(.system(.caption, design: .rounded).weight(.semibold))
+                                            .foregroundStyle(primary.level == .critical ? IOSPalette.bad : .secondary)
+                                            .monospacedDigit()
+                                    }
+                                    GeometryReader { geo in
+                                        let fraction = (primary.remainingPercent ?? 0) / 100.0
+                                        let tint: Color = {
+                                            switch primary.level {
+                                            case .normal: return IOSPalette.agent(card.agent)
+                                            case .warning: return IOSPalette.quotaWarn
+                                            case .critical: return IOSPalette.bad
+                                            }
+                                        }()
+                                        ZStack(alignment: .leading) {
+                                            Capsule().fill(Color.primary.opacity(0.08))
+                                            if let pct = primary.remainingPercent, pct > 0 {
+                                                Capsule()
+                                                    .fill(tint)
+                                                    .frame(width: LayoutMath.barWidth(
+                                                        available: geo.size.width,
+                                                        fraction: fraction,
+                                                        minWidth: 3
+                                                    ))
+                                            }
+                                        }
+                                    }
+                                    .frame(height: 4)
                                 }
-                                .padding(.horizontal, 9)
-                                .padding(.vertical, 7)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 8)
                                 .background(
                                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                                         .fill(Color.primary.opacity(0.04))
@@ -713,7 +738,7 @@ private struct SubscriptionValueSection: View {
                     }
                     VStack(alignment: .leading, spacing: 9) {
                         HStack(spacing: 7) {
-                            AgentDot(agent: row.agent, size: 8)
+                            BrandMarkView(id: row.agent, size: 16)
                             Text(row.planLabel)
                                 .font(.subheadline.weight(.semibold))
                                 .lineLimit(1)

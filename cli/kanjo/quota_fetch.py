@@ -19,6 +19,7 @@ import json
 import math
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -698,20 +699,26 @@ def parse_antigravity_summary(data: dict, now: float, plan_name: Optional[str] =
                 raw_title = str(bucket.get("displayName") or bucket.get("title") or bid)
                 btitle = _three_p_title(is_3p or "3p" in bid.lower(), cadence, raw_title)
                 extra_hours = int(round(mins / 60)) if mins else None
-                if extra_hours is None and any(k in cadence for k in ("weekly", "week", "7d")):
-                    extra_hours = 168
-                if reset_ts is not None and reset_ts <= now:
+                if extra_hours is None:
+                    if any(k in cadence for k in ("weekly", "week", "7d")):
+                        extra_hours = 168
+                    elif any(k in cadence for k in ("5h", "5-hour", "five hour", "five-hour")):
+                        extra_hours = 5
+                had_past_reset = (reset_ts is not None and reset_ts <= now)
+                if had_past_reset:
                     pct = None
                     if extra_hours and extra_hours > 0 and extra_hours != 5:
                         period = extra_hours * 3600
                         reset_ts += period * (math.floor((now - reset_ts) / period) + 1)
                     else:
                         reset_ts = None
+                has_active_reset = (reset_ts is not None and reset_ts > now)
+                kept_pct = pct if has_active_reset else (0.0 if (not had_past_reset and reset_ts is None and pct == 0.0) else None)
                 extra_windows.append({
                     "id": bid,
                     "title": btitle,
-                    "used_percent": pct if reset_ts is not None and reset_ts > now else None,
-                    "resets_at": _iso_utc(reset_ts) if reset_ts and reset_ts > now else None,
+                    "used_percent": kept_pct,
+                    "resets_at": _iso_utc(reset_ts) if has_active_reset else None,
                     "window_hours": extra_hours,
                 })
 
@@ -1289,7 +1296,7 @@ def _load_copilot_token() -> Optional[str]:
                         return tok.strip()
 
     if not os.environ.get("KANJO_DATA_DIR") and not os.environ.get("KANJO_COPILOT_HOSTS"):
-        gh_exe = winsupport.find_executable("gh")
+        gh_exe = shutil.which("gh")
         if gh_exe:
             try:
                 res = subprocess.run(
@@ -1323,20 +1330,23 @@ def parse_copilot_usage(data: dict, now: float) -> Optional[dict]:
     if not isinstance(snapshots, dict):
         return None
 
-    chosen_snap = None
-    chosen_unit = None
-    for key, unit in (("ai_credits", "credits"), ("premium_interactions", "requests")):
+    pool_specs = (
+        ("ai_credits", "credits", "AI Credits"),
+        ("premium_interactions", "requests", "Premium Requests"),
+        ("chat", "chat", "Chat"),
+        ("completions", "completions", "Completions"),
+    )
+    finite_snaps: List[Tuple[str, str, str, dict, float]] = []
+    for key, unit, title in pool_specs:
         snap = snapshots.get(key)
         if not isinstance(snap, dict) or snap.get("unlimited") is True:
             continue
         ent = snap.get("entitlement")
         if isinstance(ent, bool) or not isinstance(ent, (int, float)) or not math.isfinite(float(ent)) or float(ent) <= 0:
             continue
-        chosen_snap = snap
-        chosen_unit = unit
-        break
+        finite_snaps.append((key, unit, title, snap, float(ent)))
 
-    if chosen_snap is None or chosen_unit is None:
+    if not finite_snaps:
         return None
 
     reset_raw = data.get("quota_reset_date_utc") or data.get("quota_reset_date")
@@ -1349,34 +1359,51 @@ def parse_copilot_usage(data: dict, now: float) -> Optional[dict]:
     if reset_ts is None:
         return None
 
+    def _compute_snap(snap: dict, entitlement: float) -> Tuple[Optional[float], Optional[float]]:
+        rem_raw = snap.get("remaining")
+        pct_rem_raw = snap.get("percent_remaining")
+        if not isinstance(rem_raw, bool) and isinstance(rem_raw, (int, float)) and math.isfinite(float(rem_raw)):
+            remaining = max(0.0, min(entitlement, float(rem_raw)))
+        elif not isinstance(pct_rem_raw, bool) and isinstance(pct_rem_raw, (int, float)) and math.isfinite(float(pct_rem_raw)):
+            remaining = max(0.0, min(entitlement, entitlement * (float(pct_rem_raw) / 100.0)))
+        else:
+            remaining = entitlement
+        used = max(0.0, entitlement - remaining)
+        if not isinstance(pct_rem_raw, bool) and isinstance(pct_rem_raw, (int, float)) and math.isfinite(float(pct_rem_raw)):
+            used_pct = _pct(100.0 - float(pct_rem_raw))
+        else:
+            used_pct = _pct((used / entitlement) * 100.0)
+        return used_pct, round(used, 2)
+
     hours = 720
-    entitlement = float(chosen_snap["entitlement"])
-    rem_raw = chosen_snap.get("remaining")
-    pct_rem_raw = chosen_snap.get("percent_remaining")
+    _, chosen_unit, _, chosen_snap, entitlement = finite_snaps[0]
+    used_pct, weekly_used = _compute_snap(chosen_snap, entitlement)
 
-    if not isinstance(rem_raw, bool) and isinstance(rem_raw, (int, float)) and math.isfinite(float(rem_raw)):
-        remaining = max(0.0, min(entitlement, float(rem_raw)))
-    elif not isinstance(pct_rem_raw, bool) and isinstance(pct_rem_raw, (int, float)) and math.isfinite(float(pct_rem_raw)):
-        remaining = max(0.0, min(entitlement, entitlement * (float(pct_rem_raw) / 100.0)))
-    else:
-        remaining = entitlement
-
-    used = max(0.0, entitlement - remaining)
-    if not isinstance(pct_rem_raw, bool) and isinstance(pct_rem_raw, (int, float)) and math.isfinite(float(pct_rem_raw)):
-        used_pct = _pct(100.0 - float(pct_rem_raw))
-    else:
-        used_pct = _pct((used / entitlement) * 100.0)
-
-    weekly_used: Optional[float] = round(used, 2)
-    if reset_ts <= now:
+    expired = reset_ts <= now
+    if expired:
         period_s = hours * 3600
         reset_ts += period_s * (math.floor((now - reset_ts) / period_s) + 1)
         used_pct = None
         weekly_used = None
 
+    resets_at_iso = _iso_utc(reset_ts)
+    extra_windows = []
+    for key, unit, title, snap, ent in finite_snaps[1:]:
+        ex_pct, ex_used = (None, None) if expired else _compute_snap(snap, ent)
+        extra_windows.append({
+            "id": f"copilot-{key.replace('_', '-')}",
+            "title": title,
+            "used_percent": ex_pct,
+            "used": ex_used,
+            "limit": round(ent, 2),
+            "unit": unit,
+            "resets_at": resets_at_iso,
+            "window_hours": hours,
+        })
+
     plan = _normalize_copilot_plan(data.get("copilot_plan") or data.get("sku"))
     out: dict = {
-        "weekly_resets_at": _iso_utc(reset_ts),
+        "weekly_resets_at": resets_at_iso,
         "weekly_window_hours": hours,
         "weekly_used_percent": used_pct,
         "weekly_used": weekly_used,
@@ -1387,6 +1414,8 @@ def parse_copilot_usage(data: dict, now: float) -> Optional[dict]:
         "five_hour_used_percent": None,
         "source": "live",
     }
+    if extra_windows:
+        out["extra_windows"] = extra_windows
     if plan:
         out["plan"] = plan
     return out

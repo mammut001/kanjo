@@ -109,7 +109,7 @@ struct QuotasBoardWidgetView: View {
 
             Spacer(minLength: 4)
 
-            remainingBar(row: row, height: 5, width: 76, stale: stale)
+            remainingBar(agent: card.agent, row: row, height: 5, width: 76, stale: stale)
 
             Text(row.remainingPercent.map { String(format: "%.0f%%", $0) } ?? "—")
                 .font(.caption.weight(.semibold))
@@ -178,7 +178,7 @@ struct QuotasBoardWidgetView: View {
                                         .foregroundStyle(.tertiary)
                                         .monospacedDigit()
                                 }
-                                remainingBar(row: row, height: 5, width: 78, stale: stale)
+                                remainingBar(agent: card.agent, row: row, height: 5, width: 78, stale: stale)
                                 Text(row.remainingPercent.map { String(format: "%.0f%%", $0) } ?? "—")
                                     .font(.caption2.weight(.semibold))
                                     .foregroundStyle(percentColor(row: row, stale: stale))
@@ -221,12 +221,12 @@ struct QuotasBoardWidgetView: View {
             ?? card.rows.first
     }
 
-    private func remainingBar(row: UsageQuotaBarRow, height: CGFloat, width: CGFloat, stale: Bool) -> some View {
+    private func remainingBar(agent: String, row: UsageQuotaBarRow, height: CGFloat, width: CGFloat, stale: Bool) -> some View {
         let fraction = (row.remainingPercent ?? 0) / 100.0
         let tint: Color = {
             guard rendersInFullColor else { return .primary }
             switch row.level {
-            case .normal: return IOSPalette.quotaBarHealthy
+            case .normal: return IOSPalette.agent(agent)
             case .warning: return IOSPalette.quotaWarn
             case .critical: return IOSPalette.bad
             }

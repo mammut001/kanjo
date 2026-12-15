@@ -520,4 +520,59 @@ final class WidgetSnapshotTests: KanjoTestCase {
         XCTAssertNil(legacy.planLabels)
         XCTAssertNil(legacy.providerBalances)
     }
+
+    func testUsageQuotaBoardHandlesFreshUnusedWindowAndCopilotChatCompletions() {
+        let now = Date(timeIntervalSince1970: 1_796_000_000)
+        let copilot = QuotaWindow(
+            weeklyResetsAt: iso(now.addingTimeInterval(15 * 86400)),
+            weeklyWindowHours: 720,
+            weeklyUsedPercent: 0,
+            weeklyUsed: 0,
+            weeklyLimit: 200,
+            weeklyUnit: "chat",
+            fiveHourResetsAt: nil,
+            fiveHourWindowHours: nil,
+            fiveHourUsedPercent: nil,
+            source: "live",
+            extraWindows: [
+                ExtraQuotaWindow(
+                    id: "copilot-completions",
+                    title: "Completions",
+                    usedPercent: 25,
+                    resetsAt: iso(now.addingTimeInterval(15 * 86400)),
+                    windowHours: 720,
+                    used: 500,
+                    limit: 2000,
+                    unit: "completions"
+                )
+            ]
+        )
+        let claude = QuotaWindow(
+            weeklyResetsAt: iso(now.addingTimeInterval(2 * 86400)),
+            weeklyWindowHours: 168,
+            weeklyUsedPercent: 40,
+            fiveHourResetsAt: nil,
+            fiveHourWindowHours: 5,
+            fiveHourUsedPercent: 0,
+            source: "cache"
+        )
+        let board = UsageQuotaBoard.build(
+            quotaWindows: ["copilot": copilot, "claude": claude],
+            planLabels: ["copilot": "GitHub Copilot Free", "claude": "Claude Max 5x"],
+            providerBalances: nil,
+            now: now,
+            language: "en"
+        )
+        XCTAssertEqual(board.cards.map(\.agent), ["claude", "copilot"])
+        let claude5h = board.cards[0].rows.first { $0.id == "five_hour" }
+        XCTAssertEqual(claude5h?.remainingPercent, 100)
+        XCTAssertEqual(claude5h?.isEnded, false)
+        XCTAssertNil(claude5h?.countdownText)
+
+        let copilotCard = board.cards[1]
+        XCTAssertEqual(copilotCard.rows.map(\.label), ["Chat", "Completions"])
+        XCTAssertEqual(copilotCard.rows[0].countText, "Left 200/200")
+        XCTAssertEqual(copilotCard.rows[1].countText, "Left 1.5k/2k")
+        XCTAssertEqual(copilotCard.rows[1].remainingPercent, 75)
+    }
 }

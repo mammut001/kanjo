@@ -159,9 +159,9 @@ enum WidgetFormatting {
         return (deltaText, arrow)
     }
 
-    static func quotaTint(for usedPercent: Double, agent _: String) -> Color {
+    static func quotaTint(for usedPercent: Double, agent: String) -> Color {
         switch SubscriptionValue.level(usedPercent) {
-        case .normal: return IOSPalette.quotaBarHealthy
+        case .normal: return IOSPalette.agent(agent)
         case .warning: return IOSPalette.quotaWarn
         case .critical: return IOSPalette.bad
         }

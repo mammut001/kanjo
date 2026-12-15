@@ -149,7 +149,8 @@ def quota_windows(manual: Optional[Dict[str, dict]] = None,
                     key = prefix + "_resets_at"
                     ts = _timestamp(contract_entry[key])
                     pct_key = prefix + "_used_percent"
-                    if ts is not None and ts <= now:
+                    expired = ts is not None and ts <= now
+                    if expired:
                         contract_entry[pct_key] = None
                         if prefix == "weekly" and "weekly_used" in contract_entry:
                             contract_entry["weekly_used"] = None
@@ -160,7 +161,14 @@ def quota_windows(manual: Optional[Dict[str, dict]] = None,
                         else:
                             ts = None
                     contract_entry[key] = iso_utc(ts) if ts is not None else None
-                    contract_entry[pct_key] = _pct(contract_entry[pct_key]) if contract_entry[key] else None
+                    pct_val = _pct(contract_entry[pct_key])
+                    if contract_entry[key]:
+                        contract_entry[pct_key] = pct_val
+                    elif not expired and pct_val == 0.0:
+                        # Fresh unstarted window (0% used, reset timer not started yet).
+                        contract_entry[pct_key] = 0.0
+                    else:
+                        contract_entry[pct_key] = None
                     if prefix == "weekly" and not contract_entry[key] and "weekly_used" in contract_entry:
                         contract_entry["weekly_used"] = None
                 if not contract_entry["weekly_resets_at"]:
@@ -174,7 +182,8 @@ def quota_windows(manual: Optional[Dict[str, dict]] = None,
                             continue
                         extra = dict(extra)
                         ts = _timestamp(extra.get("resets_at"))
-                        if ts is not None and ts <= now:
+                        expired = ts is not None and ts <= now
+                        if expired:
                             extra["used_percent"] = None
                             if "used" in extra:
                                 extra["used"] = None
@@ -185,7 +194,13 @@ def quota_windows(manual: Optional[Dict[str, dict]] = None,
                             else:
                                 ts = None
                         extra["resets_at"] = iso_utc(ts) if ts is not None else None
-                        extra["used_percent"] = _pct(extra.get("used_percent")) if extra["resets_at"] else None
+                        ex_pct = _pct(extra.get("used_percent"))
+                        if extra["resets_at"]:
+                            extra["used_percent"] = ex_pct
+                        elif not expired and ex_pct == 0.0:
+                            extra["used_percent"] = 0.0
+                        else:
+                            extra["used_percent"] = None
                         if not extra["resets_at"] and "used" in extra:
                             extra["used"] = None
                         cleaned.append(extra)

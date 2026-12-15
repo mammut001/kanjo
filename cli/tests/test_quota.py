@@ -330,6 +330,42 @@ class RealDataIsolationTest(unittest.TestCase):
         self.assertIsNone(qw["claude"]["weekly_used_percent"])
         self.assertIsNone(qw["claude"]["weekly_used"])
 
+    def test_quota_windows_preserves_fresh_zero_percent_unstarted_window(self):
+        now = datetime(2026, 12, 15, 0, 0, tzinfo=timezone.utc).timestamp()
+        with mock.patch("kanjo.quota_fetch.fetch_all_quotas", return_value={
+            "claude": {
+                "weekly_resets_at": "2026-12-20T00:00:00Z",
+                "weekly_window_hours": 168,
+                "weekly_used_percent": 100.0,
+                "five_hour_resets_at": None,
+                "five_hour_window_hours": 5,
+                "five_hour_used_percent": 0.0,
+                "_source": "live",
+            },
+            "antigravity": {
+                "weekly_resets_at": "2026-12-20T00:00:00Z",
+                "weekly_window_hours": 168,
+                "weekly_used_percent": 20.0,
+                "five_hour_resets_at": None,
+                "five_hour_window_hours": 5,
+                "five_hour_used_percent": None,
+                "extra_windows": [
+                    {
+                        "id": "3p-5h",
+                        "title": "Claude/GPT 5-hour",
+                        "used_percent": 0.0,
+                        "resets_at": None,
+                        "window_hours": 5,
+                    }
+                ],
+                "_source": "live",
+            },
+        }):
+            qw = quota.quota_windows(now=now, no_network=True)
+        self.assertEqual(qw["claude"]["five_hour_used_percent"], 0.0)
+        self.assertIsNone(qw["antigravity"]["five_hour_used_percent"])
+        self.assertEqual(qw["antigravity"]["extra_windows"][0]["used_percent"], 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()
