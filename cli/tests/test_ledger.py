@@ -38,7 +38,6 @@ class LedgerTest(unittest.TestCase):
             "KANJO_CLAUDE_DIR": self.projects,
             "KANJO_CODEX_DIR": self.codex,
             "KANJO_ANTIGRAVITY_DIR": self.agy,
-            "KANJO_TOKEI_DIR": os.path.join(self.tmp, "no-tokei"),
             "KANJO_CLAUDE_CONFIG": os.path.join(self.tmp, "no-claude.json"),
         })
         self.env.start()
@@ -72,8 +71,7 @@ class LedgerTest(unittest.TestCase):
         return path
 
     def export(self):
-        return build_export(dirs=self.scan_dirs(), cache=None, home=ALICE,
-                             tokei_dir=os.path.join(self.tmp, "no-tokei"))
+        return build_export(dirs=self.scan_dirs(), cache=None, home=ALICE)
 
     def _ledger_bytes(self):
         with open(os.path.join(self.data, "ledger.json"), "rb") as handle:

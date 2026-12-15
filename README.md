@@ -133,7 +133,7 @@ Kanjo for Windows is a native tray app with the same pages, hover cards, share i
 
 - **Subscription value for all agents.** Your plan's flat fee next to what this billing cycle's work would have cost on API billing, and the multiplier. Shows the top 3 rows with a "Show N more" toggle; drag rows to choose which 3 stay on top. Detected automatically for Claude, Codex, Grok and Antigravity, or set manually in Settings for any agent — **Remove** hides detected plans permanently (even across restarts), while **Reset** reverts manual overrides to auto-detection, and Antigravity accounts can be cleared individually.
 - **Quota on hover.** Hover a plan to see its 5-hour and weekly windows: how much is used and when each one resets (Antigravity also shows its Claude/GPT windows; Command Code has no quota bar).
-- **Standalone quota fetching.** Kanjo reads local agent logs and fetches quota itself with your local credentials (Antigravity via its local language server on 127.0.0.1, ChatGPT, Claude and Grok). Read-only, credentials stay in memory, nothing is uploaded, and `KANJO_NO_NETWORK=1` (or `no_network = true` in config) turns off all network requests. Tokei caches are only an optional fallback.
+- **Standalone quota fetching.** Kanjo reads local agent logs and fetches quota itself with your local credentials (Antigravity via its local language server on 127.0.0.1, ChatGPT, Claude and Grok). Read-only, credentials stay in memory, nothing is uploaded, and `KANJO_NO_NETWORK=1` (or `no_network = true` in config) turns off all network requests. Offline, Kanjo falls back to its own local quota cache.
 
 <p align="center">
   <img src="docs/screenshots/quota-hover-claude.png" width="46%" alt="Quota card on hover: Claude Max 5-hour and weekly windows">
@@ -426,7 +426,7 @@ weekly_reset = "tue 05:00"
 weekly_window_hours = 168
 ```
 
-Quota reset times are read from [Tokei](https://github.com/cclank/tokei)'s cache when it is installed (Claude, Codex, Grok), and can be set by hand in Settings or as above.
+Quota reset times are fetched by Kanjo from the provider (Claude, Codex, Grok, Antigravity), falling back to Kanjo's own local cache when offline, and can be set by hand in Settings or as above.
 
 </details>
 
@@ -587,7 +587,7 @@ CLI 现在也能在 Windows 上运行（Python 3.9+）：日志从 `%USERPROFILE
 
 - **所有 agent 的订阅价值**：左边是你实际付的月费，右边是本账期的活按 API 计费要多少，以及倍数。默认展示前 3 行，可「展开其余 N 项」，也可拖拽决定哪 3 项排在前面。Claude、Codex、Grok 和 Antigravity 自动识别，其他 agent 可在设置中手动配置；**移除** 会写入墓碑标记彻底隐藏自动识别到的订阅，**重置** 仅清除手动覆盖恢复自动识别，Antigravity 也支持按单个账号清除。
 - **悬停看额度**：5 小时与每周窗口用了多少、什么时候重置（Antigravity 额外显示 Claude/GPT 窗口；Command Code 没有额度条）。
-- **完全独立取数**：直接读本机日志，并用本地凭据获取额度（Antigravity 走本地 127.0.0.1 语言服务、ChatGPT、Claude、Grok）。只读，凭据只留在内存，绝不上传；设 `KANJO_NO_NETWORK=1`（或配置里 `no_network = true`）可禁用全部联网。Tokei 缓存仅作可选后备。Antigravity 同时自动识别 `~/.gemini/antigravity-cli` 与 `~/.gemini/antigravity`。
+- **完全独立取数**：直接读本机日志，并用本地凭据获取额度（Antigravity 走本地 127.0.0.1 语言服务、ChatGPT、Claude、Grok）。只读，凭据只留在内存，绝不上传；设 `KANJO_NO_NETWORK=1`（或配置里 `no_network = true`）可禁用全部联网；离线时回退到 Kanjo 自己的本地额度缓存。Antigravity 同时自动识别 `~/.gemini/antigravity-cli` 与 `~/.gemini/antigravity`。
 
 **Agent 视图**
 

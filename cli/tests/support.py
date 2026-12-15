@@ -41,7 +41,6 @@ def ensure_test_data_dir():
     for var, name in (
         ("KANJO_CACHE_DIR", "cache"),
         ("KANJO_CONFIG_DIR", "config"),
-        ("KANJO_TOKEI_DIR", "tokei"),
         ("KANJO_SCRATCH_DIR", "scratch"),
         ("KANJO_CLAUDE_APP_CACHE", "claude-app"),
         ("KANJO_TRASH_DIR", "trash"),
@@ -216,7 +215,7 @@ def check_quota_windows(tc, qw):
         tc.assertNotIsInstance(w["weekly_window_hours"], bool, where)
         tc.assertGreater(w["weekly_window_hours"], 0, where)
         tc.assertTrue(w["five_hour_resets_at"] is None or ISO_UTC.match(w["five_hour_resets_at"]), where)
-        tc.assertIn(w["source"], {"live", "tokei", "manual"}, where)
+        tc.assertIn(w["source"], {"live", "cache", "manual"}, where)
         if w["five_hour_resets_at"] is not None:
             tc.assertIsInstance(w["five_hour_window_hours"], int, where)
         if w["five_hour_resets_at"] is None:

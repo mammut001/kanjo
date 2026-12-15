@@ -327,7 +327,7 @@ class QuotaFetchTest(unittest.TestCase):
             mode = stat.S_IMODE(os.stat(cache_file).st_mode)
             self.assertEqual(mode, 0o600)
 
-    def test_subscriptions_uses_fetched_plan_without_tokei(self):
+    def test_subscriptions_use_the_fetched_plan(self):
         now = datetime(2024, 10, 27, 10, 0, tzinfo=timezone.utc)
         fake_cache = {
             "version": 1,
@@ -347,7 +347,7 @@ class QuotaFetchTest(unittest.TestCase):
         }
         quota_fetch.save_quota_cache(fake_cache)
 
-        subs = subscriptions.subscriptions(manual={}, directory="/nonexistent/tokei/dir", now=now)
+        subs = subscriptions.subscriptions(manual={}, now=now)
         self.assertIn("antigravity", subs)
         self.assertEqual(subs["antigravity"]["plan"], "google_ai_pro")
         self.assertEqual(subs["antigravity"]["plan_label"], "Google AI Pro")
@@ -375,20 +375,20 @@ class QuotaFetchTest(unittest.TestCase):
         }
         quota_fetch.save_quota_cache(fake_cache)
 
-        # 1. Fetched quota has source "live"
-        qw = quota.quota_windows(manual={}, directory="/nonexistent/tokei", now=now, no_network=True)
+        # 1. A window read back from Kanjo's own cache has source "cache"
+        qw = quota.quota_windows(manual={}, now=now, no_network=True)
         self.assertIn("claude", qw)
         self.assertEqual(qw["claude"]["weekly_used_percent"], 30.0)
-        self.assertEqual(qw["claude"]["source"], "live")
+        self.assertEqual(qw["claude"]["source"], "cache")
 
-        # 2. Manual override beats fetched quota and has source "manual"
+        # 2. Manual override beats the cached window and has source "manual"
         manual = {
             "claude": {
                 "weekly_reset": "tue 05:00",
                 "weekly_window_hours": 168,
             }
         }
-        qw_manual = quota.quota_windows(manual=manual, directory="/nonexistent/tokei", now=now, no_network=True)
+        qw_manual = quota.quota_windows(manual=manual, now=now, no_network=True)
         self.assertEqual(qw_manual["claude"]["source"], "manual")
 
     def test_claude_cache_skips_large_non_json_before_valid_entry(self):

@@ -45,7 +45,6 @@ class MergedWorktreeTest(unittest.TestCase):
             "KANJO_SCRATCH_DIR": self.scratch,
             "KANJO_GROK_DIR": os.path.join(self.tmp, "grok"),
             "KANJO_CLAUDE_APP_CACHE": os.path.join(self.tmp, "ClaudeApp"),
-            "KANJO_TOKEI_DIR": os.path.join(self.tmp, "no-tokei"),
             "KANJO_CLAUDE_CONFIG": os.path.join(self.tmp, "no-claude.json"),
         })
         self.env.start()

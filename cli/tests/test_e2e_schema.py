@@ -22,7 +22,6 @@ from tests.support import (
 )
 
 CLI_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-NO_TOKEI = os.path.join(FIXTURES, "no-tokei")
 PATHSEP = os.pathsep
 
 
@@ -35,7 +34,6 @@ def _fixture_env(data_dir: str, cache_dir: str, config_dir: str) -> dict:
     env["KANJO_CONFIG_DIR"] = config_dir
     env["KANJO_TRASH_DIR"] = os.path.join(data_dir, "trash")
     env["KANJO_SCRATCH_DIR"] = os.path.join(data_dir, "scratch")
-    env["KANJO_TOKEI_DIR"] = NO_TOKEI
     env["KANJO_CLAUDE_APP_CACHE"] = os.path.join(data_dir, "claude-app")
     env["KANJO_CLAUDE_CONFIG"] = os.path.join(data_dir, "no-claude.json")
     env["KANJO_CODEX_AUTH"] = os.path.join(data_dir, "no-codex-auth.json")

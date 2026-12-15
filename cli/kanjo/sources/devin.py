@@ -28,7 +28,6 @@ AGENT = "devin"
 def roots() -> List[str]:
     explicit = (
         os.environ.get("KANJO_DEVIN_DIR")
-        or os.environ.get("TOKEI_DEVIN_CLI_DB")
         or os.environ.get("KANJO_DEVIN_CLI_DB")
     )
     if explicit:

@@ -18,7 +18,7 @@ from kanjo.ledger import Ledger
 from kanjo.sources import antigravity
 from kanjo.sources.base import AGENT_LABELS, Message, Session, session_label
 from tests.support import ALICE, GITHUB, standard_fs, validate_contract
-from tests.test_perf import NO_TOKEI, _pb_bytes, _pb_varint_field
+from tests.test_perf import _pb_bytes, _pb_varint_field
 
 T0 = 1794909600  # 2026-11-17T10:00:00Z
 APP_ID = "aaaaaaaa-0000-4000-8000-000000000001"
@@ -147,7 +147,7 @@ class SourceTest(_Env):
         entry = Ledger(self.data).entries["antigravity\0%s\0%s" % (SUB_ID, APP_ID)]
         self.assertEqual(entry["session"]["source"], "app")
 
-        doc = export.build_export(scan_result=result, fs_root=fs.root, home=ALICE, tokei_dir=NO_TOKEI)
+        doc = export.build_export(scan_result=result, fs_root=fs.root, home=ALICE)
         validate_contract(self, doc)
         details = {d["id"]: d for p in doc["projects"] for d in p["sessions_detail"]}
         self.assertEqual(details[APP_ID]["label"], "Antigravity App")
@@ -350,7 +350,7 @@ class CacheAndPrivacyTest(_Env):
         self.addCleanup(fs.cleanup)
         result = export.scan({"antigravity": [self.app_dir]}, ledger=Ledger(self.data))
         self.assertEqual([m.account for s in result.sessions for m in s.messages], ["app@example.com"])
-        doc = export.build_export(scan_result=result, fs_root=fs.root, home=ALICE, tokei_dir=NO_TOKEI)
+        doc = export.build_export(scan_result=result, fs_root=fs.root, home=ALICE)
         self.assertIn("app@example.com", json.dumps(doc.get("antigravity_accounts")))
         self.assertNotIn("@", json.dumps(export.mobile_document(doc)))
         pub = export.build_public_summary(scan_result=result, fs_root=fs.root, home=ALICE)

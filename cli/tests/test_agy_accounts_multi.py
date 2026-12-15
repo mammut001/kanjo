@@ -45,14 +45,12 @@ class AgyAccountsMultiTest(unittest.TestCase):
         self.config_dir = os.path.join(self.root, "config")
         self.data_dir = os.path.join(self.root, "data")
         self.cache_dir = os.path.join(self.root, "cache")
-        self.tokei_dir = os.path.join(self.root, "tokei")
-        for d in (self.config_dir, self.data_dir, self.cache_dir, self.tokei_dir):
+        for d in (self.config_dir, self.data_dir, self.cache_dir):
             os.makedirs(d, exist_ok=True)
         self.env = mock.patch.dict(os.environ, {
             "KANJO_CONFIG_DIR": self.config_dir,
             "KANJO_DATA_DIR": self.data_dir,
             "KANJO_CACHE_DIR": self.cache_dir,
-            "KANJO_TOKEI_DIR": self.tokei_dir,
             "KANJO_CLAUDE_CONFIG": os.path.join(self.root, "no-claude.json"),
             "KANJO_CODEX_AUTH": os.path.join(self.root, "no-codex.json"),
             "KANJO_GROK_AUTH": os.path.join(self.root, "no-grok.json"),
@@ -247,7 +245,6 @@ class AgyAccountsMultiTest(unittest.TestCase):
         })
         subs = subscriptions.subscriptions(
             cfg.subscriptions,
-            directory=self.tokei_dir,
             now=now,
             timezone_name="UTC",
             antigravity_accounts=cfg.antigravity_accounts,
@@ -267,7 +264,6 @@ class AgyAccountsMultiTest(unittest.TestCase):
         })
         subs_one = subscriptions.subscriptions(
             cfg_one.subscriptions,
-            directory=self.tokei_dir,
             now=now,
             timezone_name="UTC",
             antigravity_accounts=cfg_one.antigravity_accounts,
@@ -318,10 +314,9 @@ class AgyAccountsMultiTest(unittest.TestCase):
     def test_unchanged_output_when_no_per_account_plans(self):
         now = datetime(2026, 11, 17, 12, 0, 0, tzinfo=timezone.utc)
         # Empty antigravity_accounts or only "none" -> identical to no per-account config
-        subs_plain = subscriptions.subscriptions({}, directory=self.tokei_dir, now=now, timezone_name="UTC")
+        subs_plain = subscriptions.subscriptions({}, now=now, timezone_name="UTC")
         subs_none = subscriptions.subscriptions(
             {},
-            directory=self.tokei_dir,
             now=now,
             timezone_name="UTC",
             antigravity_accounts={"alex@example.com": {"plan": "none"}},
@@ -332,7 +327,6 @@ class AgyAccountsMultiTest(unittest.TestCase):
         # When [subscriptions.antigravity] is configured alone, no accounts_priced key
         subs_manual = subscriptions.subscriptions(
             {"antigravity": {"plan": "google_ai_pro"}},
-            directory=self.tokei_dir,
             now=now,
             timezone_name="UTC",
             antigravity_accounts={"alex@example.com": {"plan": "none"}},

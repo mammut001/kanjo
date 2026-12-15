@@ -25,7 +25,6 @@ from kanjo.sources.base import Message, Session
 from tests.support import ALICE, FIXTURES, GITHUB, FakeFS, standard_fs, validate_contract
 
 PERF_FIXTURES = os.path.join(FIXTURES, "perf")
-NO_TOKEI = os.path.join(FIXTURES, "no-tokei")
 
 
 def _pb_varint(n: int) -> bytes:
@@ -272,7 +271,6 @@ class SourceTimingTest(unittest.TestCase):
             dirs={"antigravity": [tmp]},
             fs_root=fs.root,
             home=ALICE,
-            tokei_dir=NO_TOKEI,
             cache=None,
         )
         validate_contract(self, doc)
@@ -319,7 +317,6 @@ class ExportAndCachePerfTest(unittest.TestCase):
             dirs=self._perf_dirs(),
             fs_root=self.fs.root,
             home=ALICE,
-            tokei_dir=NO_TOKEI,
             cache=cache,
         )
         validate_contract(self, doc)
@@ -361,7 +358,6 @@ class ExportAndCachePerfTest(unittest.TestCase):
             dirs=self._perf_dirs(),
             fs_root=self.fs.root,
             home=ALICE,
-            tokei_dir=NO_TOKEI,
             cache=cache2,
         )
         self.assertEqual(doc2["perf_by_day"], rows)
@@ -384,7 +380,6 @@ class ExportAndCachePerfTest(unittest.TestCase):
             dirs=self._perf_dirs(),
             fs_root=self.fs.root,
             home=ALICE,
-            tokei_dir=NO_TOKEI,
             cache=None,
         )
         self.assertNotIn("perf_by_day", fam)
@@ -416,7 +411,6 @@ class ExportAndCachePerfTest(unittest.TestCase):
         doc = build_export(
             fs_root=self.fs.root,
             home=ALICE,
-            tokei_dir=NO_TOKEI,
             scan_result=ScanResult(sessions=[s], failed_files=[], stats={}),
         )
         # Verify the session really was split across 2 projects
@@ -443,7 +437,6 @@ class ExportAndCachePerfTest(unittest.TestCase):
         doc = build_export(
             fs_root=self.fs.root,
             home=ALICE,
-            tokei_dir=NO_TOKEI,
             scan_result=ScanResult(sessions=[s], failed_files=[], stats={}),
         )
         self.assertNotIn("perf_by_day", doc)
@@ -521,7 +514,6 @@ class ExportAndCachePerfTest(unittest.TestCase):
             dirs={},
             fs_root=self.fs.root,
             home=ALICE,
-            tokei_dir=NO_TOKEI,
         )
         validate_contract(self, doc)
         self.assertEqual(doc["totals"]["unique_sessions"], 1)

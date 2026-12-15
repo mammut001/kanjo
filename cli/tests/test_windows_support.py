@@ -156,7 +156,6 @@ class ReportFamilyWindowsFallbackTest(unittest.TestCase):
             "KANJO_DATA_DIR": os.path.join(tmp, "data"),
             "KANJO_CACHE_DIR": os.path.join(tmp, "cache"),
             "KANJO_CONFIG_DIR": os.path.join(tmp, "config"),
-            "KANJO_TOKEI_DIR": os.path.join(tmp, "tokei"),
             "KANJO_NO_NETWORK": "1",
         }
         with mock.patch("kanjo.winsupport.is_windows", return_value=True), \

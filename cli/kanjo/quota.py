@@ -4,20 +4,16 @@ Sources, per agent, highest priority first:
 
 1. ``[quota_windows.<agent>]`` in the user config (``source: "manual"``),
    either ``weekly_reset = "tue 05:00"`` or ``weekly_resets_at = <ISO 8601>``.
-2. Kanjo's direct live quota fetcher (:mod:`kanjo.quota_fetch`), ``source: "live"``:
+2. Kanjo's own quota fetcher (:mod:`kanjo.quota_fetch`): ``source: "live"`` when the
+   provider was contacted during this run, ``source: "cache"`` when the entry comes
+   from Kanjo's cache in ``~/.local/share/kanjo/quota_cache.json``:
    - Antigravity: local LanguageServerService on 127.0.0.1 (Gemini 5h/weekly +
      Claude/GPT group as ``extra_windows``).
    - Codex: ChatGPT usage API (5h and weekly).
    - Claude: Anthropic OAuth usage API via Keychain credentials (5h and weekly).
    - Grok: Grok billing API via ``~/.grok/auth.json`` (weekly).
-   Results are cached in ``~/.local/share/kanjo/quota_cache.json`` (5 min TTL).
-3. Tokei's caches in ``~/.tokei`` (``$KANJO_TOKEI_DIR``), as optional fallback:
-   - Claude: ``claude_quota_swift_cache.json``
-   - Codex: ``codex_quota_cache.json``
-   - Grok: ``grok_quota_cache.json``
 
-A Tokei cache older than ``MAX_AGE_DAYS`` is ignored. Anything missing or malformed
-just leaves that agent out; this module never raises.
+Anything missing or malformed just leaves that agent out; this module never raises.
 
 Past periodic reset points are advanced by whole windows; past 5-hour resets
 become null. The used percent of a window that already ended
@@ -28,19 +24,13 @@ for an ended 5-hour window (null only when the agent has none), so the UI can sa
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-import json
 import math
-import os
 import time
 from typing import Dict, Optional, Tuple
 
 from .sources.base import iso_utc, local_timezone_name, local_zone
 
-MAX_AGE_DAYS = 14
 DEFAULT_WEEKLY_HOURS = 168
-CLAUDE_FILE = "claude_quota_swift_cache.json"
-CODEX_FILE = "codex_quota_cache.json"
-GROK_FILE = "grok_quota_cache.json"
 
 WEEKDAYS = {
     "mon": 0, "monday": 0,
@@ -95,49 +85,6 @@ def next_occurrence(weekly_reset: str, now: float, tz_name: Optional[str] = None
     return target_dt.timestamp()
 
 
-def tokei_dir() -> str:
-    """Tokei quota cache directory.
-
-    ``KANJO_TOKEI_DIR`` always wins. When tests (or a relocated ledger) set
-    ``KANJO_DATA_DIR`` and leave ``KANJO_TOKEI_DIR`` unset, this stays inside
-    that directory instead of opening the real ``~/.tokei``.
-    """
-    explicit = os.environ.get("KANJO_TOKEI_DIR")
-    if explicit:
-        return os.path.expanduser(explicit)
-    data = os.environ.get("KANJO_DATA_DIR")
-    if data:
-        return os.path.join(os.path.expanduser(data), "no-tokei")
-    return os.path.expanduser(os.path.join("~", ".tokei"))
-
-
-def _num(value) -> Optional[float]:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    if not math.isfinite(value) or value <= 0:
-        return None
-    return float(value)
-
-
-def _load(path: str):
-    try:
-        with open(path, "r", encoding="utf-8") as handle:
-            data = json.load(handle)
-        return data if isinstance(data, dict) else None
-    except (OSError, ValueError):
-        return None
-
-
-def _fresh(stamp: Optional[float], path: str, now: float) -> bool:
-    """``stamp`` is the cache's own fetch time; without one, the file mtime is used."""
-    if stamp is None:
-        try:
-            stamp = os.path.getmtime(path)
-        except OSError:
-            return False
-    return now - stamp <= MAX_AGE_DAYS * 86400
-
-
 def _pct(value) -> Optional[float]:
     """Used percent 0-100 (0 allowed, clamped); None when missing or malformed."""
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
@@ -166,80 +113,15 @@ def window(weekly: float, hours: int, five: Optional[float], source: str, now: f
     }
 
 
-def _claude(directory: str, now: float) -> Optional[dict]:
-    path = os.path.join(directory, CLAUDE_FILE)
-    data = _load(path)
-    snap = data.get("snapshot") if data else None
-    if not isinstance(snap, dict):
-        return None
-    weekly = _num(snap.get("q7Reset"))
-    if weekly is None or not _fresh(_num(snap.get("updated")), path, now):
-        return None
-    return window(weekly, DEFAULT_WEEKLY_HOURS, _num(snap.get("q5Reset")), "tokei", now,
-                  snap.get("q7"), snap.get("q5"), 5 if _num(snap.get("q5Reset")) else None)
-
-
-def _codex(directory: str, now: float) -> Optional[dict]:
-    path = os.path.join(directory, CODEX_FILE)
-    data = _load(path)
-    limits = data.get("limits") if data else None
-    if not isinstance(limits, dict):
-        return None
-    secondary = limits.get("secondary") if isinstance(limits.get("secondary"), dict) else {}
-    primary = limits.get("primary") if isinstance(limits.get("primary"), dict) else {}
-    weekly = _num(secondary.get("resets_at"))
-    if weekly is None or not _fresh(_num(data.get("fetched_at")), path, now):
-        return None
-    minutes = _num(secondary.get("window_minutes"))
-    hours = int(round(minutes / 60)) if minutes else DEFAULT_WEEKLY_HOURS
-    return window(weekly, hours or DEFAULT_WEEKLY_HOURS, _num(primary.get("resets_at")), "tokei", now,
-                  secondary.get("used_percent"), primary.get("used_percent"),
-                  (_num(primary.get("window_minutes")) or 300) / 60 if _num(primary.get("resets_at")) else None)
-
-
-def _grok(directory: str, now: float) -> Optional[dict]:
-    path = os.path.join(directory, GROK_FILE)
-    data = _load(path)
-    if not isinstance(data, dict):
-        return None
-    quota = data.get("quota")
-    if not isinstance(quota, dict):
-        return None
-    reset = _num(quota.get("reset"))
-    if reset is None or not _fresh(_num(data.get("fetched_at")), path, now):
-        return None
-    win_str = quota.get("window")
-    if win_str in (None, "", "week"):
-        hours = DEFAULT_WEEKLY_HOURS
-    elif win_str == "day":
-        hours = 24
-    else:
-        return None
-    return window(reset, hours, None, "tokei", now, quota.get("pct"))
-
-
-TOKEI_READERS = {"claude": _claude, "codex": _codex, "grok": _grok}
-
-
-def quota_windows(manual: Optional[Dict[str, dict]] = None, directory: Optional[str] = None,
+def quota_windows(manual: Optional[Dict[str, dict]] = None,
                   now: Optional[float] = None, timezone_name: Optional[str] = None,
                   no_network: bool = False) -> Dict[str, dict]:
     """agent -> contract ``quota_windows`` entry. ``manual`` is ``Config.quota_windows``."""
     now = time.time() if now is None else now
-    directory = directory or tokei_dir()
     tz_name = timezone_name or local_timezone_name()
     out: Dict[str, dict] = {}
 
-    # 1. Tokei cache (optional fallback)
-    for agent, reader in TOKEI_READERS.items():
-        try:
-            entry = reader(directory, now)
-        except Exception:  # unknown cache format: skip it, never break the export
-            entry = None
-        if entry:
-            out[agent] = entry
-
-    # 2. Kanjo direct live fetch (takes precedence over Tokei fallback)
+    # 1. Kanjo's own fetch: live when the provider answered, cache when it did not
     try:
         from .quota_fetch import fetch_all_quotas
         fetched = fetch_all_quotas(now=now, no_network=no_network)
@@ -252,7 +134,7 @@ def quota_windows(manual: Optional[Dict[str, dict]] = None, directory: Optional[
                     "five_hour_resets_at": entry.get("five_hour_resets_at"),
                     "five_hour_window_hours": entry.get("five_hour_window_hours"),
                     "five_hour_used_percent": entry.get("five_hour_used_percent"),
-                    "source": "live",
+                    "source": entry.get("_source") or "live",
                 }
                 if "extra_windows" in entry and entry["extra_windows"]:
                     contract_entry["extra_windows"] = entry["extra_windows"]
@@ -273,8 +155,7 @@ def quota_windows(manual: Optional[Dict[str, dict]] = None, directory: Optional[
                     contract_entry[pct_key] = _pct(contract_entry[pct_key]) if contract_entry[key] else None
                 if not contract_entry["weekly_resets_at"]:
                     # CONTRACT.md §2: weekly_resets_at is a required ISO string. A provider that
-                    # reports no weekly reset (idle week, primary-only account) yields no entry;
-                    # a Tokei entry for the same agent, if any, stays.
+                    # reports no weekly reset (idle week, primary-only account) yields no entry.
                     continue
                 if "extra_windows" in contract_entry:
                     cleaned = []
@@ -299,7 +180,7 @@ def quota_windows(manual: Optional[Dict[str, dict]] = None, directory: Optional[
     except Exception:
         pass
 
-    # 3. Manual config (highest priority)
+    # 2. Manual config (highest priority)
     for agent, spec in (manual or {}).items():
         try:
             if "weekly_reset" in spec:

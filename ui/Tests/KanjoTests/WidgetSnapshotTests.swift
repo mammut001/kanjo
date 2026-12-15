@@ -233,7 +233,7 @@ final class WidgetSnapshotTests: KanjoTestCase {
         let zetaReset = now.addingTimeInterval(48 * 3600)
         XCTAssertGreaterThan(zetaReset, codexReset)
 
-        let claude = fiveHourWindow(reset: claudeReset, percent: 20, source: "tokei")
+        let claude = fiveHourWindow(reset: claudeReset, percent: 20, source: "cache")
         let codex = fiveHourWindow(reset: codexReset, percent: 80, source: "live")
         let antigravity = fiveHourWindow(reset: now.addingTimeInterval(30 * 60), percent: 10, source: "manual")
         let copilot = fiveHourWindow(reset: now.addingTimeInterval(-60), percent: 99, source: "live")

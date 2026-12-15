@@ -118,7 +118,7 @@
 "settings.grid.next_reset" = "下次每周重置";
 "settings.grid.source" = "来源";
 "settings.no_data_loaded" = "尚未加载数据。";
-"settings.quota_note" = "可用时自 tokei 缓存 (~/.tokei) 读取。“应用”设置手动每周重置；“重置”清除手动设置。无重置信息的 agent 不计入“重置以来”范围。";
+"settings.quota_note" = "由 Kanjo 直接向服务商获取；离线时回退到本地缓存。“应用”设置手动每周重置；“重置”清除手动设置。无重置信息的 agent 不计入“重置以来”范围。";
 "weekday.mon" = "周一";
 "weekday.tue" = "周二";
 "weekday.wed" = "周三";

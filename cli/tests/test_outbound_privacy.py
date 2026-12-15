@@ -1,13 +1,12 @@
 """Privacy checks against the same synthetic sessions used by the CLI tests."""
 import hashlib
 import json
-import os
 import unittest
 from unittest import mock
 
 from kanjo import export
 from kanjo.config import Config
-from tests.support import ALICE, FIXTURE_DIRS, FIXTURES, standard_fs
+from tests.support import ALICE, FIXTURE_DIRS, standard_fs
 
 
 class OutboundFixturePrivacyTest(unittest.TestCase):
@@ -17,8 +16,7 @@ class OutboundFixturePrivacyTest(unittest.TestCase):
         with mock.patch('kanjo.export.build_device_info', return_value={'id': '0123456789abcdef', 'name': 'device', 'os': 'macos'}), \
              mock.patch('kanjo.export.quota.quota_windows', return_value={}), \
              mock.patch('kanjo.export.load_subscriptions', return_value={}):
-            full = export.build_export(dirs=FIXTURE_DIRS, fs_root=fs.root, home=ALICE,
-                                       tokei_dir=os.path.join(FIXTURES, 'no-tokei'))
+            full = export.build_export(dirs=FIXTURE_DIRS, fs_root=fs.root, home=ALICE)
             mobile = export.mobile_document(full)
             hidden = export.mobile_document(full, hide_project_names=True)
             public = export.build_public_summary(dirs=FIXTURE_DIRS, fs_root=fs.root, home=ALICE)

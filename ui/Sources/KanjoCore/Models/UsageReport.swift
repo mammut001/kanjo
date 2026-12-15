@@ -144,7 +144,7 @@ public struct QuotaWindow: Codable, Equatable, Sendable {
     public var fiveHourResetsAt: String?
     public var fiveHourWindowHours: Int?
     public var fiveHourUsedPercent: Double?
-    public var source: String               // "live" | "tokei" | "manual"
+    public var source: String               // "live" | "cache" | "manual"
     public var extraWindows: [ExtraQuotaWindow]?
 
     enum CodingKeys: String, CodingKey {
@@ -174,7 +174,7 @@ public struct QuotaWindow: Codable, Equatable, Sendable {
 
     public init(weeklyResetsAt: String, weeklyWindowHours: Int = 168, weeklyUsedPercent: Double? = nil,
                 fiveHourResetsAt: String? = nil, fiveHourWindowHours: Int? = nil, fiveHourUsedPercent: Double? = nil,
-                source: String = "tokei", extraWindows: [ExtraQuotaWindow]? = nil) {
+                source: String = "cache", extraWindows: [ExtraQuotaWindow]? = nil) {
         self.weeklyResetsAt = weeklyResetsAt
         self.weeklyWindowHours = weeklyWindowHours
         self.weeklyUsedPercent = weeklyUsedPercent

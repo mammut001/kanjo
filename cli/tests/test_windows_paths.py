@@ -410,7 +410,6 @@ class RecycleBinTest(unittest.TestCase):
             "KANJO_DATA_DIR": self.data,
             "KANJO_CACHE_DIR": self.cache_dir,
             "KANJO_CLAUDE_DIR": self.projects,
-            "KANJO_TOKEI_DIR": os.path.join(self.tmp, "no-tokei"),
         })
         self.env.start()
         self.addCleanup(self.env.stop)

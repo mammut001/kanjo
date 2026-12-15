@@ -24,14 +24,13 @@ from tests.support import ALICE, FIXTURE_DIRS, FIXTURES, GITHUB, standard_fs, va
 
 FOCUS = "github.com/alice/focusapp"
 TCF = GITHUB + "/tcf-canada"
-NO_TOKEI = os.path.join(FIXTURES, "no-tokei")  # does not exist: keeps the real ~/.tokei out of the tests
 
 
 class FixtureExportTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.fs = standard_fs()
-        cls.doc = build_export(dirs=FIXTURE_DIRS, fs_root=cls.fs.root, home=ALICE, tokei_dir=NO_TOKEI)
+        cls.doc = build_export(dirs=FIXTURE_DIRS, fs_root=cls.fs.root, home=ALICE)
         cls.by_id = {p["id"]: p for p in cls.doc["projects"]}
 
     @classmethod
@@ -135,7 +134,7 @@ class FixtureExportTest(unittest.TestCase):
             parts = _apportion_by_weight(total, {"a": 0.3333, "b": 1e-9, "c": 7.1, "d": 2.25})
             self.assertEqual(sum(parts.values()), total)
 
-    def test_quota_windows_empty_without_tokei(self):
+    def test_quota_windows_empty_without_a_fetch(self):
         self.assertEqual(self.doc["quota_windows"], {})
         keys = list(self.doc)
         self.assertEqual(keys.index("quota_windows"), keys.index("config") + 1)
@@ -160,7 +159,7 @@ class FixtureExportTest(unittest.TestCase):
 
     def test_threshold_is_reported(self):
         doc = build_export(dirs=FIXTURE_DIRS, fs_root=self.fs.root, home=ALICE,
-                           config=Config(dominant_threshold=1.0), tokei_dir=NO_TOKEI)
+                           config=Config(dominant_threshold=1.0))
         self.assertEqual(doc["config"]["dominant_threshold"], 1.0)
         validate_contract(self, doc)
 
@@ -182,7 +181,7 @@ class ParseFailedTest(unittest.TestCase):
                 h.write(b"not a sqlite file at all" * 100)
             dirs = dict(FIXTURE_DIRS, claude=[claude_dir],
                         antigravity=FIXTURE_DIRS["antigravity"] + [os.path.dirname(bad_db)])
-            doc = build_export(dirs=dirs, fs_root=fs.root, home=ALICE, tokei_dir=NO_TOKEI)
+            doc = build_export(dirs=dirs, fs_root=fs.root, home=ALICE)
             validate_contract(self, doc)
             self.assertEqual(doc["buckets"]["parse_failed"], {"sessions": 2, "files": sorted([broken, bad_db])})
             self.assertEqual(doc["totals"]["unique_sessions"], 5)
@@ -213,7 +212,6 @@ class CliTest(unittest.TestCase):
             "KANJO_ANTIGRAVITY_DIR": FIXTURE_DIRS["antigravity"][0],
             "KANJO_CODEX_DIR": FIXTURE_DIRS["codex"][0],
             "KANJO_CACHE_DIR": self.cache,
-            "KANJO_TOKEI_DIR": NO_TOKEI,
         })
         self.env.start()
 
@@ -272,11 +270,11 @@ class CacheExportComparisonTest(unittest.TestCase):
         fixed_now = datetime(2026, 11, 20, 12, 0, 0, tzinfo=timezone.utc)
 
         # 1. build_export without any caches
-        doc_no_cache = build_export(dirs=FIXTURE_DIRS, fs_root=self.fs.root, home=ALICE, tokei_dir=NO_TOKEI, now=fixed_now)
+        doc_no_cache = build_export(dirs=FIXTURE_DIRS, fs_root=self.fs.root, home=ALICE, now=fixed_now)
 
         # 2. build_export with cold cache (populates parse cache and repo cache)
         cache_cold = SessionCache(self.cache_dir)
-        doc_cold = build_export(dirs=FIXTURE_DIRS, fs_root=self.fs.root, home=ALICE, tokei_dir=NO_TOKEI, cache=cache_cold, now=fixed_now)
+        doc_cold = build_export(dirs=FIXTURE_DIRS, fs_root=self.fs.root, home=ALICE, cache=cache_cold, now=fixed_now)
 
         # Verify repo cache file was saved
         repo_cache_path = os.path.join(self.cache_dir, "repo-cache-v%d.json" % REPO_CACHE_VERSION)
@@ -288,7 +286,7 @@ class CacheExportComparisonTest(unittest.TestCase):
 
         # 3. build_export with warm cache (fresh SessionCache loading from disk)
         cache_warm = SessionCache(self.cache_dir)
-        doc_warm = build_export(dirs=FIXTURE_DIRS, fs_root=self.fs.root, home=ALICE, tokei_dir=NO_TOKEI, cache=cache_warm, now=fixed_now)
+        doc_warm = build_export(dirs=FIXTURE_DIRS, fs_root=self.fs.root, home=ALICE, cache=cache_warm, now=fixed_now)
 
         # Exclude generated_at from comparison
         time_no_cache = doc_no_cache.pop("generated_at")
@@ -307,7 +305,7 @@ class CacheExportComparisonTest(unittest.TestCase):
     def test_repo_cache_invalidation_when_repo_deleted(self):
         # Populate cache
         cache = SessionCache(self.cache_dir)
-        doc_before = build_export(dirs=FIXTURE_DIRS, fs_root=self.fs.root, home=ALICE, tokei_dir=NO_TOKEI, cache=cache)
+        doc_before = build_export(dirs=FIXTURE_DIRS, fs_root=self.fs.root, home=ALICE, cache=cache)
         self.assertTrue(any(p["id"] == FOCUS for p in doc_before["projects"]))
 
         # Invalidate repo by deleting its .git directory
@@ -321,7 +319,7 @@ class CacheExportComparisonTest(unittest.TestCase):
         self.assertFalse(hit)
 
         # build_export runs and handles the invalidated repo gracefully
-        doc_after = build_export(dirs=FIXTURE_DIRS, fs_root=self.fs.root, home=ALICE, tokei_dir=NO_TOKEI, cache=cache_warm)
+        doc_after = build_export(dirs=FIXTURE_DIRS, fs_root=self.fs.root, home=ALICE, cache=cache_warm)
         self.assertEqual(check_invariants(doc_after), [])
 
     def test_repo_cache_negative_ttl_invalidation(self):
@@ -452,17 +450,17 @@ class ColdExportOptimizationsTest(unittest.TestCase):
         }
 
         # 1. Without cache
-        doc_no_cache = build_export(dirs=nine_dirs, fs_root=self.fs.root, home=ALICE, tokei_dir=NO_TOKEI, now=fixed_now)
+        doc_no_cache = build_export(dirs=nine_dirs, fs_root=self.fs.root, home=ALICE, now=fixed_now)
         self.assertEqual(check_invariants(doc_no_cache), [])
 
         # 2. Cold cache
         cache_cold = SessionCache(self.cache_dir)
-        doc_cold = build_export(dirs=nine_dirs, fs_root=self.fs.root, home=ALICE, tokei_dir=NO_TOKEI, cache=cache_cold, now=fixed_now)
+        doc_cold = build_export(dirs=nine_dirs, fs_root=self.fs.root, home=ALICE, cache=cache_cold, now=fixed_now)
         self.assertEqual(check_invariants(doc_cold), [])
 
         # 3. Warm cache
         cache_warm = SessionCache(self.cache_dir)
-        doc_warm = build_export(dirs=nine_dirs, fs_root=self.fs.root, home=ALICE, tokei_dir=NO_TOKEI, cache=cache_warm, now=fixed_now)
+        doc_warm = build_export(dirs=nine_dirs, fs_root=self.fs.root, home=ALICE, cache=cache_warm, now=fixed_now)
         self.assertEqual(check_invariants(doc_warm), [])
 
         doc_no_cache.pop("generated_at", None)

@@ -28,7 +28,6 @@ AGENT = "zcode"
 def roots() -> List[str]:
     explicit = (
         os.environ.get("KANJO_ZCODE_DIR")
-        or os.environ.get("TOKEI_ZCODE_DB")
         or os.environ.get("KANJO_ZCODE_DB")
     )
     if explicit:

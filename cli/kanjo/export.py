@@ -668,7 +668,7 @@ _SIG_BRANCH = operator.attrgetter("branch")
 def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[str]]] = None,
                  prices: Optional[PriceBook] = None, home: Optional[str] = None,
                  now: Optional[datetime] = None, scan_result: Optional[ScanResult] = None,
-                 cache=None, repo_cache=None, fs_root: Optional[str] = None, tokei_dir: Optional[str] = None) -> dict:
+                 cache=None, repo_cache=None, fs_root: Optional[str] = None) -> dict:
     if sys.platform == "darwin":
         if not (os.environ.get("KANJO_DATA_DIR") and not os.environ.get("KANJO_AGY_LOGIN_SYNC")):
             try:
@@ -1339,10 +1339,10 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
                 "agents": normalize_family_agents(config.family_agents),
             },
         },
-        "quota_windows": quota.quota_windows(config.quota_windows, tokei_dir, now.timestamp(),
+        "quota_windows": quota.quota_windows(config.quota_windows, now.timestamp(),
                                              timezone_name=tz_name,
                                              no_network=getattr(config, "no_network", False)),
-        "subscriptions": load_subscriptions(config.subscriptions, directory=tokei_dir, now=now,
+        "subscriptions": load_subscriptions(config.subscriptions, now=now,
                                             timezone_name=tz_name,
                                             antigravity_accounts=config.antigravity_accounts),
         "totals": totals_json,
@@ -1566,10 +1566,6 @@ def source_fingerprint(dirs: Optional[Dict[str, List[str]]] = None,
         config_paths.append(os.path.expanduser(claude_cfg))
     elif not os.environ.get("KANJO_DATA_DIR"):
         config_paths.append(os.path.expanduser("~/.claude.json"))
-
-    t_dir = quota.tokei_dir()
-    config_paths.append(os.path.join(t_dir, "codex_quota_cache.json"))
-    config_paths.append(os.path.join(t_dir, "grok_quota_cache.json"))
 
     pricing_ov = os.path.join(os.path.dirname(os.path.dirname(__file__)), "pricing_overrides.json")
     config_paths.append(pricing_ov)
@@ -2006,7 +2002,7 @@ def build_family_report(config: Optional[Config] = None, dirs: Optional[Dict[str
                         prices: Optional[PriceBook] = None, home: Optional[str] = None,
                         now: Optional[datetime] = None, scan_result: Optional[ScanResult] = None,
                         cache=None, repo_cache=None, fs_root: Optional[str] = None,
-                        member_label: Optional[str] = None, tokei_dir: Optional[str] = None,
+                        member_label: Optional[str] = None,
                         device_name: Optional[str] = None) -> dict:
     config = config or Config()
     scope_dict = family_scope(config)
@@ -2042,7 +2038,7 @@ def build_family_report(config: Optional[Config] = None, dirs: Optional[Dict[str
     if cache is not None:
         cache.save()
 
-    qw = quota.quota_windows(config.quota_windows, tokei_dir, now.timestamp(),
+    qw = quota.quota_windows(config.quota_windows, now.timestamp(),
                              timezone_name=tz_name,
                              no_network=getattr(config, "no_network", False))
     # Sanitize quota_windows: privacy backstop forbids key 'title' (rename 'title' in extra_windows to 'label')
@@ -2090,7 +2086,7 @@ def build_family_report(config: Optional[Config] = None, dirs: Optional[Dict[str
 
     qw_clean = private_quota_windows(qw_clean, family=True)
 
-    subs = load_subscriptions(config.subscriptions, directory=tokei_dir, now=now,
+    subs = load_subscriptions(config.subscriptions, now=now,
                               timezone_name=tz_name,
                               antigravity_accounts=config.antigravity_accounts)
     plans = {

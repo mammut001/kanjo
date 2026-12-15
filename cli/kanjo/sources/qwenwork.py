@@ -52,7 +52,7 @@ CMD_KEYS = {"command", "cmd"}
 
 
 def roots() -> List[str]:
-    explicit = os.environ.get("KANJO_QWENWORK_DIR") or os.environ.get("TOKEI_QWENWORK_HOME")
+    explicit = os.environ.get("KANJO_QWENWORK_DIR")
     default_dir = "~/.qwenworkcn/logs/sessions"
     if explicit:
         paths = []

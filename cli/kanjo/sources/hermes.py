@@ -27,7 +27,6 @@ AGENT = "hermes"
 def roots() -> List[str]:
     explicit = (
         os.environ.get("KANJO_HERMES_DIR")
-        or os.environ.get("TOKEI_HERMES_DB")
         or os.environ.get("KANJO_HERMES_DB")
     )
     if explicit:

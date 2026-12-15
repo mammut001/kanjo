@@ -33,7 +33,7 @@ public sealed class SubscriptionTests : KanjoTestCase
         var utc = TimeZoneInfo.Utc;
         var now = Ts("2026-10-24T12:00:00Z");
         var codex = new QuotaWindow("2026-10-31T04:53:24Z", 168, 24.4,
-            "2026-10-24T17:05:49Z", 5, 108, "tokei", null);
+            "2026-10-24T17:05:49Z", 5, 108, "cache", null);
         var rows = SubscriptionValue.QuotaRows(codex, utc, now, "en");
         Assert.Equal(["5-hour", "Weekly"], rows.Select(r => r.Title).ToArray());
         Assert.Equal([100d, 24.4d], rows.Select(r => r.Percent).ToArray());
@@ -41,16 +41,16 @@ public sealed class SubscriptionTests : KanjoTestCase
         Assert.Equal("Resets in 6d 16h · Sat 4:53 AM", rows[1].Detail);
 
         // 5 小时窗口已结束 → 「—」+ Window ended；没有 5 小时窗口（Grok）→ 只有周一行
-        var ended = new QuotaWindow("2026-10-27T05:00:00Z", 168, 40, null, 5, null, "tokei", null);
+        var ended = new QuotaWindow("2026-10-27T05:00:00Z", 168, 40, null, 5, null, "cache", null);
         var e = SubscriptionValue.QuotaRows(ended, utc, now, "en");
         Assert.Null(e[0].Percent);
         Assert.Equal("Window ended", e[0].Detail);
 
-        var grok = new QuotaWindow("2026-10-27T05:00:00Z", 168, 42, null, null, null, "tokei", null);
+        var grok = new QuotaWindow("2026-10-27T05:00:00Z", 168, 42, null, null, null, "cache", null);
         Assert.Equal(["weekly"], SubscriptionValue.QuotaRows(grok, utc, now).Select(r => r.Id).ToArray());
 
         // 周重置已过（导出旧了）→ 也是已结束
-        var stale = new QuotaWindow("2026-10-24T11:00:00Z", 168, 90, null, null, null, "tokei", null);
+        var stale = new QuotaWindow("2026-10-24T11:00:00Z", 168, 90, null, null, null, "cache", null);
         Assert.Null(SubscriptionValue.QuotaRows(stale, utc, now)[0].Percent);
         Assert.Empty(SubscriptionValue.QuotaRows(null, utc));
 
@@ -60,7 +60,7 @@ public sealed class SubscriptionTests : KanjoTestCase
             new ExtraQuotaWindow("antigravity-3p-weekly", "Claude/GPT 周", 10.0, "2026-10-31T04:53:24Z", 168),
             new ExtraQuotaWindow("antigravity-3p-5h", "Claude/GPT 5h", 50.0, "2026-10-24T11:00:00Z", 5),
         };
-        var agy = new QuotaWindow("2026-10-31T04:53:24Z", 168, 80.1, "2026-10-24T17:05:49Z", 5, 25.0, "tokei", extra);
+        var agy = new QuotaWindow("2026-10-31T04:53:24Z", 168, 80.1, "2026-10-24T17:05:49Z", 5, 25.0, "cache", extra);
         var agyRows = SubscriptionValue.QuotaRows(agy, utc, now, "en");
         Assert.Equal(["five_hour", "weekly", "antigravity-3p-weekly", "antigravity-3p-5h"],
             agyRows.Select(r => r.Id).ToArray());
@@ -74,7 +74,7 @@ public sealed class SubscriptionTests : KanjoTestCase
     public void TestExtraWindowsDecoding()
     {
         // Backward compatibility: decoding without extra_windows
-        const string without = """{"weekly_resets_at":"2026-10-31T04:53:24Z","weekly_window_hours":168,"source":"tokei"}""";
+        const string without = """{"weekly_resets_at":"2026-10-31T04:53:24Z","weekly_window_hours":168,"source":"cache"}""";
         using (var doc = System.Text.Json.JsonDocument.Parse(without))
         {
             Assert.Null(QuotaWindow.Decode(doc.RootElement, "").ExtraWindows);
@@ -84,7 +84,7 @@ public sealed class SubscriptionTests : KanjoTestCase
         {
             "weekly_resets_at": "2026-10-31T04:53:24Z",
             "weekly_window_hours": 168,
-            "source": "tokei",
+            "source": "cache",
             "extra_windows": [
                 { "id": "antigravity-3p-weekly", "title": "Claude/GPT 周", "used_percent": 12.5,
                   "resets_at": "2026-10-31T04:53:24Z", "window_hours": 168 }

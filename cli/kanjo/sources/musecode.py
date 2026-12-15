@@ -29,7 +29,7 @@ AGENT = "musecode"
 
 
 def roots() -> List[str]:
-    explicit = os.environ.get("KANJO_MUSECODE_DIR") or os.environ.get("TOKEI_MUSE_DIR")
+    explicit = os.environ.get("KANJO_MUSECODE_DIR")
     if explicit:
         return [winsupport.abspath(winsupport.expanduser(p)) for p in split_path_list(explicit) if p]
     if os.environ.get("KANJO_DATA_DIR"):

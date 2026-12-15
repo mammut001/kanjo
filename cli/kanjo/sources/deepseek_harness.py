@@ -1,4 +1,8 @@
-"""DeepSeek Harness: ``~/.tokei/cache/dsh-sessions/**/*.jsonl``.
+"""DeepSeek Harness: ``**/*.jsonl`` under the DSH session cache directory.
+
+That directory defaults to ``~/.tokei/cache/dsh-sessions``, where Tokei keeps the
+decompressed harness sessions; ``KANJO_DEEPSEEK_HARNESS_DIR`` points at another
+directory with the same layout.
 
 Each JSONL file contains a harness session.
 Lines contain event objects with event types:
@@ -32,10 +36,7 @@ AGENT = "deepseek_harness"
 
 
 def roots() -> List[str]:
-    explicit = (
-        os.environ.get("KANJO_DEEPSEEK_HARNESS_DIR")
-        or os.environ.get("TOKEI_DSH_DECOMPRESSED_DIR")
-    )
+    explicit = os.environ.get("KANJO_DEEPSEEK_HARNESS_DIR")
     if explicit:
         return [winsupport.abspath(winsupport.expanduser(p)) for p in split_path_list(explicit) if p]
     if os.environ.get("KANJO_DATA_DIR"):

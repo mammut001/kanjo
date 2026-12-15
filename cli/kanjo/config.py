@@ -15,7 +15,7 @@ quoted or bare keys, strings, numbers, booleans and string arrays).
     exclude = ["/Users/dogecoin/scratch"]
     dominant_threshold = 0.8
 
-    [quota_windows.claude]          # manual quota window, beats the Tokei cache
+    [quota_windows.claude]          # manual quota window, beats the fetched one
     weekly_resets_at = "2026-10-27T10:00:00Z"
     weekly_window_hours = 168
     five_hour_resets_at = "2026-10-24T09:30:00Z"   # optional
@@ -40,7 +40,6 @@ import os
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-import time
 from typing import Dict, List, Optional
 
 from .quota import parse_weekly_reset
@@ -734,20 +733,12 @@ def family_value(cfg: Config, key: str):
     return None, "default"
 
 
-def quota_value(cfg: Config, agent: str, key: str, directory: Optional[str] = None):
+def quota_value(cfg: Config, agent: str, key: str):
     """Effective field and its origin for quota_windows."""
     spec = cfg.quota_windows.get(agent, {})
     origins = cfg.quota_origins.get(agent, {})
     if key in spec:
         return spec[key], origins.get(key, "toml")
-    try:
-        from .quota import tokei_dir, TOKEI_READERS
-        d = directory or tokei_dir()
-        reader = TOKEI_READERS.get(agent)
-        if reader and reader(d, time.time()) is not None:
-            return None, "tokei"
-    except Exception:
-        pass
     return None, "default"
 
 

@@ -1,4 +1,4 @@
-"""Provider quota live fetchers (independent of Tokei).
+"""Provider quota fetchers (Kanjo's own, no third-party helper).
 
 Fetches quota directly from providers using user's local credentials.
 Security rules:
@@ -1172,8 +1172,27 @@ FETCHERS = {
 }
 
 
+def _tagged(entries: dict, source: str) -> Dict[str, dict]:
+    """Copies of the provider entries, each marked with where it came from.
+
+    The marker is ``_source`` ("live" or "cache") on the returned copies only, so the
+    cache file on disk keeps the provider payloads as they were fetched.
+    """
+    out: Dict[str, dict] = {}
+    for agent, entry in entries.items():
+        if isinstance(entry, dict):
+            tagged = dict(entry)
+            tagged["_source"] = source
+            out[agent] = tagged
+    return out
+
+
 def fetch_all_quotas(now: Optional[float] = None, no_network: bool = False) -> Dict[str, dict]:
-    """Fetch live quotas for all supported providers, respecting cache TTL and security rules."""
+    """Fetch live quotas for all supported providers, respecting cache TTL and security rules.
+
+    Every returned entry carries ``_source``: "live" for providers contacted during this
+    run, "cache" for entries read back from ``quota_cache.json``.
+    """
     now = time.time() if now is None else now
     cached = load_quota_cache()
     if cached:
@@ -1181,13 +1200,13 @@ def fetch_all_quotas(now: Optional[float] = None, no_network: bool = False) -> D
         if isinstance(fetched_at, (int, float)) and 0 <= now - float(fetched_at) < CACHE_TTL:
             providers = cached.get("providers")
             if isinstance(providers, dict) and providers:
-                return {k: v for k, v in providers.items() if isinstance(v, dict)}
+                return _tagged(providers, "cache")
 
     if no_network or is_network_disabled():
         if cached:
             providers = cached.get("providers")
             if isinstance(providers, dict):
-                return {k: v for k, v in providers.items() if isinstance(v, dict)}
+                return _tagged(providers, "cache")
         return {}
 
     results: Dict[str, dict] = {}
@@ -1235,10 +1254,10 @@ def fetch_all_quotas(now: Optional[float] = None, no_network: bool = False) -> D
             "providers": merged,
             "provider_fetched_at": provider_fetched_at,
         })
-        return completed
+        return _tagged(completed, "live")
 
     if cached:
         providers = cached.get("providers")
         if isinstance(providers, dict):
-            return {k: v for k, v in providers.items() if isinstance(v, dict)}
+            return _tagged(providers, "cache")
     return {}

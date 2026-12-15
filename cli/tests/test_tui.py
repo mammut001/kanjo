@@ -1046,7 +1046,6 @@ class TUIStaticTest(unittest.TestCase):
             env["KANJO_CLAUDE_DIR"] = os.path.join(fixtures_dir, "claude")
             env["KANJO_CODEX_DIR"] = os.path.join(fixtures_dir, "codex")
             env["KANJO_ANTIGRAVITY_DIR"] = os.path.join(fixtures_dir, "antigravity")
-            env["KANJO_TOKEI_DIR"] = fixtures_dir
             env["COLUMNS"] = "120"
             env["NO_COLOR"] = "1"
 
@@ -1113,7 +1112,6 @@ class TUIStaticTest(unittest.TestCase):
             env["KANJO_CLAUDE_DIR"] = os.path.join(fixtures_dir, "claude")
             env["KANJO_CODEX_DIR"] = os.path.join(fixtures_dir, "codex")
             env["KANJO_ANTIGRAVITY_DIR"] = os.path.join(fixtures_dir, "antigravity")
-            env["KANJO_TOKEI_DIR"] = fixtures_dir
             env["COLUMNS"] = "120"
             env["NO_COLOR"] = "1"
 
@@ -2779,7 +2777,6 @@ class TUIPerformanceAndSubprocessTest(unittest.TestCase):
                 "KANJO_CLAUDE_CONFIG": os.path.join(tmp, "no-claude.json"),
                 "KANJO_CODEX_AUTH": os.path.join(tmp, "no-codex-auth.json"),
                 "KANJO_GROK_AUTH": os.path.join(tmp, "no-grok-auth.json"),
-                "KANJO_TOKEI_DIR": empty_dir,
                 "KANJO_CODEX_DIR": empty_dir,
                 "KANJO_ANTIGRAVITY_DIR": empty_dir,
                 "KANJO_GROK_DIR": empty_dir,

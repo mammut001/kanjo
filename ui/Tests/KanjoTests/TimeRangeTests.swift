@@ -104,7 +104,7 @@ final class TimeRangeTests: KanjoTestCase {
     func testSinceResetPerAgentStarts() {
         let quota = ["claude": QuotaWindow(weeklyResetsAt: "2026-10-27T10:00:00Z"),
                      "codex": QuotaWindow(weeklyResetsAt: "2026-10-28T08:00:00Z", source: "manual"),
-                     "grok": QuotaWindow(weeklyResetsAt: "2026-10-27T05:00:00Z", source: "tokei")]
+                     "grok": QuotaWindow(weeklyResetsAt: "2026-10-27T05:00:00Z", source: "cache")]
         let s = spec(.sinceReset, quota: quota)
         XCTAssertEqual(s.agentStarts["claude"], ts("2026-10-20T10:00:00Z"))
         XCTAssertEqual(s.agentStarts["codex"], ts("2026-10-21T08:00:00Z"))

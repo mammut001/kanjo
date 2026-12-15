@@ -54,7 +54,7 @@ public sealed record QuotaWindow(
         J.StringOrNull(e, "five_hour_resets_at", path),
         J.IntOrNull(e, "five_hour_window_hours", path),
         J.NumberOrNull(e, "five_hour_used_percent", path),
-        J.StringOrNull(e, "source", path) ?? "tokei",
+        J.StringOrNull(e, "source", path) ?? "cache",
         J.ArrayOrNull(e, "extra_windows", path) is { } x
             ? new RoList<ExtraQuotaWindow>(J.LossyList(x, J.Child(path, "extra_windows"), ExtraQuotaWindow.Decode))
             : null);

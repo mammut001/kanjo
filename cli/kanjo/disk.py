@@ -222,9 +222,7 @@ def default_roots() -> dict:
         "workbuddy": _dir("KANJO_WORKBUDDY_DIR", "~/.workbuddy", "~/.workbuddy"),
         "workbuddy_ai": _dir("KANJO_WORKBUDDY_AI_DIR", "~/.workbuddy-ai", "~/.workbuddy-ai"),
         "qwenwork": winsupport.expanduser(os.environ["KANJO_QWENWORK_DIR"]) if os.environ.get("KANJO_QWENWORK_DIR") else (
-            winsupport.expanduser(os.environ["TOKEI_QWENWORK_HOME"]) if os.environ.get("TOKEI_QWENWORK_HOME") else (
-                None if os.environ.get("KANJO_DATA_DIR") else winsupport.expanduser("~/.qwenworkcn")
-            )
+            None if os.environ.get("KANJO_DATA_DIR") else winsupport.expanduser("~/.qwenworkcn")
         ),
         "grok_bot": _dir("KANJO_GROK_BOT_DIR", "~/Library/Application Support/Grok Bot"),
         "qoderwork": _dir("KANJO_QODERWORK_DIR", "~/Library/Application Support/QoderWork"),

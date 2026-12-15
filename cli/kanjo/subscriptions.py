@@ -10,14 +10,12 @@ Sources, per agent. Manual fields override detection for that agent
   the raw tier and a null price. ``subscriptionCreatedAt`` sets ``anchor_day``
   (``cycle_source: "subscription_date"``); without it the anchor is unknown
   (``rolling_30d``). ``hasExtraUsageEnabled`` maps to ``extra_usage_enabled``.
-* Codex: Tokei's ``codex_quota_cache.json`` in ``~/.tokei`` (``$KANJO_TOKEI_DIR``),
-  with the same 14-day staleness rule as :mod:`kanjo.quota` (``fetched_at``, else
-  the file mtime). Plan is ``plan`` or ``limits.plan_type``. No subscription date
-  is known, so the anchor is unknown and ``extra_usage_enabled`` is false.
-* Grok: Tokei's ``grok_quota_cache.json`` in ``~/.tokei`` (``$KANJO_TOKEI_DIR``),
-  with the same 14-day staleness rule as Codex. Plan is ``plan`` or ``quota.plan``.
-  No subscription date is known, so the anchor is unknown (``rolling_30d``) and
-  ``extra_usage_enabled`` is false.
+* Codex: the plan Kanjo's quota fetcher cached for Codex (``plan`` in
+  ``~/.local/share/kanjo/quota_cache.json``). No subscription date is known, so the
+  anchor is unknown and ``extra_usage_enabled`` is false.
+* Grok: the plan Kanjo's quota fetcher cached for Grok. No subscription date is
+  known, so the anchor is unknown (``rolling_30d``) and ``extra_usage_enabled`` is
+  false.
 * Antigravity, Copilot, MiniMax, Qwen, Command Code, OpenCode: nothing is
   detectable from non-secret files. Only a manual table adds them.
 
@@ -42,13 +40,10 @@ from datetime import datetime, timedelta, timezone
 from typing import Dict, Optional, Tuple
 from zoneinfo import ZoneInfo
 
-from .quota import CODEX_FILE, _fresh, _load, _num, tokei_dir
 from .sources.base import iso_utc, local_timezone_name
 
-GROK_FILE = "grok_quota_cache.json"
-
 # `subscriptions.<agent>.plan = "none"` 是显式墓碑：这个 agent 没有订阅。
-# 检测源（~/.claude.json、Tokei 缓存、quota 缓存）和 attribution.toml 都不再把它重建出来，
+# 检测源（~/.claude.json、quota 缓存）和 attribution.toml 都不再把它重建出来，
 # unset 只清 overrides.json，挡不住这两者。逐账号的 Antigravity 套餐用的是同一个哨兵。
 SUPPRESSED_PLAN = "none"
 
@@ -295,6 +290,15 @@ def _finish(plan, label, price, anchor, cycle_source, extra, source, now, tz_nam
     }
 
 
+def _load(path: str):
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+        return data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
 def _detect_claude(explicit: Optional[str], now: datetime, tz_name: str) -> Optional[dict]:
     data = _load(_claude_config_path(explicit))
     oauth = data.get("oauthAccount") if isinstance(data, dict) else None
@@ -320,58 +324,6 @@ def _detect_claude(explicit: Optional[str], now: datetime, tz_name: str) -> Opti
     if acc:
         entry["account"] = acc
     return entry
-
-
-def _codex_plan(data: dict) -> Optional[str]:
-    plan = data.get("plan")
-    if isinstance(plan, str) and plan.strip():
-        return plan.strip()
-    limits = data.get("limits")
-    if isinstance(limits, dict):
-        plan = limits.get("plan_type")
-        if isinstance(plan, str) and plan.strip():
-            return plan.strip()
-    return None
-
-
-def _detect_codex(directory: str, now: datetime, tz_name: str) -> Optional[dict]:
-    path = os.path.join(directory, CODEX_FILE)
-    data = _load(path)
-    if not isinstance(data, dict):
-        return None
-    if not _fresh(_num(data.get("fetched_at")), path, now.timestamp()):
-        return None
-    raw = _codex_plan(data)
-    if raw is None:
-        return None
-    plan, label, price = _resolve("codex", raw, None)
-    return _finish(plan, label, price, None, "rolling_30d", False, "detected", now, tz_name)
-
-
-def _grok_plan(data: dict) -> Optional[str]:
-    plan = data.get("plan")
-    if isinstance(plan, str) and plan.strip():
-        return plan.strip()
-    quota = data.get("quota")
-    if isinstance(quota, dict):
-        plan = quota.get("plan")
-        if isinstance(plan, str) and plan.strip():
-            return plan.strip()
-    return None
-
-
-def _detect_grok(directory: str, now: datetime, tz_name: str) -> Optional[dict]:
-    path = os.path.join(directory, GROK_FILE)
-    data = _load(path)
-    if not isinstance(data, dict):
-        return None
-    if not _fresh(_num(data.get("fetched_at")), path, now.timestamp()):
-        return None
-    raw = _grok_plan(data)
-    if raw is None:
-        return None
-    plan, label, price = _resolve("grok", raw, None)
-    return _finish(plan, label, price, None, "rolling_30d", False, "detected", now, tz_name)
 
 
 def _is_suppressed(spec) -> bool:
@@ -606,7 +558,7 @@ def _aggregate_antigravity_accounts(antigravity_accounts: Optional[Dict[str, dic
     }
 
 
-def subscriptions(manual: Optional[Dict[str, dict]] = None, directory: Optional[str] = None,
+def subscriptions(manual: Optional[Dict[str, dict]] = None,
                   claude_config: Optional[str] = None, now=None,
                   timezone_name: Optional[str] = None,
                   antigravity_accounts: Optional[Dict[str, dict]] = None) -> Dict[str, dict]:
@@ -618,7 +570,6 @@ def subscriptions(manual: Optional[Dict[str, dict]] = None, directory: Optional[
     """
     now_dt = _as_utc(now)
     tz_name = timezone_name or local_timezone_name()
-    directory = directory or tokei_dir()
     manual = manual or {}
     suppressed = {str(agent) for agent, spec in manual.items() if _is_suppressed(spec)}
     out: Dict[str, dict] = {}
@@ -628,18 +579,6 @@ def subscriptions(manual: Optional[Dict[str, dict]] = None, directory: Optional[
         detected = None
     if detected:
         out["claude"] = detected
-    try:
-        detected = _detect_codex(directory, now_dt, tz_name)
-    except Exception:
-        detected = None
-    if detected:
-        out["codex"] = detected
-    try:
-        detected = _detect_grok(directory, now_dt, tz_name)
-    except Exception:
-        detected = None
-    if detected:
-        out["grok"] = detected
     if "antigravity" not in out:
         try:
             from .quota_fetch import get_cached_plan

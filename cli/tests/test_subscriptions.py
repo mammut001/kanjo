@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from unittest import mock
 from zoneinfo import ZoneInfo
 
-from kanjo import cli, config, quota
+from kanjo import cli, config, quota_fetch
 from kanjo.config import ConfigError
 from kanjo.export import build_export, check_invariants
 from kanjo.subscriptions import subscriptions
@@ -61,14 +61,21 @@ class SubscriptionTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp(prefix="kanjo-subs-")
         self.claude_path = os.path.join(self.dir, "claude.json")
+        self.plans = {}  # what Kanjo's own quota cache reports, per agent
 
     def tearDown(self):
         shutil.rmtree(self.dir)
 
+    def cached_plans(self):
+        """Kanjo's own quota cache is the only plan source for Codex and Grok."""
+        return mock.patch.object(quota_fetch, "get_cached_plan",
+                                 side_effect=lambda agent: self.plans.get(agent))
+
     def collect(self, manual=None, now=None, tz="UTC", antigravity_accounts=None):
-        return subscriptions(manual, directory=self.dir, claude_config=self.claude_path,
-                             now=NOW if now is None else now, timezone_name=tz,
-                             antigravity_accounts=antigravity_accounts)
+        with self.cached_plans():
+            return subscriptions(manual, claude_config=self.claude_path,
+                                 now=NOW if now is None else now, timezone_name=tz,
+                                 antigravity_accounts=antigravity_accounts)
 
     def write_claude(self, tier="default_claude_max_5x", created="2026-09-25T18:33:26.854830123Z",
                      billing="stripe_subscription", extra=False, user_tier=None,
@@ -93,23 +100,11 @@ class SubscriptionTest(unittest.TestCase):
         with open(self.claude_path, "w", encoding="utf-8") as handle:
             json.dump(payload, handle)
 
-    def write_codex(self, plan="plus", fetched=None, plan_type=None, include_plan=True):
-        data = {"fetched_at": NOW.timestamp() if fetched is None else fetched, "limits": {}}
-        if include_plan:
-            data["plan"] = plan
-        if plan_type is not None:
-            data["limits"]["plan_type"] = plan_type
-        with open(os.path.join(self.dir, quota.CODEX_FILE), "w", encoding="utf-8") as handle:
-            json.dump(data, handle)
+    def write_codex(self, plan="plus"):
+        self.plans["codex"] = plan
 
-    def write_grok(self, plan="SuperGrok", fetched=None, in_quota=True):
-        data = {"fetched_at": NOW.timestamp() if fetched is None else fetched}
-        if in_quota:
-            data["quota"] = {"plan": plan, "reset": NOW.timestamp() + 86400 * 7}
-        else:
-            data["plan"] = plan
-        with open(os.path.join(self.dir, "grok_quota_cache.json"), "w", encoding="utf-8") as handle:
-            json.dump(data, handle)
+    def write_grok(self, plan="SuperGrok"):
+        self.plans["grok"] = plan
 
     def test_claude_known_tiers(self):
         for tier, plan, label, price in (
@@ -192,7 +187,7 @@ class SubscriptionTest(unittest.TestCase):
                  "2025-12-11T23:59:59Z", "2026-01-10T23:59:59Z")):
             for tz in ("UTC", "Asia/Shanghai", "America/Montreal"):
                 with self.subTest(now=now, tz=tz):
-                    self.write_codex(fetched=now.timestamp())
+                    self.write_codex()
                     for sub in self.collect(now=now, tz=tz).values():
                         self.assertIsNone(sub["anchor_day"])
                         self.assertEqual(sub["cycle_source"], "rolling_30d")
@@ -213,7 +208,7 @@ class SubscriptionTest(unittest.TestCase):
         self.write_claude(tier=None)
         self.assertNotIn("claude", self.collect())
 
-    def test_codex_plus_unknown_and_stale(self):
+    def test_codex_known_and_unknown_plans(self):
         self.write_codex(plan="plus")
         sub = self.collect()["codex"]
         self.assertEqual((sub["plan"], sub["plan_label"], sub["monthly_price_usd"]),
@@ -223,10 +218,7 @@ class SubscriptionTest(unittest.TestCase):
         self.assertFalse(sub["extra_usage_enabled"])
         self.assertEqual(sub["source"], "detected")
         self.assertEqual(sub["cycle_start"], "2026-09-24T12:00:00Z")
-        # top-level plan wins over limits.plan_type; plan_type is the fallback
-        self.write_codex(plan="plus", plan_type="team")
-        self.assertEqual(self.collect()["codex"]["plan"], "plus")
-        self.write_codex(include_plan=False, plan_type="team")
+        self.write_codex(plan="team")
         sub = self.collect()["codex"]
         self.assertEqual((sub["plan"], sub["plan_label"], sub["monthly_price_usd"]),
                          ("team", "ChatGPT Team", 30.0))
@@ -235,24 +227,9 @@ class SubscriptionTest(unittest.TestCase):
         self.assertEqual(sub["plan"], "enterprise")
         self.assertEqual(sub["plan_label"], "ChatGPT (enterprise)")
         self.assertIsNone(sub["monthly_price_usd"])
-        self.write_codex(plan="plus", fetched=NOW.timestamp() - 15 * DAY)
+        # No cached plan: the agent stays absent.
+        self.plans.clear()
         self.assertNotIn("codex", self.collect())
-        self.write_codex(plan="plus", fetched=NOW.timestamp() - 13 * DAY)
-        self.assertEqual(self.collect()["codex"]["plan"], "plus")
-
-    def test_codex_stale_mtime_when_fetched_at_missing(self):
-        self.write_codex(plan="go")
-        path = os.path.join(self.dir, quota.CODEX_FILE)
-        with open(path, encoding="utf-8") as handle:
-            data = json.load(handle)
-        del data["fetched_at"]
-        with open(path, "w", encoding="utf-8") as handle:
-            json.dump(data, handle)
-        old = NOW.timestamp() - 15 * DAY
-        os.utime(path, (old, old))
-        self.assertNotIn("codex", self.collect())
-        os.utime(path, (NOW.timestamp(), NOW.timestamp()))
-        self.assertEqual(self.collect()["codex"]["plan_label"], "ChatGPT Go")
 
     def test_grok_detection(self):
         self.write_grok("SuperGrok")
@@ -267,13 +244,12 @@ class SubscriptionTest(unittest.TestCase):
         self.assertIsNone(sub["anchor_day"])
         self.assertFalse(sub["extra_usage_enabled"])
         check_subscriptions(self, found)
-        # Top-level plan string also works
-        self.write_grok("SuperGrok Heavy", in_quota=False)
+        self.write_grok("SuperGrok Heavy")
         sub = self.collect()["grok"]
         self.assertEqual(sub["plan"], "supergrok_heavy")
         self.assertEqual(sub["monthly_price_usd"], 300.0)
-        # Stale cache is ignored
-        self.write_grok("SuperGrok", fetched=NOW.timestamp() - 15 * DAY)
+        # No cached plan: the agent stays absent.
+        self.plans.clear()
         self.assertNotIn("grok", self.collect())
 
     def test_unconfigured_agents_absent(self):
@@ -518,8 +494,8 @@ class SubscriptionTest(unittest.TestCase):
 
     def _doctor(self, env, *argv):
         out = io.StringIO()
-        with mock.patch.dict(os.environ, env), contextlib.redirect_stdout(out), \
-                contextlib.redirect_stderr(io.StringIO()):
+        with mock.patch.dict(os.environ, env), self.cached_plans(), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
             code = cli.main(list(argv))
         return code, out.getvalue()
 
@@ -530,13 +506,12 @@ class SubscriptionTest(unittest.TestCase):
             "KANJO_CODEX_DIR": FIXTURE_DIRS["codex"][0],
             "KANJO_CACHE_DIR": cache,
             "KANJO_CONFIG_DIR": self.dir,
-            "KANJO_TOKEI_DIR": self.dir,
             "KANJO_CLAUDE_CONFIG": self.claude_path,
         }
 
     def test_doctor_lists_subscriptions(self):
         self.write_claude(created="2026-09-25T18:33:26.854830Z", extra=False)
-        self.write_codex(plan="plus", fetched=time.time())
+        self.write_codex(plan="plus")
         path = os.path.join(self.dir, "attribution.toml")
         with open(path, "w", encoding="utf-8") as handle:
             handle.write('[subscriptions.antigravity]\nplan = "google_ai_pro"\n')
@@ -561,7 +536,6 @@ class SubscriptionTest(unittest.TestCase):
         cache = tempfile.mkdtemp()
         env = self._doctor_env(cache)
         env["KANJO_CLAUDE_CONFIG"] = os.path.join(self.dir, "missing.json")
-        env["KANJO_TOKEI_DIR"] = os.path.join(self.dir, "no-tokei")
         try:
             code, text = self._doctor(env, "doctor", "--no-cache")
         finally:
@@ -574,10 +548,11 @@ class SubscriptionTest(unittest.TestCase):
         try:
             now = datetime(2026, 4, 9, 17, tzinfo=timezone.utc)
             self.write_claude(created="2026-01-10T08:00:00Z")
-            self.write_codex(plan="plus", fetched=now.timestamp())
-            env = {"KANJO_CLAUDE_CONFIG": self.claude_path, "KANJO_TOKEI_DIR": self.dir, "TZ": "Asia/Shanghai"}
-            with mock.patch.dict(os.environ, env):
-                doc = build_export(dirs=FIXTURE_DIRS, fs_root=fs.root, home=ALICE, now=now, tokei_dir=self.dir)
+            self.write_codex(plan="plus")
+            env = {"KANJO_CLAUDE_CONFIG": self.claude_path, "TZ": "Asia/Shanghai"}
+            with mock.patch.dict(os.environ, env), self.cached_plans(), \
+                    mock.patch.object(quota_fetch, "fetch_all_quotas", return_value={}):
+                doc = build_export(dirs=FIXTURE_DIRS, fs_root=fs.root, home=ALICE, now=now)
             self.assertEqual(doc["timezone"], "Asia/Shanghai")
             keys = list(doc)
             self.assertEqual(keys.index("subscriptions"), keys.index("quota_windows") + 1)
@@ -610,10 +585,11 @@ class SubscriptionTest(unittest.TestCase):
         try:
             now = datetime(2026, 4, 9, 17, tzinfo=timezone.utc)
             self.write_claude(created="2026-01-10T08:00:00Z")
-            self.write_codex(plan="plus", fetched=now.timestamp())
-            env = {"KANJO_CLAUDE_CONFIG": self.claude_path, "KANJO_TOKEI_DIR": self.dir, "TZ": "Asia/Shanghai"}
-            with mock.patch.dict(os.environ, env):
-                doc = build_export(dirs=FIXTURE_DIRS, fs_root=fs.root, home=ALICE, now=now, tokei_dir=self.dir)
+            self.write_codex(plan="plus")
+            env = {"KANJO_CLAUDE_CONFIG": self.claude_path, "TZ": "Asia/Shanghai"}
+            with mock.patch.dict(os.environ, env), self.cached_plans(), \
+                    mock.patch.object(quota_fetch, "fetch_all_quotas", return_value={}):
+                doc = build_export(dirs=FIXTURE_DIRS, fs_root=fs.root, home=ALICE, now=now)
             # 2026-04-09 17:00 UTC is 2026-04-10 01:00 in Shanghai, so the anchored
             # cycle starts at the 10th's midnight there: 16:00Z the day before.
             claude = doc["subscriptions"]["claude"]
@@ -794,9 +770,7 @@ class SubscriptionTest(unittest.TestCase):
         # overrides.json wins over the toml table, so the tombstone lands on top of it.
         cfg = config.load(primary, overrides={"subscriptions": {"antigravity": {"plan": "none"}}})
         self.assertEqual(cfg.subscriptions["antigravity"]["plan"], "none")
-        self.assertNotIn("antigravity",
-                         subscriptions(cfg.subscriptions, directory=self.dir,
-                                       claude_config=self.claude_path, now=NOW, timezone_name="UTC"))
+        self.assertNotIn("antigravity", self.collect(cfg.subscriptions))
 
 
 if __name__ == "__main__":

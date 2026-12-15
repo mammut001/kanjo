@@ -68,7 +68,6 @@ class DiskTest(unittest.TestCase):
             "KANJO_SCRATCH_DIR": self.scratch,
             "KANJO_GROK_DIR": self.grok,
             "KANJO_CLAUDE_APP_CACHE": self.app,
-            "KANJO_TOKEI_DIR": os.path.join(self.tmp, "no-tokei"),
             "KANJO_CLAUDE_CONFIG": os.path.join(self.tmp, "no-claude.json"),
         })
         self.env.start()
@@ -448,8 +447,7 @@ class DiskTest(unittest.TestCase):
         self.assertEqual(len(ledger.entries), 1)
         stored = next(iter(ledger.entries.values()))
         self.assertEqual(stored["source_path"], path)
-        exported = build_export(dirs=self.scan_dirs(), cache=None, home=ALICE,
-                                 tokei_dir=os.path.join(self.tmp, "no-tokei"))
+        exported = build_export(dirs=self.scan_dirs(), cache=None, home=ALICE)
         self.assertIn(SID, _session_ids(exported))
         self.assertGreaterEqual(exported["ledger"]["orphaned"], 1)
         self.assertGreaterEqual(exported["ledger"]["sessions"], 1)

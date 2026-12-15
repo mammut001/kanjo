@@ -60,7 +60,7 @@ class PublicModelPathTest(unittest.TestCase):
         result = export.ScanResult(sessions=_sessions(), failed_files=[], stats={})
         with mock.patch("kanjo.quota.quota_windows", return_value={}):
             report = export.build_family_report(config=Config(family_agents="all"), scan_result=result,
-                                                home=self.tmp, tokei_dir=os.path.join(self.tmp, "tokei"))
+                                                home=self.tmp)
         self.assert_clean(report["summary"])
         self.assertIn("local-model", report["summary"]["all_time"]["models_used"])
 

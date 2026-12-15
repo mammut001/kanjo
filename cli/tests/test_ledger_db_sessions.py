@@ -28,7 +28,6 @@ class DeletedDbSessionTest(unittest.TestCase):
             "KANJO_CACHE_DIR": self.cache_dir,
             "KANJO_OPENCODE_DIR": self.oc,
             "KANJO_MINIMAX_DIR": os.path.join(self.tmp, "no-minimax"),
-            "KANJO_TOKEI_DIR": os.path.join(self.tmp, "no-tokei"),
             "KANJO_CLAUDE_CONFIG": os.path.join(self.tmp, "no-claude.json"),
         })
         self.env.start()
@@ -59,7 +58,7 @@ class DeletedDbSessionTest(unittest.TestCase):
     def export(self, use_cache):
         return export.build_export(dirs={"opencode": [self.oc]},
                                    cache=SessionCache(self.cache_dir) if use_cache else None,
-                                   home=ALICE, tokei_dir=os.path.join(self.tmp, "no-tokei"))
+                                   home=ALICE)
 
     @staticmethod
     def ids(doc):

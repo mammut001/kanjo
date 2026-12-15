@@ -28,7 +28,6 @@ AGENT = "mimocode"
 def roots() -> List[str]:
     explicit = (
         os.environ.get("KANJO_MIMOCODE_DIR")
-        or os.environ.get("TOKEI_MIMOCODE_DB")
         or os.environ.get("MIMOCODE_HOME")
     )
     if explicit:

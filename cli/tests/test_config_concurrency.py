@@ -28,7 +28,6 @@ class ConfigConcurrencyTest(unittest.TestCase):
             "KANJO_CONFIG_DIR": self.config_dir,
             "KANJO_CACHE_DIR": os.path.join(root, "cache"),
             "KANJO_DATA_DIR": os.path.join(root, "data"),
-            "KANJO_TOKEI_DIR": root,
             "KANJO_CLAUDE_CONFIG": os.path.join(root, "claude.json"),
             "KANJO_CLAUDE_DIR": os.path.join(root, "claude"),
             "KANJO_CODEX_DIR": os.path.join(root, "codex"),

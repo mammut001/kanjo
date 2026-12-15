@@ -166,8 +166,8 @@ The UI never deletes files itself. It calls `kanjo disk clean` with `--dry-run`,
 ### Quota windows (`quota_windows`)
 
 The UI's "Since reset" range needs each agent's weekly quota window. `kanjo` fills the
-top-level `quota_windows` field on a best-effort basis. A missing, unreadable or stale
-Tokei cache never fails the export: that agent is left out, and the field is `{}` when
+top-level `quota_windows` field on a best-effort basis. A missing or unreadable source
+never fails the export: that agent is left out, and the field is `{}` when
 nothing is found. A malformed manual entry is a config error, like any other.
 
 Sources, per agent (the first one found wins):
@@ -187,16 +187,8 @@ Sources, per agent (the first one found wins):
 2. **Direct fetch** (`"source": "live"`):
    `kanjo` independently queries the provider's local language server or official usage endpoint (Antigravity on 127.0.0.1 with Gemini 5h/weekly and Claude/GPT `extra_windows`, Codex, Claude, Grok) using existing local credentials. Credentials are kept in memory only and never stored in caches or logs. Results are cached in `~/.local/share/kanjo/quota_cache.json` with a 5-minute TTL. Set `KANJO_NO_NETWORK=1` or `no_network = true` in config to disable outbound network requests.
    For Claude, `kanjo` checks: 1) live OAuth API using the macOS Keychain token; 2) Claude Desktop's local Chromium HTTP cache (`~/Library/Application Support/Claude/Cache/Cache_Data`, configurable via `KANJO_CLAUDE_CACHE_DIR`); 3) `~/.claude.json` `cachedUsageUtilization` (only if the window has not ended).
-3. **Tokei** (https://github.com/cclank/tokei) cache fallback (`"source": "tokei"`):
-   `kanjo` reads Tokei's cache files if present as a fallback:
-
-   | agent | file in `~/.tokei/` | weekly reset | 5-hour reset | fetched at |
-   |---|---|---|---|---|
-   | `claude` | `claude_quota_swift_cache.json` | `snapshot.q7Reset` (168 h) | `snapshot.q5Reset` | `snapshot.updated` |
-   | `codex` | `codex_quota_cache.json` | `limits.secondary.resets_at` (`window_minutes` / 60) | `limits.primary.resets_at` | `fetched_at` |
-   | `grok` | `grok_quota_cache.json` | `quota.reset` (168 h for "week", 24 h for "day") | `null` | `fetched_at` |
-
-   A cache file fetched more than 14 days ago is ignored. `KANJO_TOKEI_DIR` replaces `~/.tokei`.
+3. **Kanjo's own cache** (`"source": "cache"`):
+   when a provider is not contacted during this run (network disabled, credentials missing, the endpoint failed, or the 5-minute TTL is still valid), the window is read back from `~/.local/share/kanjo/quota_cache.json`, the file the direct fetch writes.
 
 A weekly reset time that is already past moves forward by whole windows to the next
 reset. A 5-hour reset time that is already past becomes `null`, because the next 5-hour
@@ -293,12 +285,10 @@ Sources, per agent:
    `hasExtraUsageEnabled` is copied to `extra_usage_enabled`
    (false when it is absent or not a boolean).
 
-3. **Codex**, detected from Tokei's `~/.tokei/codex_quota_cache.json`
-   (`plan`, or else `limits.plan_type`). The same 14-day staleness rule as quota
-   windows applies (`fetched_at`, or the file mtime when that is missing).
-   `KANJO_TOKEI_DIR` replaces `~/.tokei`. No subscription date is known, so the
-   cycle uses a rolling 30-day window (`"rolling_30d"`) with a null anchor, and
-   `extra_usage_enabled` is false.
+3. **Codex**, detected from the plan `kanjo`'s quota fetcher cached for Codex
+   (`plan` in `~/.local/share/kanjo/quota_cache.json`). No subscription date is
+   known, so the cycle uses a rolling 30-day window (`"rolling_30d"`) with a null
+   anchor, and `extra_usage_enabled` is false.
 
    | plan | label | USD/month |
    |---|---|---|
@@ -435,10 +425,10 @@ git repos in a temp directory, which `Resolver(fs_root=...)` treats as `/`.
 kanjo/
   cli.py          argparse: export / projects / doctor / ledger / disk
   config.py       attribution.toml / .json
-  quota.py        quota_windows from the config or Tokei's ~/.tokei caches
+  quota.py        quota_windows from the config, the direct fetch or Kanjo's own cache
   quota_fetch.py  direct provider quota fetching
   quota_claude_cache.py  Claude Desktop HTTP cache fallback scanner
-  subscriptions.py  subscription plans and billing cycles (Claude config, Tokei, manual)
+  subscriptions.py  subscription plans and billing cycles (Claude config, quota cache, manual)
   identity.py     path -> project (remote normalization, worktrees, scratchpad decoding)
   attribution.py  scoring and decision
   pricing.py      price lookup, family fallback, estimated flag

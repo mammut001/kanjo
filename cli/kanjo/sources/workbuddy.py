@@ -42,7 +42,7 @@ def roots(agent: str = "workbuddy") -> List[str]:
         env_val = os.environ.get("KANJO_WORKBUDDY_AI_DIR") or os.environ.get("WORKBUDDY_AI_DIR")
         default = "~/.workbuddy-ai/projects"
     elif agent == "codebuddy":
-        env_val = os.environ.get("KANJO_CODEBUDDY_DIR") or os.environ.get("TOKEI_CODEBUDDY_DIR") or os.environ.get("CODEBUDDY_DIR")
+        env_val = os.environ.get("KANJO_CODEBUDDY_DIR") or os.environ.get("CODEBUDDY_DIR")
         default = "~/.codebuddy/projects"
     else:
         env_val = os.environ.get("KANJO_WORKBUDDY_DIR") or os.environ.get("WORKBUDDY_DIR")

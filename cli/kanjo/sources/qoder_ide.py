@@ -27,7 +27,6 @@ AGENT = "qoder_ide"
 def roots() -> List[str]:
     explicit = (
         os.environ.get("KANJO_QODER_IDE_DIR")
-        or os.environ.get("TOKEI_QODER_IDE_DB")
         or os.environ.get("KANJO_QODER_IDE_DB")
     )
     if explicit:

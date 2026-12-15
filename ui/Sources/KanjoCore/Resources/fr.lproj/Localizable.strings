@@ -118,7 +118,7 @@
 "settings.grid.next_reset" = "Prochaine réinit. hebdomadaire";
 "settings.grid.source" = "Source";
 "settings.no_data_loaded" = "Aucune donnée chargée pour le moment.";
-"settings.quota_note" = "Lu depuis le cache tokei (~/.tokei) si disponible. « Appliquer » définit une réinitialisation hebdomadaire manuelle ; « Réinitialiser » l'efface. Les agents sans information de réinitialisation sont exclus de la période Depuis réinitialisation.";
+"settings.quota_note" = "Récupéré par Kanjo auprès du fournisseur ; repli sur le cache local de Kanjo hors ligne. « Appliquer » définit une réinitialisation hebdomadaire manuelle ; « Réinitialiser » l'efface. Les agents sans information de réinitialisation sont exclus de la période Depuis réinitialisation.";
 "weekday.mon" = "lun.";
 "weekday.tue" = "mar.";
 "weekday.wed" = "mer.";

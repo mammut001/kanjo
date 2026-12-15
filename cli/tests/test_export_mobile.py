@@ -11,9 +11,8 @@ import unittest
 
 from kanjo.export import build_export, mobile_document
 
-from tests.support import ALICE, FIXTURE_DIRS, FIXTURES, standard_fs, validate_contract
+from tests.support import ALICE, FIXTURE_DIRS, standard_fs, validate_contract
 
-NO_TOKEI = os.path.join(FIXTURES, "no-tokei")
 CLI_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 MOBILE_TOP_LEVEL = {"schema_version", "generated_at", "generated_by", "timezone", "currency",
@@ -30,7 +29,7 @@ class MobileDocumentTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.fs = standard_fs()
-        cls.full = build_export(dirs=FIXTURE_DIRS, fs_root=cls.fs.root, home=ALICE, tokei_dir=NO_TOKEI)
+        cls.full = build_export(dirs=FIXTURE_DIRS, fs_root=cls.fs.root, home=ALICE)
         cls.mobile = mobile_document(cls.full)
 
     @classmethod
@@ -183,7 +182,6 @@ class MobileCliTest(unittest.TestCase):
             KANJO_CLAUDE_DIR=FIXTURE_DIRS["claude"][0],
             KANJO_ANTIGRAVITY_DIR=FIXTURE_DIRS["antigravity"][0],
             KANJO_CODEX_DIR=FIXTURE_DIRS["codex"][0],
-            KANJO_TOKEI_DIR=NO_TOKEI,
             KANJO_NO_NETWORK="1",
         )
 

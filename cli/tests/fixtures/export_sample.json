@@ -16,7 +16,7 @@
       "five_hour_resets_at": "2026-10-25T18:20:00Z",
       "five_hour_window_hours": 5,
       "five_hour_used_percent": 13.0,
-      "source": "tokei"
+      "source": "cache"
     },
     "codex": {
       "weekly_resets_at": "2026-11-01T06:15:31Z",
@@ -25,7 +25,7 @@
       "five_hour_resets_at": "2026-10-25T19:01:59Z",
       "five_hour_window_hours": 5,
       "five_hour_used_percent": 8.0,
-      "source": "tokei"
+      "source": "cache"
     }
   },
   "subscriptions": {

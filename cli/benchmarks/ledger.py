@@ -66,7 +66,7 @@ def bench(n):
         _, append = timed(ledger.save)
         journal_size = os.path.getsize(ledger.journal_path)
         _, scan_time = timed(lambda: scan({}, ledger=Ledger()))
-        _, export_time = timed(lambda: build_export(dirs={}, home=root, tokei_dir=os.path.join(root, "none")))
+        _, export_time = timed(lambda: build_export(dirs={}, home=root))
         print(json.dumps(dict(sessions=n, bytes=size, load_s=load, load_peak_mib=peak / 1048576,
                               rewrite_s=rewrite, changed_100_s=merge, append_s=append,
                               journal_bytes=journal_size, scan_s=scan_time, export_s=export_time)), flush=True)

@@ -5,11 +5,10 @@ import io
 import json
 import os
 import tempfile
-import time
 import unittest
 from unittest import mock
 
-from kanjo import cli, config, config_cmd, quota
+from kanjo import cli, config, config_cmd, quota_fetch
 from kanjo.subscriptions import subscriptions
 
 from tests.support import FIXTURE_DIRS, check_subscriptions
@@ -29,7 +28,6 @@ class ConfigCommandTest(unittest.TestCase):
             "KANJO_CONFIG_DIR": self.config_dir,
             "KANJO_CACHE_DIR": os.path.join(self.root, "cache"),
             "KANJO_DATA_DIR": os.path.join(self.root, "data"),
-            "KANJO_TOKEI_DIR": self.root,
             "KANJO_CLAUDE_CONFIG": self.claude,
             "KANJO_CLAUDE_DIR": FIXTURE_DIRS["claude"][0],
             "KANJO_CODEX_DIR": FIXTURE_DIRS["codex"][0],
@@ -38,7 +36,11 @@ class ConfigCommandTest(unittest.TestCase):
         patch = mock.patch.dict(os.environ, env)
         patch.start()
         self.addCleanup(patch.stop)
-        self.write_json(os.path.join(self.root, quota.CODEX_FILE), {"plan": "plus", "fetched_at": time.time()})
+        # Kanjo's own quota cache reports the Codex plan these tests detect.
+        plans = mock.patch.object(quota_fetch, "get_cached_plan",
+                                  side_effect=lambda agent: "plus" if agent == "codex" else None)
+        plans.start()
+        self.addCleanup(plans.stop)
         self.write_json(self.claude, {"oauthAccount": {
             "billingType": "stripe_subscription", "organizationRateLimitTier": "default_claude_max_5x",
             "subscriptionCreatedAt": "2026-09-25T10:00:00Z", "hasExtraUsageEnabled": True,

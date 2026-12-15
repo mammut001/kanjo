@@ -32,7 +32,6 @@ AGENT = "kimicode"
 def roots() -> List[str]:
     explicit = (
         os.environ.get("KANJO_KIMICODE_DIR")
-        or os.environ.get("TOKEI_KIMI_DIR")
         or os.environ.get("KIMI_CODE_HOME")
         or os.environ.get("KIMI_SHARE_DIR")
     )

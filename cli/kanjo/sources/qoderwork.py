@@ -26,7 +26,7 @@ AGENT = "qoderwork"
 
 
 def roots() -> List[str]:
-    explicit = os.environ.get("KANJO_QODERWORK_DIR") or os.environ.get("TOKEI_QODER_DB")
+    explicit = os.environ.get("KANJO_QODERWORK_DIR")
     if explicit:
         return [winsupport.abspath(winsupport.expanduser(p)) for p in split_path_list(explicit) if p]
     if os.environ.get("KANJO_DATA_DIR"):

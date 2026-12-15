@@ -28,7 +28,7 @@ class QuotaRobustnessTest(unittest.TestCase):
         entry = {'weekly_resets_at': '1970-01-01T00:01:00Z', 'weekly_used_percent': 120,
                  'five_hour_resets_at': '1970-01-01T00:01:00Z', 'five_hour_used_percent': 10,
                  'extra_windows': [{'id': 'x', 'resets_at': '1970-01-01T00:01:00Z', 'used_percent': 50, 'window_hours': 168}]}
-        with mock.patch.object(quota_fetch, 'fetch_all_quotas', return_value={'codex': entry}), mock.patch.dict(quota.TOKEI_READERS, {}, clear=True):
+        with mock.patch.object(quota_fetch, 'fetch_all_quotas', return_value={'codex': entry}):
             result = quota.quota_windows(now=100)['codex']
         self.assertEqual(result['weekly_resets_at'], '1970-01-08T00:01:00Z')
         self.assertIsNone(result['weekly_used_percent'])
@@ -59,7 +59,7 @@ class QuotaRobustnessTest(unittest.TestCase):
                 mock.patch.object(quota_fetch, 'record_antigravity_account_quota') as record, \
                 mock.patch.dict(quota_fetch.FETCHERS, {'antigravity': custom_ag}, clear=True):
             result = quota_fetch.fetch_all_quotas(now=2000)
-        self.assertEqual(result, {'antigravity': ag_result})
+        self.assertEqual(result, {'antigravity': dict(ag_result, _source='live')})
         record.assert_called_once_with(ag_result, now=2000)
 
     def test_all_fetchers_fail_returns_cached_providers(self):
@@ -72,7 +72,7 @@ class QuotaRobustnessTest(unittest.TestCase):
                 mock.patch.object(quota_fetch, 'save_quota_cache') as save, \
                 mock.patch.dict(quota_fetch.FETCHERS, {'codex': lambda now: None}, clear=True):
             result = quota_fetch.fetch_all_quotas(now=2000)
-        self.assertEqual(result, {'codex': {'weekly_resets_at': 'cached'}})
+        self.assertEqual(result, {'codex': {'weekly_resets_at': 'cached', '_source': 'cache'}})
         save.assert_not_called()
 
     def test_partial_failure_keeps_stale_provider_timestamp_on_disk(self):
@@ -117,7 +117,7 @@ class QuotaRobustnessTest(unittest.TestCase):
             early = quota_fetch.fetch_all_quotas(now=now_fetch + 30)
         self.assertEqual(set(early), {'codex', 'claude'})
         self.assertEqual(early['codex']['marker'], 'codex-old')
-        self.assertEqual(early['claude'], claude_live)
+        self.assertEqual(early['claude'], dict(claude_live, _source='cache'))
         fail_codex_calls.assert_not_called()
         ok_claude_calls.assert_not_called()
         save_early.assert_not_called()

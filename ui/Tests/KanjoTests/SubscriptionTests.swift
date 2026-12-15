@@ -106,7 +106,7 @@ final class SubscriptionTests: KanjoTestCase {
         {
             "weekly_resets_at": "2026-10-31T04:53:24Z",
             "weekly_window_hours": 168,
-            "source": "tokei"
+            "source": "cache"
         }
         """.data(using: .utf8)!
         let decodedWithout = try JSONDecoder().decode(QuotaWindow.self, from: jsonWithout)
@@ -117,7 +117,7 @@ final class SubscriptionTests: KanjoTestCase {
         {
             "weekly_resets_at": "2026-10-31T04:53:24Z",
             "weekly_window_hours": 168,
-            "source": "tokei",
+            "source": "cache",
             "extra_windows": [
                 {
                     "id": "antigravity-3p-weekly",

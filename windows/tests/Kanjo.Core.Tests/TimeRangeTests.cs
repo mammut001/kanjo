@@ -124,9 +124,9 @@ public sealed class TimeRangeTests : KanjoTestCase
     {
         var quota = new Dictionary<string, QuotaWindow>
         {
-            ["claude"] = new("2026-10-27T10:00:00Z", 168, null, null, null, null, "tokei", null),
+            ["claude"] = new("2026-10-27T10:00:00Z", 168, null, null, null, null, "cache", null),
             ["codex"] = new("2026-10-28T08:00:00Z", 168, null, null, null, null, "manual", null),
-            ["grok"] = new("2026-10-27T05:00:00Z", 168, null, null, null, null, "tokei", null),
+            ["grok"] = new("2026-10-27T05:00:00Z", 168, null, null, null, null, "cache", null),
         };
         var s = Spec(TimeRange.SinceReset, quota);
         Assert.Equal(Ts("2026-10-20T10:00:00Z"), s.AgentStarts["claude"]);
@@ -145,17 +145,17 @@ public sealed class TimeRangeTests : KanjoTestCase
     public void TestWindowStartRollsBackAndForward()
     {
         // 下次重置在一个多窗口之后（起点仍在未来）→ 再往前推一个窗口。
-        var far = new QuotaWindow("2026-11-02T07:00:00Z", 168, null, null, null, null, "tokei", null);
+        var far = new QuotaWindow("2026-11-02T07:00:00Z", 168, null, null, null, null, "cache", null);
         Assert.Equal(Ts("2026-10-19T07:00:00Z"), RangeEngine.WindowStart(far, Now));
         // 缓存过期：重置时间已过去 → 当前窗口从那次重置开始。
-        var stale = new QuotaWindow("2026-10-22T07:00:00Z", 168, null, null, null, null, "tokei", null);
+        var stale = new QuotaWindow("2026-10-22T07:00:00Z", 168, null, null, null, null, "cache", null);
         Assert.Equal(Ts("2026-10-22T07:00:00Z"), RangeEngine.WindowStart(stale, Now));
-        var fiveHour = new QuotaWindow("2026-10-24T09:00:00Z", 5, null, null, null, null, "tokei", null);
+        var fiveHour = new QuotaWindow("2026-10-24T09:00:00Z", 5, null, null, null, null, "cache", null);
         Assert.Equal(Ts("2026-10-24T04:00:00Z"), RangeEngine.WindowStart(fiveHour, Now));
-        var grokDay = new QuotaWindow("2026-10-25T05:00:00Z", 24, null, null, null, null, "tokei", null);
+        var grokDay = new QuotaWindow("2026-10-25T05:00:00Z", 24, null, null, null, null, "cache", null);
         Assert.Equal(Ts("2026-10-24T05:00:00Z"), RangeEngine.WindowStart(grokDay, Now));
-        Assert.Null(RangeEngine.WindowStart(new QuotaWindow("garbage", 168, null, null, null, null, "tokei", null), Now));
-        Assert.Null(RangeEngine.WindowStart(new QuotaWindow("2026-10-27T10:00:00Z", 0, null, null, null, null, "tokei", null), Now));
+        Assert.Null(RangeEngine.WindowStart(new QuotaWindow("garbage", 168, null, null, null, null, "cache", null), Now));
+        Assert.Null(RangeEngine.WindowStart(new QuotaWindow("2026-10-27T10:00:00Z", 0, null, null, null, null, "cache", null), Now));
     }
 
     [Fact]
@@ -166,7 +166,7 @@ public sealed class TimeRangeTests : KanjoTestCase
 
         // 1. Spring forward: 2026-03-08 02:00 NY turns UTC-5 into UTC-4.
         // Stale reset is Sunday 10:00 AM EST (15:00:00Z). 1 calendar week later is Sunday 10:00 AM EDT (14:00:00Z).
-        var staleSpring = new QuotaWindow("2026-03-01T15:00:00Z", 168, null, null, null, null, "tokei", null);
+        var staleSpring = new QuotaWindow("2026-03-01T15:00:00Z", 168, null, null, null, null, "cache", null);
         var nowSpring = Ts("2026-03-10T15:00:00Z");
         Assert.Equal(Ts("2026-03-08T14:00:00Z"), RangeEngine.WindowStart(staleSpring, nowSpring, ny));
 
@@ -176,12 +176,12 @@ public sealed class TimeRangeTests : KanjoTestCase
 
         // 2. Fall back: 2026-11-01 02:00 NY turns UTC-4 into UTC-5.
         // Stale reset is Sunday 10:00 AM EDT (14:00:00Z). 1 calendar week later is Sunday 10:00 AM EST (15:00:00Z).
-        var staleFall = new QuotaWindow("2026-10-25T14:00:00Z", 168, null, null, null, null, "tokei", null);
+        var staleFall = new QuotaWindow("2026-10-25T14:00:00Z", 168, null, null, null, null, "cache", null);
         var nowFall = Ts("2026-11-04T15:00:00Z");
         Assert.Equal(Ts("2026-11-01T15:00:00Z"), RangeEngine.WindowStart(staleFall, nowFall, ny));
 
         // 3. Non-168h window keeps fixed steps
-        var dayWindow = new QuotaWindow("2026-03-08T06:00:00Z", 24, null, null, null, null, "tokei", null);
+        var dayWindow = new QuotaWindow("2026-03-08T06:00:00Z", 24, null, null, null, null, "cache", null);
         Assert.Equal(Ts("2026-03-09T06:00:00Z"), RangeEngine.WindowStart(dayWindow, Ts("2026-03-09T08:00:00Z"), ny));
     }
 
@@ -200,7 +200,7 @@ public sealed class TimeRangeTests : KanjoTestCase
         Assert.Equal(Ts("2026-11-01T06:30:00Z"), Time.FromLocal(ny, ambiguous));
 
         // 重置在 2026-03-01 02:30 EST。加一个日历周正好落进春令时缺口，不能抛。
-        var reset = new QuotaWindow("2026-03-01T07:30:00Z", 168, null, null, null, null, "tokei", null);
+        var reset = new QuotaWindow("2026-03-01T07:30:00Z", 168, null, null, null, null, "cache", null);
         Assert.Equal(Ts("2026-03-08T07:30:00Z"), RangeEngine.WindowStart(reset, Ts("2026-03-10T15:00:00Z"), ny));
     }
 
@@ -381,8 +381,8 @@ public sealed class TimeRangeTests : KanjoTestCase
     {
         var quota = new Dictionary<string, QuotaWindow>
         {
-            ["claude"] = new("2026-10-27T10:00:00Z", 168, null, null, null, null, "tokei", null),
-            ["codex"] = new("2026-10-28T08:00:00Z", 168, null, null, null, null, "tokei", null),
+            ["claude"] = new("2026-10-27T10:00:00Z", 168, null, null, null, null, "cache", null),
+            ["codex"] = new("2026-10-28T08:00:00Z", 168, null, null, null, null, "cache", null),
         };
         var f = RangeEngine.Filter(Project(), Spec(TimeRange.SinceReset, quota), "claude");
         // claude：Oct 20 那天与窗口相交（4）；codex：只有 Oct 22（6）；antigravity 无 quota，不计入。
@@ -403,7 +403,7 @@ public sealed class TimeRangeTests : KanjoTestCase
     {
         var quota = new Dictionary<string, QuotaWindow>
         {
-            ["codex"] = new("2026-10-28T08:00:00Z", 168, null, null, null, null, "tokei", null),
+            ["codex"] = new("2026-10-28T08:00:00Z", 168, null, null, null, null, "cache", null),
         };
         var p = Project(byAgentTokens: false);
         var all7 = RangeEngine.Filter(p, Spec(TimeRange.Days7), "codex");
@@ -523,7 +523,7 @@ public sealed class TimeRangeTests : KanjoTestCase
         // sinceReset：只有 claude 有 quota，credits 属于 qodercli → 不计入。
         var quota = new Dictionary<string, QuotaWindow>
         {
-            ["claude"] = new QuotaWindow("2026-10-27T10:00:00Z", 168, null, null, null, null, "tokei", null),
+            ["claude"] = new QuotaWindow("2026-10-27T10:00:00Z", 168, null, null, null, null, "cache", null),
         };
         var sr = RangeEngine.Filter(p, Spec(TimeRange.SinceReset, quota: quota), "claude");
         Assert.Equal(0, sr.Credits, 9);

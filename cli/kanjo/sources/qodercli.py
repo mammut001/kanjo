@@ -38,10 +38,10 @@ CMD_KEYS = {"command", "cmd"}
 
 def roots(agent: str = "qodercli") -> List[str]:
     if agent == "qodercli_cn":
-        env_val = os.environ.get("KANJO_QODERCLI_CN_DIR") or os.environ.get("TOKEI_QODERCLI_CN_DIR")
+        env_val = os.environ.get("KANJO_QODERCLI_CN_DIR")
         default = "~/.qoder-cn/projects"
     else:
-        env_val = os.environ.get("KANJO_QODERCLI_DIR") or os.environ.get("TOKEI_QODERCLI_DIR")
+        env_val = os.environ.get("KANJO_QODERCLI_DIR")
         default = "~/.qoder/projects"
 
     if env_val:

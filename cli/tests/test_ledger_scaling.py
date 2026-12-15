@@ -49,10 +49,8 @@ class LedgerScalingTest(unittest.TestCase):
                    "KANJO_CACHE_DIR": os.path.join(root, "cache")}
             with mock.patch.dict(os.environ, env):
                 with mock.patch.object(export, "Ledger", old):
-                    before = export.build_export(dirs={"claude": [logs]}, home=root,
-                                                 tokei_dir=os.path.join(root, "none"))
-                after = export.build_export(dirs={"claude": [logs]}, home=root,
-                                            tokei_dir=os.path.join(root, "none"))
+                    before = export.build_export(dirs={"claude": [logs]}, home=root)
+                after = export.build_export(dirs={"claude": [logs]}, home=root)
             for doc in (before, after):
                 doc.pop("generated_at")
                 doc["ledger"].pop("updated_at")
