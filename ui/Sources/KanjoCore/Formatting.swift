@@ -110,13 +110,24 @@ public enum Fmt {
         tokens(n, language: L10n.currentLanguage)
     }
 
+    /// fr / de / es 的 token 缩写单位（逗号小数、单位前无空格）。其他语言返回 nil。
+    /// fr: k / M / Md；de: k / Mio. / Mrd.；es: k / M / MM（MM = mil millones）。
+    static func commaDecimalTokenUnits(_ language: String) -> ([(Double, String)], String)? {
+        if language.hasPrefix("fr") { return ([(1e3, "k"), (1e6, "M"), (1e9, "Md")], "fr") }
+        if language.hasPrefix("de") { return ([(1e3, "k"), (1e6, " Mio."), (1e9, " Mrd.")], "de") }
+        if language.hasPrefix("es") { return ([(1e3, "k"), (1e6, "M"), (1e9, "MM")], "es") }
+        return nil
+    }
+
     public static func tokens(_ n: Int, language: String) -> String {
         let v = abs(Double(n))
         let sign = n < 0 ? "-" : ""
 
-        if language.hasPrefix("zh") {
+        if language.hasPrefix("zh") || language.hasPrefix("ja") {
             if v < 10_000 { return sign + String(Int(v)) }
-            let units: [(Double, String)] = [(1e4, "万"), (1e8, "亿"), (1e12, "万亿")]
+            let units: [(Double, String)] = language.hasPrefix("ja")
+                ? [(1e4, "万"), (1e8, "億"), (1e12, "兆")]
+                : [(1e4, "万"), (1e8, "亿"), (1e12, "万亿")]
             for (i, (base, suffix)) in units.enumerated() {
                 let scaled = v / base
                 if scaled >= 1000 {
@@ -142,9 +153,9 @@ public enum Fmt {
                 }
             }
             return sign + String(Int(v))
-        } else if language.hasPrefix("fr") {
+        } else if let (commaUnits, _) = commaDecimalTokenUnits(language) {
             if v < 1000 { return sign + String(Int(v)) }
-            let units: [(Double, String)] = [(1e3, "k"), (1e6, "M"), (1e9, "Md")]
+            let units = commaUnits
             for (i, (base, suffix)) in units.enumerated() {
                 let scaled = v / base
                 let rounded = (scaled * 10).rounded() / 10
@@ -177,20 +188,22 @@ public enum Fmt {
     }
 
     public static func menuBarTokens(_ n: Int, language: String) -> String {
-        if language.hasPrefix("zh") {
+        if language.hasPrefix("zh") || language.hasPrefix("ja") {
             return compactMenuBarTokens(
                 n,
                 threshold: 10_000,
                 stepLimit: 10_000,
-                units: [(1e4, "万"), (1e8, "亿"), (1e12, "万亿")],
+                units: language.hasPrefix("ja")
+                    ? [(1e4, "万"), (1e8, "億"), (1e12, "兆")]
+                    : [(1e4, "万"), (1e8, "亿"), (1e12, "万亿")],
                 decimalSeparator: "."
             )
-        } else if language.hasPrefix("fr") {
+        } else if let (units, _) = commaDecimalTokenUnits(language) {
             return compactMenuBarTokens(
                 n,
                 threshold: 1000,
                 stepLimit: 1000,
-                units: [(1e3, "k"), (1e6, "M"), (1e9, "Md")],
+                units: units,
                 decimalSeparator: ","
             )
         } else {

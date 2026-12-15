@@ -9,9 +9,12 @@ Verifies:
   5. Lists keys defined but never referenced (report only; does not delete)
 
 Windows reads the same
-``ui/Sources/KanjoCore/Resources/{en,zh-Hans,fr}.lproj/Localizable.strings``
+``ui/Sources/KanjoCore/Resources/{en,zh-Hans,fr,ja,de,es,hi}.lproj/Localizable.strings``
 (see ``Kanjo.Core.csproj``). iOS has no separate table — it links KanjoCore.
-Windows-only overrides live in ``WindowsL10n.cs`` and must cover en/zh-Hans/fr.
+The iOS widget extension has its own small table in
+``ios/KanjoWidget/<lang>.lproj/Localizable.strings`` (App Intents titles).
+Windows-only overrides live in ``WindowsL10n.cs`` and must cover en/zh-Hans/fr
+(the Windows app does not offer ja/de/es/hi yet).
 The TUI (``cli/kanjo/tui/i18n.py``) only ships ``en`` / ``zh``.
 
 Exit code 0 on success, 1 on any hard error. Unused keys are printed to stdout
@@ -27,7 +30,9 @@ from collections import OrderedDict
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
-LANGS = ("en", "zh-Hans", "fr")
+LANGS = ("en", "zh-Hans", "fr", "ja", "de", "es", "hi")
+# Windows-only overrides (WindowsL10n.cs) still ship the original three languages.
+WINDOWS_LANGS = ("en", "zh-Hans", "fr")
 # Matches the conversion set Windows L10n.ToNetFormat accepts (see L10n.cs).
 FORMAT_SPEC = re.compile(
     r"%(?:(\d+)\$)?[-+0#]*\d*(?:\.\d+)?(lld|ld|d|i|u|f|g|s|@|%)"
@@ -297,8 +302,9 @@ def run_checks(root: Optional[Path] = None) -> CheckResult:
     if len(tables) != len(LANGS):
         return result
 
-    en, zh, fr = tables["en"], tables["zh-Hans"], tables["fr"]
-    for lang, table in (("zh-Hans", zh), ("fr", fr)):
+    en = tables["en"]
+    others = [(lang, tables[lang]) for lang in LANGS if lang != "en"]
+    for lang, table in others:
         missing = sorted(set(en) - set(table))
         extra = sorted(set(table) - set(en))
         if missing:
@@ -306,9 +312,11 @@ def run_checks(root: Optional[Path] = None) -> CheckResult:
         if extra:
             result.fail(f"{lang} has keys not in en: {', '.join(extra)}")
 
-    for key in sorted(set(en) & set(zh) & set(fr)):
+    for key in sorted(en):
         expected = normalize_spec_types(en[key])
-        for lang, table in (("zh-Hans", zh), ("fr", fr)):
+        for lang, table in others:
+            if key not in table:
+                continue
             got = normalize_spec_types(table[key])
             if got != expected:
                 result.fail(
@@ -316,13 +324,37 @@ def run_checks(root: Optional[Path] = None) -> CheckResult:
                     f"{lang}={got} | en={en[key]!r} | {lang}={table[key]!r}"
                 )
 
+    # iOS widget extension table (App Intents titles) must cover every language too.
+    widget_tables: Dict[str, OrderedDict] = {}
+    for lang in LANGS:
+        wpath = root / "ios" / "KanjoWidget" / f"{lang}.lproj" / "Localizable.strings"
+        if not wpath.is_file():
+            result.fail(f"missing widget strings file: {wpath}")
+            continue
+        wparsed, wdups, werr = parse_strings_file(wpath)
+        if werr:
+            result.fail(werr)
+            continue
+        for dup in wdups:
+            result.fail(f"widget {lang}: duplicate key {dup!r}")
+        widget_tables[lang] = wparsed
+    if "en" in widget_tables:
+        for lang, wtable in widget_tables.items():
+            if lang == "en":
+                continue
+            if set(wtable) != set(widget_tables["en"]):
+                result.fail(
+                    f"widget {lang} keys differ from en: "
+                    f"{sorted(set(widget_tables['en']) ^ set(wtable))}"
+                )
+
     overrides_path = root / "windows" / "src" / "Kanjo.Core" / "WindowsL10n.cs"
     overrides = parse_windows_overrides(overrides_path) if overrides_path.is_file() else {}
     for key, table in sorted(overrides.items()):
-        for lang in LANGS:
+        for lang in WINDOWS_LANGS:
             if lang not in table:
                 result.fail(f"WindowsL10n override {key!r} missing language {lang}")
-        if all(lang in table for lang in LANGS):
+        if all(lang in table for lang in WINDOWS_LANGS):
             expected = normalize_spec_types(table["en"])
             for lang in ("zh-Hans", "fr"):
                 got = normalize_spec_types(table[lang])

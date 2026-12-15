@@ -2,7 +2,7 @@ import Foundation
 
 /// 本地化辅助模块（CONTRACT / UI 本地化支持）
 public enum L10n {
-    public static let supportedLanguages = ["en", "zh-Hans", "fr"]
+    public static let supportedLanguages = ["en", "zh-Hans", "fr", "ja", "de", "es", "hi"]
     public static let defaultLanguage = "en"
 
     private static let lock = NSLock()
@@ -136,7 +136,7 @@ public enum L10n {
         return b
     }
 
-    /// 当前有效语言代码（"en" / "zh-Hans" / "fr"）
+    /// 当前有效语言代码（"en" / "zh-Hans" / "fr" / "ja" / "de" / "es" / "hi"）
     public static var currentLanguage: String {
         effectiveLanguage(for: AppDefaults.store.string(forKey: SettingsKeys.appLanguage))
     }
