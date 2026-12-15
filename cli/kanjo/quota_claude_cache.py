@@ -209,7 +209,7 @@ def _parse_usage_payload(payload: dict, now: float) -> Optional[dict]:
     sec_pct = _percentage(seven.get("utilization")) if isinstance(seven, dict) else None
     pri_pct = _percentage(five.get("utilization")) if five_active and isinstance(five, dict) else None
 
-    return {
+    out = {
         "weekly_resets_at": _iso_utc(seven_reset),
         "weekly_window_hours": 168,
         "weekly_used_percent": sec_pct,
@@ -218,6 +218,14 @@ def _parse_usage_payload(payload: dict, now: float) -> Optional[dict]:
         "five_hour_used_percent": pri_pct,
         "source": "live",
     }
+    try:
+        from .quota_fetch import extract_claude_extra_windows
+        extras = extract_claude_extra_windows(payload, now=now)
+        if extras:
+            out["extra_windows"] = extras
+    except Exception:
+        pass
+    return out
 
 
 def scan_claude_desktop_cache(now: float, cache_dir: Optional[str] = None) -> Optional[dict]:

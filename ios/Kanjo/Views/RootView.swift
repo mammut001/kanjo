@@ -8,6 +8,7 @@ struct RootView: View {
     var store: SnapshotStore
     @AppStorage(SettingsKeys.appLanguage, store: AppDefaults.store) private var language = AppLanguage.system.rawValue
     @State private var navigationResetID = UUID()
+    @State private var showsUsageSheet = false
 
     var body: some View {
         NavigationStack {
@@ -18,9 +19,24 @@ struct RootView: View {
                         KanjoAvatarIcon(size: 24)
                     }
                     ToolbarItem(placement: .topBarTrailing) {
-                        LanguageMenu(language: $language)
+                        HStack(spacing: 4) {
+                            if case .loaded = store.state {
+                                Button {
+                                    showsUsageSheet = true
+                                } label: {
+                                    Image(systemName: "gauge.with.dots.needle.67percent")
+                                }
+                                .accessibilityLabel(L10n.tr("ios.usage_sheet.overview_link"))
+                            }
+                            LanguageMenu(language: $language)
+                        }
                     }
                 }
+        }
+        .sheet(isPresented: $showsUsageSheet) {
+            if case .loaded(let report) = store.state {
+                UsageQuotaSheetView(report: report, deviceName: store.deviceName, store: store)
+            }
         }
         .id("\(language)-\(navigationResetID)")
         .task { await store.load() }
@@ -39,6 +55,10 @@ struct RootView: View {
         guard url.scheme?.lowercased() == "kanjo" else { return }
         let host = url.host?.lowercased() ?? ""
         let path = url.path.lowercased()
+        if host == "usage" || host == "quotas" || path == "/usage" || path == "/quotas" {
+            showsUsageSheet = true
+            return
+        }
         guard host == "overview" || path == "/overview" || host.isEmpty else { return }
         navigationResetID = UUID()
     }
@@ -177,7 +197,13 @@ struct RootView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(uiColor: .systemGroupedBackground))
         case .loaded(let report):
-            OverviewView(report: report, deviceName: store.deviceName, accountCode: store.accountCode, store: store)
+            OverviewView(
+                report: report,
+                deviceName: store.deviceName,
+                accountCode: store.accountCode,
+                store: store,
+                onOpenUsage: { showsUsageSheet = true }
+            )
                 .refreshable { await store.refresh() }
         }
     }

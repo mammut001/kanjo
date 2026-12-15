@@ -606,6 +606,15 @@ def subscriptions(manual: Optional[Dict[str, dict]] = None,
                 out["grok"] = _finish(plan, label, price, None, "rolling_30d", False, "detected", now_dt, tz_name)
         except Exception:
             pass
+    if "copilot" not in out:
+        try:
+            from .quota_fetch import get_cached_plan
+            copilot_plan = get_cached_plan("copilot", now=now_dt.timestamp())
+            if copilot_plan:
+                plan, label, price = _resolve("copilot", copilot_plan, None)
+                out["copilot"] = _finish(plan, label, price, None, "rolling_30d", False, "detected", now_dt, tz_name)
+        except Exception:
+            pass
     for agent, spec in manual.items():
         if str(agent) in suppressed:
             continue

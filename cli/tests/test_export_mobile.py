@@ -37,11 +37,31 @@ class MobileDocumentTest(unittest.TestCase):
         cls.fs.cleanup()
 
     def test_top_level_keys_are_trimmed(self):
-        self.assertEqual(set(self.mobile) - {"perf_by_day"}, MOBILE_TOP_LEVEL)
+        self.assertEqual(set(self.mobile) - {"perf_by_day", "provider_balances"}, MOBILE_TOP_LEVEL)
         self.assertEqual(self.mobile["mobile"], {"trimmed": True, "hidden_project_names": False})
         for key in ("config", "ledger"):
             self.assertNotIn(key, self.mobile)
         self.assertIn("sessions_detail", self.mobile["projects"][0])
+
+    def test_provider_balances_kept_and_sanitized_in_mobile(self):
+        doc = dict(self.full)
+        doc["provider_balances"] = [{
+            "provider": "deepseek",
+            "label": "DeepSeek",
+            "balance": 36.63,
+            "currency": "CNY",
+            "granted": 0.0,
+            "topped_up": 36.63,
+            "fetched_at": "2026-12-15T01:00:00Z",
+            "source": "live",
+            "api_key": "secret-should-not-leak",
+        }]
+        mob = mobile_document(doc)
+        self.assertIn("provider_balances", mob)
+        self.assertEqual(len(mob["provider_balances"]), 1)
+        self.assertEqual(mob["provider_balances"][0]["balance"], 36.63)
+        self.assertNotIn("api_key", mob["provider_balances"][0])
+        self.assertNotIn("secret-should-not-leak", json.dumps(mob))
 
     def test_subscriptions_omit_account_and_no_at_sign(self):
         doc = dict(self.full)

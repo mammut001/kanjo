@@ -683,3 +683,20 @@
 "settings.show_menu_bar_range" = "Afficher la période dans la barre des menus";
 "settings.cli.advanced" = "Options CLI avancées";
 "settings.quota.manage" = "Modifier les horaires de réinitialisation";
+
+"overview.quota.monthly" = "Mensuel";
+"ios.usage_sheet.title" = "Utilisation";
+"ios.usage_sheet.provider_balances" = "Soldes fournisseurs";
+"ios.usage_sheet.empty" = "Aucune donnée de quota ou de solde";
+"ios.usage_sheet.empty_hint" = "Les quotas et soldes API récupérés sur votre Mac apparaîtront ici automatiquement.";
+"ios.usage_sheet.remaining_ratio" = "Reste %@/%@";
+"ios.usage_sheet.ai_credits" = "Crédits IA";
+"ios.usage_sheet.premium_requests" = "Requêtes premium";
+"ios.usage_sheet.gemini_five_hour" = "Gemini · 5h";
+"ios.usage_sheet.gemini_weekly" = "Gemini · 7j";
+"ios.usage_sheet.claude_gpt_five_hour" = "Claude · 5h";
+"ios.usage_sheet.claude_gpt_weekly" = "Claude · 7j";
+"ios.usage_sheet.overview_link" = "Quotas et soldes";
+"ios.usage_sheet.tools_count" = "%d outils";
+"ios.usage_sheet.tool_singular" = "1 outil";
+"ios.usage_sheet.refresh" = "Actualiser";

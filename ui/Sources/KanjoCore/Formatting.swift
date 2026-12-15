@@ -20,6 +20,52 @@ public enum Fmt {
         return (v < 0 ? "-" : "") + symbol + body
     }
 
+    /// 账号余额：支持 USD (`$`)、CNY/RMB/JPY (`¥`)、EUR (`€`)、GBP (`£`) 等，保留两位小数并带千分位。
+    public static func balance(_ v: Double, currency: String) -> String {
+        guard v.isFinite else { return "—" }
+        let code = currency.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let symbol: String
+        switch code {
+        case "USD": symbol = "$"
+        case "CNY", "RMB", "JPY": symbol = "¥"
+        case "EUR": symbol = "€"
+        case "GBP": symbol = "£"
+        default: symbol = code.isEmpty ? "" : "\(code) "
+        }
+        let f = NumberFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.numberStyle = .decimal
+        f.usesGroupingSeparator = true
+        f.groupingSeparator = ","
+        f.groupingSize = 3
+        f.minimumFractionDigits = 2
+        f.maximumFractionDigits = 2
+        f.roundingMode = .halfUp
+        let body = f.string(from: NSNumber(value: abs(v))) ?? String(format: "%.2f", abs(v))
+        return (v < 0 ? "-" : "") + symbol + body
+    }
+
+    /// 计数型额度数字（如 `0`、`300`、`1.5k`、`20k`、`1.2M`）。
+    public static func quotaCount(_ v: Double) -> String {
+        guard v.isFinite else { return "—" }
+        let mag = abs(v)
+        let sign = v < 0 ? "-" : ""
+        if mag < 1000 {
+            return sign + String(Int(mag.rounded()))
+        }
+        let units: [(Double, String)] = [(1e3, "k"), (1e6, "M"), (1e9, "B")]
+        for (i, (base, suffix)) in units.enumerated() {
+            let scaled = mag / base
+            let rounded = (scaled * 10).rounded() / 10
+            if rounded < 1000 || i == units.count - 1 {
+                let raw = String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), rounded)
+                let body = raw.hasSuffix(".0") ? String(raw.dropLast(2)) : raw
+                return sign + body + suffix
+            }
+        }
+        return sign + String(Int(mag.rounded()))
+    }
+
     /// 菜单栏金额：< 100 两位小数（如 `<$0.01`、`$12.34`）；100..<10,000 不带小数并带千分位（`$3,057`）；>= 10,000 紧凑 K/M 一位小数并去尾部 `.0`（`$12.3K`、`$10K`、`$1.2M`）。
     public static func menuBarMoney(_ v: Double, currency: String = "USD") -> String {
         guard v.isFinite else { return "—" }

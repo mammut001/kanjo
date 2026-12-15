@@ -20,6 +20,8 @@ public struct UsageReport: Codable, Equatable {
     public var subscriptions: [String: Subscription]? = nil
     /// Antigravity 账号本额度周用量与登录状态；旧数据没有这个字段。
     public var antigravityAccounts: AntigravityAccounts? = nil
+    /// 本地抓取的按量 API 账号余额（如 DeepSeek、OpenRouter、Moonshot）；旧数据或无凭据时为 nil。
+    public var providerBalances: [ProviderBalance]? = nil
     public var totals: Aggregate
     public var projects: [Project]
     public var buckets: Buckets
@@ -37,6 +39,7 @@ public struct UsageReport: Codable, Equatable {
         case quotaWindows = "quota_windows"
         case subscriptions
         case antigravityAccounts = "antigravity_accounts"
+        case providerBalances = "provider_balances"
         case totals, projects, buckets
         case perfByDay = "perf_by_day"
     }
@@ -56,6 +59,8 @@ public struct UsageReport: Codable, Equatable {
             .compactMapValues(\.value)
         subscriptions = try c.decodeIfPresent([String: Subscription].self, forKey: .subscriptions)
         antigravityAccounts = try c.decodeIfPresent(AntigravityAccounts.self, forKey: .antigravityAccounts)
+        providerBalances = try c.decodeIfPresent([LossyDecoded<ProviderBalance>].self, forKey: .providerBalances)?
+            .compactMap(\.value)
         totals = try c.decode(Aggregate.self, forKey: .totals)
         projects = try c.decode([Project].self, forKey: .projects)
         buckets = try c.decode(Buckets.self, forKey: .buckets)
@@ -111,13 +116,16 @@ public struct FamilyConfig: Codable, Equatable {
     }
 }
 
-/// 额度附加窗口（如 Antigravity 中的第三方模型组 Claude / GPT 窗口）。
+/// 额度附加窗口（如 Antigravity 中的第三方模型组 Claude / GPT 窗口，或 Claude 的分模型 7d 窗口）。
 public struct ExtraQuotaWindow: Codable, Equatable, Identifiable, Sendable {
     public var id: String
     public var title: String
     public var usedPercent: Double?
     public var resetsAt: String?
     public var windowHours: Int?
+    public var used: Double?
+    public var limit: Double?
+    public var unit: String?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -125,14 +133,21 @@ public struct ExtraQuotaWindow: Codable, Equatable, Identifiable, Sendable {
         case usedPercent = "used_percent"
         case resetsAt = "resets_at"
         case windowHours = "window_hours"
+        case used
+        case limit
+        case unit
     }
 
-    public init(id: String, title: String, usedPercent: Double? = nil, resetsAt: String? = nil, windowHours: Int? = nil) {
+    public init(id: String, title: String, usedPercent: Double? = nil, resetsAt: String? = nil,
+                windowHours: Int? = nil, used: Double? = nil, limit: Double? = nil, unit: String? = nil) {
         self.id = id
         self.title = title
         self.usedPercent = usedPercent
         self.resetsAt = resetsAt
         self.windowHours = windowHours
+        self.used = used
+        self.limit = limit
+        self.unit = unit
     }
 }
 
@@ -141,6 +156,9 @@ public struct QuotaWindow: Codable, Equatable, Sendable {
     public var weeklyResetsAt: String       // 下次周重置，ISO 8601 UTC
     public var weeklyWindowHours: Int
     public var weeklyUsedPercent: Double?   // 0–100；缓存没有或窗口已过时为 nil
+    public var weeklyUsed: Double?
+    public var weeklyLimit: Double?
+    public var weeklyUnit: String?
     public var fiveHourResetsAt: String?
     public var fiveHourWindowHours: Int?
     public var fiveHourUsedPercent: Double?
@@ -151,6 +169,9 @@ public struct QuotaWindow: Codable, Equatable, Sendable {
         case weeklyResetsAt = "weekly_resets_at"
         case weeklyWindowHours = "weekly_window_hours"
         case weeklyUsedPercent = "weekly_used_percent"
+        case weeklyUsed = "weekly_used"
+        case weeklyLimit = "weekly_limit"
+        case weeklyUnit = "weekly_unit"
         case fiveHourResetsAt = "five_hour_resets_at"
         case fiveHourWindowHours = "five_hour_window_hours"
         case fiveHourUsedPercent = "five_hour_used_percent"
@@ -163,6 +184,9 @@ public struct QuotaWindow: Codable, Equatable, Sendable {
         weeklyResetsAt = try c.decode(String.self, forKey: .weeklyResetsAt)
         weeklyWindowHours = try c.decode(Int.self, forKey: .weeklyWindowHours)
         weeklyUsedPercent = try c.decodeIfPresent(Double.self, forKey: .weeklyUsedPercent)
+        weeklyUsed = try c.decodeIfPresent(Double.self, forKey: .weeklyUsed)
+        weeklyLimit = try c.decodeIfPresent(Double.self, forKey: .weeklyLimit)
+        weeklyUnit = try c.decodeIfPresent(String.self, forKey: .weeklyUnit)
         fiveHourResetsAt = try c.decodeIfPresent(String.self, forKey: .fiveHourResetsAt)
         fiveHourWindowHours = try c.decodeIfPresent(Int.self, forKey: .fiveHourWindowHours)
         fiveHourUsedPercent = try c.decodeIfPresent(Double.self, forKey: .fiveHourUsedPercent)
@@ -173,16 +197,57 @@ public struct QuotaWindow: Codable, Equatable, Sendable {
     }
 
     public init(weeklyResetsAt: String, weeklyWindowHours: Int = 168, weeklyUsedPercent: Double? = nil,
+                weeklyUsed: Double? = nil, weeklyLimit: Double? = nil, weeklyUnit: String? = nil,
                 fiveHourResetsAt: String? = nil, fiveHourWindowHours: Int? = nil, fiveHourUsedPercent: Double? = nil,
                 source: String = "cache", extraWindows: [ExtraQuotaWindow]? = nil) {
         self.weeklyResetsAt = weeklyResetsAt
         self.weeklyWindowHours = weeklyWindowHours
         self.weeklyUsedPercent = weeklyUsedPercent
+        self.weeklyUsed = weeklyUsed
+        self.weeklyLimit = weeklyLimit
+        self.weeklyUnit = weeklyUnit
         self.fiveHourResetsAt = fiveHourResetsAt
         self.fiveHourWindowHours = fiveHourWindowHours
         self.fiveHourUsedPercent = fiveHourUsedPercent
         self.source = source
         self.extraWindows = extraWindows
+    }
+}
+
+/// 按量 API 账号余额（契约第 2 节 provider_balances）。
+public struct ProviderBalance: Codable, Equatable, Identifiable, Sendable {
+    public var provider: String
+    public var label: String
+    public var balance: Double
+    public var currency: String
+    public var granted: Double?
+    public var toppedUp: Double?
+    public var fetchedAt: String
+    public var source: String
+
+    public var id: String { "\(provider)-\(currency)" }
+
+    enum CodingKeys: String, CodingKey {
+        case provider
+        case label
+        case balance
+        case currency
+        case granted
+        case toppedUp = "topped_up"
+        case fetchedAt = "fetched_at"
+        case source
+    }
+
+    public init(provider: String, label: String, balance: Double, currency: String,
+                granted: Double? = nil, toppedUp: Double? = nil, fetchedAt: String, source: String = "live") {
+        self.provider = provider
+        self.label = label
+        self.balance = balance
+        self.currency = currency
+        self.granted = granted
+        self.toppedUp = toppedUp
+        self.fetchedAt = fetchedAt
+        self.source = source
     }
 }
 

@@ -65,4 +65,57 @@ final class MobileExportDecodeTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(session.tokens.total, 0)
         XCTAssertGreaterThan(report.totals.cost, 0)
     }
+
+    func testSampleSnapshotAndMobileJsonBuildUsageQuotaBoard() throws {
+        let json = Data("""
+        {
+          "schema_version": 1,
+          "generated_at": "2026-12-15T01:00:00Z",
+          "timezone": "Asia/Shanghai",
+          "currency": "USD",
+          "cost_note": "",
+          "quota_windows": {
+            "copilot": {
+              "weekly_resets_at": "2026-12-31T23:59:59Z",
+              "weekly_window_hours": 720,
+              "weekly_used_percent": 100.0,
+              "weekly_used": 20000.0,
+              "weekly_limit": 20000.0,
+              "weekly_unit": "credits",
+              "five_hour_resets_at": null,
+              "five_hour_window_hours": null,
+              "five_hour_used_percent": null,
+              "source": "live"
+            }
+          },
+          "provider_balances": [
+            {
+              "provider": "deepseek",
+              "label": "DeepSeek",
+              "balance": 36.63,
+              "currency": "CNY",
+              "granted": 0.0,
+              "topped_up": 36.63,
+              "fetched_at": "2026-12-15T01:00:00Z",
+              "source": "live"
+            }
+          ],
+          "totals": {"cost": 0, "tokens": {"total": 0}, "sessions": 0},
+          "projects": [],
+          "buckets": {
+            "unattributed": {"cost": 0, "tokens": {"total": 0}, "sessions": 0, "sessions_detail": []},
+            "excluded": {"cost": 0, "tokens": {"total": 0}, "sessions": 0, "sessions_detail": []},
+            "parse_failed": {"sessions": 0}
+          }
+        }
+        """.utf8)
+        let report = try ReportDecoder.decode(json)
+        let now = try XCTUnwrap(ReportDates.parseTimestamp("2026-12-15T01:00:00Z"))
+        let board = UsageQuotaBoard.build(report: report, now: now, language: "en")
+        XCTAssertEqual(board.cards.count, 1)
+        XCTAssertEqual(board.cards[0].rows[0].remainingPercent, 0)
+        XCTAssertEqual(board.cards[0].rows[0].countText, "Left 0/20k")
+        XCTAssertEqual(board.balances.count, 1)
+        XCTAssertEqual(Fmt.balance(board.balances[0].balance, currency: board.balances[0].currency), "¥36.63")
+    }
 }

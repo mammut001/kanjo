@@ -26,14 +26,20 @@ public sealed record ExtraQuotaWindow(
     string Title,
     double? UsedPercent,
     string? ResetsAt,
-    int? WindowHours)
+    int? WindowHours,
+    double? Used = null,
+    double? Limit = null,
+    string? Unit = null)
 {
     public static ExtraQuotaWindow Decode(JsonElement e, string path) => new(
         J.String(e, "id", path),
         J.String(e, "title", path),
         J.NumberOrNull(e, "used_percent", path),
         J.StringOrNull(e, "resets_at", path),
-        J.IntOrNull(e, "window_hours", path));
+        J.IntOrNull(e, "window_hours", path),
+        J.NumberOrNull(e, "used", path),
+        J.NumberOrNull(e, "limit", path),
+        J.StringOrNull(e, "unit", path));
 }
 
 /// <summary>一个 agent 的额度窗口（契约第 2 节 quota_windows）。</summary>
@@ -45,7 +51,10 @@ public sealed record QuotaWindow(
     int? FiveHourWindowHours,
     double? FiveHourUsedPercent,
     string Source,
-    RoList<ExtraQuotaWindow>? ExtraWindows)
+    RoList<ExtraQuotaWindow>? ExtraWindows,
+    double? WeeklyUsed = null,
+    double? WeeklyLimit = null,
+    string? WeeklyUnit = null)
 {
     public static QuotaWindow Decode(JsonElement e, string path) => new(
         J.String(e, "weekly_resets_at", path),
@@ -57,7 +66,32 @@ public sealed record QuotaWindow(
         J.StringOrNull(e, "source", path) ?? "cache",
         J.ArrayOrNull(e, "extra_windows", path) is { } x
             ? new RoList<ExtraQuotaWindow>(J.LossyList(x, J.Child(path, "extra_windows"), ExtraQuotaWindow.Decode))
-            : null);
+            : null,
+        J.NumberOrNull(e, "weekly_used", path),
+        J.NumberOrNull(e, "weekly_limit", path),
+        J.StringOrNull(e, "weekly_unit", path));
+}
+
+/// <summary>按量 API 账号余额（契约第 2 节 provider_balances）。</summary>
+public sealed record ProviderBalance(
+    string Provider,
+    string Label,
+    double Balance,
+    string Currency,
+    double? Granted,
+    double? ToppedUp,
+    string FetchedAt,
+    string Source)
+{
+    public static ProviderBalance Decode(JsonElement e, string path) => new(
+        J.String(e, "provider", path),
+        J.String(e, "label", path),
+        J.Number(e, "balance", path),
+        J.String(e, "currency", path),
+        J.NumberOrNull(e, "granted", path),
+        J.NumberOrNull(e, "topped_up", path),
+        J.String(e, "fetched_at", path),
+        J.StringOrNull(e, "source", path) ?? "cache");
 }
 
 /// <summary>检测到的账号信息（邮箱，以及可选的显示名／组织名）。</summary>
@@ -291,7 +325,8 @@ public sealed record UsageReport(
     Aggregate Totals,
     RoList<Project> Projects,
     Buckets Buckets,
-    AntigravityAccounts? AntigravityAccounts = null)
+    AntigravityAccounts? AntigravityAccounts = null,
+    RoList<ProviderBalance>? ProviderBalances = null)
 {
     /// <summary>schema_version 高于本 UI 支持的版本：显示警告，继续渲染。</summary>
     public bool IsNewerSchema => SchemaVersion > Contract.SupportedSchemaVersion;
@@ -344,6 +379,9 @@ public sealed record UsageReport(
             Buckets.Decode(J.RequiredObject(e, "buckets", path), J.Child(path, "buckets")),
             J.Optional(e, "antigravity_accounts") is { } agy
                 ? AntigravityAccounts.Decode(agy, J.Child(path, "antigravity_accounts"))
+                : null,
+            J.ArrayOrNull(e, "provider_balances", path) is { } pb
+                ? new RoList<ProviderBalance>(J.LossyList(pb, J.Child(path, "provider_balances"), ProviderBalance.Decode))
                 : null);
     }
 

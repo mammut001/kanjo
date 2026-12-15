@@ -7,9 +7,11 @@ struct OverviewView: View {
     var deviceName: String? = nil
     var accountCode: String? = nil
     var store: SnapshotStore? = nil
+    var onOpenUsage: (() -> Void)? = nil
     @State private var range: TimeRange = .all
     @State private var showsCostNote = false
     @State private var showsHidden = false
+    @State private var showsUsageSheet = false
     @State private var shareItem: ShareItem?
     @AppStorage(SettingsKeys.hiddenProjects, store: AppDefaults.store) private var hiddenRaw = ""
     @AppStorage(SettingsKeys.pinnedProjects, store: AppDefaults.store) private var pinnedRaw = ""
@@ -48,6 +50,15 @@ struct OverviewView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 header(result, projectCount: projects.count)
+                let refNow = AgentSummary.quotaReference(
+                    report: report,
+                    now: Date(),
+                    isSnapshot: store?.isSampleMode == true
+                )
+                let usageBoard = UsageQuotaBoard.build(report: report, now: refNow)
+                if !usageBoard.isEmpty {
+                    usageQuotaLink(usageBoard)
+                }
                 if !(report.subscriptions ?? [:]).isEmpty {
                     subscriptionLink
                 }
@@ -67,6 +78,9 @@ struct OverviewView: View {
         .background(Color(uiColor: .systemGroupedBackground))
         .sheet(item: $shareItem) { item in
             ShareSheet(items: [item.image])
+        }
+        .sheet(isPresented: $showsUsageSheet) {
+            UsageQuotaSheetView(report: report, deviceName: deviceName, store: store)
         }
     }
 
@@ -159,6 +173,55 @@ struct OverviewView: View {
         }
         .padding(16)
         .kanjoCard()
+    }
+
+    private func usageQuotaLink(_ board: UsageQuotaBoard) -> some View {
+        Button {
+            if let onOpenUsage {
+                onOpenUsage()
+            } else {
+                showsUsageSheet = true
+            }
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "gauge.with.dots.needle.67percent")
+                    .accessibilityHidden(true)
+                Text(L10n.tr("ios.usage_sheet.overview_link"))
+                    .font(.subheadline.weight(.semibold))
+                Spacer(minLength: 8)
+                if let subtitle = usageLinkSubtitle(board) {
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                }
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .kanjoCard()
+        .accessibilityIdentifier("overview.usageQuotas")
+    }
+
+    private func usageLinkSubtitle(_ board: UsageQuotaBoard) -> String? {
+        var parts: [String] = []
+        if !board.cards.isEmpty {
+            parts.append(board.cards.count == 1
+                ? L10n.tr("ios.usage_sheet.tool_singular")
+                : L10n.tr("ios.usage_sheet.tools_count", board.cards.count))
+        }
+        if let first = board.balances.first {
+            parts.append(Fmt.balance(first.balance, currency: first.currency))
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     private var agentsLink: some View {

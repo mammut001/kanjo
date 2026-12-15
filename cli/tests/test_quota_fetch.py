@@ -662,6 +662,84 @@ class QuotaFetchTest(unittest.TestCase):
             self.assertIsNone(quota_claude_cache.scan_claude_desktop_cache(now=1.0))
             self.assertEqual(seen, [os.path.expanduser(quota_claude_cache.default_cache_dir())])
 
+    def test_claude_extracts_seven_day_sub_windows(self):
+        now = datetime(2026, 12, 15, 0, 0, tzinfo=timezone.utc).timestamp()
+        payload = {
+            "five_hour": {"utilization": 0.0, "resets_at": "2026-12-15T04:00:00Z"},
+            "seven_day": {"utilization": 0.0, "resets_at": "2026-12-20T00:00:00Z"},
+            "seven_day_fable": {"utilization": 12.5, "resets_at": "2026-12-20T00:00:00Z"},
+            "seven_day_sonnet": {"utilization": 34.0, "resets_at": "2026-12-20T00:00:00Z"},
+            "seven_day_oauth_apps": {"utilization": 5.0, "resets_at": "2026-12-20T00:00:00Z"},
+        }
+        res = quota_fetch.parse_claude_usage(payload, now=now)
+        self.assertIsNotNone(res)
+        extras = {w["id"]: w for w in res.get("extra_windows", [])}
+        self.assertEqual(set(extras), {"claude-7d-fable", "claude-7d-sonnet", "claude-7d-oauth-apps"})
+        self.assertEqual(extras["claude-7d-fable"]["title"], "7d · Fable")
+        self.assertEqual(extras["claude-7d-fable"]["used_percent"], 12.5)
+        self.assertEqual(extras["claude-7d-sonnet"]["title"], "7d · Sonnet")
+        self.assertEqual(extras["claude-7d-oauth-apps"]["title"], "7d · OAuth Apps")
+
+    def test_parse_copilot_usage_credits_and_premium_requests(self):
+        now = datetime(2026, 12, 15, 0, 0, tzinfo=timezone.utc).timestamp()
+        credits_payload = {
+            "copilot_plan": "individual_pro",
+            "quota_reset_date_utc": "2026-12-31T23:59:59Z",
+            "quota_snapshots": {
+                "ai_credits": {
+                    "entitlement": 20000,
+                    "remaining": 0,
+                    "percent_remaining": 0.0,
+                    "unlimited": False,
+                },
+                "premium_interactions": {
+                    "entitlement": 300,
+                    "remaining": 250,
+                    "percent_remaining": 83.3,
+                    "unlimited": False,
+                },
+            },
+        }
+        res = quota_fetch.parse_copilot_usage(credits_payload, now=now)
+        self.assertIsNotNone(res)
+        self.assertEqual(res["plan"], "pro")
+        self.assertEqual(res["weekly_window_hours"], 720)
+        self.assertEqual(res["weekly_used_percent"], 100.0)
+        self.assertEqual(res["weekly_used"], 20000.0)
+        self.assertEqual(res["weekly_limit"], 20000.0)
+        self.assertEqual(res["weekly_unit"], "credits")
+        self.assertIsNone(res["five_hour_resets_at"])
+
+        prem_payload = {
+            "copilot_plan": "pro_plus",
+            "quota_reset_date": "2027-01-01",
+            "quota_snapshots": {
+                "premium_interactions": {
+                    "entitlement": 1500,
+                    "remaining": 1200,
+                    "percent_remaining": 80.0,
+                    "unlimited": False,
+                }
+            },
+        }
+        prem = quota_fetch.parse_copilot_usage(prem_payload, now=now)
+        self.assertIsNotNone(prem)
+        self.assertEqual(prem["plan"], "pro_plus")
+        self.assertEqual(prem["weekly_used_percent"], 20.0)
+        self.assertEqual(prem["weekly_used"], 300.0)
+        self.assertEqual(prem["weekly_limit"], 1500.0)
+        self.assertEqual(prem["weekly_unit"], "requests")
+        self.assertEqual(prem["weekly_resets_at"], "2027-01-01T00:00:00Z")
+
+    def test_copilot_token_hosts_override_and_isolation(self):
+        hosts_path = os.path.join(self.tmp, "hosts.json")
+        with open(hosts_path, "w", encoding="utf-8") as fh:
+            json.dump({"github.com": {"oauth_token": "ghu_test_token_123"}}, fh)
+        with mock.patch.dict(os.environ, {"KANJO_COPILOT_HOSTS": hosts_path}):
+            self.assertEqual(quota_fetch._load_copilot_token(), "ghu_test_token_123")
+        with mock.patch.dict(os.environ, {"KANJO_DATA_DIR": self.data_dir}, clear=True):
+            self.assertIsNone(quota_fetch._load_copilot_token())
+
 
 if __name__ == "__main__":
     unittest.main()
