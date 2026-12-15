@@ -46,58 +46,80 @@ struct QuotasBoardWidgetView: View {
         now: Date,
         stale: Bool
     ) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Text(L10n.tr("ios.tab.quotas"))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 4)
-                Text(WidgetFormatting.compactStatusText(snapshot: snapshot, now: now))
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                    .monospacedDigit()
-            }
-
-            Spacer(minLength: 0)
-
-            VStack(alignment: .leading, spacing: 7) {
-                ForEach(Array(board.cards.prefix(4))) { card in
+        let cards = Array(board.cards.prefix(4))
+        return VStack(alignment: .leading, spacing: 0) {
+            header(title: L10n.tr("ios.tab.quotas"),
+                   status: WidgetFormatting.compactStatusText(snapshot: snapshot, now: now))
+            Spacer(minLength: 10)
+            VStack(spacing: 0) {
+                ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
+                    if index > 0 { Spacer(minLength: 4) }
                     if let primary = card.primaryRow {
-                        mediumAgentRow(card: card, row: primary, stale: stale)
+                        quotaLine(
+                            agent: card.agent,
+                            title: card.title,
+                            titleWidth: 78,
+                            titleFont: .caption.weight(.medium),
+                            row: primary,
+                            stale: stale
+                        )
                     }
                 }
             }
-
-            Spacer(minLength: 0)
+            .frame(maxHeight: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 
-    private func mediumAgentRow(card: UsageQuotaCard, row: UsageQuotaBarRow, stale: Bool) -> some View {
-        HStack(spacing: 7) {
-            BrandMarkView(id: card.agent, size: 14)
-            Text(card.title)
-                .font(.caption.weight(.medium))
-                .lineLimit(1)
-                .frame(width: 72, alignment: .leading)
-
-            if let countdown = row.countdownText {
-                Text(countdown)
-                    .font(.system(size: 10))
-                    .foregroundStyle(.tertiary)
-                    .monospacedDigit()
-                    .lineLimit(1)
-            }
-
+    private func header(title: String, status: String) -> some View {
+        HStack(spacing: 6) {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
             Spacer(minLength: 4)
+            Text(status)
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+                .monospacedDigit()
+                .lineLimit(1)
+        }
+    }
 
-            remainingBar(agent: card.agent, row: row, height: 5, width: 76, stale: stale)
-
+    /// 一行：品牌图标 · 名称 · 自适应宽度的进度条 · 剩余% · 重置倒计时。
+    /// 倒计时放在百分比后面，列宽固定，几行之间上下对齐；进度条吃掉剩下的宽度。
+    private func quotaLine(
+        agent: String,
+        title: String,
+        titleWidth: CGFloat,
+        titleFont: Font,
+        row: UsageQuotaBarRow,
+        stale: Bool,
+        showsIcon: Bool = true
+    ) -> some View {
+        HStack(spacing: 7) {
+            if showsIcon {
+                BrandMarkView(id: agent, size: 14)
+            }
+            Text(title)
+                .font(titleFont)
+                .foregroundStyle(showsIcon ? Color.primary : Color.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .frame(width: titleWidth, alignment: .leading)
+            remainingBar(agent: agent, row: row, height: 6, stale: stale)
             Text(row.remainingPercent.map { String(format: "%.0f%%", $0) } ?? "—")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(percentColor(row: row, stale: stale))
                 .monospacedDigit()
+                .lineLimit(1)
                 .frame(width: 34, alignment: .trailing)
+            Text(row.countdownText ?? "")
+                .font(.system(size: 10))
+                .foregroundStyle(.tertiary)
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(width: 36, alignment: .trailing)
         }
     }
 
@@ -111,23 +133,15 @@ struct QuotasBoardWidgetView: View {
         let cards = Array(board.cards.prefix(maxCards))
 
         return VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
-                Text(L10n.tr("ios.usage_sheet.overview_link"))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 4)
-                Text(WidgetFormatting.statusText(snapshot: snapshot, now: now))
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                    .monospacedDigit()
-            }
+            header(title: L10n.tr("ios.usage_sheet.overview_link"),
+                   status: WidgetFormatting.statusText(snapshot: snapshot, now: now))
 
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
                     if index > 0 {
                         Divider()
                     }
-                    VStack(alignment: .leading, spacing: 5) {
+                    VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 6) {
                             BrandMarkView(id: card.agent, size: 15)
                             Text(card.title)
@@ -143,26 +157,15 @@ struct QuotasBoardWidgetView: View {
                         }
 
                         ForEach(Array(card.rows.prefix(card.agent == "antigravity" ? 4 : 2))) { row in
-                            HStack(spacing: 6) {
-                                Text(row.label)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                                Spacer(minLength: 4)
-                                if let countdown = row.countdownText {
-                                    Text(countdown)
-                                        .font(.system(size: 10))
-                                        .foregroundStyle(.tertiary)
-                                        .monospacedDigit()
-                                        .lineLimit(1)
-                                }
-                                remainingBar(agent: card.agent, row: row, height: 5, width: 78, stale: stale)
-                                Text(row.remainingPercent.map { String(format: "%.0f%%", $0) } ?? "—")
-                                    .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(percentColor(row: row, stale: stale))
-                                    .monospacedDigit()
-                                    .frame(width: 32, alignment: .trailing)
-                            }
+                            quotaLine(
+                                agent: card.agent,
+                                title: row.label,
+                                titleWidth: 76,
+                                titleFont: .caption2,
+                                row: row,
+                                stale: stale,
+                                showsIcon: false
+                            )
                         }
                     }
                 }
@@ -172,10 +175,7 @@ struct QuotasBoardWidgetView: View {
 
             if !board.balances.isEmpty {
                 Divider()
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(L10n.tr("ios.usage_sheet.provider_balances"))
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 5) {
                     ForEach(Array(board.balances.prefix(2))) { bal in
                         HStack(spacing: 6) {
                             BrandMarkView(id: bal.provider, size: 13)
@@ -193,7 +193,7 @@ struct QuotasBoardWidgetView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 
-    private func remainingBar(agent: String, row: UsageQuotaBarRow, height: CGFloat, width: CGFloat, stale: Bool) -> some View {
+    private func remainingBar(agent: String, row: UsageQuotaBarRow, height: CGFloat, stale: Bool) -> some View {
         let fraction = (row.remainingPercent ?? 0) / 100.0
         let tint: Color = {
             guard rendersInFullColor else { return .primary }
@@ -219,7 +219,8 @@ struct QuotasBoardWidgetView: View {
                 }
             }
         }
-        .frame(width: width, height: height)
+        .frame(maxWidth: .infinity)
+        .frame(height: height)
     }
 
     private func percentColor(row: UsageQuotaBarRow, stale: Bool) -> Color {

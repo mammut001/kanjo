@@ -81,7 +81,7 @@ struct UsageWidgetView: View {
                 .foregroundStyle(.secondary)
                 .frame(maxHeight: .infinity, alignment: .center)
         } else {
-            VStack(alignment: .leading, spacing: agents.count > 2 ? 5 : 9) {
+            VStack(alignment: .leading, spacing: agents.count > 2 ? 9 : 14) {
                 ForEach(agents, id: \.self) { agent in
                     agentQuota(snapshot: snapshot, agent: agent, now: now, stale: stale)
                 }
@@ -93,15 +93,26 @@ struct UsageWidgetView: View {
     /// 每个 agent 只放一条：优先周窗口，没有再用 5 小时窗口。
     private func agentQuota(snapshot: WidgetSnapshot, agent: String, now: Date, stale: Bool) -> some View {
         let bar = snapshot.weeklyQuotaBar(for: agent, now: now) ?? snapshot.fiveHourQuotaBar(for: agent, now: now)
-        return VStack(alignment: .leading, spacing: 2) {
+        return VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 5) {
                 BrandMarkView(id: agent, size: 12)
                 Text(WidgetSnapshot.shortAgentLabel(for: agent))
                     .font(.caption2.weight(.semibold))
                     .lineLimit(1)
+                    .layoutPriority(1)
+                Spacer(minLength: 4)
+                // 重置时刻放在名称同一行右侧，用 10pt 而不是原来进度条下面 9pt 的小字。
+                if let bar, !bar.isReset, let resetsAt = bar.resetsAt {
+                    WidgetFormatting.resetClockText(resetsAt, weekly: bar.windowHours > 24)
+                        .font(.system(size: 10))
+                        .foregroundStyle(.tertiary)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
             }
             if let bar {
-                WidgetQuotaBarItemView(bar: bar, agent: agent, isStale: stale, compact: true)
+                WidgetQuotaBarItemView(bar: bar, agent: agent, isStale: stale, compact: true, showsReset: false)
             } else {
                 Text(L10n.tr("ios.widget.no_quota"))
                     .font(.caption2)

@@ -12,6 +12,37 @@ struct SectionHeader: View {
     }
 }
 
+/// 示例数据提示条，额度页和总览共用。
+struct SampleBanner: View {
+    var store: SnapshotStore?
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "sparkles")
+                .foregroundStyle(IOSPalette.agent("claude"))
+            Text(L10n.tr("ios.sample.banner"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+            Spacer(minLength: 6)
+            Button {
+                Task { await store?.exitSampleMode() }
+            } label: {
+                Text(L10n.tr("ios.sample.exit"))
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 32)
+                    .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .kanjoCard()
+    }
+}
+
 private struct KanjoCard: ViewModifier {
     func body(content: Content) -> some View {
         content
@@ -33,8 +64,9 @@ func resolvedRange(_ range: TimeRange, in report: UsageReport) -> (range: TimeRa
     return (resolved.range, resolved.spec)
 }
 
-/// 七个范围全部列出（和 Mac 一致）。没有对应数据的两段画成三级色、不可点。
-/// 七个短名在 iPhone 上放不进系统分段控件，所以自己画一条可横向滚动的胶囊。
+/// 七个范围全部列出（和 Mac 一致）。没有对应数据的两段置灰、不可选。
+/// 七个短名横排放不进 iPhone 一行（「Since reset」曾被截断且看不出能滚动），
+/// 所以收成一颗显示当前范围的下拉胶囊，点开是完整菜单。
 struct RangeSegmentedPicker: View {
     @Binding var selection: TimeRange
     let report: UsageReport
@@ -53,45 +85,37 @@ struct RangeSegmentedPicker: View {
     private var effective: TimeRange { isAvailable(selection) ? selection : .all }
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 2) {
+        Menu {
+            Picker(selection: Binding(get: { effective }, set: { selection = $0 })) {
                 ForEach(TimeRange.allCases) { range in
-                    segment(range)
+                    Text(range.longLabel).tag(range)
+                        .disabled(!isAvailable(range))
                 }
+            } label: {
+                EmptyView()
             }
-            .padding(2)
-            .background(Capsule().fill(Color.primary.opacity(0.06)))
+        } label: {
+            HStack(spacing: 5) {
+                Text(effective.longLabel)
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 36)
+            .background(Capsule().fill(Color.primary.opacity(0.07)))
+            .contentShape(Capsule())
         }
+        .tint(.primary)
+        .accessibilityIdentifier("range.menu")
         .onChange(of: resetAvailable) { _, available in
             if !available, selection == .sinceReset { selection = .all }
         }
         .onChange(of: cycleAvailable) { _, available in
             if !available, selection == .billingCycle { selection = .all }
-        }
-    }
-
-    @ViewBuilder
-    private func segment(_ range: TimeRange) -> some View {
-        let selected = range == effective
-        let label = Text(range.shortLabel)
-            .font(.footnote.weight(selected ? .semibold : .regular))
-            .lineLimit(1)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .frame(minHeight: 32)
-            .background(Capsule().fill(selected ? Color.primary.opacity(0.14) : Color.clear))
-            .contentShape(Capsule())
-        if isAvailable(range) {
-            Button {
-                withAnimation(.easeOut(duration: 0.15)) { selection = range }
-            } label: {
-                label.foregroundStyle(selected ? Color.primary : Color.secondary)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(range.longLabel)
-        } else {
-            label.foregroundStyle(.tertiary)
-                .accessibilityLabel(range.longLabel)
         }
     }
 }

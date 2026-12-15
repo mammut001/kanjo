@@ -36,9 +36,9 @@ struct UsageQuotasView: View {
     var body: some View {
         let current = board
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 14) {
+            LazyVStack(alignment: .leading, spacing: 12) {
                 if store?.isSampleMode == true {
-                    sampleBanner
+                    SampleBanner(store: store)
                 }
 
                 if store?.refreshFailed == true {
@@ -74,31 +74,6 @@ struct UsageQuotasView: View {
             .padding(.bottom, 24)
         }
         .background(Color(uiColor: .systemGroupedBackground))
-    }
-
-    private var sampleBanner: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "sparkles")
-                .foregroundStyle(IOSPalette.agent("claude"))
-            Text(L10n.tr("ios.sample.banner"))
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
-            Spacer(minLength: 6)
-            Button {
-                Task { await store?.exitSampleMode() }
-            } label: {
-                Text(L10n.tr("ios.sample.exit"))
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .kanjoCard()
     }
 
     /// 顶部状态卡：只回答一个问题——「现在哪一项最紧」。
@@ -310,7 +285,7 @@ private struct QuotaAgentCardView: View {
                 }
             }
 
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 12) {
                 ForEach(Array(card.rows.enumerated()), id: \.element.id) { index, row in
                     if shouldInsertPoolDivider(before: index, in: card) {
                         Divider()
@@ -334,20 +309,28 @@ private struct QuotaAgentCardView: View {
     }
 }
 
-/// 单个额度窗口：第一行「名称 …… 剩余%」，第二行整宽进度条，第三行「多久后重置 …… 剩余计数」。
-/// 原来四样东西挤在一行，倒计时在有计数时还会被藏掉；拆成三行后每样都看得清。
+/// 单个额度窗口：第一行「名称  多久后重置 …… 剩余%」，第二行整宽进度条，有剩余计数时第三行显示计数。
+/// 原来是三行（名称/进度条/重置），重置挪到名称旁边后，每个窗口少一行，整页更短。
 private struct QuotaWindowLineView: View {
     let agent: String
     let row: UsageQuotaBarRow
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 7) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(row.label)
-                    .font(.subheadline)
+                    .font(.subheadline.weight(.medium))
                     .foregroundStyle(row.isEnded ? Color.secondary : Color.primary)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+                    .layoutPriority(1)
+                if !row.isEnded, let countdown = row.countdownText {
+                    Text(L10n.tr("ios.usage_sheet.resets_in", countdown))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
                 Spacer(minLength: 8)
                 Text(row.remainingPercent.map(QuotaStyle.percentText) ?? "—")
                     .font(.system(.body, design: .rounded).weight(.semibold))
@@ -363,21 +346,12 @@ private struct QuotaWindowLineView: View {
                 )
                 .frame(height: 6)
 
-                if row.countdownText != nil || row.countText != nil {
-                    HStack(spacing: 8) {
-                        if let countdown = row.countdownText {
-                            Text(L10n.tr("ios.usage_sheet.resets_in", countdown))
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer(minLength: 8)
-                        if let count = row.countText {
-                            Text(count)
-                                .foregroundStyle(row.level == .critical ? IOSPalette.bad : Color.secondary)
-                        }
-                    }
-                    .font(.caption)
-                    .monospacedDigit()
-                    .lineLimit(1)
+                if let count = row.countText {
+                    Text(count)
+                        .font(.caption)
+                        .foregroundStyle(row.level == .critical ? IOSPalette.bad : Color.secondary)
+                        .monospacedDigit()
+                        .lineLimit(1)
                 }
             }
         }

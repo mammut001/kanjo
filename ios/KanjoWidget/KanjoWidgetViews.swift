@@ -697,6 +697,8 @@ struct WidgetQuotaBarItemView: View {
     let agent: String
     let isStale: Bool
     let compact: Bool
+    /// 紧凑行默认在进度条下面补一行「重置时刻」；调用方自己在别处显示时传 false。
+    var showsReset: Bool = true
 
     @Environment(\.widgetRenderingMode) private var renderingMode
 
@@ -784,7 +786,7 @@ struct WidgetQuotaBarItemView: View {
                         .frame(width: 30, alignment: .trailing)
                 }
             }
-            if !bar.isReset, let resetsAt = bar.resetsAt {
+            if showsReset, !bar.isReset, let resetsAt = bar.resetsAt {
                 WidgetFormatting.resetsAtText(resetsAt, weekly: showsWeekday)
                     .font(.system(size: 9))
                     .foregroundStyle(.tertiary)
