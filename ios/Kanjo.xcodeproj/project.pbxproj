@@ -572,7 +572,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 0.6.16;
+				MARKETING_VERSION = 0.6.22;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lanshuagent.kanjo.ios.widget;
 				PRODUCT_NAME = KanjoWidget;
 				SDKROOT = iphoneos;
@@ -605,7 +605,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.6.16;
+				MARKETING_VERSION = 0.6.22;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lanshuagent.kanjo.ios;
 				PRODUCT_NAME = Kanjo;
 				SDKROOT = iphoneos;
@@ -630,7 +630,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 0.6.16;
+				MARKETING_VERSION = 0.6.22;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lanshuagent.kanjo.ios.widget;
 				PRODUCT_NAME = KanjoWidget;
 				SDKROOT = iphoneos;
@@ -680,7 +680,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.6.16;
+				MARKETING_VERSION = 0.6.22;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lanshuagent.kanjo.ios;
 				PRODUCT_NAME = Kanjo;
 				SDKROOT = iphoneos;

@@ -373,7 +373,7 @@
 "project.no_usage_range" = "この範囲に使用はありません。";
 "project.agent_detail" = "%dセッション · %@ tok · %@";
 "project.agent_detail_no_sessions" = "%@ tok · %@";
-"project.cycle_share" = "このリポジトリ：今サイクルの使用量%2$@のうち%1$@";
+"project.cycle_share" = "このリポジトリ：今サイクルの%2$@使用量の%1$@";
 "project.section.by_model" = "モデル別";
 "project.model" = "モデル";
 "project.cost" = "コスト";
