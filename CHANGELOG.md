@@ -6,6 +6,20 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- iPhone: **Widget order**. A new top-bar button opens a sheet where subscriptions can be dragged into the slot they should take in widgets, or switched off. Usage, Quotas Board and Quota (medium) fill their slots from the top in that order; widgets set to a specific agent still show it.
+
+### Changed
+
+- iPhone Overview: the time range is now a menu (the chip strip clipped "Since reset"), the three entry cards are one grouped card, the Quotas row only appears when quotas run low, the summary is two lines, By model shows 3 rows, and "Not in any project" is one line per bucket and hidden when empty.
+- iPhone Quotas tab: each window takes two lines (the reset countdown sits beside the window name).
+- iPhone widgets: Quotas Board uses flexible bars with aligned percent and countdown columns; Quota (medium) puts the reset time beside the window name; Usage shows a countdown next to each agent so long names no longer truncate; reset captions use secondary text instead of tertiary.
+
+### Fixed
+
+- iPhone lock screen rectangle widget showed used quota while the ring and Home Screen widgets showed remaining quota; it now shows remaining quota with a gauge.
+
 ## [0.6.21] - 2026-12-15
 
 ### Changed

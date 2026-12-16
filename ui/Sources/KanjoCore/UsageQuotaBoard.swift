@@ -51,6 +51,13 @@ public struct UsageQuotaCard: Equatable, Identifiable, Sendable {
         self.planBadge = planBadge
         self.rows = rows
     }
+
+    /// 一行概览（总览入口、小组件）用的代表窗口：优先活跃的每周窗口，其次任一有百分比的活跃窗口。
+    public var primaryRow: UsageQuotaBarRow? {
+        rows.first(where: { $0.id == "weekly" && !$0.isEnded && $0.remainingPercent != nil })
+            ?? rows.first(where: { !$0.isEnded && $0.remainingPercent != nil })
+            ?? rows.first
+    }
 }
 
 /// 手机端 Usage 面板聚合数据（纯函数构建，无 SwiftUI 依赖）。
@@ -77,6 +84,18 @@ public struct UsageQuotaBoard: Equatable, Sendable {
             }
         }
         return best.map { ($0.card, $0.row) }
+    }
+
+    /// 整体状态：取剩余最少的活跃窗口的等级；没有活跃窗口时视为正常。
+    public var overallLevel: QuotaLevel {
+        lowestRemainingRow?.row.level ?? .normal
+    }
+
+    /// 处于偏低或告急状态的活跃窗口数量。
+    public var lowRowCount: Int {
+        cards.reduce(0) { total, card in
+            total + card.rows.filter { !$0.isEnded && $0.remainingPercent != nil && $0.level != .normal }.count
+        }
     }
 
     private static let priorityOrder: [String: Int] = [

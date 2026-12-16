@@ -134,4 +134,40 @@ final class UsageQuotaBoardTests: KanjoTestCase {
         XCTAssertEqual(board.cards.count, 1)
         XCTAssertTrue(board.cards[0].rows.allSatisfy { $0.isEnded && $0.remainingPercent == nil })
     }
+
+    func testPrimaryRowPrefersActiveWeeklyThenAnyActiveWindow() {
+        let weekly = UsageQuotaBarRow(id: "weekly", label: "7d", remainingPercent: 40, usedPercent: 60, countdownText: "2d 3h", level: .normal, isEnded: false)
+        let fiveHour = UsageQuotaBarRow(id: "five_hour", label: "5h", remainingPercent: 90, usedPercent: 10, countdownText: "1h 2m", level: .normal, isEnded: false)
+        let endedWeekly = UsageQuotaBarRow(id: "weekly", label: "7d", remainingPercent: nil, usedPercent: nil, countdownText: nil, level: .normal, isEnded: true)
+
+        let both = UsageQuotaCard(agent: "claude", title: "Claude", planBadge: nil, rows: [fiveHour, weekly])
+        XCTAssertEqual(both.primaryRow?.id, "weekly")
+
+        let weeklyEnded = UsageQuotaCard(agent: "claude", title: "Claude", planBadge: nil, rows: [endedWeekly, fiveHour])
+        XCTAssertEqual(weeklyEnded.primaryRow?.id, "five_hour")
+
+        let allEnded = UsageQuotaCard(agent: "claude", title: "Claude", planBadge: nil, rows: [endedWeekly])
+        XCTAssertEqual(allEnded.primaryRow?.isEnded, true)
+    }
+
+    func testOverallLevelAndLowRowCountFollowActiveWindows() {
+        let healthy = UsageQuotaBarRow(id: "weekly", label: "7d", remainingPercent: 70, usedPercent: 30, countdownText: "2d", level: .normal, isEnded: false)
+        let warning = UsageQuotaBarRow(id: "five_hour", label: "5h", remainingPercent: 15, usedPercent: 85, countdownText: "1h", level: .warning, isEnded: false)
+        let critical = UsageQuotaBarRow(id: "weekly", label: "Credits", remainingPercent: 0, usedPercent: 100, countdownText: "9d", level: .critical, isEnded: false)
+        let ended = UsageQuotaBarRow(id: "x", label: "x", remainingPercent: nil, usedPercent: nil, countdownText: nil, level: .critical, isEnded: true)
+
+        let calm = UsageQuotaBoard(cards: [UsageQuotaCard(agent: "codex", title: "Codex", planBadge: nil, rows: [healthy, ended])], balances: [])
+        XCTAssertEqual(calm.overallLevel, .normal)
+        XCTAssertEqual(calm.lowRowCount, 0)
+
+        let busy = UsageQuotaBoard(cards: [
+            UsageQuotaCard(agent: "claude", title: "Claude", planBadge: nil, rows: [healthy, warning]),
+            UsageQuotaCard(agent: "copilot", title: "Copilot", planBadge: nil, rows: [critical]),
+        ], balances: [])
+        XCTAssertEqual(busy.overallLevel, .critical)
+        XCTAssertEqual(busy.lowRowCount, 2)
+        XCTAssertEqual(busy.lowestRemainingRow?.card.agent, "copilot")
+
+        XCTAssertEqual(UsageQuotaBoard(cards: [], balances: []).overallLevel, .normal)
+    }
 }

@@ -699,13 +699,23 @@
 "ios.usage_sheet.claude_gpt_five_hour" = "Claude · 5h";
 "ios.usage_sheet.claude_gpt_weekly" = "Claude · 7d";
 "ios.usage_sheet.overview_link" = "Quotas & Balances";
-"ios.usage_sheet.tools_count" = "%d tools";
-"ios.usage_sheet.tool_singular" = "1 tool";
 "ios.usage_sheet.refresh" = "Refresh";
 "ios.tab.quotas" = "Quotas";
 "ios.tab.overview" = "Overview";
 "ios.usage_sheet.all_healthy" = "All healthy";
-"ios.usage_sheet.low_alert" = "%@ · %.0f%% left";
-"ios.usage_sheet.remaining_label" = "Remaining";
 "ios.widget.quotas_board.name" = "Quotas & Balances";
 "ios.widget.quotas_board.desc" = "All AI tool remaining quotas and API balances at a glance.";
+"ios.usage_sheet.lowest_remaining" = "Lowest remaining";
+"ios.usage_sheet.status_warning" = "Running low";
+"ios.usage_sheet.status_critical" = "Almost out";
+"ios.usage_sheet.more_low" = "%d more running low";
+"ios.usage_sheet.resets_in" = "Resets in %@";
+"ios.usage_sheet.section_plans" = "Plan quotas";
+
+"ios.widget_layout.menu" = "Widget order";
+"ios.widget_layout.title" = "Widget order";
+"ios.widget_layout.intro" = "Drag to choose which subscription goes in which slot. Widgets fill their slots from the top.";
+"ios.widget_layout.slots" = "Usage shows the first 3, Quotas Board the first 4 (3 with balances), Quota (medium) the first 2. Turn a subscription off to keep it out of widgets; a widget you set to a specific agent still shows it.";
+"ios.widget_layout.reset" = "Reset to default";
+"ios.widget_layout.keep_one" = "Keep at least one subscription on.";
+"ios.widget_layout.empty" = "No quota data to arrange yet. Sync from your Mac first.";

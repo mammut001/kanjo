@@ -186,6 +186,18 @@ Kanjo for Windows is a native tray app with the same pages, hover cards, share i
 
 [Kanjo for iPhone](https://apps.apple.com/app/id6845208563) is a free, read-only companion on the App Store: it shows the numbers your Mac works out across all time ranges (Today, 7d, 30d, Last week, Since reset, Billing cycle and All), including *Not in any project* reconciliation, sortable project session lists, long-press pin and hide, output speed & TTFT on Agents, usage share cards, and Home Screen / Lock Screen widgets, synced through your own iCloud. It needs Kanjo for Mac signed in to the same iCloud account.
 
+<p align="center">
+  <a href="docs/screenshots/ios-demo.mp4"><img src="docs/screenshots/ios-demo.gif" width="200" alt="Kanjo for iPhone: Quotas, Overview, widget order and widgets (click for the full-quality video)"></a>
+</p>
+<p align="center">
+  <img src="docs/screenshots/ios-quotas.png" width="23%" alt="Quotas tab: the lowest window first, then every plan">
+  <img src="docs/screenshots/ios-overview.png" width="23%" alt="Overview: cost, range menu, entries and projects">
+  <img src="docs/screenshots/ios-widget-order.png" width="23%" alt="Widget order: drag subscriptions into widget slots">
+  <img src="docs/screenshots/ios-widgets.png" width="23%" alt="Quotas Board widgets, medium and large">
+</p>
+
+**Widget order.** Tap the widget button in the top bar to drag your subscriptions into the slots widgets fill from the top (Usage shows the first 3, Quotas Board the first 4, Quota (medium) the first 2), or switch one off to keep it out of widgets.
+
 </details>
 
 ## How attribution works
@@ -514,7 +526,7 @@ brew install --cask mammut001/kanjo/kanjo
 
 以后用 `brew upgrade --cask kanjo` 升级。也可以从 [Releases](https://github.com/mammut001/kanjo/releases/latest) 下载 `Kanjo-<版本>-macos.dmg`，打开 DMG，把 `Kanjo.app` 拖进「应用程序」，再打开应用。同一个安装包同时支持 Apple 芯片和 Intel 芯片的 Mac（macOS 13 及以上）。从 v0.5.0 起，发布包使用 Developer ID 签名并经过 Apple 公证，打开时不会被系统拦截。CLI 已内置，无需另外安装。需要 Xcode Command Line Tools 提供的 Python 3.9+；缺少工具时，应用可打开 Apple 安装对话框。首次运行可能请求访问仓库文件夹。
 
-**iPhone：** 从 [App Store 安装 Kanjo](https://apps.apple.com/app/id6845208563)，然后在 Mac 版 Kanjo 里打开 iCloud 同步（两台设备登录同一个 Apple 账户）。iPhone 版免费、只读，支持全部时间范围、项目会话明细、长按置顶/隐藏、分享卡片与主屏/锁屏小组件。
+**iPhone：** 从 [App Store 安装 Kanjo](https://apps.apple.com/app/id6845208563)，然后在 Mac 版 Kanjo 里打开 iCloud 同步（两台设备登录同一个 Apple 账户）。iPhone 版免费、只读，支持全部时间范围、项目会话明细、长按置顶/隐藏、分享卡片与主屏/锁屏小组件。顶栏的小组件按钮可以拖动订阅，决定它们在小组件里的位置，也可以关掉不想显示的订阅。
 
 **Windows：** 从 [Releases](https://github.com/mammut001/kanjo/releases/latest) 下载 `KanjoApp-win-x64-Setup.exe`（Arm64 用 `KanjoApp-win-arm64-Setup.exe`）运行即可——按用户安装、不需要管理员权限、Python 已内置；安装包没有代码签名，SmartScreen 可能提示，点「更多信息 → 仍要运行」。详见 [windows/README.md](windows/README.md)。[代码签名政策（Code signing policy）](CODE_SIGNING_POLICY.md)。
 

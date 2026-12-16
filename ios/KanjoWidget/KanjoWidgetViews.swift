@@ -43,13 +43,13 @@ struct KanjoWidgetEntry: TimelineEntry {
         if let selectedAgentID, !selectedAgentID.isEmpty {
             return selectedAgentID
         }
-        return snapshot?.defaultQuotaAgent(now: date)
+        return snapshot?.arrangedQuotaAgents(now: date).first ?? snapshot?.defaultQuotaAgent(now: date)
     }
 
     /// 中尺寸额度小组件最多展示两个 agent：先放主选 agent，再按同一优先级补一个有额度数据的 agent。
     var resolvedMediumQuotaAgents: [String] {
         guard let snapshot else { return [] }
-        let available = snapshot.quotaAgents(now: date)
+        let available = snapshot.arrangedQuotaAgents(now: date)
         if let selectedAgentID, !selectedAgentID.isEmpty {
             var list = [selectedAgentID]
             for candidate in available where candidate != selectedAgentID {
@@ -697,6 +697,8 @@ struct WidgetQuotaBarItemView: View {
     let agent: String
     let isStale: Bool
     let compact: Bool
+    /// 紧凑行默认在进度条下面补一行「重置时刻」；调用方自己在别处显示时传 false。
+    var showsReset: Bool = true
 
     @Environment(\.widgetRenderingMode) private var renderingMode
 
@@ -751,7 +753,7 @@ struct WidgetQuotaBarItemView: View {
             if !bar.isReset, let resetsAt = bar.resetsAt {
                 WidgetFormatting.resetsAtText(resetsAt, weekly: showsWeekday)
                     .font(.system(size: 10))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
@@ -760,38 +762,60 @@ struct WidgetQuotaBarItemView: View {
     }
 
     private var compactRow: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 6) {
+        showsReset ? AnyView(stackedCompactRow) : AnyView(inlineCompactRow)
+    }
+
+    /// 两行：「窗口名  重置时刻 …… 剩余%」，下面一条进度条。重置时刻和名称同一行，不再是进度条下面 9pt 的小字。
+    private var stackedCompactRow: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Text(windowTitle)
-                    .font(.system(size: 10, weight: .medium))
+                    .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.secondary)
-                    .frame(width: 24, alignment: .leading)
-
-                progressBar(height: 4)
-
-                if bar.isReset {
-                    Text(L10n.tr("ios.widget.quota_reset"))
-                        .font(.system(size: 10, weight: .medium))
+                    .layoutPriority(1)
+                if !bar.isReset, let resetsAt = bar.resetsAt {
+                    WidgetFormatting.resetClockText(resetsAt, weekly: showsWeekday)
+                        .font(.system(size: 10))
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                } else if let pct = bar.usedPercent {
-                    let remaining = max(0, min(100, (100 - pct).rounded()))
-                    let critical = SubscriptionValue.level(pct) == .critical
-                    Text(String(format: "%.0f%%", remaining))
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(isStale ? .secondary : (critical ? IOSPalette.bad : .primary))
                         .monospacedDigit()
-                        .frame(width: 30, alignment: .trailing)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                 }
+                Spacer(minLength: 4)
+                percentText(size: 11)
             }
-            if !bar.isReset, let resetsAt = bar.resetsAt {
-                WidgetFormatting.resetsAtText(resetsAt, weekly: showsWeekday)
-                    .font(.system(size: 9))
-                    .foregroundStyle(.tertiary)
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-            }
+            progressBar(height: 4)
+        }
+    }
+
+    /// 一行：「窗口名 ▬▬▬ 剩余%」，重置时刻由调用方放在别处（用量小组件放在 agent 名称那一行）。
+    private var inlineCompactRow: some View {
+        HStack(spacing: 6) {
+            Text(windowTitle)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(.secondary)
+                .frame(width: 24, alignment: .leading)
+            progressBar(height: 4)
+            percentText(size: 10)
+                .frame(width: 30, alignment: .trailing)
+        }
+    }
+
+    @ViewBuilder
+    private func percentText(size: CGFloat) -> some View {
+        if bar.isReset {
+            Text(L10n.tr("ios.widget.quota_reset"))
+                .font(.system(size: size, weight: .medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        } else if let pct = bar.usedPercent {
+            let remaining = max(0, min(100, (100 - pct).rounded()))
+            let critical = SubscriptionValue.level(pct) == .critical
+            Text(String(format: "%.0f%%", remaining))
+                .font(.system(size: size, weight: .semibold))
+                .foregroundStyle(isStale ? .secondary : (critical ? IOSPalette.bad : .primary))
+                .monospacedDigit()
+                .lineLimit(1)
         }
     }
 
@@ -937,6 +961,17 @@ struct TodayQuotaRectangularWidgetView: View {
                 Spacer(minLength: 0)
             }
 
+            if let agent = entry.resolvedAgent,
+               let bar = snapshot.fiveHourQuotaBar(for: agent, now: now)
+                ?? snapshot.weeklyQuotaBar(for: agent, now: now),
+               !bar.isReset, let used = bar.usedPercent {
+                // 一条剩余量的细进度条，和圆环、主屏小组件一样表示「还剩多少」。
+                Gauge(value: max(0, min(100, 100 - used)), in: 0...100) { EmptyView() }
+                    .gaugeStyle(.accessoryLinearCapacity)
+                    .opacity(stale ? 0.65 : 1.0)
+                    .widgetAccentable(!rendersInFullColor)
+            }
+
             quotaLine(snapshot: snapshot, now: now, isStale: stale)
                 .font(.caption2)
                 .foregroundStyle(.secondary)
@@ -946,6 +981,7 @@ struct TodayQuotaRectangularWidgetView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    /// 「Claude 5h 87% · 4:15 AM」：百分比是剩余量，和圆环、主屏小组件一致（以前这里是已用量，同一屏两个数对不上）。
     @ViewBuilder
     private func quotaLine(snapshot: WidgetSnapshot, now: Date, isStale: Bool) -> some View {
         if let agent = entry.resolvedAgent,
@@ -957,8 +993,9 @@ struct TodayQuotaRectangularWidgetView: View {
                 : L10n.tr("ios.widget.weekly_short")
             if bar.isReset {
                 Text("\(name) \(windowLabel) · \(L10n.tr("ios.widget.quota_reset"))")
-            } else if let pct = bar.usedPercent, let resetsAt = bar.resetsAt {
-                (Text("\(name) \(windowLabel) \(Int(pct.rounded()))% · ")
+            } else if let used = bar.usedPercent, let resetsAt = bar.resetsAt {
+                let remaining = Int(max(0, min(100, 100 - used)).rounded())
+                (Text("\(name) \(windowLabel) \(remaining)% · ")
                     + WidgetFormatting.resetClockText(resetsAt, weekly: bar.windowHours > 24))
                     .opacity(isStale ? 0.65 : 1.0)
                     .minimumScaleFactor(0.6)

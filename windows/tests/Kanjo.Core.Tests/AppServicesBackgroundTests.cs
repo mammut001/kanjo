@@ -236,7 +236,7 @@ public sealed class SupersededProcessTests : KanjoTestCase
             new FakeLogWatcherFactory(), new FakePowerMonitor());
         var first = Task.Run(services.Refresh);
         var pid = 0;
-        Assert.True(SpinWait.SpinUntil(() => File.Exists(marker) && int.TryParse(File.ReadAllText(marker), out pid), TimeSpan.FromSeconds(10)));
+        Assert.True(SpinWait.SpinUntil(() => TryReadPid(marker, out pid), TimeSpan.FromSeconds(10)));
         var second = Task.Run(services.Refresh);
         await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(10));
         Assert.NotNull(services.Report);
@@ -246,5 +246,20 @@ public sealed class SupersededProcessTests : KanjoTestCase
             Assert.True(child.HasExited);
         }
         catch (ArgumentException) { }
+    }
+
+    // The child writes the marker while holding it open, so on Windows a read can race the
+    // write and throw "being used by another process". Treat that as "not ready yet".
+    private static bool TryReadPid(string path, out int pid)
+    {
+        pid = 0;
+        try
+        {
+            return File.Exists(path) && int.TryParse(File.ReadAllText(path), out pid);
+        }
+        catch (IOException)
+        {
+            return false;
+        }
     }
 }

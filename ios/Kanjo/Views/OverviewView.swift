@@ -41,7 +41,7 @@ struct OverviewView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 22) {
                 if store?.isSampleMode == true {
-                    sampleBanner
+                    SampleBanner(store: store)
                 }
                 if store?.refreshFailed == true {
                     Text(L10n.tr("menu.refresh_failed_banner"))
@@ -49,20 +49,14 @@ struct OverviewView: View {
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                header(result, projectCount: projects.count)
+                header(result)
                 let refNow = AgentSummary.quotaReference(
                     report: report,
                     now: Date(),
                     isSnapshot: store?.isSampleMode == true
                 )
                 let usageBoard = UsageQuotaBoard.build(report: report, now: refNow)
-                if !usageBoard.isEmpty {
-                    usageQuotaLink(usageBoard)
-                }
-                if !(report.subscriptions ?? [:]).isEmpty {
-                    subscriptionLink
-                }
-                agentsLink
+                entriesCard(usageBoard)
                 projectsSection(projects, hidden: lists.hidden)
                 modelsSection(result)
                 bucketsSection(result)
@@ -84,271 +78,172 @@ struct OverviewView: View {
         }
     }
 
-    private var sampleBanner: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "sparkles")
-                .foregroundStyle(Color(red: 0xD9 / 255.0, green: 0x77 / 255.0, blue: 0x57 / 255.0))
-            Text(L10n.tr("ios.sample.banner"))
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
-            Spacer(minLength: 6)
-            Button {
-                Task { await store?.exitSampleMode() }
-            } label: {
-                Text(L10n.tr("ios.sample.exit"))
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+    private func header(_ result: FilteredReport) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 4) {
+                RangeSegmentedPicker(selection: $range, report: report)
+                Spacer(minLength: 0)
+                headerButton("square.and.arrow.up", label: L10n.tr("menu.copy_usage_image")) {
+                    shareItem = renderShareImage().map(ShareItem.init)
+                }
+                if let note = report.costNoteDisplayText {
+                    headerButton("info.circle", label: note) { showsCostNote = true }
+                        .alert(L10n.tr("overview.total_cost"), isPresented: $showsCostNote) {
+                            Button(L10n.tr("common.done"), role: .cancel) {}
+                        } message: {
+                            Text(note)
+                        }
+                }
             }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color(uiColor: .secondarySystemGroupedBackground))
-        )
-    }
-
-    private func header(_ result: FilteredReport, projectCount: Int) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            RangeSegmentedPicker(selection: $range, report: report)
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(L10n.tr("overview.total_cost"))
+            .padding(.bottom, 8)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(L10n.tr("overview.total_cost"))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Text(Fmt.money(result.cost, currency: currency))
+                    .font(.system(size: 46, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.55)
+                if result.credits > 0 {
+                    Text(L10n.tr("overview.credits_count", Fmt.credits(result.credits)))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                    Text(Fmt.money(result.cost, currency: currency))
-                        .font(.system(size: 46, weight: .semibold, design: .rounded))
                         .monospacedDigit()
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.55)
-                    if result.credits > 0 {
-                        Text(L10n.tr("overview.credits_count", Fmt.credits(result.credits)))
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                    }
-                }
-                .accessibilityElement(children: .combine)
-                Spacer(minLength: 0)
-                Button {
-                    shareItem = renderShareImage().map(ShareItem.init)
-                } label: {
-                    Image(systemName: "square.and.arrow.up")
-                        .font(.title3)
-                        .foregroundStyle(.secondary)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(L10n.tr("menu.copy_usage_image"))
-                if let note = report.costNoteDisplayText {
-                    Button {
-                        showsCostNote = true
-                    } label: {
-                        Image(systemName: "info.circle")
-                            .font(.title3)
-                            .foregroundStyle(.secondary)
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(note)
-                    .alert(L10n.tr("overview.total_cost"), isPresented: $showsCostNote) {
-                        Button(L10n.tr("common.done"), role: .cancel) {}
-                    } message: {
-                        Text(note)
-                    }
                 }
             }
-            Text(summary(result, projectCount: projectCount))
+            .accessibilityElement(children: .combine)
+            Text(summary(result))
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
                 .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 4)
             RangeCaptionText(range: resolved.range, report: report)
         }
         .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .kanjoCard()
     }
 
-    private func usageQuotaLink(_ board: UsageQuotaBoard) -> some View {
-        Button {
-            if let onOpenUsage {
-                onOpenUsage()
-            } else {
-                showsUsageSheet = true
-            }
-        } label: {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 8) {
-                    Text(L10n.tr("ios.usage_sheet.overview_link"))
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-                    Spacer(minLength: 6)
-                    if let first = board.balances.first {
-                        HStack(spacing: 4) {
-                            BrandMarkView(id: first.provider, size: 12)
-                            Text(Fmt.balance(first.balance, currency: first.currency))
-                                .font(.caption.weight(.medium))
-                                .monospacedDigit()
-                        }
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(Capsule().fill(Color.primary.opacity(0.06)))
+    private func headerButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.body)
+                .foregroundStyle(.secondary)
+                .frame(minWidth: 40, minHeight: 40)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    /// 一张分组卡放三个二级入口：额度、订阅价值、Agents。
+    /// 以前是三张各自 44pt 高的卡，图标宽度不一，文字左边不齐；现在图标占固定列，行间用分隔线。
+    private func entriesCard(_ board: UsageQuotaBoard) -> some View {
+        let hasSubscriptions = !(report.subscriptions ?? [:]).isEmpty
+        return VStack(spacing: 0) {
+            // 顶部已经有「额度」标签页，额度正常时这里不再占一行；只有告急时才作为快捷入口出现。
+            if !board.isEmpty, board.overallLevel != .normal {
+                Button {
+                    if let onOpenUsage {
+                        onOpenUsage()
+                    } else {
+                        showsUsageSheet = true
                     }
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .accessibilityHidden(true)
+                } label: {
+                    entryRow(symbol: "gauge.with.dots.needle.67percent",
+                             title: L10n.tr("ios.usage_sheet.overview_link"),
+                             trailing: AnyView(quotaHint(board)))
                 }
-
-                let cards = Array(board.cards.prefix(4))
-                if !cards.isEmpty {
-                    LazyVGrid(
-                        columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)],
-                        alignment: .leading,
-                        spacing: 9
-                    ) {
-                        ForEach(cards) { card in
-                            if let primary = glanceRow(for: card) {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    HStack(spacing: 6) {
-                                        BrandMarkView(id: card.agent, size: 15)
-                                        Text(card.title)
-                                            .font(.caption.weight(.medium))
-                                            .lineLimit(1)
-                                        Spacer(minLength: 4)
-                                        Text(primary.remainingPercent.map { String(format: "%.0f%%", $0) } ?? "—")
-                                            .font(.system(.caption, design: .rounded).weight(.semibold))
-                                            .foregroundStyle(primary.level == .critical ? IOSPalette.bad : .secondary)
-                                            .monospacedDigit()
-                                    }
-                                    GeometryReader { geo in
-                                        let fraction = (primary.remainingPercent ?? 0) / 100.0
-                                        let tint: Color = {
-                                            switch primary.level {
-                                            case .normal: return IOSPalette.agent(card.agent)
-                                            case .warning: return IOSPalette.quotaWarn
-                                            case .critical: return IOSPalette.bad
-                                            }
-                                        }()
-                                        ZStack(alignment: .leading) {
-                                            Capsule().fill(Color.primary.opacity(0.08))
-                                            if let pct = primary.remainingPercent, pct > 0 {
-                                                Capsule()
-                                                    .fill(tint)
-                                                    .frame(width: LayoutMath.barWidth(
-                                                        available: geo.size.width,
-                                                        fraction: fraction,
-                                                        minWidth: 3
-                                                    ))
-                                            }
-                                        }
-                                    }
-                                    .frame(height: 4)
-                                }
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 8)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .fill(Color.primary.opacity(0.04))
-                                )
-                            }
-                        }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("overview.usageQuotas")
+                Divider().padding(.leading, 52)
+            }
+            if hasSubscriptions {
+                NavigationLink {
+                    ScrollView {
+                        SubscriptionValueSection(report: report)
+                            .padding(16)
                     }
+                    .background(Color(uiColor: .systemGroupedBackground))
+                    .navigationTitle(L10n.tr("overview.section.subscription_value"))
+                    .navigationBarTitleDisplayMode(.inline)
+                } label: {
+                    entryRow(symbol: "creditcard",
+                             title: L10n.tr("overview.section.subscription_value"),
+                             trailing: nil)
                 }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("overview.subscriptionValue")
+                Divider().padding(.leading, 52)
             }
-            .padding(14)
-            .contentShape(Rectangle())
+            NavigationLink {
+                AgentsView(report: report, range: range)
+            } label: {
+                entryRow(symbol: "person.2", title: L10n.tr("ios.agents"), trailing: nil)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("overview.agents")
         }
-        .buttonStyle(.plain)
         .kanjoCard()
-        .accessibilityIdentifier("overview.usageQuotas")
     }
 
-    private func glanceRow(for card: UsageQuotaCard) -> UsageQuotaBarRow? {
-        card.rows.first(where: { $0.id == "weekly" && !$0.isEnded })
-            ?? card.rows.first(where: { !$0.isEnded && $0.remainingPercent != nil })
-            ?? card.rows.first
-    }
-
-    private var agentsLink: some View {
-        NavigationLink {
-            AgentsView(report: report, range: range)
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "person.2")
-                    .accessibilityHidden(true)
-                Text(L10n.tr("ios.agents"))
-                    .font(.subheadline.weight(.semibold))
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+    private func entryRow(symbol: String, title: String, trailing: AnyView?) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol)
+                .font(.body)
+                .foregroundStyle(Color.accentColor)
+                .frame(width: 28)
+                .accessibilityHidden(true)
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            if let trailing { trailing }
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
         }
-        .buttonStyle(.plain)
-        .kanjoCard()
-        .accessibilityIdentifier("overview.agents")
+        .padding(.horizontal, 14)
+        .frame(minHeight: 52)
+        .contentShape(Rectangle())
     }
 
-    private var subscriptionLink: some View {
-        NavigationLink {
-            ScrollView {
-                SubscriptionValueSection(report: report)
-                    .padding(16)
+    /// 额度入口右侧只带一个「剩余最少」提示，完整额度在「额度」页。
+    @ViewBuilder
+    private func quotaHint(_ board: UsageQuotaBoard) -> some View {
+        if let lowest = board.lowestRemainingRow, let pct = lowest.row.remainingPercent {
+            let level = lowest.row.level
+            HStack(spacing: 5) {
+                if level != .normal {
+                    Circle()
+                        .fill(QuotaStyle.levelColor(level))
+                        .frame(width: 6, height: 6)
+                }
+                BrandMarkView(id: lowest.card.agent, size: 14)
+                Text(QuotaStyle.percentText(pct))
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(level == .critical ? IOSPalette.bad : Color.secondary)
+                    .monospacedDigit()
             }
-            .background(Color(uiColor: .systemGroupedBackground))
-            .navigationTitle(L10n.tr("overview.section.subscription_value"))
-            .navigationBarTitleDisplayMode(.inline)
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "creditcard")
-                    .accessibilityHidden(true)
-                Text(L10n.tr("overview.section.subscription_value"))
-                    .font(.subheadline.weight(.semibold))
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(lowest.card.title) \(lowest.row.label) \(QuotaStyle.percentText(pct))")
         }
-        .buttonStyle(.plain)
-        .kanjoCard()
-        .accessibilityIdentifier("overview.subscriptionValue")
     }
 
-    private func summary(_ result: FilteredReport, projectCount: Int) -> String {
+    /// 两行：第一行日期范围，第二行会话数和 token。合成一行会在「·」处断行，留下孤零零的分隔符。
+    private func summary(_ result: FilteredReport) -> String {
         guard result.firstActive != nil else { return L10n.tr("overview.no_usage") }
-        let projectText = projectCount == 1
-            ? L10n.tr("overview.count.project.singular", projectCount)
-            : L10n.tr("overview.count.project.plural", projectCount)
-        var parts = [
-            Self.dateRange(result.firstActive, result.lastActive),
-            projectText,
-        ]
+        var detail: [String] = []
         if result.sessions > 0 {
-            parts.append(result.sessions == 1
+            detail.append(result.sessions == 1
                 ? L10n.tr("overview.count.session.singular", result.sessions)
                 : L10n.tr("overview.count.session.plural", result.sessions))
         }
-        parts.append(L10n.tr("overview.tokens_count", Fmt.tokens(result.tokens)))
-        return parts.joined(separator: " · ")
+        detail.append(L10n.tr("overview.tokens_count", Fmt.tokens(result.tokens)))
+        return Self.dateRange(result.firstActive, result.lastActive) + "\n" + detail.joined(separator: " · ")
     }
 
     static func dateRange(_ first: String?, _ last: String?) -> String {
@@ -473,71 +368,82 @@ struct OverviewView: View {
         }
     }
 
+    /// 「不在任何项目里」：只列真的有数据的桶，每行一行，不再带整段解释
+    /// （解释在点进去的详情页顶部）。三个桶都是空的就整块不显示。
+    @ViewBuilder
     private func bucketsSection(_ result: FilteredReport) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SectionHeader(title: L10n.tr("overview.section.not_in_project"))
-            VStack(spacing: 0) {
-                bucketRow(title: L10n.tr("overview.unattributed"),
-                          desc: L10n.tr("overview.unattributed_desc"),
-                          bucket: result.unattributed,
-                          kind: .unattributed)
-                Divider().padding(.leading, 14)
-                bucketRow(title: L10n.tr("overview.excluded"),
-                          desc: L10n.tr("overview.excluded_desc"),
-                          bucket: result.excluded,
-                          kind: .excluded)
-                if report.buckets.parseFailed.sessions > 0 {
-                    Divider().padding(.leading, 14)
-                    HStack(spacing: 8) {
-                        VStack(alignment: .leading, spacing: 2) {
+        let parseFailed = report.buckets.parseFailed.sessions
+        let showUnattributed = Self.hasData(result.unattributed)
+        let showExcluded = Self.hasData(result.excluded)
+        if showUnattributed || showExcluded || parseFailed > 0 {
+            VStack(alignment: .leading, spacing: 8) {
+                SectionHeader(title: L10n.tr("overview.section.not_in_project"))
+                VStack(spacing: 0) {
+                    if showUnattributed {
+                        bucketRow(title: L10n.tr("overview.unattributed"),
+                                  desc: L10n.tr("overview.unattributed_desc"),
+                                  bucket: result.unattributed,
+                                  kind: .unattributed)
+                    }
+                    if showExcluded {
+                        if showUnattributed { Divider().padding(.leading, 14) }
+                        bucketRow(title: L10n.tr("overview.excluded"),
+                                  desc: L10n.tr("overview.excluded_desc"),
+                                  bucket: result.excluded,
+                                  kind: .excluded)
+                    }
+                    if parseFailed > 0 {
+                        if showUnattributed || showExcluded { Divider().padding(.leading, 14) }
+                        HStack(spacing: 8) {
                             Text(L10n.tr("overview.parse_failed"))
                                 .font(.subheadline.weight(.medium))
-                            Text(L10n.tr("overview.parse_failed_desc"))
-                                .font(.caption)
+                            Spacer(minLength: 8)
+                            Text(L10n.tr("overview.count.session.plural", parseFailed))
+                                .font(.subheadline)
                                 .foregroundStyle(.secondary)
+                                .monospacedDigit()
                         }
-                        Spacer(minLength: 8)
-                        Text(L10n.tr("overview.count.session.plural", report.buckets.parseFailed.sessions))
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 48)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityHint(L10n.tr("overview.parse_failed_desc"))
                     }
-                    .padding(14)
                 }
+                .kanjoCard()
             }
-            .kanjoCard()
         }
+    }
+
+    private static func hasData(_ bucket: FilteredBucket) -> Bool {
+        bucket.cost > 0 || bucket.tokens > 0 || !bucket.sessionsDetail.isEmpty
     }
 
     @ViewBuilder
     private func bucketRow(title: String, desc: String, bucket: FilteredBucket, kind: BucketKind) -> some View {
         let row = HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.subheadline.weight(.medium))
-                Text(desc)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            Text(title)
+                .font(.subheadline.weight(.medium))
+                .lineLimit(1)
+            Text(L10n.tr("overview.tokens_count", Fmt.tokens(bucket.tokens)))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+                .lineLimit(1)
             Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(Fmt.money(bucket.cost, currency: currency))
-                    .font(.subheadline.weight(.medium))
-                    .monospacedDigit()
-                Text(L10n.tr("overview.tokens_count", Fmt.tokens(bucket.tokens)))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-            }
+            Text(Fmt.money(bucket.cost, currency: currency))
+                .font(.subheadline.weight(.medium))
+                .monospacedDigit()
             if !bucket.sessionsDetail.isEmpty {
                 Image(systemName: "chevron.right")
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.tertiary)
             }
         }
-        .padding(14)
+        .padding(.horizontal, 14)
+        .frame(minHeight: 48)
         .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(desc)
 
         if bucket.sessionsDetail.isEmpty {
             row
@@ -616,7 +522,7 @@ struct OverviewView: View {
 
     private func modelsSection(_ result: FilteredReport) -> some View {
         let models = ModelAggregation.aggregate(in: result)
-        let shown = Array(models.prefix(5))
+        let shown = Array(models.prefix(3))
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 SectionHeader(title: L10n.tr("overview.section.by_model"))

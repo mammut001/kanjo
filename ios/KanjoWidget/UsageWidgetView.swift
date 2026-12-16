@@ -27,7 +27,7 @@ struct UsageWidgetView: View {
     private func content(snapshot: WidgetSnapshot) -> some View {
         let now = entry.date
         let stale = snapshot.isStale(now: now)
-        let agents = Array(snapshot.quotaAgents(now: now).prefix(Self.maxAgents))
+        let agents = Array(snapshot.arrangedQuotaAgents(now: now).prefix(Self.maxAgents))
         return HStack(alignment: .top, spacing: 14) {
             todayColumn(snapshot: snapshot, now: now, stale: stale)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -81,7 +81,7 @@ struct UsageWidgetView: View {
                 .foregroundStyle(.secondary)
                 .frame(maxHeight: .infinity, alignment: .center)
         } else {
-            VStack(alignment: .leading, spacing: agents.count > 2 ? 5 : 9) {
+            VStack(alignment: .leading, spacing: agents.count > 2 ? 9 : 14) {
                 ForEach(agents, id: \.self) { agent in
                     agentQuota(snapshot: snapshot, agent: agent, now: now, stale: stale)
                 }
@@ -93,15 +93,25 @@ struct UsageWidgetView: View {
     /// 每个 agent 只放一条：优先周窗口，没有再用 5 小时窗口。
     private func agentQuota(snapshot: WidgetSnapshot, agent: String, now: Date, stale: Bool) -> some View {
         let bar = snapshot.weeklyQuotaBar(for: agent, now: now) ?? snapshot.fiveHourQuotaBar(for: agent, now: now)
-        return VStack(alignment: .leading, spacing: 2) {
+        return VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 5) {
                 BrandMarkView(id: agent, size: 12)
                 Text(WidgetSnapshot.shortAgentLabel(for: agent))
                     .font(.caption2.weight(.semibold))
                     .lineLimit(1)
+                    .layoutPriority(1)
+                Spacer(minLength: 4)
+                // 重置倒计时放在名称同一行右侧（「4d 6h」），比具体时刻短，三个 agent 的名字都放得下。
+                if let bar, !bar.isReset, let resetsAt = bar.resetsAt, resetsAt > now {
+                    Text(SubscriptionValue.relative(from: now, to: resetsAt, language: nil))
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                }
             }
             if let bar {
-                WidgetQuotaBarItemView(bar: bar, agent: agent, isStale: stale, compact: true)
+                WidgetQuotaBarItemView(bar: bar, agent: agent, isStale: stale, compact: true, showsReset: false)
             } else {
                 Text(L10n.tr("ios.widget.no_quota"))
                     .font(.caption2)

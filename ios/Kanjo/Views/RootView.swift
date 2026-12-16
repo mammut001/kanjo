@@ -23,7 +23,7 @@ struct RootView: View {
     @AppStorage(SettingsKeys.appLanguage, store: AppDefaults.store) private var language = AppLanguage.system.rawValue
     @AppStorage("ios.mainTab", store: AppDefaults.store) private var mainTabRaw = MainTab.quotas.rawValue
     @State private var navigationResetID = UUID()
-    @State private var isRefreshingQuotas = false
+    @State private var showsWidgetLayout = false
 
     private var activeTab: MainTab {
         MainTab(rawValue: mainTabRaw) ?? .quotas
@@ -59,21 +59,22 @@ struct RootView: View {
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         HStack(spacing: 4) {
-                            if case .loaded = store.state, activeTab == .quotas {
+                            if case .loaded = store.state {
                                 Button {
-                                    Task { await refreshQuotas() }
+                                    showsWidgetLayout = true
                                 } label: {
-                                    if isRefreshingQuotas {
-                                        ProgressView().controlSize(.small)
-                                    } else {
-                                        Image(systemName: "arrow.clockwise")
-                                    }
+                                    Image(systemName: "widget.small")
                                 }
-                                .disabled(isRefreshingQuotas)
-                                .accessibilityLabel(L10n.tr("ios.usage_sheet.refresh"))
+                                .accessibilityLabel(L10n.tr("ios.widget_layout.menu"))
+                                .accessibilityIdentifier("toolbar.widgetLayout")
                             }
                             LanguageMenu(language: $language)
                         }
+                    }
+                }
+                .sheet(isPresented: $showsWidgetLayout) {
+                    if case .loaded(let report) = store.state {
+                        WidgetLayoutView(report: report, isSampleMode: store.isSampleMode)
                     }
                 }
         }
@@ -95,13 +96,6 @@ struct RootView: View {
         .onOpenURL { url in
             handleOpenURL(url)
         }
-    }
-
-    private func refreshQuotas() async {
-        guard !isRefreshingQuotas else { return }
-        isRefreshingQuotas = true
-        await store.refresh()
-        isRefreshingQuotas = false
     }
 
     private func handleOpenURL(_ url: URL) {

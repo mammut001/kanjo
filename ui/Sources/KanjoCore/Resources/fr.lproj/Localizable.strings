@@ -699,13 +699,23 @@
 "ios.usage_sheet.claude_gpt_five_hour" = "Claude · 5h";
 "ios.usage_sheet.claude_gpt_weekly" = "Claude · 7j";
 "ios.usage_sheet.overview_link" = "Quotas et soldes";
-"ios.usage_sheet.tools_count" = "%d outils";
-"ios.usage_sheet.tool_singular" = "1 outil";
 "ios.usage_sheet.refresh" = "Actualiser";
 "ios.tab.quotas" = "Quotas";
 "ios.tab.overview" = "Aperçu";
 "ios.usage_sheet.all_healthy" = "Tout est bon";
-"ios.usage_sheet.low_alert" = "%@ · %.0f%% restant";
-"ios.usage_sheet.remaining_label" = "Restant";
 "ios.widget.quotas_board.name" = "Quotas et soldes";
 "ios.widget.quotas_board.desc" = "Tous vos quotas IA restants et soldes API en un coup d’œil.";
+"ios.usage_sheet.lowest_remaining" = "Le plus bas";
+"ios.usage_sheet.status_warning" = "Bas";
+"ios.usage_sheet.status_critical" = "Presque épuisé";
+"ios.usage_sheet.more_low" = "%d autres en baisse";
+"ios.usage_sheet.resets_in" = "Réinit. dans %@";
+"ios.usage_sheet.section_plans" = "Quotas des forfaits";
+
+"ios.widget_layout.menu" = "Ordre des widgets";
+"ios.widget_layout.title" = "Ordre des widgets";
+"ios.widget_layout.intro" = "Faites glisser pour choisir quel abonnement occupe quel emplacement. Les widgets remplissent leurs emplacements de haut en bas.";
+"ios.widget_layout.slots" = "Utilisation affiche les 3 premiers, Tableau des quotas les 4 premiers (3 avec les soldes), Quota (moyen) les 2 premiers. Désactivez un abonnement pour le retirer des widgets ; un widget réglé sur un agent précis l’affiche toujours.";
+"ios.widget_layout.reset" = "Rétablir par défaut";
+"ios.widget_layout.keep_one" = "Gardez au moins un abonnement activé.";
+"ios.widget_layout.empty" = "Aucune donnée de quota à ordonner. Synchronisez d’abord depuis votre Mac.";
