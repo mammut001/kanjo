@@ -125,8 +125,9 @@ struct QuotasBoardWidgetView: View {
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .frame(width: 36, alignment: .trailing)
+                .minimumScaleFactor(0.7)
+                // 德语 "2 T 15 h"、日语 "2時間15分" 比英文 "2h 15m" 长，列宽留够，进度条让出空间。
+                .frame(width: 46, alignment: .trailing)
         }
     }
 
@@ -139,16 +140,17 @@ struct QuotasBoardWidgetView: View {
         let maxCards = board.balances.isEmpty ? 4 : 3
         let cards = Array(board.cards.prefix(maxCards))
 
-        return VStack(alignment: .leading, spacing: 10) {
+        // 印地语等语言的系统行高更大，间距收紧一点才放得下 4 个 Antigravity 行 + 余额。
+        return VStack(alignment: .leading, spacing: 6) {
             header(title: L10n.tr("ios.usage_sheet.overview_link"),
                    status: WidgetFormatting.statusText(snapshot: snapshot, now: now))
 
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 7) {
                 ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
                     if index > 0 {
                         Divider()
                     }
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 6) {
                             BrandMarkView(id: card.agent, size: 15)
                             Text(card.title)

@@ -23,7 +23,9 @@ struct SampleBanner: View {
             Text(L10n.tr("ios.sample.banner"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                .lineLimit(2)
+                // 德语 / 西班牙语 / 印地语的提示更长，给三行，不再截成省略号。
+                .lineLimit(3)
+                .minimumScaleFactor(0.9)
             Spacer(minLength: 6)
             Button {
                 Task { await store?.exitSampleMode() }

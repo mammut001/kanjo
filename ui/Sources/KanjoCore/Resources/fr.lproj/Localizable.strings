@@ -715,7 +715,7 @@
 "ios.widget_layout.menu" = "Ordre des widgets";
 "ios.widget_layout.title" = "Ordre des widgets";
 "ios.widget_layout.intro" = "Faites glisser pour choisir quel abonnement occupe quel emplacement. Les widgets remplissent leurs emplacements de haut en bas.";
-"ios.widget_layout.slots" = "Utilisation affiche les 3 premiers, Tableau des quotas les 4 premiers (3 avec les soldes), Quota (moyen) les 2 premiers. Désactivez un abonnement pour le retirer des widgets ; un widget réglé sur un agent précis l’affiche toujours.";
+"ios.widget_layout.slots" = "Utilisation affiche les 3 premiers, Quotas et soldes les 4 premiers (3 avec les soldes), Quota (moyen) les 2 premiers. Désactivez un abonnement pour le retirer des widgets ; un widget réglé sur un agent précis l’affiche toujours.";
 "ios.widget_layout.reset" = "Rétablir par défaut";
 "ios.widget_layout.keep_one" = "Gardez au moins un abonnement activé.";
 "ios.widget_layout.empty" = "Aucune donnée de quota à ordonner. Synchronisez d’abord depuis votre Mac.";

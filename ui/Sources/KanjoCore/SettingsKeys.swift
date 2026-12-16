@@ -116,6 +116,10 @@ public enum AppLanguage: String, CaseIterable, Identifiable {
     case en = "en"
     case zhHans = "zh-Hans"
     case fr = "fr"
+    case ja = "ja"
+    case de = "de"
+    case es = "es"
+    case hi = "hi"
 
     public var id: String { rawValue }
 
@@ -130,6 +134,14 @@ public enum AppLanguage: String, CaseIterable, Identifiable {
             return "简体中文"
         case .fr:
             return "Français"
+        case .ja:
+            return "日本語"
+        case .de:
+            return "Deutsch"
+        case .es:
+            return "Español"
+        case .hi:
+            return "हिन्दी"
         }
     }
 }

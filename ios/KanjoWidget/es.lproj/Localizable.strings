@@ -1,0 +1,4 @@
+/* Widget configuration intent. Looked up in the KanjoWidget bundle, not KanjoCore. */
+"Select Agent" = "Elegir agente";
+"Choose which AI agent's quota to display." = "Elige de qué agente de IA se muestra la cuota.";
+"Agent" = "Agente";
