@@ -6,10 +6,18 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.22] - 2026-12-16
+
 ### Added
 
+- Windows: copy one agent's usage as an image. Expand an agent and click the image button on its detail card; the picture has the same content as the Mac one (tokens, generation performance, models, where the money went) and leaves out hidden projects.
+- Windows: the agent detail card shows generation performance (output speed, median time to first token, sample count) and a Speed column per model, from the report's `perf_by_day`.
+- Japanese, German, Spanish and Hindi in the Mac and Windows apps (alongside English, French and Simplified Chinese), including dates, token units and quota rows.
+- CLI: GitHub Copilot quota, and Claude's per-model weekly limits (for example the separate Fable weekly window).
+- CLI: prepaid balances for DeepSeek, OpenRouter and Moonshot / Kimi as `provider_balances` in the export, read with credentials already on this machine. Keys stay in memory; `KANJO_NO_NETWORK=1` turns the lookups off.
+- iPhone: a Usage sheet with quota windows and provider balances synced from the Mac or CLI.
 - iPhone: **Kanjo Pro**, a one-time in-app purchase (non-consumable, no subscription; price set in App Store Connect) that unlocks the Home and Lock Screen widgets, Widget order, the usage share card and the 7d / 30d / Last week / Since reset / Billing cycle ranges. Overview (All time, Today), Quotas, drill-downs and Subscription value stay free. Widgets show a locked state that opens the paywall (`kanjo://pro`). Anyone whose first install is a build before 6 is grandfathered and keeps everything free. Sample mode is locked too until the user buys. DEBUG launch arguments `-unlockPro` / `-lockPro` force the state. See `docs/ios-pro.md`.
-- iPhone: Japanese, German, Spanish and Hindi (alongside English, French and Simplified Chinese) in the app, the widgets and the widget configuration. The in-app language menu lists all seven; token counts use 万/億/兆 in Japanese and comma decimals with k / Mio. / Mrd. (German) and k / M / MM (Spanish). The strings live in KanjoCore, so the Mac app's language picker lists the new languages too; the Windows app still offers only the original three. App Store listing copy for all seven languages is in `ios/APP_STORE.md`.
+- iPhone: Japanese, German, Spanish and Hindi (alongside English, French and Simplified Chinese) in the app, the widgets and the widget configuration. The in-app language menu lists all seven; token counts use 万/億/兆 in Japanese and comma decimals with k / Mio. / Mrd. (German) and k / M / MM (Spanish). App Store listing copy for all seven languages is in `ios/APP_STORE.md`.
 - iPhone: **Widget order**. A new top-bar button opens a sheet where subscriptions can be dragged into the slot they should take in widgets, or switched off. Usage, Quotas Board and Quota (medium) fill their slots from the top in that order; widgets set to a specific agent still show it.
 
 ### Changed
@@ -21,6 +29,7 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - iPhone: the sample-data banner, the Quotas Board reset column and the large Quotas Board spacing now fit longer languages (German, Spanish, Hindi, Japanese) without truncation.
+- Claude quota could be missing when Claude Desktop's `/usage` response was not among its most recent cache files; the cache scan now looks further.
 - iPhone lock screen rectangle widget showed used quota while the ring and Home Screen widgets showed remaining quota; it now shows remaining quota with a gauge.
 
 ## [0.6.21] - 2026-12-15

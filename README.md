@@ -29,7 +29,7 @@ In the sample above, **PocketTimer accounts for $139.98 of $275.99** across eigh
 | How many tokens came from cache? | Compare cache reads and writes with input and output tokens in the project breakdown. |
 | How much of my plan have I used? | Switch to **Agents** for quota windows and reset times. Under **Projects**, scroll past the repo list to compare plan fees with API costs. |
 
-**[New in v0.6.21](CHANGELOG.md#0621---2026-12-15)** · Completely independent of Tokei: Kanjo fetches quotas itself and falls back to its own local quota cache (`source: "cache"`), reads DeepSeek Harness's raw zstd sessions directly, and fixes cached-plan expiry, stale export caching and family report quota filtering.
+**[New in v0.6.22](CHANGELOG.md#0622---2026-12-16)** · Seven languages on Mac, Windows and iPhone, copying a single agent's usage as an image on Windows, GitHub Copilot and per-model Claude weekly quotas, and DeepSeek / OpenRouter / Moonshot balances.
 
 ## Install
 
