@@ -574,15 +574,20 @@ public static class FamilyReportStatus
         var span = future ? -delta : delta;
         if (span.TotalSeconds < 60)
         {
-            return lang.StartsWith("zh", StringComparison.Ordinal) ? (future ? "片刻后" : "刚刚")
-                : lang.StartsWith("fr", StringComparison.Ordinal) ? (future ? "dans un instant" : "à l'instant")
-                : (future ? "in a moment" : "just now");
+            if (lang.StartsWith("zh", StringComparison.Ordinal)) return future ? "片刻后" : "刚刚";
+            if (lang.StartsWith("fr", StringComparison.Ordinal)) return future ? "dans un instant" : "à l'instant";
+            if (lang.StartsWith("ja", StringComparison.Ordinal)) return future ? "まもなく" : "たった今";
+            if (lang.StartsWith("de", StringComparison.Ordinal)) return future ? "in einem Moment" : "gerade eben";
+            if (lang.StartsWith("es", StringComparison.Ordinal)) return future ? "en un momento" : "justo ahora";
+            if (lang.StartsWith("hi", StringComparison.Ordinal)) return future ? "कुछ ही देर में" : "अभी-अभी";
+            return future ? "in a moment" : "just now";
         }
         var (value, unit) = span.TotalMinutes < 60 ? ((int)span.TotalMinutes, "minute")
             : span.TotalHours < 24 ? ((int)span.TotalHours, "hour")
             : span.TotalDays < 30 ? ((int)span.TotalDays, "day")
             : span.TotalDays < 365 ? ((int)(span.TotalDays / 30), "month")
             : ((int)(span.TotalDays / 365), "year");
+        var num = value.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
         if (lang.StartsWith("zh", StringComparison.Ordinal))
         {
@@ -590,7 +595,7 @@ public static class FamilyReportStatus
             {
                 ["minute"] = "分钟", ["hour"] = "小时", ["day"] = "天", ["month"] = "个月", ["year"] = "年",
             };
-            return future ? $"{value} {names[unit]}后" : $"{value} {names[unit]}前";
+            return future ? $"{num} {names[unit]}后" : $"{num} {names[unit]}前";
         }
         if (lang.StartsWith("fr", StringComparison.Ordinal))
         {
@@ -599,10 +604,48 @@ public static class FamilyReportStatus
                 ["minute"] = "minute", ["hour"] = "heure", ["day"] = "jour", ["month"] = "mois", ["year"] = "an",
             };
             var plural = value > 1 && unit is not "mois" ? "s" : "";
-            return future ? $"dans {value} {names[unit]}{plural}" : $"il y a {value} {names[unit]}{plural}";
+            return future ? $"dans {num} {names[unit]}{plural}" : $"il y a {num} {names[unit]}{plural}";
+        }
+        if (lang.StartsWith("ja", StringComparison.Ordinal))
+        {
+            var names = new Dictionary<string, string>
+            {
+                ["minute"] = "分", ["hour"] = "時間", ["day"] = "日", ["month"] = "か月", ["year"] = "年",
+            };
+            return future ? $"{num}{names[unit]}後" : $"{num}{names[unit]}前";
+        }
+        if (lang.StartsWith("de", StringComparison.Ordinal))
+        {
+            var names = new Dictionary<string, (string One, string Many)>
+            {
+                ["minute"] = ("Minute", "Minuten"), ["hour"] = ("Stunde", "Stunden"),
+                ["day"] = ("Tag", "Tagen"), ["month"] = ("Monat", "Monaten"), ["year"] = ("Jahr", "Jahren"),
+            };
+            var word = value == 1 ? names[unit].One : names[unit].Many;
+            return future ? $"in {num} {word}" : $"vor {num} {word}";
+        }
+        if (lang.StartsWith("es", StringComparison.Ordinal))
+        {
+            var names = new Dictionary<string, (string One, string Many)>
+            {
+                ["minute"] = ("minuto", "minutos"), ["hour"] = ("hora", "horas"),
+                ["day"] = ("día", "días"), ["month"] = ("mes", "meses"), ["year"] = ("año", "años"),
+            };
+            var word = value == 1 ? names[unit].One : names[unit].Many;
+            return future ? $"en {num} {word}" : $"hace {num} {word}";
+        }
+        if (lang.StartsWith("hi", StringComparison.Ordinal))
+        {
+            var names = new Dictionary<string, (string One, string Many)>
+            {
+                ["minute"] = ("मिनट", "मिनट"), ["hour"] = ("घंटा", "घंटे"),
+                ["day"] = ("दिन", "दिन"), ["month"] = ("महीना", "महीने"), ["year"] = ("साल", "साल"),
+            };
+            var word = value == 1 ? names[unit].One : names[unit].Many;
+            return future ? $"{num} {word} में" : $"{num} {word} पहले";
         }
         var en = value == 1 ? unit : unit + "s";
-        return future ? $"in {value} {en}" : $"{value} {en} ago";
+        return future ? $"in {num} {en}" : $"{num} {en} ago";
     }
 }
 
@@ -761,7 +804,7 @@ public static class MenuBarText
     /// <summary>Token：数字带 `tok` 单位，固定窗口显示后缀（如 `23.5B tok · 30d`）；其他范围无后缀。</summary>
     public static string Make(long tokens, TimeRange range, string? language = null)
     {
-        var formatted = (language is null ? Fmt.Tokens(tokens) : Fmt.Tokens(tokens, language)) + " tok";
+        var formatted = (language is null ? Fmt.MenuBarTokens(tokens) : Fmt.MenuBarTokens(tokens, language)) + " tok";
         var suffix = range.MenuBarSuffix();
         return string.IsNullOrEmpty(suffix) ? formatted : $"{formatted} · {suffix}";
     }

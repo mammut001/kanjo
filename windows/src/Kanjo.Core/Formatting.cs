@@ -57,18 +57,30 @@ public static class Fmt
         return sign + symbol + ((long)mag).ToString(Posix);
     }
 
-    /// <summary>token：按语言本地化单位（en: k/M/B；zh-Hans: 万/亿/万亿；fr: k/M/Md）。</summary>
+    /// <summary>token：按语言本地化单位（与 Swift Fmt.tokens 一致）。
+    /// en/hi: k/M/B；zh-Hans: 万/亿/万亿；ja: 万/億/兆；fr: k/M/Md；de: k/ Mio./ Mrd.；es: k/M/MM（fr/de/es 逗号小数）。</summary>
     public static string Tokens(long n) => Tokens(n, L10n.CurrentLanguage);
+
+    /// <summary>fr / de / es 的 token 缩写单位（逗号小数、单位前无空格；de 的 Mio./Mrd. 自带前导空格）。其他语言返回 null。</summary>
+    private static (double Base, string Suffix)[]? CommaDecimalTokenUnits(string language)
+    {
+        if (language.StartsWith("fr", StringComparison.Ordinal)) return [(1e3, "k"), (1e6, "M"), (1e9, "Md")];
+        if (language.StartsWith("de", StringComparison.Ordinal)) return [(1e3, "k"), (1e6, " Mio."), (1e9, " Mrd.")];
+        if (language.StartsWith("es", StringComparison.Ordinal)) return [(1e3, "k"), (1e6, "M"), (1e9, "MM")];
+        return null;
+    }
 
     public static string Tokens(long n, string language)
     {
         var v = Math.Abs((double)n);
         var sign = n < 0 ? "-" : "";
 
-        if (language.StartsWith("zh", StringComparison.Ordinal))
+        if (language.StartsWith("zh", StringComparison.Ordinal) || language.StartsWith("ja", StringComparison.Ordinal))
         {
             if (v < 10_000) return sign + ((long)v).ToString(Posix);
-            (double Base, string Suffix)[] units = [(1e4, "万"), (1e8, "亿"), (1e12, "万亿")];
+            (double Base, string Suffix)[] units = language.StartsWith("ja", StringComparison.Ordinal)
+                ? [(1e4, "万"), (1e8, "億"), (1e12, "兆")]
+                : [(1e4, "万"), (1e8, "亿"), (1e12, "万亿")];
             for (var i = 0; i < units.Length; i++)
             {
                 var (b, suffix) = units[i];
@@ -105,16 +117,15 @@ public static class Fmt
             return sign + ((long)v).ToString(Posix);
         }
 
-        if (language.StartsWith("fr", StringComparison.Ordinal))
+        if (CommaDecimalTokenUnits(language) is { } commaUnits)
         {
             if (v < 1000) return sign + ((long)v).ToString(Posix);
-            (double Base, string Suffix)[] units = [(1e3, "k"), (1e6, "M"), (1e9, "Md")];
-            for (var i = 0; i < units.Length; i++)
+            for (var i = 0; i < commaUnits.Length; i++)
             {
-                var (b, suffix) = units[i];
+                var (b, suffix) = commaUnits[i];
                 var scaled = v / b;
                 var rounded = Math.Round(scaled * 10, MidpointRounding.AwayFromZero) / 10;
-                if (rounded < 1000 || i == units.Length - 1)
+                if (rounded < 1000 || i == commaUnits.Length - 1)
                 {
                     var s = rounded.ToString("0.0", Posix).Replace('.', ',');
                     var body = s.EndsWith(",0", StringComparison.Ordinal) ? s[..^2] : s;
@@ -139,6 +150,59 @@ public static class Fmt
             }
             return sign + ((long)v).ToString(Posix);
         }
+    }
+
+    /// <summary>托盘 / 菜单栏专用紧凑 token：与 Swift Fmt.menuBarTokens 一致（≥100 时省小数）。</summary>
+    public static string MenuBarTokens(long n) => MenuBarTokens(n, L10n.CurrentLanguage);
+
+    public static string MenuBarTokens(long n, string language)
+    {
+        if (language.StartsWith("zh", StringComparison.Ordinal) || language.StartsWith("ja", StringComparison.Ordinal))
+        {
+            (double Base, string Suffix)[] units = language.StartsWith("ja", StringComparison.Ordinal)
+                ? [(1e4, "万"), (1e8, "億"), (1e12, "兆")]
+                : [(1e4, "万"), (1e8, "亿"), (1e12, "万亿")];
+            return CompactMenuBarTokens(n, 10_000, 10_000, units, ".");
+        }
+        if (CommaDecimalTokenUnits(language) is { } commaUnits)
+        {
+            return CompactMenuBarTokens(n, 1000, 1000, commaUnits, ",");
+        }
+        return CompactMenuBarTokens(n, 1000, 1000, [(1e3, "k"), (1e6, "M"), (1e9, "B")], ".");
+    }
+
+    private static string CompactMenuBarTokens(long n, double threshold, double stepLimit,
+        (double Base, string Suffix)[] units, string decimalSeparator)
+    {
+        var v = Math.Abs((double)n);
+        var sign = n < 0 ? "-" : "";
+        if (v < threshold) return sign + ((long)v).ToString(Posix);
+
+        for (var i = 0; i < units.Length; i++)
+        {
+            var (b, suffix) = units[i];
+            var scaled = v / b;
+            var oneDecimal = Math.Round(scaled * 10, MidpointRounding.AwayFromZero) / 10;
+            if (scaled >= 100 || oneDecimal >= 100)
+            {
+                var roundedInt = Math.Round(scaled, MidpointRounding.AwayFromZero);
+                if (roundedInt < stepLimit || i == units.Length - 1)
+                {
+                    return sign + ((long)roundedInt).ToString(Posix) + suffix;
+                }
+                continue;
+            }
+            if (oneDecimal < stepLimit || i == units.Length - 1)
+            {
+                var raw = oneDecimal.ToString("0.0", Posix);
+                var localized = decimalSeparator == "." ? raw : raw.Replace('.', decimalSeparator[0]);
+                var body = localized.EndsWith(decimalSeparator + "0", StringComparison.Ordinal)
+                    ? localized[..^2]
+                    : localized;
+                return sign + body + suffix;
+            }
+        }
+        return sign + ((long)v).ToString(Posix);
     }
 
     /// <summary>credits：按 credits 计费的 agent 消耗的点数。带千分位，最多两位小数（去尾零）；0 &lt; |v| &lt; 0.01 显示「&lt;0.01」。</summary>
@@ -282,34 +346,45 @@ public static class Fmt
 
     // MARK: - 日期格式器（按语言本地化，与 DateFormatter 的 setLocalizedDateFormatFromTemplate 对齐）
 
-    /// <summary>"Oct 23" / "10月23日" 这类月+日，按报告时区显示。</summary>
+    /// <summary>"Oct 23" / "10月23日" / "23. Okt." / "23 oct." 这类月+日，按报告时区显示。</summary>
     public static string MonthDay(DateTimeOffset date, TimeZoneInfo timezone, string? language)
     {
         var lang = language ?? L10n.CurrentLanguage;
         return MonthDayFormatter(timezone, lang)(date);
     }
 
+    internal static string MonthDayText(DateTime local, string lang) =>
+        local.ToString(MonthDayPattern(lang), CultureFor(lang));
+
+    internal static string DayText(DateTime local, string lang) =>
+        local.ToString(DayPattern(lang), CultureFor(lang));
+
+    private static string MonthDayPattern(string lang)
+    {
+        if (lang.StartsWith("zh", StringComparison.Ordinal) || lang.StartsWith("ja", StringComparison.Ordinal)) return "M月d日";
+        if (lang.StartsWith("de", StringComparison.Ordinal)) return "d. MMM";
+        if (lang.StartsWith("fr", StringComparison.Ordinal) ||
+            lang.StartsWith("es", StringComparison.Ordinal) ||
+            lang.StartsWith("hi", StringComparison.Ordinal)) return "d MMM";
+        return "MMM d";
+    }
+
+    private static string DayPattern(string lang)
+    {
+        if (lang.StartsWith("zh", StringComparison.Ordinal) || lang.StartsWith("ja", StringComparison.Ordinal)) return "yyyy年M月d日";
+        if (lang.StartsWith("de", StringComparison.Ordinal)) return "d. MMM yyyy";
+        if (lang.StartsWith("fr", StringComparison.Ordinal) ||
+            lang.StartsWith("es", StringComparison.Ordinal) ||
+            lang.StartsWith("hi", StringComparison.Ordinal)) return "d MMM yyyy";
+        return "MMM d, yyyy";
+    }
+
     internal static Func<DateTimeOffset, string> MonthDayFormatter(TimeZoneInfo timezone, string lang) => d =>
-    {
-        var local = TimeZoneInfo.ConvertTime(d, timezone);
-        var culture = CultureFor(lang);
-        var month = culture.DateTimeFormat.GetAbbreviatedMonthName(local.Month);
-        if (lang.StartsWith("zh", StringComparison.Ordinal))
-        {
-            return $"{local.Month}月{local.Day}日";
-        }
-        return $"{month} {local.Day}";
-    };
+        MonthDayText(TimeZoneInfo.ConvertTime(d, timezone).DateTime, lang);
 
-    internal static Func<DateTime, string> DayFormatter(string lang) => d =>
-    {
-        var culture = CultureFor(lang);
-        if (lang.StartsWith("zh", StringComparison.Ordinal)) return $"{d.Year}年{d.Month}月{d.Day}日";
-        var month = culture.DateTimeFormat.GetAbbreviatedMonthName(d.Month);
-        return $"{month} {d.Day}, {d.Year}";
-    };
+    internal static Func<DateTime, string> DayFormatter(string lang) => d => DayText(d, lang);
 
-    /// <summary>按语言取 CultureInfo（en / zh-Hans / fr），找不到就用不变文化。</summary>
+    /// <summary>按语言取 CultureInfo（en / zh-Hans / fr / ja / de / es / hi），找不到就用不变文化。</summary>
     public static CultureInfo CultureFor(string? lang)
     {
         var l = lang ?? L10n.CurrentLanguage;
@@ -317,6 +392,10 @@ public static class Fmt
         {
             if (l.StartsWith("zh", StringComparison.Ordinal)) return CultureInfo.GetCultureInfo("zh-Hans");
             if (l.StartsWith("fr", StringComparison.Ordinal)) return CultureInfo.GetCultureInfo("fr-FR");
+            if (l.StartsWith("ja", StringComparison.Ordinal)) return CultureInfo.GetCultureInfo("ja-JP");
+            if (l.StartsWith("de", StringComparison.Ordinal)) return CultureInfo.GetCultureInfo("de-DE");
+            if (l.StartsWith("es", StringComparison.Ordinal)) return CultureInfo.GetCultureInfo("es-ES");
+            if (l.StartsWith("hi", StringComparison.Ordinal)) return CultureInfo.GetCultureInfo("hi-IN");
             return CultureInfo.GetCultureInfo("en-US");
         }
         catch (CultureNotFoundException)
@@ -325,7 +404,7 @@ public static class Fmt
         }
     }
 
-    /// <summary>该语言的时刻格式（en 12 小时制 "5:05 PM"；zh / fr 24 小时制 "10:00"）。</summary>
+    /// <summary>该语言的时刻格式（en / hi 12 小时制 "5:05 PM"；zh / fr / ja / de / es 24 小时制 "10:00"）。</summary>
     internal static string TimeOfDay(DateTimeOffset date, string lang)
     {
         var culture = CultureFor(lang);
@@ -334,7 +413,7 @@ public static class Fmt
         return date.ToString(uses24 ? "HH:mm" : "h:mm tt", culture);
     }
 
-    /// <summary>星期几 + 时刻，例如 `周二 10:00` / `Sat 4:53 AM` / `sam. 10:00`。</summary>
+    /// <summary>星期几 + 时刻，例如 `周二 10:00` / `Sat 4:53 AM` / `sam. 10:00` / `土 10:40`。</summary>
     internal static string WeekdayTime(DateTimeOffset date, TimeZoneInfo timezone, string lang)
     {
         var local = TimeZoneInfo.ConvertTime(date, timezone);

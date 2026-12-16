@@ -813,7 +813,7 @@ public sealed class AgentsPage : ScrollPage, ISnapshotPage
         Grid.SetColumn(pct, 2);
         grid.Children.Add(pct);
 
-        var detail = Ui.Text(row.Detail, 9.5, null, Palette.Secondary, maxLines: 1);
+        var detail = Ui.Text(row.CompactDetailText, 9.5, null, Palette.Secondary, maxLines: 1);
         detail.TextTrimming = TextTrimming.CharacterEllipsis;
         detail.TextAlignment = TextAlignment.Right;
         detail.VerticalAlignment = VerticalAlignment.Center;

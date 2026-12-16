@@ -1,7 +1,11 @@
 namespace Kanjo.Core;
 
 /// <summary>额度卡的一行。Percent 为 null 时显示「—」（窗口已结束或缓存没有百分比）。</summary>
-public sealed record QuotaRow(string Id, string Title, double? Percent, string Detail);
+public sealed record QuotaRow(string Id, string Title, double? Percent, string Detail, string? CompactDetail = null)
+{
+    /// <summary>单行展示用的紧凑重置文案（Swift 的 compactDetail，省略「Resets in」前缀）；未提供时回退 Detail。</summary>
+    public string CompactDetailText => CompactDetail ?? Detail;
+}
 
 public enum QuotaLevel
 {
@@ -59,21 +63,25 @@ public static class SubscriptionValue
         if (window.FiveHourWindowHours is { } hours)
         {
             var reset = ReportDates.ParseTimestamp(window.FiveHourResetsAt) is { } r && r > n ? r : (DateTimeOffset?)null;
+            var ended = L10n.Tr("overview.quota.ended");
             rows.Add(new QuotaRow(
                 "five_hour",
                 WindowName(hours),
                 reset is null ? null : ClampPercent(window.FiveHourUsedPercent),
-                reset is { } rr ? ResetText(rr, timezone, n, language) : L10n.Tr("overview.quota.ended")));
+                reset is { } rr ? ResetText(rr, timezone, n, language) : ended,
+                reset is { } rc ? CompactResetText(rc, timezone, n, language) : ended));
         }
 
         if (ReportDates.ParseTimestamp(window.WeeklyResetsAt) is { } weeklyReset)
         {
             var ended = weeklyReset <= n;
+            var endedText = L10n.Tr("overview.quota.ended");
             rows.Add(new QuotaRow(
                 "weekly",
                 WindowName(window.WeeklyWindowHours),
                 ended ? null : ClampPercent(window.WeeklyUsedPercent),
-                ended ? L10n.Tr("overview.quota.ended") : ResetText(weeklyReset, timezone, n, language)));
+                ended ? endedText : ResetText(weeklyReset, timezone, n, language),
+                ended ? endedText : CompactResetText(weeklyReset, timezone, n, language)));
         }
 
         if (window.ExtraWindows is { } extra)
@@ -81,11 +89,13 @@ public static class SubscriptionValue
             foreach (var ew in extra)
             {
                 var reset = ReportDates.ParseTimestamp(ew.ResetsAt) is { } r && r > n ? r : (DateTimeOffset?)null;
+                var ended = L10n.Tr("overview.quota.ended");
                 rows.Add(new QuotaRow(
                     ew.Id,
                     ew.Title,
                     reset is null ? null : ClampPercent(ew.UsedPercent),
-                    reset is { } rr ? ResetText(rr, timezone, n, language) : L10n.Tr("overview.quota.ended")));
+                    reset is { } rr ? ResetText(rr, timezone, n, language) : ended,
+                    reset is { } rc ? CompactResetText(rc, timezone, n, language) : ended));
             }
         }
         return rows;
@@ -101,18 +111,24 @@ public static class SubscriptionValue
     {
         var n = now ?? DateTimeOffset.UtcNow;
         var lang = language ?? L10n.CurrentLanguage;
+        return L10n.TrL(lang, "overview.quota.resets_in", Relative(n, reset, lang), AbsoluteReset(reset, timezone, n, lang));
+    }
+
+    /// <summary>「2d 14h · Fri 4:40 PM」：Agent 行单行展示用的紧凑文案（Swift 的 compactResetText）。</summary>
+    public static string CompactResetText(DateTimeOffset reset, TimeZoneInfo timezone, DateTimeOffset? now = null, string? language = null)
+    {
+        var n = now ?? DateTimeOffset.UtcNow;
+        var lang = language ?? L10n.CurrentLanguage;
+        return $"{Relative(n, reset, lang)} · {AbsoluteReset(reset, timezone, n, lang)}";
+    }
+
+    private static string AbsoluteReset(DateTimeOffset reset, TimeZoneInfo timezone, DateTimeOffset now, string lang)
+    {
         var resetLocal = TimeZoneInfo.ConvertTime(reset, timezone);
-        var nowLocal = TimeZoneInfo.ConvertTime(n, timezone);
-        string absolute;
-        if (resetLocal.Date == nowLocal.Date)
-        {
-            absolute = Fmt.TimeOfDay(resetLocal, lang);
-        }
-        else
-        {
-            absolute = Fmt.WeekdayTime(reset, timezone, lang);
-        }
-        return L10n.TrL(lang, "overview.quota.resets_in", Relative(n, reset, lang), absolute);
+        var nowLocal = TimeZoneInfo.ConvertTime(now, timezone);
+        return resetLocal.Date == nowLocal.Date
+            ? Fmt.TimeOfDay(resetLocal, lang)
+            : Fmt.WeekdayTime(reset, timezone, lang);
     }
 
     /// <summary>剩余时长，向上取整到分钟：不到 1 小时给分钟，不到 1 天给时+分，否则天+时。</summary>

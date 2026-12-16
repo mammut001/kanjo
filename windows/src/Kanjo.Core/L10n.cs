@@ -10,13 +10,13 @@ public interface ILanguageSettings
 }
 
 /// <summary>
-/// 本地化：直接解析 Mac 版 `ui/Sources/KanjoCore/Resources/{en,zh-Hans,fr}.lproj/Localizable.strings`。
+/// 本地化：直接解析 Mac 版 `ui/Sources/KanjoCore/Resources/{en,zh-Hans,fr,ja,de,es,hi}.lproj/Localizable.strings`。
 /// 与 Swift 版同一套查找顺序：先当前语言，再回退英文，都没有就返回 key 本身。
 /// 语言可以在运行时切换：<see cref="Store"/> 变化后 <see cref="CurrentLanguage"/> 立即生效。
 /// </summary>
 public static class L10n
 {
-    public static readonly string[] SupportedLanguages = ["en", "zh-Hans", "fr"];
+    public static readonly string[] SupportedLanguages = ["en", "zh-Hans", "fr", "ja", "de", "es", "hi"];
     public const string DefaultLanguage = "en";
 
     private static readonly object CacheLock = new();
@@ -221,6 +221,10 @@ public static class L10n
             var name = CultureInfo.CurrentUICulture.Name;
             if (name.StartsWith("zh", StringComparison.OrdinalIgnoreCase)) return "zh-Hans";
             if (name.StartsWith("fr", StringComparison.OrdinalIgnoreCase)) return "fr";
+            if (name.StartsWith("ja", StringComparison.OrdinalIgnoreCase)) return "ja";
+            if (name.StartsWith("de", StringComparison.OrdinalIgnoreCase)) return "de";
+            if (name.StartsWith("es", StringComparison.OrdinalIgnoreCase)) return "es";
+            if (name.StartsWith("hi", StringComparison.OrdinalIgnoreCase)) return "hi";
             return DefaultLanguage;
         }
     }

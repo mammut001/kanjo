@@ -138,7 +138,7 @@
 "settings.billing_page_hint" = "Nach „renews on“ suchen und diesen Tag oben eintragen";
 "settings.apply_refresh" = "Anwenden und aktualisieren";
 "settings.current_source" = "Aktuelle Quelle — %@";
-"settings.quota_window_since" = "Fenster seit %@ · %d h";
+"settings.quota_window_since" = "Fenster seit %@ · %d h";
 "settings.unreadable" = "nicht lesbar";
 "settings.no_reset_info" = "Keine Reset-Info";
 "settings.no_subscription_info" = "Keine Abo-Info";
