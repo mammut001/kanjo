@@ -1,5 +1,5 @@
 {
- "_comment": "Store copy per language. 'menuName' must equal the label of the language in the app's globe menu (capture taps it); 'locale' is set as the simulator's system locale during capture (Home Screen labels, dates). Texts: [line1 (white), line2 (accent), subtitle]. Review non-English copy with a native speaker before publishing.",
+ "_comment": "Store copy per language. 'menuName' must equal the label of the language in the app's globe menu (capture taps it); 'locale' is set as the simulator's system locale during capture (Home Screen labels, dates). Texts: [line1 (white), line2 (accent), subtitle]. Review non-English copy with a native speaker before publishing. 'proNote' is printed on shots marked 'pro' and on the captions listed in 'proCaptions' (features that need the in-app purchase).",
  "accent": "#D97757",
  "shots": [
   {
@@ -12,11 +12,13 @@
   },
   {
    "id": "widgets",
-   "raw": "03-home"
+   "raw": "03-home",
+   "pro": true
   },
   {
    "id": "order",
-   "raw": "04-order"
+   "raw": "04-order",
+   "pro": true
   },
   {
    "id": "agents",
@@ -60,7 +62,8 @@
     "quotas": "What's left in every plan",
     "order": "Drag a plan into slot 1",
     "widgets": "Widgets follow your order"
-   }
+   },
+   "proNote": "Requires Kanjo Pro (in-app purchase)"
   },
   "zh-Hans": {
    "menuName": "简体中文",
@@ -98,7 +101,8 @@
     "quotas": "每个订阅还剩多少额度",
     "order": "把订阅拖到第 1 位",
     "widgets": "小组件随之更新"
-   }
+   },
+   "proNote": "需要 Kanjo Pro（App 内购买）"
   },
   "fr": {
    "menuName": "Français",
@@ -136,7 +140,8 @@
     "quotas": "Ce qu'il reste dans chaque forfait",
     "order": "Glissez un forfait en position 1",
     "widgets": "Les widgets suivent l'ordre"
-   }
+   },
+   "proNote": "Nécessite Kanjo Pro (achat intégré)"
   },
   "de": {
    "menuName": "Deutsch",
@@ -155,7 +160,7 @@
     [
      "Widgets auf dem",
      "Home-Bildschirm",
-     "Tageskosten und Kontingente auf einen Blick"
+     "Tageskosten und Limits auf einen Blick"
     ],
     [
      "Du bestimmst,",
@@ -163,7 +168,7 @@
      "Abos in die Widget-Plätze ziehen"
     ],
     [
-     "Alle Agents",
+     "Alle Agenten",
      "an einem Ort",
      "Claude Code, Codex, Antigravity und mehr"
     ]
@@ -174,7 +179,8 @@
     "quotas": "Was in jedem Tarif übrig ist",
     "order": "Tarif auf Platz 1 ziehen",
     "widgets": "Widgets folgen der Reihenfolge"
-   }
+   },
+   "proNote": "Erfordert Kanjo Pro (In-App-Kauf)"
   },
   "es": {
    "menuName": "Español",
@@ -183,7 +189,7 @@
     [
      "¿Adónde fue el",
      "dinero de la IA?",
-     "Coste por repositorio Git, sincronizado desde tu Mac"
+     "Costo por repositorio Git, sincronizado desde tu Mac"
     ],
     [
      "¿Qué queda en",
@@ -193,7 +199,7 @@
     [
      "Widgets en tu",
      "pantalla de inicio",
-     "Coste de hoy y cuotas de un vistazo"
+     "Costo de hoy y cuotas de un vistazo"
     ],
     [
      "Tú eliges qué",
@@ -201,7 +207,7 @@
      "Arrastra las suscripciones a los huecos de widgets"
     ],
     [
-     "Todos tus agents",
+     "Todos tus agentes",
      "en un solo lugar",
      "Claude Code, Codex, Antigravity y más"
     ]
@@ -212,7 +218,8 @@
     "quotas": "Lo que queda en cada plan",
     "order": "Arrastra un plan al puesto 1",
     "widgets": "Los widgets siguen el orden"
-   }
+   },
+   "proNote": "Requiere Kanjo Pro (compra dentro de la app)"
   },
   "ja": {
    "menuName": "日本語",
@@ -250,7 +257,8 @@
     "quotas": "各プランの残りがひと目で",
     "order": "プランを1番目にドラッグ",
     "widgets": "ウィジェットも並び順に連動"
-   }
+   },
+   "proNote": "Kanjo Pro（アプリ内課金）が必要です"
   },
   "hi": {
    "menuName": "हिन्दी",
@@ -288,7 +296,12 @@
     "quotas": "हर प्लान में कितना बचा है",
     "order": "किसी प्लान को स्लॉट 1 पर खींचें",
     "widgets": "विजेट उसी क्रम में बदलते हैं"
-   }
+   },
+   "proNote": "Kanjo Pro ज़रूरी है (इन-ऐप ख़रीदारी)"
   }
- }
+ },
+ "proCaptions": [
+  "order",
+  "widgets"
+ ]
 }

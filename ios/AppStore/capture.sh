@@ -80,7 +80,17 @@ if [[ $BUILD == 1 ]]; then
     || { tail -30 "$DD/app-build.log"; exit 1; }
 fi
 (cd capture && xcodegen generate >/dev/null)
-xcrun simctl install "$UDID" "$DD/app/Build/Products/Debug-iphonesimulator/Kanjo.app"
+# Install a copy whose bundled sample data is dated today (live quota windows); the repo's sample stays untouched.
+APP=$DD/install/Kanjo.app
+rm -rf "$DD/install"; mkdir -p "$DD/install"
+cp -R "$DD/app/Build/Products/Debug-iphonesimulator/Kanjo.app" "$APP"
+for json in "$APP/sample-snapshot.json" "$APP"/PlugIns/*.appex/sample-snapshot.json; do
+  python3 -I tools/shift_sample.py "$json"
+done
+for bundle in "$APP"/PlugIns/*.appex "$APP"; do
+  codesign --force --sign - --preserve-metadata=identifier,entitlements,flags "$bundle"
+done
+xcrun simctl install "$UDID" "$APP"
 
 run_test() {  # $1 = test method
   wait_idle

@@ -12,6 +12,7 @@ struct Job: Decodable {
     var line2: String?
     var sub: String?
     var text: String?                // caption text
+    var note: String?                // shot/caption: small disclosure line (paid feature)
     var width: Int?
     var height: Int?
 }
@@ -82,14 +83,29 @@ func renderShot(_ job: Job, accent: NSColor) {
         attr(l2, size: size, weight: .heavy, color: accent, kern: -1.5, lineHeight: lh)
             .draw(in: NSRect(x: margin, y: 150 + lh, width: maxW + 40, height: lh * 1.4))
         let subSize: CGFloat = 52
-        attr(job.sub ?? "", size: subSize, weight: .medium, color: color("#B5A79F"), lineHeight: subSize * 1.3)
-            .draw(in: NSRect(x: margin, y: 150 + lh * 2 + 34, width: maxW, height: subSize * 1.3 * 2.2))
+        let subY = 150 + lh * 2 + 34
+        let subText = attr(job.sub ?? "", size: subSize, weight: .medium, color: color("#B5A79F"), lineHeight: subSize * 1.3)
+        subText.draw(in: NSRect(x: margin, y: subY, width: maxW, height: subSize * 1.3 * 2.2))
+        var screenY: CGFloat = 690
+        if let note = job.note {
+            let padX: CGFloat = 28, padY: CGFloat = 13
+            let noteSize = min(38, fitSize([note], start: 38, weight: .semibold, maxWidth: maxW - padX * 2))
+            let subH = ceil(subText.boundingRect(with: NSSize(width: maxW, height: 400), options: [.usesLineFragmentOrigin]).height)
+            let tw = ceil(width(note, size: noteSize, weight: .semibold)), nlh = noteSize * 1.3
+            let box = NSRect(x: margin, y: subY + subH + 18, width: tw + padX * 2, height: nlh + padY * 2)
+            let pill = NSBezierPath(roundedRect: box, xRadius: box.height / 2, yRadius: box.height / 2)
+            accent.withAlphaComponent(0.16).setFill(); pill.fill()
+            accent.withAlphaComponent(0.70).setStroke(); pill.lineWidth = 2.5; pill.stroke()
+            attr(note, size: noteSize, weight: .semibold, color: color("#F2E4DC"), lineHeight: nlh)
+                .draw(in: NSRect(x: box.minX + padX, y: box.minY + padY, width: tw + 6, height: nlh + 4))
+            screenY = max(screenY, box.maxY + 34)
+        }
 
         // Real screen, rounded like the device display, running off the bottom edge.
         if let raw = job.raw, let img = NSImage(contentsOfFile: raw) {
             let sw: CGFloat = 1130
             let sh = sw * img.size.height / img.size.width
-            let rect = NSRect(x: (CGFloat(W) - sw) / 2, y: 690, width: sw, height: sh)
+            let rect = NSRect(x: (CGFloat(W) - sw) / 2, y: screenY, width: sw, height: sh)
             let radius: CGFloat = 118
             let path = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
             NSGraphicsContext.saveGraphicsState()
@@ -118,7 +134,15 @@ func renderCaption(_ job: Job, accent: NSColor) {
         let maxTextW = CGFloat(W) - 2 * 70 - 2 * 44 - 40
         let a = attr(text, size: size, weight: .semibold, color: .white, align: .left, lineHeight: size * 1.25)
         let bound = a.boundingRect(with: NSSize(width: maxTextW, height: 400), options: [.usesLineFragmentOrigin])
-        let tw = ceil(min(bound.width, maxTextW)), th = ceil(bound.height)
+        var note: NSAttributedString? = nil
+        var noteW: CGFloat = 0, noteH: CGFloat = 0
+        if let n = job.note {
+            let ns = attr(n, size: 30, weight: .medium, color: color("#E0A893"), lineHeight: 39)
+            let nb = ns.boundingRect(with: NSSize(width: maxTextW, height: 200), options: [.usesLineFragmentOrigin])
+            note = ns; noteW = ceil(nb.width); noteH = ceil(nb.height) + 8
+        }
+        let textH = ceil(bound.height)
+        let tw = ceil(min(max(bound.width, noteW), maxTextW)), th = textH + noteH
         let padX: CGFloat = 44, padY: CGFloat = 30, dot: CGFloat = 20, gap: CGFloat = 22
         let pw = tw + padX * 2 + dot + gap, ph = th + padY * 2
         let px = (CGFloat(W) - pw) / 2, py = CGFloat(H) - 210 - ph
@@ -127,7 +151,8 @@ func renderCaption(_ job: Job, accent: NSColor) {
         color("#FFFFFF", 0.12).setStroke(); pill.lineWidth = 2; pill.stroke()
         accent.setFill()
         NSBezierPath(ovalIn: NSRect(x: px + padX, y: py + ph / 2 - dot / 2, width: dot, height: dot)).fill()
-        a.draw(in: NSRect(x: px + padX + dot + gap, y: py + padY, width: tw + 4, height: th + 4))
+        a.draw(in: NSRect(x: px + padX + dot + gap, y: py + padY, width: tw + 4, height: textH + 4))
+        note?.draw(in: NSRect(x: px + padX + dot + gap, y: py + padY + textH + 8, width: tw + 4, height: noteH))
     }
     writePNG(ctx, to: job.out)
 }

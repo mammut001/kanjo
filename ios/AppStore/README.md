@@ -86,8 +86,11 @@ sheet dragging a subscription to slot 1, Home Screen widgets following the new o
    the preview with ffmpeg: H.264 High@4.0, yuv420p, 886 x 1920, constant 30 fps, about 11 Mbps CBR, silent AAC stereo
    48 kHz 256 kbps, `+faststart`.
 3. A take is about 30 s of wall clock (XCUITest adds idle time to every interaction); `compose.py` speeds it up
-   uniformly, about 1.13x, to a 27 s preview.
-4. The status bar override, test clones and simulator are cleaned up / shut down at the end of `capture.sh`.
+   uniformly, about 1.1x, to a 27 s preview. With `--max-mb N` the preview is encoded in two passes to stay under N MB
+   (about 2.4 Mbps for 9.5 MB), which is below Apple's 10 to 12 Mbps *target* bit rate; leave the option out for that.
+4. The bundled sample data has fixed dates, so its quota windows expire. `capture.sh` installs a copy of the built app
+   whose `sample-snapshot.json` is moved to today by `tools/shift_sample.py`; the repo and the shipped app are untouched.
+5. The status bar override, test clones and simulator are cleaned up / shut down at the end of `capture.sh`.
 
 Requirements: Xcode (with `swiftc`, `xcodebuild`), `xcodegen`, `ffmpeg`/`ffprobe`, Python 3 with Pillow. No global installs.
 
@@ -103,7 +106,13 @@ python3 compose.py --lang en
 ./capture.sh --lang zh-Hans && python3 compose.py --lang zh-Hans
 ```
 
-Options: `--only shots|video`, `--no-build` (reuse the last build), `--device "iPhone 18 Pro Max"`,
+To produce the upload set (5 screenshots at 1320 x 2868 + `preview.mp4`) in a folder outside the worktree:
+
+```bash
+python3 compose.py --lang en --max-mb 9.5 --export ~/Documents/Kanjo-AppStore-media/<version>
+```
+
+Capture options: `--only shots|video`, `--no-build` (reuse the last build), `--device "iPhone 18 Pro Max"`,
 `--keep-booted`, `DERIVED_DATA=/some/dir` to keep build products elsewhere (default `out/.derived`).
 The script waits while another `xcodebuild` is running (parallel builds froze the machine once). It never creates
 a simulator. If you run `xcodebuild test` yourself add `-parallel-testing-enabled NO` and afterwards
@@ -115,16 +124,15 @@ a simulator. If you run `xcodebuild test` yourself add `-parallel-testing-enable
    `ui/Sources/KanjoCore/Resources/<lang>.lproj`).
 2. `copy.json` has an entry per language: `menuName` must equal the label of that language in the app's globe menu
    (the test taps that menu item), `shots` has `[line 1 (white), line 2 (accent), subtitle]` for the five screenshots, and
-   `captions` has the five preview captions, and `locale` is the simulator locale used while capturing. Copy for all
-   seven languages is written; only en and zh-Hans have been rendered and looked at, and none of it has been reviewed
-   by a native speaker. ja, de, es and hi need the app strings from PR #218 in the build first (fr already works).
+   `captions` has the five preview captions, and `locale` is the simulator locale used while capturing. All seven
+   languages have been rendered; none of the copy has been reviewed by a native speaker.
 3. `./capture.sh --lang <code> && python3 compose.py --lang <code>`, then check `out/<lang>/contact-sheet-*.png`.
 
-## Once Kanjo Pro (PR #219) is in the app
+## Kanjo Pro
 
-Widgets and the Widget order sheet become paid features. The tests already pass `-unlockPro`, so the captures keep
-working, but Apple requires previews to disclose features that need an in-app purchase: add that to the copy for
-screenshots 3 and 4 and to the `order` / `widgets` captions before uploading media from such a build.
+Widgets and the Widget order sheet need the Kanjo Pro in-app purchase. The tests pass `-unlockPro` (Debug builds only),
+and Apple requires disclosing paid features: each language's `proNote` in `copy.json` is printed on the shots marked
+`"pro": true` and under the captions listed in `proCaptions`.
 
 ## Gotchas learned while building this
 

@@ -43,7 +43,7 @@ final class CaptureTests: XCTestCase {
     func sync(_ name: String) {
         mark(name)
         XCUIDevice.shared.appearance = .dark
-        sleep(2)
+        sleep(3)                                   // long enough even when the Home Screen is slow to repaint
         XCUIDevice.shared.appearance = .light
         sleep(2)
     }
@@ -213,9 +213,9 @@ final class CaptureTests: XCTestCase {
         prepare()
         // Leave SpringBoard on Home Screen page 1 so the take ends on the widgets, not on the app library page.
         XCUIDevice.shared.press(.home); sleep(1)
-        XCUIDevice.shared.press(.home); sleep(1)
+        XCUIDevice.shared.press(.home); sleep(3)
+        sync("sync-start")                         // on the Home Screen: the app itself stays light in dark mode
         launchApp()
-        sync("sync-start")
         mark("start")
         sleep(3)                                   // overview: the total
         mark("map")                                // markers sit right BEFORE each action; XCUITest adds ~1 s of lead time
