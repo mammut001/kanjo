@@ -8,7 +8,8 @@ public sealed record AgentModelRow(
     double Cost,
     double Credits,
     bool Estimated,
-    double? CacheHitRate)
+    double? CacheHitRate,
+    PerfSummary? Perf = null)
 {
     public string Id => $"{Agent}/{Model}";
 }
@@ -65,7 +66,8 @@ public sealed record AgentSummaryRow(
     AgentModelOthers? OthersModel,
     RoList<AgentProjectShare> ProjectShares,
     AgentProjectOthers? OthersProjectShare,
-    RoList<AntigravityAccountShare> AntigravityAccountShares)
+    RoList<AntigravityAccountShare> AntigravityAccountShares,
+    PerfSummary? Perf = null)
 {
     public string Id => Agent;
 }
@@ -229,7 +231,8 @@ public static class AgentSummary
                 .ThenByDescending(m => m.Tokens.Total)
                 .ThenBy(m => m.Model, StringComparer.Ordinal)
                 .ToList();
-            var (agentModelRows, othersModel) = BuildTopModels(sortedAgentModels);
+            var (agentModelRows, othersModel) = BuildTopModels(
+                sortedAgentModels, PerfStats.ByModel(report.PerfByDay, filtered.Spec, agent));
 
             var (projectShares, othersProjectShare) = BuildProjectShares(agent, filtered.Projects);
             var agyAccountShares = agent == "antigravity"
@@ -253,7 +256,8 @@ public static class AgentSummary
                 othersModel,
                 projectShares,
                 othersProjectShare,
-                agyAccountShares));
+                agyAccountShares,
+                PerfStats.Summarize(report.PerfByDay, filtered.Spec, agent)));
         }
 
         return new AgentSummaryReport(
@@ -604,6 +608,7 @@ public static class AgentSummary
 
     private static (RoList<AgentModelRow> Top, AgentModelOthers? Others) BuildTopModels(
         IReadOnlyList<ModelCost> sortedModels,
+        IReadOnlyDictionary<string, PerfSummary> perfByModel,
         int limit = 8)
     {
         var top = sortedModels.Take(limit)
@@ -614,7 +619,8 @@ public static class AgentSummary
                 m.Cost,
                 m.Credits,
                 m.Estimated,
-                CacheHitRate(m.Tokens)))
+                CacheHitRate(m.Tokens),
+                perfByModel.GetValueOrDefault(m.Model)))
             .ToList();
 
         var rest = sortedModels.Skip(limit).ToList();

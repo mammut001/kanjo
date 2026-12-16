@@ -326,7 +326,8 @@ public sealed record UsageReport(
     RoList<Project> Projects,
     Buckets Buckets,
     AntigravityAccounts? AntigravityAccounts = null,
-    RoList<ProviderBalance>? ProviderBalances = null)
+    RoList<ProviderBalance>? ProviderBalances = null,
+    RoList<PerfDay>? PerfByDay = null)
 {
     /// <summary>schema_version 高于本 UI 支持的版本：显示警告，继续渲染。</summary>
     public bool IsNewerSchema => SchemaVersion > Contract.SupportedSchemaVersion;
@@ -382,6 +383,10 @@ public sealed record UsageReport(
                 : null,
             J.ArrayOrNull(e, "provider_balances", path) is { } pb
                 ? new RoList<ProviderBalance>(J.LossyList(pb, J.Child(path, "provider_balances"), ProviderBalance.Decode))
+                : null,
+            // 逐条宽松：速度样本是附加信息，坏一条不该让整份报告解不出来。旧 CLI 没有这个字段。
+            J.Optional(e, "perf_by_day") is { ValueKind: JsonValueKind.Array } perf
+                ? new RoList<PerfDay>(J.LossyList(perf, J.Child(path, "perf_by_day"), PerfDay.Decode))
                 : null);
     }
 

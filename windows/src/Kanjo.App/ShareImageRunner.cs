@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Kanjo.App.Views;
 using Kanjo.Core;
@@ -23,19 +24,41 @@ public static class ShareImageRunner
     public const double Scale = 2;
 
     /// <summary>在 UI 线程上调用。失败返回 null，不抛给界面。</summary>
-    public static ShareRender? Render(ShareSummary summary)
+    public static ShareRender? Render(ShareSummary summary) =>
+        Render(() => new ShareImageView(summary), ShareImageView.CardWidth);
+
+    /// <summary>
+    /// 单个 agent 的详情卡分享图。范围内没有这个 agent 时返回 null。
+    /// 「花费去向」不列用户隐藏的项目。
+    /// </summary>
+    public static ShareRender? RenderAgent(
+        UsageReport report,
+        string? rangeRaw,
+        string agent,
+        DateTimeOffset now,
+        IReadOnlySet<string>? hiddenProjects = null)
+    {
+        var view = AgentShareView.Prepare(report, rangeRaw, agent, now, hiddenProjects);
+        return view is null ? null : Render(view, AgentShareView.CardWidth);
+    }
+
+    private static ShareRender? Render(Func<Border> build, double cardWidth)
     {
         Window? window = null;
+        // 分享图固定深色：色板的画笔在造控件时取色，所以只在这一段里切到 dark。
+        var wasDark = Palette.IsDark;
+        Palette.IsDark = true;
         try
         {
-            var view = new ShareImageView(summary);
+            var view = build();
             window = new Window
             {
                 SystemDecorations = SystemDecorations.None,
                 ShowActivated = false,
                 ShowInTaskbar = false,
                 Background = Brushes.Transparent,
-                Width = ShareImageView.CardWidth,
+                RequestedThemeVariant = ThemeVariant.Dark,
+                Width = cardWidth,
                 Height = 800,
                 Content = view,
                 Position = new PixelPoint(-100000, -100000),
@@ -44,7 +67,7 @@ public static class ShareImageRunner
             window.Show();
             Dispatcher.UIThread.RunJobs();
 
-            view.Measure(new Size(ShareImageView.CardWidth, double.PositiveInfinity));
+            view.Measure(new Size(cardWidth, double.PositiveInfinity));
             var height = view.DesiredSize.Height;
             if (!double.IsFinite(height) || height < 40)
             {
@@ -52,16 +75,16 @@ public static class ShareImageRunner
                 return null;
             }
 
-            window.Width = ShareImageView.CardWidth;
+            window.Width = cardWidth;
             window.Height = height;
             view.Height = height;
             window.UpdateLayout();
-            view.Measure(new Size(ShareImageView.CardWidth, height));
-            view.Arrange(new Rect(0, 0, ShareImageView.CardWidth, height));
+            view.Measure(new Size(cardWidth, height));
+            view.Arrange(new Rect(0, 0, cardWidth, height));
             window.UpdateLayout();
             Dispatcher.UIThread.RunJobs();
 
-            var pixelW = (int)Math.Round(ShareImageView.CardWidth * Scale);
+            var pixelW = (int)Math.Round(cardWidth * Scale);
             var pixelH = (int)Math.Round(height * Scale);
             using var bitmap = new RenderTargetBitmap(new PixelSize(pixelW, pixelH), new Vector(96 * Scale, 96 * Scale));
             bitmap.Render(view);
@@ -90,6 +113,7 @@ public static class ShareImageRunner
         }
         finally
         {
+            Palette.IsDark = wasDark;
             if (window is not null)
             {
                 window.Content = null;
@@ -99,7 +123,7 @@ public static class ShareImageRunner
     }
 
     /// <summary>
-    /// <c>--share-image &lt;out.png&gt; --data &lt;json&gt; [--share-range &lt;raw&gt;]</c>。
+    /// <c>--share-image &lt;out.png&gt; --data &lt;json&gt; [--share-range &lt;raw&gt;] [--share-agent &lt;id&gt;]</c>。
     /// 语言用启动时已经选好的设置（和 <c>--snapshot</c> 同一个 <c>kanjo-preview</c>）。
     /// 「现在」钉在报告的 <c>generated_at</c>，这样同一份数据每次出的图一致。命令行不套隐藏项目。
     /// </summary>
@@ -138,8 +162,10 @@ public static class ShareImageRunner
             }
 
             var now = ReportDates.ParseTimestamp(report.GeneratedAt) ?? DateTimeOffset.UtcNow;
-            var summary = ShareSummary.Build(report, range, now);
-            var image = Render(summary);
+            var agent = DefaultPaths.FlagValue("--share-agent", args);
+            var image = string.IsNullOrEmpty(agent)
+                ? Render(ShareSummary.Build(report, range, now))
+                : RenderAgent(report, range, agent, now);
             if (image is null)
             {
                 Console.Error.WriteLine("Error: Failed to render image");

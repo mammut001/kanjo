@@ -287,7 +287,7 @@ public sealed class ShareImageView : Border
     private static SolidColorBrush Brush(Color color) => new(color);
 
     /// <summary>图标资源缺失时就不画（和 Mac 一样），卡片其余部分照常。</summary>
-    private static Bitmap? AppIcon()
+    internal static Bitmap? AppIcon()
     {
         if (_iconTried) return _icon;
         _iconTried = true;
