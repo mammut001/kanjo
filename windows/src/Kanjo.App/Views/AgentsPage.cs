@@ -4,6 +4,7 @@ using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Kanjo.Core;
 
 namespace Kanjo.App.Views;
@@ -353,7 +354,7 @@ public sealed class AgentsPage : ScrollPage, ISnapshotPage
         if (!isExpanded)
         {
             HoverLayer.Attach(rowClickable, RouteAnchors.AgentsExpandedPrefix + row.Agent,
-                () => BuildDetailContent(report, row, currency, forHover: true));
+                () => BuildDetailContent(report, row, currency, DetailMode.Hover, OpenProjectAction(report)));
         }
 
         if (!isExpanded) return rowClickable;
@@ -367,7 +368,8 @@ public sealed class AgentsPage : ScrollPage, ISnapshotPage
             BorderBrush = Palette.CardBorder,
             BorderThickness = new Thickness(0, 1, 0, 0),
             Padding = new Thickness(Metrics.RowInset, 10, Metrics.RowInset, 10),
-            Child = BuildDetailContent(report, row, currency, forHover: false),
+            Child = BuildDetailContent(report, row, currency, DetailMode.Inline, OpenProjectAction(report),
+                CopyButton(report, row.Agent)),
         };
         container.Children.Add(detailWrap);
         return container;
@@ -375,59 +377,178 @@ public sealed class AgentsPage : ScrollPage, ISnapshotPage
 
     // MARK: - 详情面板（内联展开 & 悬停预览共用）
 
-    private Control BuildDetailContent(UsageReport report, AgentSummaryRow row, string currency, bool forHover)
+    /// <summary>详情卡出现的三个地方：悬停预览、点开后的内联详情、复制出去的分享图。</summary>
+    internal enum DetailMode { Hover, Inline, Share }
+
+    internal static Control BuildDetailContent(
+        UsageReport report,
+        AgentSummaryRow row,
+        string currency,
+        DetailMode mode,
+        Action<string>? openProject = null,
+        Control? trailing = null)
     {
         var accent = Palette.Agent(row.Agent);
+        var share = mode == DetailMode.Share;
         var box = Ui.V(9);
 
-        if (forHover)
+        var head = Ui.H(6);
+        head.VerticalAlignment = VerticalAlignment.Center;
+        head.Children.Add(Ui.Dot(row.Agent, 7));
+        head.Children.Add(Ui.Text(row.Label, 12.5, FontWeight.SemiBold, Palette.Foreground, maxLines: 1));
+        if (row.Subscription is { } sub)
         {
-            var head = Ui.H(6);
-            head.Children.Add(Ui.Dot(row.Agent, 7));
-            head.Children.Add(Ui.Text(row.Label, 12.5, FontWeight.SemiBold, Palette.Foreground, maxLines: 1));
-            if (row.Subscription is { } sub)
-            {
-                var plan = Ui.Text(sub.PlanLabel, 11, null, Palette.Secondary, maxLines: 1);
-                plan.TextTrimming = TextTrimming.CharacterEllipsis;
-                head.Children.Add(plan);
-            }
-            box.Children.Add(head);
+            var plan = Ui.Text(sub.PlanLabel, 11, null, Palette.Secondary, maxLines: 1);
+            plan.TextTrimming = TextTrimming.CharacterEllipsis;
+            plan.VerticalAlignment = VerticalAlignment.Center;
+            head.Children.Add(plan);
         }
+        box.Children.Add(trailing is null ? head : Ui.Row(head, trailing));
 
         // 1. Tokens & Cache hit rate
-        box.Children.Add(TokensBlock(row));
+        box.Children.Add(TokensBlock(row, share));
+
+        box.Children.Add(Ui.Hairline());
+        box.Children.Add(PerfBlock(row, share));
 
         // 2. Antigravity account shares
         if (row.AntigravityAccountShares.Count > 0)
         {
             box.Children.Add(Ui.Hairline());
-            box.Children.Add(ByAccountBlock(row, currency, accent));
+            box.Children.Add(ByAccountBlock(row, currency, accent, share));
         }
 
         // 3. Top models (up to 8 + Others)
         if (row.Models.Count > 0)
         {
             box.Children.Add(Ui.Hairline());
-            box.Children.Add(ModelsBlock(row, currency));
+            box.Children.Add(ModelsBlock(row, currency, share));
         }
 
         // 4. Where the money went (up to 4 + Others)
         if (row.ProjectShares.Count > 0)
         {
             box.Children.Add(Ui.Hairline());
-            box.Children.Add(WhereMoneyWentBlock(report, row, currency, accent, forHover));
+            box.Children.Add(WhereMoneyWentBlock(
+                report, row, currency, accent, mode == DetailMode.Inline ? openProject : null, share));
         }
 
         return box;
     }
 
-    private static Control TokensBlock(AgentSummaryRow row)
+    /// <summary>详情里的小节标题。分享图按 Mac 的样子：更小、大写。</summary>
+    private static TextBlock SectionTitle(string key, bool share) => share
+        ? Ui.Text(L10n.Tr(key).ToUpperInvariant(), 10, FontWeight.SemiBold, Palette.Secondary)
+        : Ui.Text(L10n.Tr(key), 11, FontWeight.SemiBold, Palette.Secondary);
+
+    private Action<string> OpenProjectAction(UsageReport report) => projectId =>
+    {
+        var sorted = report.Projects.OrderByDescending(p => p.Cost).ToList();
+        var idx = sorted.FindIndex(p => p.Id == projectId);
+        if (idx < 0) idx = 0;
+        HoverLayer.Current?.Hide();
+        _services.RequestNavigate(AppRoute.Project(projectId, idx));
+    };
+
+    /// <summary>详情卡右上角的「复制用量图片」。复制成功后换成勾，约 1.6 秒后换回来。</summary>
+    private Control CopyButton(UsageReport report, string agent)
+    {
+        var glyphs = new Panel { Width = 26, Height = 26 };
+        void Show(bool copied)
+        {
+            glyphs.Children.Clear();
+            var glyph = copied
+                ? Icons.Check(13, Palette.Agent(agent))
+                : Icons.Photo(13, Palette.Secondary);
+            glyph.HorizontalAlignment = HorizontalAlignment.Center;
+            glyph.VerticalAlignment = VerticalAlignment.Center;
+            glyphs.Children.Add(glyph);
+        }
+        Show(false);
+
+        var inner = new Border
+        {
+            Width = 26,
+            Height = 26,
+            CornerRadius = new CornerRadius(13),
+            Background = Palette.RowHover,
+            Child = glyphs,
+        };
+        DispatcherTimer? timer = null;
+        var button = new Clickable(inner, () =>
+        {
+            if (!CopyAgentImage(report, agent)) return;
+            Show(true);
+            timer?.Stop();
+            timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1600) };
+            timer.Tick += (_, _) =>
+            {
+                timer?.Stop();
+                Show(false);
+            };
+            timer.Start();
+        }, L10n.Tr("menu.copy_usage_image"), radius: 13);
+        button.VerticalAlignment = VerticalAlignment.Center;
+        return button;
+    }
+
+    private bool CopyAgentImage(UsageReport report, string agent)
+    {
+        try
+        {
+            var hidden = ProjectPrefs.Parse(_services.Settings.Str(SettingsKeys.HiddenProjects, ""));
+            var image = ShareImageRunner.RenderAgent(
+                report, _services.Settings.GetString(SettingsKeys.TimeRange), agent, _services.Now, hidden);
+            if (image is null) return false;
+            var owner = TopLevel.GetTopLevel(this)?.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+            return ShareClipboard.TrySetPng(image.Png, image.Width, image.Height, image.Bgra, owner);
+        }
+        catch (Exception e)
+        {
+            System.Diagnostics.Trace.WriteLine($"kanjo: agent share image failed: {e.Message}");
+            return false;
+        }
+    }
+
+    private static Control PerfBlock(AgentSummaryRow row, bool share)
+    {
+        var perf = row.Perf;
+        var tps = perf?.Tps;
+        var ttft = perf?.TtftMedian;
+        var caption = perf is { SampleCount: > 0 }
+            ? L10n.TrL(null, perf.SampleCount == 1 ? "agents.detail.samples.singular" : "agents.detail.samples.plural", perf.SampleCount)
+            : L10n.Tr("agents.detail.no_samples");
+
+        var box = Ui.V(5);
+        box.Children.Add(Ui.Row(
+            SectionTitle("agents.detail.performance", share),
+            Ui.Text(caption, 9.5, null, Palette.Tertiary, maxLines: 1)));
+
+        Control Stat(string key, string value, bool hasValue)
+        {
+            var cell = Ui.V(1);
+            cell.Children.Add(Ui.Text(L10n.Tr(key), 9.5, null, Palette.Secondary, maxLines: 1));
+            cell.Children.Add(Ui.Text(value, 11.5, FontWeight.Medium,
+                hasValue ? Palette.Foreground : Palette.Tertiary, maxLines: 1, family: Type.Rounded));
+            return cell;
+        }
+
+        var stats = Ui.H(16);
+        stats.Children.Add(Stat("agents.detail.output_speed",
+            tps is { } speed ? L10n.TrL(null, "agents.detail.tok_per_sec", PerfStats.FormatSpeedNumber(speed)) : "—",
+            tps is not null));
+        stats.Children.Add(Stat("agents.detail.ttft_median", PerfStats.FormatTtft(ttft), ttft is not null));
+        box.Children.Add(stats);
+        return box;
+    }
+
+    private static Control TokensBlock(AgentSummaryRow row, bool share)
     {
         var t = row.TokenBreakdown;
         var box = Ui.V(6);
 
         var header = Ui.Row(
-            Ui.Text(L10n.Tr("agents.detail.tokens"), 11, FontWeight.SemiBold, Palette.Secondary),
+            SectionTitle("agents.detail.tokens", share),
             Ui.Text(
                 $"{L10n.Tr("agents.detail.cache_hit")} {(row.CacheHitRate is { } hit ? Fmt.Percent(hit) : "—")}",
                 10.5, FontWeight.Medium, Palette.Secondary, maxLines: 1));
@@ -484,10 +605,10 @@ public sealed class AgentsPage : ScrollPage, ISnapshotPage
         grid.Children.Add(cell);
     }
 
-    private static Control ByAccountBlock(AgentSummaryRow row, string currency, IBrush accent)
+    private static Control ByAccountBlock(AgentSummaryRow row, string currency, IBrush accent, bool share)
     {
         var box = Ui.V(6);
-        box.Children.Add(Ui.Text(L10n.Tr("agents.detail.by_account"), 11, FontWeight.SemiBold, Palette.Secondary));
+        box.Children.Add(SectionTitle("agents.detail.by_account", share));
 
         var list = Ui.V(6);
         foreach (var acc in row.AntigravityAccountShares)
@@ -523,19 +644,19 @@ public sealed class AgentsPage : ScrollPage, ISnapshotPage
         return box;
     }
 
-    private static Control ModelsBlock(AgentSummaryRow row, string currency)
+    private static Control ModelsBlock(AgentSummaryRow row, string currency, bool share)
     {
         var hasCredits = row.Models.Any(m => m.Credits > 0);
         var box = Ui.V(5);
-        box.Children.Add(Ui.Text(L10n.Tr("agents.detail.models"), 11, FontWeight.SemiBold, Palette.Secondary));
+        box.Children.Add(SectionTitle("agents.detail.models", share));
 
         var grid = new Grid
         {
-            ColumnSpacing = 6,
+            ColumnSpacing = 5,
             RowSpacing = 4,
             ColumnDefinitions = hasCredits
-                ? new ColumnDefinitions("*,Auto,Auto,Auto,Auto")
-                : new ColumnDefinitions("*,Auto,Auto,Auto"),
+                ? new ColumnDefinitions("*,Auto,Auto,Auto,Auto,Auto")
+                : new ColumnDefinitions("*,Auto,Auto,Auto,Auto"),
         };
 
         void Place(Control child, int r, int c, bool right = false)
@@ -556,10 +677,11 @@ public sealed class AgentsPage : ScrollPage, ISnapshotPage
         Place(Ui.Text(L10n.Tr("project.model"), 9.5, null, Palette.Tertiary, maxLines: 1), 0, 0);
         Place(Ui.Text(L10n.Tr("project.section.tokens"), 9.5, null, Palette.Tertiary, maxLines: 1), 0, 1, right: true);
         Place(Ui.Text(L10n.Tr("agents.detail.models.hit"), 9.5, null, Palette.Tertiary, maxLines: 1), 0, 2, right: true);
-        Place(Ui.Text(L10n.Tr("project.cost"), 9.5, null, Palette.Tertiary, maxLines: 1), 0, 3, right: true);
+        Place(Ui.Text(L10n.Tr("agents.detail.models.speed"), 9.5, null, Palette.Tertiary, maxLines: 1), 0, 3, right: true);
+        Place(Ui.Text(L10n.Tr("project.cost"), 9.5, null, Palette.Tertiary, maxLines: 1), 0, 4, right: true);
         if (hasCredits)
         {
-            Place(Ui.Text(L10n.Tr("project.credits"), 9.5, null, Palette.Tertiary, maxLines: 1), 0, 4, right: true);
+            Place(Ui.Text(L10n.Tr("project.credits"), 9.5, null, Palette.Tertiary, maxLines: 1), 0, 5, right: true);
         }
 
         var rowIndex = 1;
@@ -599,12 +721,17 @@ public sealed class AgentsPage : ScrollPage, ISnapshotPage
                 m.CacheHitRate is { } hit ? Fmt.Percent(hit) : "—",
                 9.5, null, m.CacheHitRate is null ? Palette.Tertiary : Palette.Secondary, maxLines: 1),
                 rowIndex, 2, right: true);
-            Place(Ui.Text(Fmt.Money(m.Cost, currency), 10, FontWeight.Medium, Palette.Foreground, maxLines: 1),
+            var modelTps = m.Perf?.Tps;
+            Place(Ui.Text(
+                modelTps is { } speed ? PerfStats.FormatSpeedNumber(speed) + "/s" : "—",
+                9.5, null, modelTps is null ? Palette.Tertiary : Palette.Secondary, maxLines: 1),
                 rowIndex, 3, right: true);
+            Place(Ui.Text(Fmt.Money(m.Cost, currency), 10, FontWeight.Medium, Palette.Foreground, maxLines: 1),
+                rowIndex, 4, right: true);
             if (hasCredits)
             {
                 Place(Ui.Text(Fmt.Credits(m.Credits), 10, null, Palette.Secondary, maxLines: 1),
-                    rowIndex, 4, right: true);
+                    rowIndex, 5, right: true);
             }
             rowIndex++;
         }
@@ -616,11 +743,12 @@ public sealed class AgentsPage : ScrollPage, ISnapshotPage
                 9.5, null, Palette.Secondary, maxLines: 1), rowIndex, 0);
             Place(Ui.Text(Fmt.Tokens(others.Tokens), 10, null, Palette.Secondary, maxLines: 1), rowIndex, 1, right: true);
             Place(Ui.Text("—", 9.5, null, Palette.Tertiary, maxLines: 1), rowIndex, 2, right: true);
+            Place(Ui.Text("—", 9.5, null, Palette.Tertiary, maxLines: 1), rowIndex, 3, right: true);
             Place(Ui.Text(Fmt.Money(others.Cost, currency), 10, FontWeight.Medium, Palette.Secondary, maxLines: 1),
-                rowIndex, 3, right: true);
+                rowIndex, 4, right: true);
             if (hasCredits)
             {
-                Place(Ui.Text("—", 9.5, null, Palette.Tertiary, maxLines: 1), rowIndex, 4, right: true);
+                Place(Ui.Text("—", 9.5, null, Palette.Tertiary, maxLines: 1), rowIndex, 5, right: true);
             }
         }
 
@@ -628,20 +756,11 @@ public sealed class AgentsPage : ScrollPage, ISnapshotPage
         return box;
     }
 
-    private Control WhereMoneyWentBlock(
-        UsageReport report, AgentSummaryRow row, string currency, IBrush accent, bool forHover)
+    private static Control WhereMoneyWentBlock(
+        UsageReport report, AgentSummaryRow row, string currency, IBrush accent, Action<string>? openProject, bool share)
     {
         var box = Ui.V(6);
-        box.Children.Add(Ui.Text(L10n.Tr("agents.detail.where_money_went"), 11, FontWeight.SemiBold, Palette.Secondary));
-
-        var sortedProjects = report.Projects.OrderByDescending(p => p.Cost).ToList();
-        void OpenProject(string projectId)
-        {
-            var idx = sortedProjects.FindIndex(p => p.Id == projectId);
-            if (idx < 0) idx = 0;
-            HoverLayer.Current?.Hide();
-            _services.RequestNavigate(AppRoute.Project(projectId, idx));
-        }
+        box.Children.Add(SectionTitle("agents.detail.where_money_went", share));
 
         var segments = new List<(double Weight, IBrush Brush, string? Tip, Action? OnClick)>();
         for (var i = 0; i < row.ProjectShares.Count; i++)
@@ -652,7 +771,7 @@ public sealed class AgentsPage : ScrollPage, ISnapshotPage
                 seg.Share,
                 ProjectSegmentBrush(row.Agent, i, accent),
                 $"{seg.ProjectName} · {Fmt.Money(seg.Cost, currency)} ({Fmt.Percent(seg.Share)})",
-                forHover ? null : () => OpenProject(segId)));
+                openProject is null ? null : () => openProject(segId)));
         }
         if (row.OthersProjectShare is { } othersSeg)
         {
@@ -696,21 +815,21 @@ public sealed class AgentsPage : ScrollPage, ISnapshotPage
             {
                 Padding = new Thickness(5, 2, 5, 2),
                 CornerRadius = new CornerRadius(4),
-                Background = Palette.CardBackground,
-                BorderBrush = Palette.CardBorder,
+                Background = share ? new SolidColorBrush(Colors.White, 0.05) : Palette.CardBackground,
+                BorderBrush = share ? Brushes.Transparent : Palette.CardBorder,
                 BorderThickness = new Thickness(1),
                 Child = chipContent,
             };
 
             Control chipControl;
-            if (forHover)
+            if (openProject is null)
             {
                 chipControl = chipBorder;
             }
             else
             {
                 var tip = $"{seg.ProjectName} · {Fmt.Money(seg.Cost, currency)} ({Fmt.Percent(seg.Share)}) · {L10n.TrL(null, "agents.detail.open_project_help", seg.ProjectName)}";
-                chipControl = new Clickable(chipBorder, () => OpenProject(segId), tip: tip, radius: 4, hand: true);
+                chipControl = new Clickable(chipBorder, () => openProject(segId), tip: tip, radius: 4, hand: true);
             }
             chipControl.Margin = new Thickness(0, 0, 6, 4);
             chips.Children.Add(chipControl);
