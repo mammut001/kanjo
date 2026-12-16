@@ -43,6 +43,8 @@ final class SnapshotStore {
         if WidgetSnapshotCache.setSampleMode(true) {
             Self.reloadWidgets()
         }
+        // 示例模式下只有买过才算解锁（评审员可以在付费墙里购买）。
+        ProStore.shared.syncFromDefaults(reloadIfChanged: false)
         refreshFailed = false
         state = .loading
         do {
@@ -72,6 +74,7 @@ final class SnapshotStore {
         if WidgetSnapshotCache.setSampleMode(usingBundledSample) {
             Self.reloadWidgets()
         }
+        ProStore.shared.syncFromDefaults(reloadIfChanged: false)
         SyncLog.sync.info("load started: source \(String(describing: type(of: self.source)), privacy: .public)")
         await load(preserveState: false)
     }

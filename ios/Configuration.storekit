@@ -1,0 +1,38 @@
+{
+  "identifier" : "A1F3C2B4",
+  "nonRenewingSubscriptions" : [
+
+  ],
+  "products" : [
+    {
+      "displayPrice" : "0.99",
+      "familyShareable" : false,
+      "internalID" : "6A1F0C20",
+      "localizations" : [
+        {
+          "description" : "Widgets, widget order, the share card and every time range. One purchase, no subscription.",
+          "displayName" : "Kanjo Pro",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "com.lanshuagent.kanjo.ios.pro",
+      "referenceName" : "Kanjo Pro",
+      "type" : "NonConsumable"
+    }
+  ],
+  "settings" : {
+    "_failTransactionsEnabled" : false,
+    "_locale" : "en_US",
+    "_storefront" : "USA",
+    "_storeKitErrors" : [
+
+    ]
+  },
+  "subscriptionGroups" : [
+
+  ],
+  "version" : {
+    "major" : 4,
+    "minor" : 0
+  }
+}

@@ -719,3 +719,36 @@
 "ios.widget_layout.reset" = "डिफ़ॉल्ट पर लौटें";
 "ios.widget_layout.keep_one" = "कम से कम एक सब्सक्रिप्शन चालू रखें।";
 "ios.widget_layout.empty" = "अभी व्यवस्थित करने को कोटा डेटा नहीं है। पहले अपने Mac से सिंक करें।";
+
+/* Kanjo Pro (iOS paywall, StoreKit) */
+"ios.pro.title" = "Kanjo Pro";
+"ios.pro.subtitle" = "एक बार खरीदें। कोई सब्सक्रिप्शन नहीं।";
+"ios.pro.benefit.widgets.title" = "होम स्क्रीन और लॉक स्क्रीन विजेट";
+"ios.pro.benefit.widgets.detail" = "आज, कोटा, तथा कोटा और बैलेंस, हमेशा एक नज़र में।";
+"ios.pro.benefit.order.title" = "विजेट क्रम";
+"ios.pro.benefit.order.detail" = "चुनें कि आपके विजेट कौन-से सब्सक्रिप्शन दिखाएँ, और किस क्रम में।";
+"ios.pro.benefit.share.title" = "उपयोग शेयर कार्ड";
+"ios.pro.benefit.share.detail" = "अपने उपयोग को ऐसी इमेज में बदलें जिसे आप भेज या सेव कर सकें।";
+"ios.pro.benefit.ranges.title" = "सभी समय अवधियाँ";
+"ios.pro.benefit.ranges.detail" = "7 दिन, 30 दिन, पिछला हफ़्ता, रीसेट से और बिलिंग साइकिल।";
+"ios.pro.free_note" = "ओवरव्यू (अब तक और आज), कोटा, विस्तृत व्यू और सब्सक्रिप्शन की वैल्यू मुफ़्त रहेंगे।";
+"ios.pro.buy" = "%@ में अनलॉक करें";
+"ios.pro.one_time" = "App Store से एक बार की खरीद। कोई सब्सक्रिप्शन नहीं।";
+"ios.pro.price_loading" = "कीमत लोड हो रही है…";
+"ios.pro.price_unavailable" = "अभी कीमत लोड नहीं हो पा रही है। अपना कनेक्शन जाँचें और फिर से कोशिश करें।";
+"ios.pro.restore" = "खरीदारी रीस्टोर करें";
+"ios.pro.restoring" = "रीस्टोर हो रहा है…";
+"ios.pro.restore_none" = "इस Apple खाते पर कोई पिछली खरीद नहीं मिली।";
+"ios.pro.pending" = "मंज़ूरी का इंतज़ार है। खरीद मंज़ूर होते ही Kanjo Pro अनलॉक हो जाएगा।";
+"ios.pro.error.failed" = "खरीद पूरी नहीं हुई: %@";
+"ios.pro.error.unverified" = "खरीद की पुष्टि नहीं हो सकी। “खरीदारी रीस्टोर करें” आज़माएँ।";
+"ios.pro.unlocked.title" = "Kanjo Pro अनलॉक है";
+"ios.pro.unlocked.purchase" = "Kanjo का साथ देने के लिए धन्यवाद।";
+"ios.pro.unlocked.grandfathered" = "यह आपके मूल इंस्टॉल में शामिल है। शुरुआत से साथ होने के लिए धन्यवाद।";
+"ios.pro.unlocked.generic" = "Kanjo Pro की सभी सुविधाएँ चालू हैं।";
+"ios.pro.privacy" = "प्राइवेसी पॉलिसी";
+"ios.pro.terms" = "उपयोग की शर्तें";
+"ios.pro.menu.unlock" = "Kanjo Pro अनलॉक करें";
+"ios.pro.menu.unlocked" = "Kanjo Pro: अनलॉक है";
+"ios.pro.widget.locked" = "Kanjo Pro से विजेट अनलॉक करें";
+"ios.pro.sample_owned" = "आपके पास Kanjo Pro पहले से है। इसे इस्तेमाल करने के लिए सैंपल डेटा से बाहर निकलें।";

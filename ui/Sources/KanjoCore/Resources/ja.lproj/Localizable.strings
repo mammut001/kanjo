@@ -719,3 +719,36 @@
 "ios.widget_layout.reset" = "デフォルトに戻す";
 "ios.widget_layout.keep_one" = "サブスクリプションを少なくとも1つオンにしてください。";
 "ios.widget_layout.empty" = "並べ替えるクォータデータがまだありません。先にMacから同期してください。";
+
+/* Kanjo Pro (iOS paywall, StoreKit) */
+"ios.pro.title" = "Kanjo Pro";
+"ios.pro.subtitle" = "買い切りです。サブスクリプションではありません。";
+"ios.pro.benefit.widgets.title" = "ホーム画面とロック画面のウィジェット";
+"ios.pro.benefit.widgets.detail" = "今日、クォータ、クォータと残高を、いつでもひと目で確認できます。";
+"ios.pro.benefit.order.title" = "ウィジェットの順序";
+"ios.pro.benefit.order.detail" = "ウィジェットに表示するサブスクリプションと、その順序を選べます。";
+"ios.pro.benefit.share.title" = "使用状況のシェアカード";
+"ios.pro.benefit.share.detail" = "使用状況を、送信や保存ができる画像にします。";
+"ios.pro.benefit.ranges.title" = "すべての期間";
+"ios.pro.benefit.ranges.detail" = "過去7日間、過去30日間、先週、リセット後、請求サイクル。";
+"ios.pro.free_note" = "概要（全期間と今日）、クォータ、各詳細画面、サブスクリプションの価値は引き続き無料です。";
+"ios.pro.buy" = "%@ でロック解除";
+"ios.pro.one_time" = "App Storeでの買い切りです。サブスクリプションではありません。";
+"ios.pro.price_loading" = "価格を読み込み中…";
+"ios.pro.price_unavailable" = "現在、価格を読み込めません。接続を確認して、もう一度お試しください。";
+"ios.pro.restore" = "購入を復元";
+"ios.pro.restoring" = "復元中…";
+"ios.pro.restore_none" = "このApple Accountでは、以前の購入が見つかりませんでした。";
+"ios.pro.pending" = "承認待ちです。購入が承認されるとすぐにKanjo Proのロックが解除されます。";
+"ios.pro.error.failed" = "購入を完了できませんでした: %@";
+"ios.pro.error.unverified" = "購入を確認できませんでした。「購入を復元」をお試しください。";
+"ios.pro.unlocked.title" = "Kanjo Proはロック解除済みです";
+"ios.pro.unlocked.purchase" = "Kanjoを応援していただき、ありがとうございます。";
+"ios.pro.unlocked.grandfathered" = "最初のインストールに含まれています。早くからご利用いただき、ありがとうございます。";
+"ios.pro.unlocked.generic" = "Kanjo Proのすべての機能が有効です。";
+"ios.pro.privacy" = "プライバシーポリシー";
+"ios.pro.terms" = "利用規約";
+"ios.pro.menu.unlock" = "Kanjo Proのロックを解除";
+"ios.pro.menu.unlocked" = "Kanjo Pro: ロック解除済み";
+"ios.pro.widget.locked" = "Kanjo Proで解除";
+"ios.pro.sample_owned" = "Kanjo Proはすでにお持ちです。サンプルデータを終了するとご利用いただけます。";

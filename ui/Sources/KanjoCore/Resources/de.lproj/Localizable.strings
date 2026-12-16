@@ -719,3 +719,36 @@
 "ios.widget_layout.reset" = "Standard wiederherstellen";
 "ios.widget_layout.keep_one" = "Mindestens ein Abo eingeschaltet lassen.";
 "ios.widget_layout.empty" = "Noch keine Limit-Daten zum Anordnen. Zuerst vom Mac synchronisieren.";
+
+/* Kanjo Pro (iOS paywall, StoreKit) */
+"ios.pro.title" = "Kanjo Pro";
+"ios.pro.subtitle" = "Einmal kaufen. Kein Abo.";
+"ios.pro.benefit.widgets.title" = "Widgets für Home- und Sperrbildschirm";
+"ios.pro.benefit.widgets.detail" = "Heute, Limits sowie Limits & Guthaben, immer auf einen Blick.";
+"ios.pro.benefit.order.title" = "Widget-Reihenfolge";
+"ios.pro.benefit.order.detail" = "Lege fest, welche Abos deine Widgets zeigen und in welcher Reihenfolge.";
+"ios.pro.benefit.share.title" = "Nutzungskarte zum Teilen";
+"ios.pro.benefit.share.detail" = "Mach aus deiner Nutzung ein Bild zum Senden oder Sichern.";
+"ios.pro.benefit.ranges.title" = "Alle Zeiträume";
+"ios.pro.benefit.ranges.detail" = "7 Tage, 30 Tage, letzte Woche, seit Reset und Abrechnungszeitraum.";
+"ios.pro.free_note" = "Übersicht (Gesamtzeit und Heute), Limits, Detailansichten und Abo-Wert bleiben kostenlos.";
+"ios.pro.buy" = "Für %@ freischalten";
+"ios.pro.one_time" = "Einmaliger Kauf über den App Store. Kein Abo.";
+"ios.pro.price_loading" = "Preis wird geladen…";
+"ios.pro.price_unavailable" = "Der Preis kann gerade nicht geladen werden. Prüfe deine Verbindung und versuche es erneut.";
+"ios.pro.restore" = "Käufe wiederherstellen";
+"ios.pro.restoring" = "Wird wiederhergestellt…";
+"ios.pro.restore_none" = "Für diesen Apple Account wurde kein früherer Kauf gefunden.";
+"ios.pro.pending" = "Warten auf Genehmigung. Kanjo Pro wird freigeschaltet, sobald der Kauf genehmigt ist.";
+"ios.pro.error.failed" = "Der Kauf wurde nicht abgeschlossen: %@";
+"ios.pro.error.unverified" = "Der Kauf konnte nicht überprüft werden. Versuche „Käufe wiederherstellen“.";
+"ios.pro.unlocked.title" = "Kanjo Pro ist freigeschaltet";
+"ios.pro.unlocked.purchase" = "Danke, dass du Kanjo unterstützt.";
+"ios.pro.unlocked.grandfathered" = "Bei deiner ursprünglichen Installation inbegriffen. Danke, dass du von Anfang an dabei bist.";
+"ios.pro.unlocked.generic" = "Alle Funktionen von Kanjo Pro sind aktiv.";
+"ios.pro.privacy" = "Datenschutzerklärung";
+"ios.pro.terms" = "Nutzungsbedingungen";
+"ios.pro.menu.unlock" = "Kanjo Pro freischalten";
+"ios.pro.menu.unlocked" = "Kanjo Pro: freigeschaltet";
+"ios.pro.widget.locked" = "Mit Kanjo Pro freischalten";
+"ios.pro.sample_owned" = "Du hast Kanjo Pro bereits. Beende die Beispieldaten, um es zu nutzen.";

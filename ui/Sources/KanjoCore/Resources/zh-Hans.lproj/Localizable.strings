@@ -719,3 +719,36 @@
 "ios.widget_layout.reset" = "恢复默认";
 "ios.widget_layout.keep_one" = "至少保留一个订阅。";
 "ios.widget_layout.empty" = "还没有可排列的额度数据，请先从 Mac 同步。";
+
+/* Kanjo Pro (iOS paywall, StoreKit) */
+"ios.pro.title" = "Kanjo Pro";
+"ios.pro.subtitle" = "一次购买，不是订阅。";
+"ios.pro.benefit.widgets.title" = "主屏幕和锁屏小组件";
+"ios.pro.benefit.widgets.detail" = "今天的花费、额度和额度看板，抬眼就能看到。";
+"ios.pro.benefit.order.title" = "小组件排列";
+"ios.pro.benefit.order.detail" = "选择小组件显示哪些订阅，以及它们的顺序。";
+"ios.pro.benefit.share.title" = "用量分享卡片";
+"ios.pro.benefit.share.detail" = "把用量做成图片，可以发送或保存。";
+"ios.pro.benefit.ranges.title" = "所有时间范围";
+"ios.pro.benefit.ranges.detail" = "7 天、30 天、上周、自重置以来和计费周期。";
+"ios.pro.free_note" = "总览（全部时间和今天）、额度、各级详情和订阅价值页保持免费。";
+"ios.pro.buy" = "%@ 解锁";
+"ios.pro.one_time" = "通过 App Store 一次性购买，不是订阅。";
+"ios.pro.price_loading" = "正在加载价格…";
+"ios.pro.price_unavailable" = "暂时无法加载价格。请检查网络后重试。";
+"ios.pro.restore" = "恢复购买";
+"ios.pro.restoring" = "正在恢复…";
+"ios.pro.restore_none" = "这个 Apple 账户下没有找到之前的购买。";
+"ios.pro.pending" = "正在等待批准。购买一经批准，Kanjo Pro 会立即解锁。";
+"ios.pro.error.failed" = "购买没有完成：%@";
+"ios.pro.error.unverified" = "无法验证这次购买。请试试“恢复购买”。";
+"ios.pro.unlocked.title" = "Kanjo Pro 已解锁";
+"ios.pro.unlocked.purchase" = "感谢你支持 Kanjo。";
+"ios.pro.unlocked.grandfathered" = "你是早期用户，Kanjo Pro 已包含在内。感谢你的支持。";
+"ios.pro.unlocked.generic" = "Kanjo Pro 的全部功能已开启。";
+"ios.pro.privacy" = "隐私政策";
+"ios.pro.terms" = "使用条款";
+"ios.pro.menu.unlock" = "解锁 Kanjo Pro";
+"ios.pro.menu.unlocked" = "Kanjo Pro：已解锁";
+"ios.pro.widget.locked" = "用 Kanjo Pro 解锁小组件";
+"ios.pro.sample_owned" = "你已经拥有 Kanjo Pro。退出示例数据后即可使用。";

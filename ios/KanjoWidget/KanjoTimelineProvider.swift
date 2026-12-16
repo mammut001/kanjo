@@ -8,11 +8,12 @@ enum KanjoTimelineBuilder {
     static func makeEntries(
         snapshot: WidgetSnapshot?,
         selectedAgentID: String?,
-        now: Date = Date()
+        now: Date = Date(),
+        isPro: Bool = true
     ) -> (entries: [KanjoWidgetEntry], reloadDate: Date) {
         let nextRefresh = now.addingTimeInterval(refreshInterval)
         guard let snapshot else {
-            let entry = KanjoWidgetEntry(date: now, snapshot: nil, selectedAgentID: selectedAgentID)
+            let entry = KanjoWidgetEntry(date: now, snapshot: nil, selectedAgentID: selectedAgentID, isPro: isPro)
             return ([entry], nextRefresh)
         }
 
@@ -40,7 +41,7 @@ enum KanjoTimelineBuilder {
 
         let sortedDates = checkpoints.sorted()
         let entries = sortedDates.map { date in
-            KanjoWidgetEntry(date: date, snapshot: snapshot, selectedAgentID: selectedAgentID)
+            KanjoWidgetEntry(date: date, snapshot: snapshot, selectedAgentID: selectedAgentID, isPro: isPro)
         }
         return (entries, nextRefresh)
     }
@@ -56,6 +57,8 @@ enum KanjoWidgetData {
     }
 
     static func current(now: Date = Date()) async -> WidgetSnapshot? {
+        // 未解锁时小组件只画锁定状态，不用去拉 iCloud。
+        guard ProEntitlement.isUnlocked() else { return nil }
         if WidgetSnapshotCache.isSampleMode {
             return BundledSampleSnapshotSource().loadWidgetSnapshot(now: now)
         }
@@ -75,17 +78,20 @@ struct KanjoStaticTimelineProvider: TimelineProvider {
             return
         }
         // 真实主屏不用示例数据顶上（主 App 处于示例模式时除外）；没缓存就走“打开 Kanjo 设置同步”。
-        completion(KanjoWidgetEntry(date: Date(), snapshot: KanjoWidgetData.cached()))
+        let isPro = ProEntitlement.isUnlocked()
+        completion(KanjoWidgetEntry(date: Date(), snapshot: isPro ? KanjoWidgetData.cached() : nil, isPro: isPro))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<KanjoWidgetEntry>) -> Void) {
         Task {
             let now = Date()
+            let isPro = ProEntitlement.isUnlocked()
             let snapshot = await KanjoWidgetData.current(now: now)
             let built = KanjoTimelineBuilder.makeEntries(
                 snapshot: snapshot,
                 selectedAgentID: nil,
-                now: now
+                now: now,
+                isPro: isPro
             )
             completion(Timeline(entries: built.entries, policy: .after(built.reloadDate)))
         }
@@ -106,17 +112,25 @@ struct KanjoQuotaIntentTimelineProvider: AppIntentTimelineProvider {
         if context.isPreview {
             return .preview(selectedAgentID: selected)
         }
-        return KanjoWidgetEntry(date: Date(), snapshot: KanjoWidgetData.cached(), selectedAgentID: selected)
+        let isPro = ProEntitlement.isUnlocked()
+        return KanjoWidgetEntry(
+            date: Date(),
+            snapshot: isPro ? KanjoWidgetData.cached() : nil,
+            selectedAgentID: selected,
+            isPro: isPro
+        )
     }
 
     func timeline(for configuration: SelectQuotaAgentIntent, in context: Context) async -> Timeline<KanjoWidgetEntry> {
         let now = Date()
         let selected = configuration.agent?.id
+        let isPro = ProEntitlement.isUnlocked()
         let snapshot = await KanjoWidgetData.current(now: now)
         let built = KanjoTimelineBuilder.makeEntries(
             snapshot: snapshot,
             selectedAgentID: selected,
-            now: now
+            now: now,
+            isPro: isPro
         )
         return Timeline(entries: built.entries, policy: .after(built.reloadDate))
     }

@@ -719,3 +719,36 @@
 "ios.widget_layout.reset" = "Reset to default";
 "ios.widget_layout.keep_one" = "Keep at least one subscription on.";
 "ios.widget_layout.empty" = "No quota data to arrange yet. Sync from your Mac first.";
+
+/* Kanjo Pro (iOS paywall, StoreKit) */
+"ios.pro.title" = "Kanjo Pro";
+"ios.pro.subtitle" = "One purchase. No subscription.";
+"ios.pro.benefit.widgets.title" = "Home Screen and Lock Screen widgets";
+"ios.pro.benefit.widgets.detail" = "Today, quotas and the quotas board, always one glance away.";
+"ios.pro.benefit.order.title" = "Widget order";
+"ios.pro.benefit.order.detail" = "Choose which subscriptions your widgets show, and in what order.";
+"ios.pro.benefit.share.title" = "Usage share card";
+"ios.pro.benefit.share.detail" = "Turn your usage into an image you can send or save.";
+"ios.pro.benefit.ranges.title" = "Every time range";
+"ios.pro.benefit.ranges.detail" = "7 days, 30 days, last week, since reset and billing cycle.";
+"ios.pro.free_note" = "Overview (all time and today), Quotas, drill-downs and Subscription value stay free.";
+"ios.pro.buy" = "Unlock for %@";
+"ios.pro.one_time" = "One-time purchase through the App Store. No subscription.";
+"ios.pro.price_loading" = "Loading price…";
+"ios.pro.price_unavailable" = "The price can’t be loaded right now. Check your connection and try again.";
+"ios.pro.restore" = "Restore Purchases";
+"ios.pro.restoring" = "Restoring…";
+"ios.pro.restore_none" = "No earlier purchase was found for this Apple Account.";
+"ios.pro.pending" = "Waiting for approval. Kanjo Pro unlocks as soon as the purchase is approved.";
+"ios.pro.error.failed" = "The purchase didn’t go through: %@";
+"ios.pro.error.unverified" = "The purchase couldn’t be verified. Try Restore Purchases.";
+"ios.pro.unlocked.title" = "Kanjo Pro is unlocked";
+"ios.pro.unlocked.purchase" = "Thank you for supporting Kanjo.";
+"ios.pro.unlocked.grandfathered" = "Included with your original install. Thank you for being an early user.";
+"ios.pro.unlocked.generic" = "All Kanjo Pro features are on.";
+"ios.pro.privacy" = "Privacy Policy";
+"ios.pro.terms" = "Terms of Use";
+"ios.pro.menu.unlock" = "Unlock Kanjo Pro";
+"ios.pro.menu.unlocked" = "Kanjo Pro: unlocked";
+"ios.pro.widget.locked" = "Unlock widgets with Kanjo Pro";
+"ios.pro.sample_owned" = "You already have Kanjo Pro. Exit the sample data to use it.";

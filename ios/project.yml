@@ -50,7 +50,7 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "5.0"
         MARKETING_VERSION: "0.6.16"
-        CURRENT_PROJECT_VERSION: "5"
+        CURRENT_PROJECT_VERSION: "6"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
     info:
@@ -106,7 +106,7 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "5.0"
         MARKETING_VERSION: "0.6.16"
-        CURRENT_PROJECT_VERSION: "5"
+        CURRENT_PROJECT_VERSION: "6"
         SKIP_INSTALL: YES
     dependencies:
       - package: KanjoCore
@@ -138,5 +138,7 @@ schemes:
         - KanjoTests
     run:
       config: Debug
+      # 本地测试内购用的 StoreKit 配置（只用于 Debug 运行和单元测试，不会进 App Store 包）。
+      storeKitConfiguration: Configuration.storekit
     archive:
       config: Release

@@ -24,6 +24,7 @@ struct RootView: View {
     @AppStorage("ios.mainTab", store: AppDefaults.store) private var mainTabRaw = MainTab.quotas.rawValue
     @State private var navigationResetID = UUID()
     @State private var showsWidgetLayout = false
+    @State private var pro = ProStore.shared
 
     private var activeTab: MainTab {
         MainTab(rawValue: mainTabRaw) ?? .quotas
@@ -61,14 +62,15 @@ struct RootView: View {
                         HStack(spacing: 4) {
                             if case .loaded = store.state {
                                 Button {
-                                    showsWidgetLayout = true
+                                    // 「小组件排列」是 Pro 功能：未解锁时弹付费墙。
+                                    if pro.gate(.widgetOrder) { showsWidgetLayout = true }
                                 } label: {
                                     Image(systemName: "widget.small")
                                 }
                                 .accessibilityLabel(L10n.tr("ios.widget_layout.menu"))
                                 .accessibilityIdentifier("toolbar.widgetLayout")
                             }
-                            LanguageMenu(language: $language)
+                            LanguageMenu(language: $language, pro: pro)
                         }
                     }
                 }
@@ -77,9 +79,13 @@ struct RootView: View {
                         WidgetLayoutView(report: report, isSampleMode: store.isSampleMode)
                     }
                 }
+                .sheet(isPresented: $pro.showsPaywall) {
+                    ProPaywallView(pro: pro)
+                }
         }
         .id("\(language)-\(navigationResetID)")
         .task {
+            pro.start()
             if CommandLine.arguments.contains("-startTabQuotas") {
                 mainTabRaw = MainTab.quotas.rawValue
             } else if CommandLine.arguments.contains("-startTabOverview") {
@@ -105,6 +111,11 @@ struct RootView: View {
         guard url.scheme?.lowercased() == "kanjo" else { return }
         let host = url.host?.lowercased() ?? ""
         let path = url.path.lowercased()
+        if host == "pro" || path == "/pro" {
+            // 未解锁的小组件点进来：直接打开付费墙，不重置导航。
+            pro.showsPaywall = true
+            return
+        }
         if host == "usage" || host == "quotas" || path == "/usage" || path == "/quotas" {
             mainTabRaw = MainTab.quotas.rawValue
             navigationResetID = UUID()

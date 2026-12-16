@@ -8,7 +8,7 @@ struct KanjoTodayWidget: Widget {
 
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: kind, provider: KanjoStaticTimelineProvider()) { entry in
-            TodayWidgetView(entry: entry)
+            KanjoProGate(entry: entry) { TodayWidgetView(entry: entry) }
         }
         .configurationDisplayName(L10n.tr("ios.widget.today.name"))
         .description(L10n.tr("ios.widget.today.desc"))
@@ -26,7 +26,7 @@ struct KanjoQuotaWidget: Widget {
             intent: SelectQuotaAgentIntent.self,
             provider: KanjoQuotaIntentTimelineProvider()
         ) { entry in
-            QuotaWidgetView(entry: entry)
+            KanjoProGate(entry: entry) { QuotaWidgetView(entry: entry) }
         }
         .configurationDisplayName(L10n.tr("ios.widget.quota.name"))
         .description(L10n.tr("ios.widget.quota.desc"))
@@ -44,7 +44,7 @@ struct KanjoQuotaRingWidget: Widget {
             intent: SelectQuotaAgentIntent.self,
             provider: KanjoQuotaIntentTimelineProvider()
         ) { entry in
-            QuotaRingWidgetView(entry: entry)
+            KanjoProGate(entry: entry) { QuotaRingWidgetView(entry: entry) }
         }
         .configurationDisplayName(L10n.tr("ios.widget.quota_ring.name"))
         .description(L10n.tr("ios.widget.quota_ring.desc"))
@@ -62,7 +62,7 @@ struct KanjoTodayQuotaWidget: Widget {
             intent: SelectQuotaAgentIntent.self,
             provider: KanjoQuotaIntentTimelineProvider()
         ) { entry in
-            TodayQuotaRectangularWidgetView(entry: entry)
+            KanjoProGate(entry: entry) { TodayQuotaRectangularWidgetView(entry: entry) }
         }
         .configurationDisplayName(L10n.tr("ios.widget.today_quota.name"))
         .description(L10n.tr("ios.widget.today_quota.desc"))
@@ -76,7 +76,7 @@ struct KanjoInlineWidget: Widget {
 
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: kind, provider: KanjoStaticTimelineProvider()) { entry in
-            TodayInlineWidgetView(entry: entry)
+            KanjoProGate(entry: entry) { TodayInlineWidgetView(entry: entry) }
         }
         .configurationDisplayName(L10n.tr("ios.widget.inline.name"))
         .description(L10n.tr("ios.widget.inline.desc"))
@@ -90,7 +90,7 @@ struct KanjoUsageWidget: Widget {
 
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: kind, provider: KanjoStaticTimelineProvider()) { entry in
-            UsageWidgetView(entry: entry)
+            KanjoProGate(entry: entry) { UsageWidgetView(entry: entry) }
         }
         .configurationDisplayName(L10n.tr("ios.widget.usage.name"))
         .description(L10n.tr("ios.widget.usage.desc"))
@@ -104,7 +104,7 @@ struct KanjoQuotasBoardWidget: Widget {
 
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: kind, provider: KanjoStaticTimelineProvider()) { entry in
-            QuotasBoardWidgetView(entry: entry)
+            KanjoProGate(entry: entry) { QuotasBoardWidgetView(entry: entry) }
         }
         .configurationDisplayName(L10n.tr("ios.widget.quotas_board.name"))
         .description(L10n.tr("ios.widget.quotas_board.desc"))

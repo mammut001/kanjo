@@ -719,3 +719,36 @@
 "ios.widget_layout.reset" = "Restablecer orden";
 "ios.widget_layout.keep_one" = "Mantén al menos una suscripción activada.";
 "ios.widget_layout.empty" = "Aún no hay datos de cuota que ordenar. Sincroniza primero desde tu Mac.";
+
+/* Kanjo Pro (iOS paywall, StoreKit) */
+"ios.pro.title" = "Kanjo Pro";
+"ios.pro.subtitle" = "Un solo pago. Sin suscripción.";
+"ios.pro.benefit.widgets.title" = "Widgets en la pantalla de inicio y la de bloqueo";
+"ios.pro.benefit.widgets.detail" = "Hoy, cuotas y cuotas y saldos, siempre de un vistazo.";
+"ios.pro.benefit.order.title" = "Orden de widgets";
+"ios.pro.benefit.order.detail" = "Elige qué suscripciones muestran tus widgets y en qué orden.";
+"ios.pro.benefit.share.title" = "Tarjeta de uso para compartir";
+"ios.pro.benefit.share.detail" = "Convierte tu uso en una imagen que puedes enviar o guardar.";
+"ios.pro.benefit.ranges.title" = "Todos los periodos";
+"ios.pro.benefit.ranges.detail" = "7 días, 30 días, la semana pasada, desde el reinicio y ciclo de facturación.";
+"ios.pro.free_note" = "Resumen (todo el tiempo y hoy), Cuotas, las vistas de detalle y el valor de la suscripción siguen siendo gratis.";
+"ios.pro.buy" = "Desbloquear por %@";
+"ios.pro.one_time" = "Compra única a través del App Store. Sin suscripción.";
+"ios.pro.price_loading" = "Cargando el precio…";
+"ios.pro.price_unavailable" = "No se puede cargar el precio ahora mismo. Comprueba tu conexión e inténtalo de nuevo.";
+"ios.pro.restore" = "Restaurar compras";
+"ios.pro.restoring" = "Restaurando…";
+"ios.pro.restore_none" = "No se encontró ninguna compra anterior en esta cuenta de Apple.";
+"ios.pro.pending" = "Esperando aprobación. Kanjo Pro se desbloqueará en cuanto se apruebe la compra.";
+"ios.pro.error.failed" = "La compra no se completó: %@";
+"ios.pro.error.unverified" = "No se pudo verificar la compra. Prueba «Restaurar compras».";
+"ios.pro.unlocked.title" = "Kanjo Pro está desbloqueado";
+"ios.pro.unlocked.purchase" = "Gracias por apoyar a Kanjo.";
+"ios.pro.unlocked.grandfathered" = "Incluido con tu instalación original. Gracias por usar Kanjo desde el principio.";
+"ios.pro.unlocked.generic" = "Todas las funciones de Kanjo Pro están activas.";
+"ios.pro.privacy" = "Política de privacidad";
+"ios.pro.terms" = "Términos de uso";
+"ios.pro.menu.unlock" = "Desbloquear Kanjo Pro";
+"ios.pro.menu.unlocked" = "Kanjo Pro: desbloqueado";
+"ios.pro.widget.locked" = "Desbloquear con Kanjo Pro";
+"ios.pro.sample_owned" = "Ya tienes Kanjo Pro. Sal de los datos de ejemplo para usarlo.";
