@@ -95,9 +95,7 @@ struct UsageWidgetView: View {
         let bar = snapshot.weeklyQuotaBar(for: agent, now: now) ?? snapshot.fiveHourQuotaBar(for: agent, now: now)
         return VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 5) {
-                Circle()
-                    .fill(IOSPalette.agent(agent))
-                    .frame(width: 6, height: 6)
+                BrandMarkView(id: agent, size: 12)
                 Text(WidgetSnapshot.shortAgentLabel(for: agent))
                     .font(.caption2.weight(.semibold))
                     .lineLimit(1)

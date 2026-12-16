@@ -67,8 +67,9 @@ final class SnapshotStore {
     }
 
     func load() async {
-        isSampleMode = false
-        if WidgetSnapshotCache.setSampleMode(false) {
+        let usingBundledSample = (source is BundledSampleSnapshotSource)
+        isSampleMode = usingBundledSample
+        if WidgetSnapshotCache.setSampleMode(usingBundledSample) {
             Self.reloadWidgets()
         }
         SyncLog.sync.info("load started: source \(String(describing: type(of: self.source)), privacy: .public)")
@@ -85,7 +86,9 @@ final class SnapshotStore {
                 await loadSample()
                 return
             }
-            isSampleMode = false
+            if !(source is BundledSampleSnapshotSource) {
+                isSampleMode = false
+            }
         }
         if !preserveState {
             state = .loading

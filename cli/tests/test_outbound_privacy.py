@@ -15,13 +15,21 @@ class OutboundFixturePrivacyTest(unittest.TestCase):
         self.addCleanup(fs.cleanup)
         with mock.patch('kanjo.export.build_device_info', return_value={'id': '0123456789abcdef', 'name': 'device', 'os': 'macos'}), \
              mock.patch('kanjo.export.quota.quota_windows', return_value={}), \
-             mock.patch('kanjo.export.load_subscriptions', return_value={}):
+             mock.patch('kanjo.export.load_subscriptions', return_value={}), \
+             mock.patch('kanjo.export.balances.fetch_all_balances', return_value=[{
+                 'provider': 'deepseek', 'label': 'DeepSeek', 'balance': 36.63,
+                 'currency': 'CNY', 'fetched_at': '2026-12-15T01:00:00Z', 'source': 'live',
+             }]):
             full = export.build_export(dirs=FIXTURE_DIRS, fs_root=fs.root, home=ALICE)
             mobile = export.mobile_document(full)
             hidden = export.mobile_document(full, hide_project_names=True)
             public = export.build_public_summary(dirs=FIXTURE_DIRS, fs_root=fs.root, home=ALICE)
             family = export.build_family_report(config=Config(), dirs=FIXTURE_DIRS,
                                                 fs_root=fs.root, home=ALICE)
+        self.assertIn('provider_balances', full)
+        self.assertIn('provider_balances', mobile)
+        self.assertNotIn('provider_balances', public)
+        self.assertNotIn('provider_balances', family)
         sensitive = {ALICE, '/Users/', '/home/', 'alice', 'github.com/alice'}
         names = set()
         for project in full['projects']:

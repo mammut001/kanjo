@@ -10,23 +10,30 @@ public var subscriptionValueExplanation: String {
 
 /// 额度卡的一行。percent 为 nil 时显示「—」（窗口已结束或缓存没有百分比）。
 public struct QuotaRow: Equatable, Identifiable {
-    public var id: String          // "five_hour" | "weekly"
+    public var id: String          // "five_hour" | "weekly" | extra id
     public var title: String
     public var percent: Double?    // 0–100
     public var detail: String      // 重置文案，或「窗口已结束」
     public var compactDetail: String
+    public var used: Double?
+    public var limit: Double?
+    public var unit: String?
 
-    public init(id: String, title: String, percent: Double?, detail: String, compactDetail: String? = nil) {
+    public init(id: String, title: String, percent: Double?, detail: String, compactDetail: String? = nil,
+                used: Double? = nil, limit: Double? = nil, unit: String? = nil) {
         self.id = id
         self.title = title
         self.percent = percent
         self.detail = detail
         self.compactDetail = compactDetail ?? detail
+        self.used = used
+        self.limit = limit
+        self.unit = unit
     }
 }
 
 /// 进度条色调：≥ 80% 警示，≥ 95% 才用红色。
-public enum QuotaLevel: Equatable {
+public enum QuotaLevel: Equatable, Sendable {
     case normal, warning, critical
 }
 
@@ -88,7 +95,10 @@ public enum SubscriptionValue {
                                  detail: ended ? endedText
                                     : resetText(reset, timezone: timezone, now: now, language: language),
                                  compactDetail: ended ? endedText
-                                    : compactResetText(reset, timezone: timezone, now: now, language: language)))
+                                    : compactResetText(reset, timezone: timezone, now: now, language: language),
+                                 used: ended ? nil : window.weeklyUsed,
+                                 limit: window.weeklyLimit,
+                                 unit: window.weeklyUnit))
         }
         if let extra = window.extraWindows {
             let endedText = L10n.tr("overview.quota.ended")
@@ -101,7 +111,10 @@ public enum SubscriptionValue {
                     detail: reset.map { resetText($0, timezone: timezone, now: now, language: language) }
                         ?? endedText,
                     compactDetail: reset.map { compactResetText($0, timezone: timezone, now: now, language: language) }
-                        ?? endedText
+                        ?? endedText,
+                    used: reset == nil ? nil : ew.used,
+                    limit: ew.limit,
+                    unit: ew.unit
                 ))
             }
         }
@@ -123,7 +136,8 @@ public enum SubscriptionValue {
     }
 
     public static func windowName(hours: Int) -> String {
-        hours == 168 ? L10n.tr("overview.quota.weekly")
+        hours == 720 ? L10n.tr("overview.quota.monthly")
+            : hours == 168 ? L10n.tr("overview.quota.weekly")
             : hours == 5 ? L10n.tr("overview.quota.five_hour")
             : L10n.tr("overview.quota.hours", hours)
     }

@@ -21,6 +21,8 @@ DEFAULT_CLAUDE_CACHE_DIR = os.path.expanduser(
     os.path.join("~", "Library", "Application Support", "Claude", "Cache", "Cache_Data")
 )
 MAX_CACHE_FILES_SCANNED = 120
+MAX_HEADER_FILES_SCANNED = 5000
+MAX_HEADER_SCAN_FILE_SIZE = 65536
 MAX_CACHE_FILE_SIZE = 2 * 1024 * 1024  # 2 MB
 MAX_CACHE_AGE_SECONDS = 7 * 86400       # 7 days
 ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
@@ -209,7 +211,7 @@ def _parse_usage_payload(payload: dict, now: float) -> Optional[dict]:
     sec_pct = _percentage(seven.get("utilization")) if isinstance(seven, dict) else None
     pri_pct = _percentage(five.get("utilization")) if five_active and isinstance(five, dict) else None
 
-    return {
+    out = {
         "weekly_resets_at": _iso_utc(seven_reset),
         "weekly_window_hours": 168,
         "weekly_used_percent": sec_pct,
@@ -218,6 +220,14 @@ def _parse_usage_payload(payload: dict, now: float) -> Optional[dict]:
         "five_hour_used_percent": pri_pct,
         "source": "live",
     }
+    try:
+        from .quota_fetch import extract_claude_extra_windows
+        extras = extract_claude_extra_windows(payload, now=now)
+        if extras:
+            out["extra_windows"] = extras
+    except Exception:
+        pass
+    return out
 
 
 def scan_claude_desktop_cache(now: float, cache_dir: Optional[str] = None) -> Optional[dict]:
@@ -269,19 +279,16 @@ def scan_claude_desktop_cache(now: float, cache_dir: Optional[str] = None) -> Op
 
     # Sort newest-first
     candidates.sort(key=lambda x: (x[0], x[1]), reverse=True)
-    candidates = candidates[:MAX_CACHE_FILES_SCANNED]
+    primary = candidates[:MAX_CACHE_FILES_SCANNED]
 
-    for _, path, _ in candidates:
+    def _try_parse_file(path: str) -> Optional[dict]:
         try:
             with open(path, "rb") as f:
                 data = f.read()
         except OSError:
-            continue
-
+            return None
         if not data:
-            continue
-
-        # Fast pre-check: must have /usage or five_hour or seven_day or compression magic
+            return None
         if (
             b"/usage" not in data
             and b"five_hour" not in data
@@ -289,18 +296,34 @@ def scan_claude_desktop_cache(now: float, cache_dir: Optional[str] = None) -> Op
             and GZIP_MAGIC not in data
             and ZSTD_MAGIC not in data
         ):
-            continue
-
-        # Try raw JSON first
+            return None
         payload = _extract_usage_json(data)
         if not payload:
             decomp = _decompress_payload(data)
             if decomp:
                 payload = _extract_usage_json(decomp)
-
         if payload:
-            result = _parse_usage_payload(payload, now=now)
-            if result:
-                return result
+            return _parse_usage_payload(payload, now=now)
+        return None
+
+    for _, path, _ in primary:
+        result = _try_parse_file(path)
+        if result:
+            return result
+
+    # Fast header scan beyond top 120 small cache files (Chromium URL key lives in first 512 bytes)
+    for _, path, sz in candidates[MAX_CACHE_FILES_SCANNED:MAX_HEADER_FILES_SCANNED]:
+        if sz > MAX_HEADER_SCAN_FILE_SIZE:
+            continue
+        try:
+            with open(path, "rb") as f:
+                head = f.read(512)
+        except OSError:
+            continue
+        if b"/usage" not in head:
+            continue
+        result = _try_parse_file(path)
+        if result:
+            return result
 
     return None

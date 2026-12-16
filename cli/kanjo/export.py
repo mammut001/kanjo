@@ -17,6 +17,7 @@ from datetime import datetime, timezone, timedelta
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from . import attribution as attr
+from . import balances
 from . import perf as perf_mod
 from . import quota
 from .config import Config, default_config_paths, family_scope, normalize_family_agents
@@ -1365,6 +1366,16 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
     )
     if agy_accs is not None:
         doc["antigravity_accounts"] = agy_accs
+    try:
+        provider_balances = balances.fetch_all_balances(
+            now=now.timestamp(),
+            no_network=getattr(config, "no_network", False),
+        )
+        cleaned_balances = balances.private_provider_balances(provider_balances)
+        if cleaned_balances:
+            doc["provider_balances"] = cleaned_balances
+    except Exception:
+        pass
     perf_acc: Dict[Tuple[str, str, str], dict] = {}
     for s in sessions:
         s_agent = s.agent
@@ -1407,8 +1418,10 @@ MOBILE_BUCKET_KEYS = ("cost", "credits", "tokens", "sessions", "first_active", "
 def private_quota_windows(windows: dict, family: bool = False) -> dict:
     """Keep only documented quota fields in off-machine reports."""
     keys = {"weekly_resets_at", "weekly_window_hours", "weekly_used_percent",
+            "weekly_used", "weekly_limit", "weekly_unit",
             "five_hour_resets_at", "five_hour_window_hours", "five_hour_used_percent", "source"}
-    extra_keys = {"id", "title", "label", "used_percent", "resets_at", "window_hours"}
+    extra_keys = {"id", "title", "label", "used_percent", "resets_at", "window_hours",
+                  "used", "limit", "unit"}
     result = {}
     for agent, entry in windows.items():
         if not quota.has_weekly_reset(entry):
@@ -1491,6 +1504,10 @@ def mobile_document(doc: dict, hide_project_names: bool = False) -> dict:
     # perf_by_day 只有 day / agent / model / 计数，不含路径或账号；iPhone 的 Agents 详情靠它显示速度与 TTFT。
     if "perf_by_day" in doc:
         mobile["perf_by_day"] = doc["perf_by_day"]
+    if doc.get("provider_balances"):
+        cleaned_balances = balances.private_provider_balances(doc["provider_balances"])
+        if cleaned_balances:
+            mobile["provider_balances"] = cleaned_balances
     mobile["mobile"] = {"trimmed": True, "hidden_project_names": bool(hide_project_names)}
     return mobile
 
@@ -1575,6 +1592,11 @@ def source_fingerprint(dirs: Optional[Dict[str, List[str]]] = None,
         # Kanjo's own quota cache is the fallback for quota windows and the source of
         # cached Codex/Grok/Antigravity plans: a refresh must invalidate the export cache.
         config_paths.append(quota_cache_path())
+    except Exception:
+        pass
+    try:
+        from .balances import balance_cache_path
+        config_paths.append(balance_cache_path())
     except Exception:
         pass
 

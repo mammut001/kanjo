@@ -202,7 +202,7 @@ struct ProjectDetailView: View {
                 ForEach(result.byAgent) { agent in
                     VStack(alignment: .leading, spacing: 5) {
                         HStack(spacing: 6) {
-                            AgentDot(agent: agent.agent, size: 8)
+                            BrandMarkView(id: agent.agent, size: 15)
                             Text(agent.label)
                                 .font(.subheadline)
                                 .lineLimit(1)

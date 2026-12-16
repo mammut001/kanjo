@@ -194,6 +194,7 @@ def _check_session(tc, s, where, kinds, share_one=False):
 
 QUOTA_KEYS = {"weekly_resets_at", "weekly_window_hours", "weekly_used_percent", "five_hour_resets_at",
               "five_hour_window_hours", "five_hour_used_percent", "source"}
+QUOTA_OPTIONAL_KEYS = {"extra_windows", "weekly_used", "weekly_limit", "weekly_unit"}
 SUBSCRIPTION_KEYS = {"plan", "plan_label", "monthly_price_usd", "cycle_start", "cycle_end",
                      "anchor_day", "cycle_source", "extra_usage_enabled", "source"}
 CYCLE_SOURCES = {"subscription_date", "rolling_30d", "manual"}
@@ -204,7 +205,13 @@ def check_quota_windows(tc, qw):
     tc.assertIsInstance(qw, dict, "quota_windows")
     for agent, w in qw.items():
         where = "quota_windows.%s" % agent
-        tc.assertEqual(set(w) - {"extra_windows"}, QUOTA_KEYS, where)
+        tc.assertEqual(set(w) - QUOTA_OPTIONAL_KEYS, QUOTA_KEYS, where)
+        for num_key in ("weekly_used", "weekly_limit"):
+            if num_key in w and w[num_key] is not None:
+                tc.assertIsInstance(w[num_key], (int, float), where + "." + num_key)
+                tc.assertNotIsInstance(w[num_key], bool, where + "." + num_key)
+        if "weekly_unit" in w and w["weekly_unit"] is not None:
+            tc.assertIsInstance(w["weekly_unit"], str, where + ".weekly_unit")
         if "extra_windows" in w:
             tc.assertIsInstance(w["extra_windows"], list, where)
             for ew in w["extra_windows"]:
@@ -390,6 +397,34 @@ def validate_contract(tc, doc):
         check_ledger(tc, doc["ledger"])
     if "perf_by_day" in doc:
         check_perf_by_day(tc, doc["perf_by_day"])
+    if "provider_balances" in doc:
+        check_provider_balances(tc, doc["provider_balances"])
+
+
+def check_provider_balances(tc, rows):
+    """CONTRACT.md section 2 (optional top-level provider_balances)."""
+    tc.assertIsInstance(rows, list, "provider_balances")
+    required = {"provider", "label", "balance", "currency", "fetched_at", "source"}
+    optional = {"granted", "topped_up"}
+    for i, row in enumerate(rows):
+        where = "provider_balances[%d]" % i
+        tc.assertIsInstance(row, dict, where)
+        tc.assertTrue(required <= set(row), where + " missing required keys")
+        tc.assertTrue(set(row) <= (required | optional), where + " unexpected keys")
+        tc.assertIsInstance(row["provider"], str, where)
+        tc.assertTrue(row["provider"], where)
+        tc.assertIsInstance(row["label"], str, where)
+        tc.assertTrue(row["label"], where)
+        tc.assertIsInstance(row["balance"], (int, float), where)
+        tc.assertNotIsInstance(row["balance"], bool, where)
+        tc.assertIsInstance(row["currency"], str, where)
+        tc.assertTrue(row["currency"], where)
+        tc.assertRegex(row["fetched_at"], ISO_UTC, where)
+        tc.assertIn(row["source"], {"live", "cache"}, where)
+        for opt in optional:
+            if opt in row and row[opt] is not None:
+                tc.assertIsInstance(row[opt], (int, float), where + "." + opt)
+                tc.assertNotIsInstance(row[opt], bool, where + "." + opt)
 
 
 def check_perf_by_day(tc, rows):
@@ -430,8 +465,8 @@ MOBILE_TOP_KEYS = {
     "cost_note", "quota_windows", "subscriptions", "totals", "projects", "buckets",
     "mobile",
 }
-# perf_by_day 只在没有性能样本时缺席（契约 §5.1）。
-MOBILE_OPTIONAL_TOP_KEYS = {"perf_by_day"}
+# perf_by_day 只在没有性能样本时缺席（契约 §5.1）；provider_balances 仅在有余额时出现。
+MOBILE_OPTIONAL_TOP_KEYS = {"perf_by_day", "provider_balances"}
 MOBILE_PROJECT_KEYS = {
     "id", "name", "cost", "credits", "tokens", "sessions", "first_active", "last_active",
     "by_agent", "by_model", "by_day", "sessions_detail",
@@ -494,6 +529,8 @@ def validate_mobile_schema(tc, doc):
     tc.assertEqual(set(buckets["parse_failed"]), {"sessions"})
     tc.assertIsInstance(buckets["parse_failed"]["sessions"], int)
     tc.assertNotIn("files", buckets["parse_failed"])
+    if "provider_balances" in doc:
+        check_provider_balances(tc, doc["provider_balances"])
 
 
 def validate_disk_schema(tc, doc):

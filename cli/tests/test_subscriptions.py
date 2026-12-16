@@ -772,6 +772,14 @@ class SubscriptionTest(unittest.TestCase):
         self.assertEqual(cfg.subscriptions["antigravity"]["plan"], "none")
         self.assertNotIn("antigravity", self.collect(cfg.subscriptions))
 
+    def test_copilot_plan_read_from_quota_cache(self):
+        self.plans["copilot"] = "pro"
+        subs = self.collect(now=datetime(2026, 12, 15, 0, 0, tzinfo=timezone.utc))
+        self.assertIn("copilot", subs)
+        self.assertEqual(subs["copilot"]["plan"], "pro")
+        self.assertEqual(subs["copilot"]["plan_label"], "Copilot Pro")
+        self.assertEqual(subs["copilot"]["source"], "detected")
+
 
 if __name__ == "__main__":
     unittest.main()

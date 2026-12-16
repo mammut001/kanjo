@@ -38,5 +38,13 @@ final class SyncFingerprintTests: XCTestCase {
         report = try sampleReport()
         report.totals.cost = 10.004
         XCTAssertEqual(base, SyncFingerprint.make(for: report))
+
+        report.providerBalances = [
+            ProviderBalance(provider: "deepseek", label: "DeepSeek", balance: 36.63, currency: "CNY", fetchedAt: "2026-12-15T01:00:00Z")
+        ]
+        let withBal = SyncFingerprint.make(for: report)
+        XCTAssertNotEqual(base, withBal)
+        report.providerBalances?[0].balance = 35.10
+        XCTAssertNotEqual(withBal, SyncFingerprint.make(for: report))
     }
 }

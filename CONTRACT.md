@@ -41,14 +41,19 @@ UI 是 macOS 菜单栏 SwiftUI 应用。它有两种取数方式：
       "five_hour_resets_at": "2026-10-24T09:30:00Z", // 可为 null
       "five_hour_window_hours": 5,                   // agent 没有 5 小时窗口时为 null；窗口已结束（five_hour_resets_at 为 null）时仍保留，UI 据此显示「窗口已结束」
       "five_hour_used_percent": 13.0,                // 5 小时窗口已用百分比；five_hour_resets_at 为 null 时为 null
-      "source": "cache"                              // 数据来源：live（本次运行直连获取：Claude, Codex, Grok, Antigravity；Claude 支持 Keychain OAuth API、Claude Desktop HTTP 缓存回退与 ~/.claude.json 回退）| cache（读 Kanjo 自己的 ~/.local/share/kanjo/quota_cache.json）| manual（配置 weekly_reset / weekly_resets_at）
+      "source": "cache"                              // 数据来源：live（本次运行直连获取：Claude, Codex, Grok, Antigravity, Copilot；Claude 支持 Keychain OAuth API、Claude Desktop HTTP 缓存回退与 ~/.claude.json 回退）| cache（读 Kanjo 自己的 ~/.local/share/kanjo/quota_cache.json）| manual（配置 weekly_reset / weekly_resets_at）
     },
     "codex": { "weekly_resets_at": "...", "weekly_window_hours": 168, "weekly_used_percent": 24.0, "five_hour_resets_at": "...", "five_hour_window_hours": 5, "five_hour_used_percent": 8.0, "source": "cache" },
     "grok":  { "weekly_resets_at": "...", "weekly_window_hours": 168, "weekly_used_percent": 42.0, "five_hour_resets_at": null, "five_hour_window_hours": null, "five_hour_used_percent": null, "source": "cache" },
+    "copilot": {
+      "weekly_resets_at": "...", "weekly_window_hours": 720, "weekly_used_percent": 100.0,
+      "weekly_used": 20000.0, "weekly_limit": 20000.0, "weekly_unit": "credits", // 可选计数型额度字段（如 Copilot AI Credits / Premium Requests）
+      "five_hour_resets_at": null, "five_hour_window_hours": null, "five_hour_used_percent": null, "source": "cache"
+    },
     "antigravity": {
       "weekly_resets_at": "...", "weekly_window_hours": 168, "weekly_used_percent": 80.1,
       "five_hour_resets_at": "...", "five_hour_window_hours": 5, "five_hour_used_percent": 25.0, "source": "cache",
-      "extra_windows": [                             // 可选附加窗口列表（如 Antigravity 的 Claude/GPT 组；Gemini 组填入标准 5h/weekly 字段）
+      "extra_windows": [                             // 可选附加窗口列表（如 Antigravity 的 Claude/GPT 组，或 Claude 的分模型 7d 窗口；Gemini 组填入标准 5h/weekly 字段）
         {
           "id": "antigravity-3p-weekly",
           "title": "Claude/GPT Weekly",
@@ -59,6 +64,18 @@ UI 是 macOS 菜单栏 SwiftUI 应用。它有两种取数方式：
       ]
     }
   },
+  "provider_balances": [                      // 可选：本地读取凭据后抓取的按量 API 账号余额（如 DeepSeek、OpenRouter、Moonshot）；拿不到时省略；--public-summary / --family-report 不含
+    {
+      "provider": "deepseek",
+      "label": "DeepSeek",
+      "balance": 36.63,
+      "currency": "CNY",
+      "granted": 0.0,                         // 可选：赠送额度
+      "topped_up": 36.63,                     // 可选：充值余额
+      "fetched_at": "2026-12-15T01:00:00Z",
+      "source": "live"                        // "live" | "cache"
+    }
+  ],
   "subscriptions": {                          // 各 agent 的订阅档位，供 UI 的「Subscription value」卡和「This billing cycle」范围用；拿不到的 agent 不出现。配置里 `subscriptions.<agent>.plan = "none"` 是显式墓碑：该 agent 即使有检测源或 attribution.toml 的档位也不出现（unset 只清 overrides.json，挡不住这两者）；Antigravity 的逐账号套餐比墓碑更晚，仍能把它带回来
     "claude": {
       "plan": "max_5x",                       // 内部 key：claude 用 pro | max_5x | max_20x；codex 用 free | go | plus | pro | team | business；antigravity 用 google_ai_pro | google_ai_ultra；grok 用 supergrok | supergrok_lite | supergrok_heavy | premium | premium_plus；copilot 用 free | pro | pro_plus | business | enterprise；minimax 用 starter | plus | max；qwen 用 coding_plan | pro；commandcode 用 go | goat | provider | pro | max；opencode 用 go；未知档位原样给出
@@ -458,7 +475,7 @@ CLI 把每个解析过的会话永久存入账本 `~/.local/share/kanjo/ledger.j
 
 `--mobile` 输出同一份报告的精简版，供 iOS 读取；数值和完整导出一致，只去掉体积大或含路径的字段。
 顶层只保留 `schema_version`、`generated_at`、`generated_by`、`timezone`、`currency`、`cost_note`、
-`quota_windows`、`subscriptions`、`totals`、`projects`、`buckets`、可选的 `perf_by_day`，并新增：
+`quota_windows`、`subscriptions`、`totals`、`projects`、`buckets`、可选的 `perf_by_day` 与 `provider_balances`，并新增：
 
 ```jsonc
 "mobile": { "trimmed": true, "hidden_project_names": false }

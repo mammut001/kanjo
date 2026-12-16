@@ -4,26 +4,88 @@ import SwiftUI
 import WidgetKit
 #endif
 
+enum MainTab: String, CaseIterable, Identifiable {
+    case quotas
+    case overview
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .quotas: return L10n.tr("ios.tab.quotas")
+        case .overview: return L10n.tr("ios.tab.overview")
+        }
+    }
+}
+
 struct RootView: View {
     var store: SnapshotStore
     @AppStorage(SettingsKeys.appLanguage, store: AppDefaults.store) private var language = AppLanguage.system.rawValue
+    @AppStorage("ios.mainTab", store: AppDefaults.store) private var mainTabRaw = MainTab.quotas.rawValue
     @State private var navigationResetID = UUID()
+    @State private var isRefreshingQuotas = false
+
+    private var activeTab: MainTab {
+        MainTab(rawValue: mainTabRaw) ?? .quotas
+    }
 
     var body: some View {
         NavigationStack {
             content
                 .navigationTitle("Kanjo")
+                .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         KanjoAvatarIcon(size: 24)
                     }
+                    if case .loaded = store.state {
+                        ToolbarItem(placement: .principal) {
+                            Picker("", selection: Binding(
+                                get: { activeTab },
+                                set: { newValue in
+                                    withAnimation(.snappy(duration: 0.2)) {
+                                        mainTabRaw = newValue.rawValue
+                                    }
+                                }
+                            )) {
+                                ForEach(MainTab.allCases) { tab in
+                                    Text(tab.label).tag(tab)
+                                }
+                            }
+                            .pickerStyle(.segmented)
+                            .labelsHidden()
+                            .frame(width: 176)
+                        }
+                    }
                     ToolbarItem(placement: .topBarTrailing) {
-                        LanguageMenu(language: $language)
+                        HStack(spacing: 4) {
+                            if case .loaded = store.state, activeTab == .quotas {
+                                Button {
+                                    Task { await refreshQuotas() }
+                                } label: {
+                                    if isRefreshingQuotas {
+                                        ProgressView().controlSize(.small)
+                                    } else {
+                                        Image(systemName: "arrow.clockwise")
+                                    }
+                                }
+                                .disabled(isRefreshingQuotas)
+                                .accessibilityLabel(L10n.tr("ios.usage_sheet.refresh"))
+                            }
+                            LanguageMenu(language: $language)
+                        }
                     }
                 }
         }
         .id("\(language)-\(navigationResetID)")
-        .task { await store.load() }
+        .task {
+            if CommandLine.arguments.contains("-startTabQuotas") {
+                mainTabRaw = MainTab.quotas.rawValue
+            } else if CommandLine.arguments.contains("-startTabOverview") {
+                mainTabRaw = MainTab.overview.rawValue
+            }
+            await store.load()
+        }
         .onChange(of: language) { _, newValue in
             WidgetSnapshotCache.syncLanguagePreference(newValue)
             #if canImport(WidgetKit)
@@ -35,11 +97,24 @@ struct RootView: View {
         }
     }
 
+    private func refreshQuotas() async {
+        guard !isRefreshingQuotas else { return }
+        isRefreshingQuotas = true
+        await store.refresh()
+        isRefreshingQuotas = false
+    }
+
     private func handleOpenURL(_ url: URL) {
         guard url.scheme?.lowercased() == "kanjo" else { return }
         let host = url.host?.lowercased() ?? ""
         let path = url.path.lowercased()
+        if host == "usage" || host == "quotas" || path == "/usage" || path == "/quotas" {
+            mainTabRaw = MainTab.quotas.rawValue
+            navigationResetID = UUID()
+            return
+        }
         guard host == "overview" || path == "/overview" || host.isEmpty else { return }
+        mainTabRaw = MainTab.overview.rawValue
         navigationResetID = UUID()
     }
 
@@ -177,8 +252,28 @@ struct RootView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(uiColor: .systemGroupedBackground))
         case .loaded(let report):
-            OverviewView(report: report, deviceName: store.deviceName, accountCode: store.accountCode, store: store)
+            if activeTab == .quotas {
+                UsageQuotasView(
+                    report: report,
+                    deviceName: store.deviceName,
+                    accountCode: store.accountCode,
+                    store: store
+                )
                 .refreshable { await store.refresh() }
+            } else {
+                OverviewView(
+                    report: report,
+                    deviceName: store.deviceName,
+                    accountCode: store.accountCode,
+                    store: store,
+                    onOpenUsage: {
+                        withAnimation(.snappy(duration: 0.2)) {
+                            mainTabRaw = MainTab.quotas.rawValue
+                        }
+                    }
+                )
+                .refreshable { await store.refresh() }
+            }
         }
     }
 

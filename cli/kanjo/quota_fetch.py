@@ -19,6 +19,7 @@ import json
 import math
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -698,20 +699,26 @@ def parse_antigravity_summary(data: dict, now: float, plan_name: Optional[str] =
                 raw_title = str(bucket.get("displayName") or bucket.get("title") or bid)
                 btitle = _three_p_title(is_3p or "3p" in bid.lower(), cadence, raw_title)
                 extra_hours = int(round(mins / 60)) if mins else None
-                if extra_hours is None and any(k in cadence for k in ("weekly", "week", "7d")):
-                    extra_hours = 168
-                if reset_ts is not None and reset_ts <= now:
+                if extra_hours is None:
+                    if any(k in cadence for k in ("weekly", "week", "7d")):
+                        extra_hours = 168
+                    elif any(k in cadence for k in ("5h", "5-hour", "five hour", "five-hour")):
+                        extra_hours = 5
+                had_past_reset = (reset_ts is not None and reset_ts <= now)
+                if had_past_reset:
                     pct = None
                     if extra_hours and extra_hours > 0 and extra_hours != 5:
                         period = extra_hours * 3600
                         reset_ts += period * (math.floor((now - reset_ts) / period) + 1)
                     else:
                         reset_ts = None
+                has_active_reset = (reset_ts is not None and reset_ts > now)
+                kept_pct = pct if has_active_reset else (0.0 if (not had_past_reset and reset_ts is None and pct == 0.0) else None)
                 extra_windows.append({
                     "id": bid,
                     "title": btitle,
-                    "used_percent": pct if reset_ts is not None and reset_ts > now else None,
-                    "resets_at": _iso_utc(reset_ts) if reset_ts and reset_ts > now else None,
+                    "used_percent": kept_pct,
+                    "resets_at": _iso_utc(reset_ts) if has_active_reset else None,
                     "window_hours": extra_hours,
                 })
 
@@ -1035,6 +1042,80 @@ def fetch_claude_quota(now: float, timeout: int = REQUEST_TIMEOUT) -> Optional[d
     return None
 
 
+def extract_claude_extra_windows(payload: dict, now: float) -> List[dict]:
+    """Extract per-model 7-day sub-windows (``seven_day_*`` and ``limits`` ``weekly_scoped``)."""
+    if not isinstance(payload, dict):
+        return []
+    extras: List[dict] = []
+    seen_ids = set()
+    sec_hours = 168
+    for key in sorted(payload):
+        if not isinstance(key, str) or not key.startswith("seven_day_"):
+            continue
+        bucket = payload.get(key)
+        if not isinstance(bucket, dict):
+            continue
+        pct = _percentage(bucket.get("utilization"))
+        reset = _parse_iso(bucket.get("resets_at"))
+        if reset is None and pct is None:
+            continue
+        if reset is not None and reset <= now:
+            period = sec_hours * 3600
+            reset += period * (math.floor((now - reset) / period) + 1)
+            pct = None
+        suffix = key[len("seven_day_"):].strip("_")
+        if not suffix:
+            continue
+        words = ["OAuth" if w.lower() == "oauth" else w.capitalize() for w in suffix.split("_") if w]
+        model_title = " ".join(words)
+        wid = f"claude-7d-{suffix.replace('_', '-')}"
+        seen_ids.add(wid)
+        extras.append({
+            "id": wid,
+            "title": f"7d · {model_title}",
+            "used_percent": pct,
+            "resets_at": _iso_utc(reset),
+            "window_hours": sec_hours,
+        })
+
+    limits = payload.get("limits")
+    if isinstance(limits, list):
+        for item in limits:
+            if not isinstance(item, dict) or item.get("kind") != "weekly_scoped":
+                continue
+            scope = item.get("scope")
+            model = scope.get("model") if isinstance(scope, dict) else None
+            display_name = model.get("display_name") if isinstance(model, dict) else None
+            if not isinstance(display_name, str) or not display_name.strip():
+                continue
+            display_name = display_name.strip()
+            slug = re.sub(r"[^a-z0-9]+", "-", display_name.lower()).strip("-")
+            if not slug:
+                continue
+            wid = f"claude-7d-{slug}"
+            if wid in seen_ids:
+                continue
+            raw_pct = item.get("percent_precise") if item.get("percent_precise") is not None else item.get("percent")
+            pct = _percentage(raw_pct)
+            reset = _parse_iso(item.get("resets_at"))
+            if reset is None and pct is None:
+                continue
+            if reset is not None and reset <= now:
+                period = sec_hours * 3600
+                reset += period * (math.floor((now - reset) / period) + 1)
+                pct = None
+            seen_ids.add(wid)
+            extras.append({
+                "id": wid,
+                "title": f"7d · {display_name}",
+                "used_percent": pct,
+                "resets_at": _iso_utc(reset),
+                "window_hours": sec_hours,
+            })
+
+    return extras
+
+
 def parse_claude_usage(data: dict, now: float) -> Optional[dict]:
     if not isinstance(data, dict):
         return None
@@ -1063,7 +1144,7 @@ def parse_claude_usage(data: dict, now: float) -> Optional[dict]:
     if sec_reset is None and sec_pct is None and pri_reset is None and pri_pct is None:
         return None
 
-    return {
+    out = {
         "weekly_resets_at": _iso_utc(sec_reset),
         "weekly_window_hours": sec_hours,
         "weekly_used_percent": sec_pct,
@@ -1072,6 +1153,10 @@ def parse_claude_usage(data: dict, now: float) -> Optional[dict]:
         "five_hour_used_percent": pri_pct,
         "source": "live",
     }
+    extras = extract_claude_extra_windows(data, now=now)
+    if extras:
+        out["extra_windows"] = extras
+    return out
 
 
 # -----------------------------------------------------------------------------
@@ -1198,6 +1283,225 @@ def parse_grok_usage(data: dict, now: float) -> Optional[dict]:
 
 
 # -----------------------------------------------------------------------------
+# 5. GitHub Copilot (HTTPS api.github.com/copilot_internal/user)
+# -----------------------------------------------------------------------------
+
+_COPILOT_PLAN_ALIASES = {
+    "individual": "pro",
+    "individual_pro": "pro",
+    "copilot_pro": "pro",
+    "pro": "pro",
+    "pro_plus": "pro_plus",
+    "copilot_pro_plus": "pro_plus",
+    "business": "business",
+    "copilot_business": "business",
+    "enterprise": "enterprise",
+    "copilot_enterprise": "enterprise",
+    "free": "free",
+    "copilot_free": "free",
+}
+
+
+def _copilot_config_paths() -> List[str]:
+    explicit = os.environ.get("KANJO_COPILOT_HOSTS")
+    if explicit:
+        return [os.path.expanduser(explicit)]
+    if os.environ.get("KANJO_DATA_DIR"):
+        return []
+    if winsupport.is_windows():
+        base = os.path.join(winsupport.local_app_data_dir(), "github-copilot")
+    else:
+        base = os.path.expanduser(os.path.join("~", ".config", "github-copilot"))
+    return [os.path.join(base, "hosts.json"), os.path.join(base, "apps.json")]
+
+
+def _load_copilot_token() -> Optional[str]:
+    """Read GitHub Copilot OAuth token into memory only; never log or persist."""
+    env_tok = os.environ.get("KANJO_COPILOT_TOKEN")
+    if isinstance(env_tok, str) and env_tok.strip():
+        return env_tok.strip()
+
+    for path in _copilot_config_paths():
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, dict):
+            for host, entry in data.items():
+                if isinstance(host, str) and "github.com" in host.lower() and isinstance(entry, dict):
+                    tok = entry.get("oauth_token")
+                    if isinstance(tok, str) and tok.strip():
+                        return tok.strip()
+
+    if not os.environ.get("KANJO_DATA_DIR") and not os.environ.get("KANJO_COPILOT_HOSTS"):
+        gh_exe = shutil.which("gh")
+        if gh_exe:
+            try:
+                res = subprocess.run(
+                    [gh_exe, "auth", "token"],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    stdin=subprocess.DEVNULL,
+                    timeout=2,
+                    check=False,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+                if res.returncode == 0 and res.stdout.strip():
+                    return res.stdout.strip().splitlines()[0].strip()
+            except Exception:
+                pass
+    return None
+
+
+def _normalize_copilot_plan(raw: Optional[str]) -> Optional[str]:
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    norm = raw.strip().lower().replace("-", "_").replace(" ", "_")
+    return _COPILOT_PLAN_ALIASES.get(norm, norm)
+
+
+def parse_copilot_usage(data: dict, now: float) -> Optional[dict]:
+    if not isinstance(data, dict):
+        return None
+    snapshots = data.get("quota_snapshots")
+    if not isinstance(snapshots, dict):
+        return None
+
+    pool_specs = (
+        ("ai_credits", "credits", "AI Credits"),
+        ("premium_interactions", "requests", "Premium Requests"),
+        ("chat", "chat", "Chat"),
+        ("completions", "completions", "Completions"),
+    )
+    finite_snaps: List[Tuple[str, str, str, dict, float]] = []
+    for key, unit, title in pool_specs:
+        snap = snapshots.get(key)
+        if not isinstance(snap, dict) or snap.get("unlimited") is True:
+            continue
+        ent = snap.get("entitlement")
+        if isinstance(ent, bool) or not isinstance(ent, (int, float)) or not math.isfinite(float(ent)) or float(ent) <= 0:
+            continue
+        finite_snaps.append((key, unit, title, snap, float(ent)))
+
+    if not finite_snaps:
+        return None
+
+    reset_raw = data.get("quota_reset_date_utc") or data.get("quota_reset_date")
+    reset_ts = None
+    if isinstance(reset_raw, str) and reset_raw.strip():
+        text = reset_raw.strip()
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+            text = f"{text}T00:00:00Z"
+        reset_ts = _parse_iso(text)
+    if reset_ts is None:
+        return None
+
+    def _compute_snap(snap: dict, entitlement: float) -> Tuple[Optional[float], Optional[float]]:
+        rem_raw = snap.get("remaining")
+        pct_rem_raw = snap.get("percent_remaining")
+        if not isinstance(rem_raw, bool) and isinstance(rem_raw, (int, float)) and math.isfinite(float(rem_raw)):
+            remaining = max(0.0, min(entitlement, float(rem_raw)))
+        elif not isinstance(pct_rem_raw, bool) and isinstance(pct_rem_raw, (int, float)) and math.isfinite(float(pct_rem_raw)):
+            remaining = max(0.0, min(entitlement, entitlement * (float(pct_rem_raw) / 100.0)))
+        else:
+            remaining = entitlement
+        used = max(0.0, entitlement - remaining)
+        if not isinstance(pct_rem_raw, bool) and isinstance(pct_rem_raw, (int, float)) and math.isfinite(float(pct_rem_raw)):
+            used_pct = _pct(100.0 - float(pct_rem_raw))
+        else:
+            used_pct = _pct((used / entitlement) * 100.0)
+        return used_pct, round(used, 2)
+
+    hours = 720
+    _, chosen_unit, _, chosen_snap, entitlement = finite_snaps[0]
+    used_pct, weekly_used = _compute_snap(chosen_snap, entitlement)
+
+    expired = reset_ts <= now
+    if expired:
+        period_s = hours * 3600
+        reset_ts += period_s * (math.floor((now - reset_ts) / period_s) + 1)
+        used_pct = None
+        weekly_used = None
+
+    resets_at_iso = _iso_utc(reset_ts)
+    extra_windows = []
+    for key, unit, title, snap, ent in finite_snaps[1:]:
+        ex_pct, ex_used = (None, None) if expired else _compute_snap(snap, ent)
+        extra_windows.append({
+            "id": f"copilot-{key.replace('_', '-')}",
+            "title": title,
+            "used_percent": ex_pct,
+            "used": ex_used,
+            "limit": round(ent, 2),
+            "unit": unit,
+            "resets_at": resets_at_iso,
+            "window_hours": hours,
+        })
+
+    plan = _normalize_copilot_plan(data.get("copilot_plan") or data.get("sku"))
+    out: dict = {
+        "weekly_resets_at": resets_at_iso,
+        "weekly_window_hours": hours,
+        "weekly_used_percent": used_pct,
+        "weekly_used": weekly_used,
+        "weekly_limit": round(entitlement, 2),
+        "weekly_unit": chosen_unit,
+        "five_hour_resets_at": None,
+        "five_hour_window_hours": None,
+        "five_hour_used_percent": None,
+        "source": "live",
+    }
+    if extra_windows:
+        out["extra_windows"] = extra_windows
+    if plan:
+        out["plan"] = plan
+    return out
+
+
+def fetch_copilot_quota(now: float, timeout: int = REQUEST_TIMEOUT) -> Optional[dict]:
+    if is_network_disabled():
+        return None
+    token = _load_copilot_token()
+    if not token:
+        _debug_log("copilot", "no_credentials")
+        return None
+
+    url = "https://api.github.com/copilot_internal/user"
+    req = urllib.request.Request(url, headers={
+        "Accept": "application/json",
+        "User-Agent": "Kanjo",
+    })
+    req.add_unredirected_header("Authorization", f"token {token}")
+
+    try:
+        with urllib.request.urlopen(req, timeout=min(timeout, REQUEST_TIMEOUT), context=ssl_context()) as res:
+            parsed = urllib.parse.urlparse(res.geturl())
+            if parsed.scheme != "https" or parsed.hostname != "api.github.com":
+                _debug_log("copilot", "parse_error")
+                return None
+            data = json.loads(res.read(MAX_RESPONSE_BYTES).decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        _debug_log("copilot", f"http_status {e.code}")
+        return None
+    except (TimeoutError, urllib.error.URLError) as e:
+        if "timed out" in str(e).lower():
+            _debug_log("copilot", "timeout")
+        else:
+            _debug_log("copilot", "parse_error")
+        return None
+    except Exception:
+        _debug_log("copilot", "parse_error")
+        return None
+
+    result = parse_copilot_usage(data, now=now)
+    if not result:
+        _debug_log("copilot", "parse_error")
+    return result
+
+
+# -----------------------------------------------------------------------------
 # Top-level Orchestrator
 # -----------------------------------------------------------------------------
 
@@ -1206,6 +1510,7 @@ FETCHERS = {
     "codex": fetch_codex_quota,
     "claude": fetch_claude_quota,
     "grok": fetch_grok_quota,
+    "copilot": fetch_copilot_quota,
 }
 
 

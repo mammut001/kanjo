@@ -295,6 +295,77 @@ class RealDataIsolationTest(unittest.TestCase):
             after = source_fingerprint(dirs={"antigravity": []})
         self.assertNotEqual(before, after)
 
+    def test_quota_windows_preserves_weekly_count_fields_and_clears_expired(self):
+        now = datetime(2026, 12, 15, 0, 0, tzinfo=timezone.utc).timestamp()
+        with mock.patch("kanjo.quota_fetch.fetch_all_quotas", return_value={
+            "copilot": {
+                "weekly_resets_at": "2026-12-31T23:59:59Z",
+                "weekly_window_hours": 720,
+                "weekly_used_percent": 100.0,
+                "weekly_used": 20000.0,
+                "weekly_limit": 20000.0,
+                "weekly_unit": "credits",
+                "five_hour_resets_at": None,
+                "five_hour_window_hours": None,
+                "five_hour_used_percent": None,
+                "_source": "live",
+            },
+            "claude": {
+                "weekly_resets_at": "2026-12-10T00:00:00Z",  # already past -> cleared
+                "weekly_window_hours": 168,
+                "weekly_used_percent": 50.0,
+                "weekly_used": 10.0,
+                "weekly_limit": 20.0,
+                "weekly_unit": "credits",
+                "five_hour_resets_at": None,
+                "five_hour_window_hours": None,
+                "five_hour_used_percent": None,
+                "_source": "cache",
+            },
+        }):
+            qw = quota.quota_windows(now=now, no_network=True)
+        self.assertEqual(qw["copilot"]["weekly_used"], 20000.0)
+        self.assertEqual(qw["copilot"]["weekly_limit"], 20000.0)
+        self.assertEqual(qw["copilot"]["weekly_unit"], "credits")
+        self.assertIsNone(qw["claude"]["weekly_used_percent"])
+        self.assertIsNone(qw["claude"]["weekly_used"])
+
+    def test_quota_windows_preserves_fresh_zero_percent_unstarted_window(self):
+        now = datetime(2026, 12, 15, 0, 0, tzinfo=timezone.utc).timestamp()
+        with mock.patch("kanjo.quota_fetch.fetch_all_quotas", return_value={
+            "claude": {
+                "weekly_resets_at": "2026-12-20T00:00:00Z",
+                "weekly_window_hours": 168,
+                "weekly_used_percent": 100.0,
+                "five_hour_resets_at": None,
+                "five_hour_window_hours": 5,
+                "five_hour_used_percent": 0.0,
+                "_source": "live",
+            },
+            "antigravity": {
+                "weekly_resets_at": "2026-12-20T00:00:00Z",
+                "weekly_window_hours": 168,
+                "weekly_used_percent": 20.0,
+                "five_hour_resets_at": None,
+                "five_hour_window_hours": 5,
+                "five_hour_used_percent": None,
+                "extra_windows": [
+                    {
+                        "id": "3p-5h",
+                        "title": "Claude/GPT 5-hour",
+                        "used_percent": 0.0,
+                        "resets_at": None,
+                        "window_hours": 5,
+                    }
+                ],
+                "_source": "live",
+            },
+        }):
+            qw = quota.quota_windows(now=now, no_network=True)
+        self.assertEqual(qw["claude"]["five_hour_used_percent"], 0.0)
+        self.assertIsNone(qw["antigravity"]["five_hour_used_percent"])
+        self.assertEqual(qw["antigravity"]["extra_windows"][0]["used_percent"], 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()

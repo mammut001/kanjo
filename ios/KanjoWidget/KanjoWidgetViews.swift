@@ -159,8 +159,8 @@ enum WidgetFormatting {
         return (deltaText, arrow)
     }
 
-    static func quotaTint(for percent: Double, agent: String) -> Color {
-        switch SubscriptionValue.level(percent) {
+    static func quotaTint(for usedPercent: Double, agent: String) -> Color {
+        switch SubscriptionValue.level(usedPercent) {
         case .normal: return IOSPalette.agent(agent)
         case .warning: return IOSPalette.quotaWarn
         case .critical: return IOSPalette.bad
@@ -320,7 +320,7 @@ struct TodayWidgetView: View {
                 WidgetEmptySyncView()
             }
         }
-        .widgetURL(WidgetSnapshotCache.overviewDeepLink)
+        .widgetURL(WidgetSnapshotCache.usageDeepLink)
         .containerBackground(for: .widget) {
             Color(uiColor: .systemBackground)
         }
@@ -516,7 +516,7 @@ struct QuotaWidgetView: View {
                 WidgetEmptySyncView()
             }
         }
-        .widgetURL(WidgetSnapshotCache.overviewDeepLink)
+        .widgetURL(WidgetSnapshotCache.usageDeepLink)
         .containerBackground(for: .widget) {
             Color(uiColor: .systemBackground)
         }
@@ -529,11 +529,9 @@ struct QuotaWidgetView: View {
         let agent = entry.resolvedAgent
 
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 5) {
+            HStack(spacing: 6) {
                 if let agent {
-                    Circle()
-                        .fill(IOSPalette.agent(agent))
-                        .frame(width: 7, height: 7)
+                    BrandMarkView(id: agent, size: 14)
                     Text(WidgetSnapshot.shortAgentLabel(for: agent))
                         .font(.caption.weight(.semibold))
                         .lineLimit(1)
@@ -670,9 +668,7 @@ private struct MediumAgentQuotaSummaryView: View {
         let bars = snapshot.quotaBars(for: agent, now: now)
         VStack(alignment: .leading, spacing: singleAgentMode ? 8 : 4) {
             HStack(spacing: 5) {
-                Circle()
-                    .fill(IOSPalette.agent(agent))
-                    .frame(width: 6, height: 6)
+                BrandMarkView(id: agent, size: 13)
                 Text(WidgetSnapshot.shortAgentLabel(for: agent))
                     .font(.caption.weight(.semibold))
                     .lineLimit(1)
@@ -741,9 +737,11 @@ struct WidgetQuotaBarItemView: View {
                         .font(.caption2.weight(.medium))
                         .foregroundStyle(.secondary)
                 } else if let pct = bar.usedPercent {
-                    Text(String(format: "%.0f%%", pct))
+                    let remaining = max(0, min(100, (100 - pct).rounded()))
+                    let critical = SubscriptionValue.level(pct) == .critical
+                    Text(String(format: "%.0f%%", remaining))
                         .font(.caption2.weight(.semibold))
-                        .foregroundStyle(isStale ? .secondary : .primary)
+                        .foregroundStyle(isStale ? .secondary : (critical ? IOSPalette.bad : .primary))
                         .monospacedDigit()
                 }
             }
@@ -777,11 +775,13 @@ struct WidgetQuotaBarItemView: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 } else if let pct = bar.usedPercent {
-                    Text(String(format: "%.0f%%", pct))
+                    let remaining = max(0, min(100, (100 - pct).rounded()))
+                    let critical = SubscriptionValue.level(pct) == .critical
+                    Text(String(format: "%.0f%%", remaining))
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(isStale ? .secondary : .primary)
+                        .foregroundStyle(isStale ? .secondary : (critical ? IOSPalette.bad : .primary))
                         .monospacedDigit()
-                        .frame(width: 28, alignment: .trailing)
+                        .frame(width: 30, alignment: .trailing)
                 }
             }
             if !bar.isReset, let resetsAt = bar.resetsAt {
@@ -796,19 +796,20 @@ struct WidgetQuotaBarItemView: View {
     }
 
     private func progressBar(height: CGFloat) -> some View {
-        let pct = bar.isReset ? 0 : (bar.usedPercent ?? 0)
+        let usedPct = bar.isReset ? 100 : (bar.usedPercent ?? 100)
+        let remainingFraction = bar.isReset ? 0 : max(0, min(100, 100 - usedPct)) / 100.0
         let tint: Color = rendersInFullColor
-            ? WidgetFormatting.quotaTint(for: pct, agent: agent)
+            ? WidgetFormatting.quotaTint(for: usedPct, agent: agent)
             : .primary
         return GeometryReader { geo in
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.primary.opacity(0.15))
+                Capsule().fill(Color.primary.opacity(0.12))
                 Capsule()
                     .fill(tint)
                     .frame(
                         width: LayoutMath.barWidth(
                             available: geo.size.width,
-                            fraction: pct / 100.0,
+                            fraction: remainingFraction,
                             minWidth: 0
                         )
                     )
@@ -833,7 +834,7 @@ struct QuotaRingWidgetView: View {
 
     var body: some View {
         content
-            .widgetURL(WidgetSnapshotCache.overviewDeepLink)
+            .widgetURL(WidgetSnapshotCache.usageDeepLink)
             .containerBackground(.fill.tertiary, for: .widget)
     }
 
@@ -852,10 +853,11 @@ struct QuotaRingWidgetView: View {
                   let weekly = snapshot.weeklyQuotaBar(for: agent, now: now) {
             let stale = snapshot.isStale(now: now)
             if !weekly.isReset, let pct = weekly.usedPercent {
-                Gauge(value: min(max(pct, 0), 100), in: 0...100) {
+                let remaining = max(0, min(100, (100 - pct).rounded()))
+                Gauge(value: remaining, in: 0...100) {
                     Text(WidgetSnapshot.shortAgentLabel(for: agent))
                 } currentValueLabel: {
-                    Text("\(Int(pct.rounded()))%")
+                    Text("\(Int(remaining))%")
                         .font(.system(.body, design: .rounded).weight(.semibold))
                         .monospacedDigit()
                         .opacity(stale ? 0.6 : 1.0)

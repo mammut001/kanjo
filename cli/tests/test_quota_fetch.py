@@ -662,6 +662,193 @@ class QuotaFetchTest(unittest.TestCase):
             self.assertIsNone(quota_claude_cache.scan_claude_desktop_cache(now=1.0))
             self.assertEqual(seen, [os.path.expanduser(quota_claude_cache.default_cache_dir())])
 
+    def test_claude_extracts_seven_day_sub_windows(self):
+        now = datetime(2026, 12, 15, 0, 0, tzinfo=timezone.utc).timestamp()
+        payload = {
+            "five_hour": {"utilization": 0.0, "resets_at": "2026-12-15T04:00:00Z"},
+            "seven_day": {"utilization": 0.0, "resets_at": "2026-12-20T00:00:00Z"},
+            "seven_day_fable": {"utilization": 12.5, "resets_at": "2026-12-20T00:00:00Z"},
+            "seven_day_sonnet": {"utilization": 34.0, "resets_at": "2026-12-20T00:00:00Z"},
+            "seven_day_oauth_apps": {"utilization": 5.0, "resets_at": "2026-12-20T00:00:00Z"},
+        }
+        res = quota_fetch.parse_claude_usage(payload, now=now)
+        self.assertIsNotNone(res)
+        extras = {w["id"]: w for w in res.get("extra_windows", [])}
+        self.assertEqual(set(extras), {"claude-7d-fable", "claude-7d-sonnet", "claude-7d-oauth-apps"})
+        self.assertEqual(extras["claude-7d-fable"]["title"], "7d · Fable")
+        self.assertEqual(extras["claude-7d-fable"]["used_percent"], 12.5)
+        self.assertEqual(extras["claude-7d-sonnet"]["title"], "7d · Sonnet")
+        self.assertEqual(extras["claude-7d-oauth-apps"]["title"], "7d · OAuth Apps")
+
+    def test_parse_copilot_usage_credits_and_premium_requests(self):
+        now = datetime(2026, 12, 15, 0, 0, tzinfo=timezone.utc).timestamp()
+        credits_payload = {
+            "copilot_plan": "individual_pro",
+            "quota_reset_date_utc": "2026-12-31T23:59:59Z",
+            "quota_snapshots": {
+                "ai_credits": {
+                    "entitlement": 20000,
+                    "remaining": 0,
+                    "percent_remaining": 0.0,
+                    "unlimited": False,
+                },
+                "premium_interactions": {
+                    "entitlement": 300,
+                    "remaining": 250,
+                    "percent_remaining": 83.3,
+                    "unlimited": False,
+                },
+            },
+        }
+        res = quota_fetch.parse_copilot_usage(credits_payload, now=now)
+        self.assertIsNotNone(res)
+        self.assertEqual(res["plan"], "pro")
+        self.assertEqual(res["weekly_window_hours"], 720)
+        self.assertEqual(res["weekly_used_percent"], 100.0)
+        self.assertEqual(res["weekly_used"], 20000.0)
+        self.assertEqual(res["weekly_limit"], 20000.0)
+        self.assertEqual(res["weekly_unit"], "credits")
+        self.assertIsNone(res["five_hour_resets_at"])
+
+        prem_payload = {
+            "copilot_plan": "pro_plus",
+            "quota_reset_date": "2027-01-01",
+            "quota_snapshots": {
+                "premium_interactions": {
+                    "entitlement": 1500,
+                    "remaining": 1200,
+                    "percent_remaining": 80.0,
+                    "unlimited": False,
+                }
+            },
+        }
+        prem = quota_fetch.parse_copilot_usage(prem_payload, now=now)
+        self.assertIsNotNone(prem)
+        self.assertEqual(prem["plan"], "pro_plus")
+        self.assertEqual(prem["weekly_used_percent"], 20.0)
+        self.assertEqual(prem["weekly_used"], 300.0)
+        self.assertEqual(prem["weekly_limit"], 1500.0)
+        self.assertEqual(prem["weekly_unit"], "requests")
+        self.assertEqual(prem["weekly_resets_at"], "2027-01-01T00:00:00Z")
+
+    def test_copilot_token_hosts_override_and_isolation(self):
+        hosts_path = os.path.join(self.tmp, "hosts.json")
+        with open(hosts_path, "w", encoding="utf-8") as fh:
+            json.dump({"github.com": {"oauth_token": "ghu_test_token_123"}}, fh)
+        with mock.patch.dict(os.environ, {"KANJO_COPILOT_HOSTS": hosts_path}):
+            self.assertEqual(quota_fetch._load_copilot_token(), "ghu_test_token_123")
+        with mock.patch.dict(os.environ, {"KANJO_DATA_DIR": self.data_dir}, clear=True):
+            self.assertIsNone(quota_fetch._load_copilot_token())
+
+    def test_parse_copilot_usage_falls_back_to_chat_and_completions(self):
+        now = datetime(2026, 12, 15, 0, 0, tzinfo=timezone.utc).timestamp()
+        payload = {
+            "copilot_plan": "individual",
+            "quota_reset_date_utc": "2027-01-01T00:00:00Z",
+            "quota_snapshots": {
+                "premium_interactions": {"entitlement": 0, "remaining": 0, "unlimited": False},
+                "chat": {"entitlement": 200, "remaining": 200, "percent_remaining": 100.0, "unlimited": False},
+                "completions": {"entitlement": 2000, "remaining": 1500, "percent_remaining": 75.0, "unlimited": False},
+            },
+        }
+        res = quota_fetch.parse_copilot_usage(payload, now=now)
+        self.assertIsNotNone(res)
+        self.assertEqual(res["plan"], "pro")
+        self.assertEqual(res["weekly_unit"], "chat")
+        self.assertEqual(res["weekly_used"], 0.0)
+        self.assertEqual(res["weekly_limit"], 200.0)
+        self.assertEqual(res["weekly_used_percent"], 0.0)
+        extras = res.get("extra_windows") or []
+        self.assertEqual(len(extras), 1)
+        self.assertEqual(extras[0]["unit"], "completions")
+        self.assertEqual(extras[0]["used"], 500.0)
+        self.assertEqual(extras[0]["limit"], 2000.0)
+        self.assertEqual(extras[0]["used_percent"], 25.0)
+
+    def test_fetch_all_quotas_merges_cached_fallback_for_partial_live_run(self):
+        now = 1730000500.0
+        quota_fetch.save_quota_cache({
+            "version": 1,
+            "fetched_at": now - 1000,
+            "providers": {
+                "claude": {
+                    "weekly_resets_at": "2024-11-01T00:00:00Z",
+                    "weekly_window_hours": 168,
+                    "weekly_used_percent": 40.0,
+                }
+            },
+        })
+        live_codex = {
+            "weekly_resets_at": "2024-11-02T00:00:00Z",
+            "weekly_window_hours": 168,
+            "weekly_used_percent": 10.0,
+        }
+        with mock.patch.object(quota_fetch, "is_network_disabled", return_value=False), \
+                mock.patch.dict(quota_fetch.FETCHERS, {
+                    "codex": lambda now: live_codex,
+                    "claude": lambda now: None,
+                    "antigravity": lambda now: None,
+                    "grok": lambda now: None,
+                    "copilot": lambda now: None,
+                }):
+            res = quota_fetch.fetch_all_quotas(now=now, no_network=False)
+            self.assertEqual(res["codex"]["_source"], "live")
+            self.assertNotIn("claude", res)
+            cached = quota_fetch.fetch_all_quotas(now=now + 10, no_network=False)
+        self.assertEqual(cached["codex"]["_source"], "cache")
+        self.assertEqual(cached["claude"]["_source"], "cache")
+        self.assertEqual(cached["claude"]["weekly_used_percent"], 40.0)
+
+    def test_extract_claude_extra_windows_parses_weekly_scoped_limits(self):
+        now = datetime(2026, 12, 15, 0, 0, tzinfo=timezone.utc).timestamp()
+        payload = {
+            "seven_day": {"utilization": 94.0, "resets_at": "2026-12-20T00:00:00Z"},
+            "limits": [
+                {
+                    "kind": "weekly_scoped",
+                    "percent": 12,
+                    "percent_precise": 12.5,
+                    "resets_at": "2026-12-20T00:00:00Z",
+                    "scope": {"model": {"id": None, "display_name": "Fable"}, "surface": None},
+                }
+            ],
+        }
+        res = quota_fetch.parse_claude_usage(payload, now=now)
+        self.assertIsNotNone(res)
+        extras = {w["id"]: w for w in res.get("extra_windows", [])}
+        self.assertIn("claude-7d-fable", extras)
+        self.assertEqual(extras["claude-7d-fable"]["title"], "7d · Fable")
+        self.assertEqual(extras["claude-7d-fable"]["used_percent"], 12.5)
+        self.assertEqual(extras["claude-7d-fable"]["window_hours"], 168)
+
+    def test_scan_claude_desktop_cache_finds_usage_beyond_120_files_via_header_scan(self):
+        import gzip
+        from kanjo import quota_claude_cache
+
+        now = datetime(2026, 12, 15, 0, 0, tzinfo=timezone.utc).timestamp()
+        cdir = os.path.join(self.tmp, "claude_cache")
+        os.makedirs(cdir, exist_ok=True)
+        # Put an older Chromium-like /usage file + 140 newer dummy files
+        usage_body = json.dumps({
+            "seven_day": {"utilization": 55.0, "resets_at": "2026-12-20T00:00:00Z"},
+            "five_hour": {"utilization": 10.0, "resets_at": "2026-12-15T03:00:00Z"},
+        }).encode("utf-8")
+        usage_path = os.path.join(cdir, "aaaa_usage_0")
+        with open(usage_path, "wb") as f:
+            f.write(b"\x00\x01https://claude.ai/api/organizations/org-1/usage\x00" + gzip.compress(usage_body))
+        os.utime(usage_path, (now - 1000, now - 1000))
+
+        for i in range(140):
+            p = os.path.join(cdir, f"dummy_{i:03d}_0")
+            with open(p, "wb") as f:
+                f.write(b"not-usage-payload")
+            os.utime(p, (now - i, now - i))
+
+        res = quota_claude_cache.scan_claude_desktop_cache(now=now, cache_dir=cdir)
+        self.assertIsNotNone(res)
+        self.assertEqual(res["weekly_used_percent"], 55.0)
+        self.assertEqual(res["five_hour_used_percent"], 10.0)
+
 
 if __name__ == "__main__":
     unittest.main()

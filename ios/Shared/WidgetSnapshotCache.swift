@@ -8,6 +8,7 @@ enum WidgetSnapshotCache {
     static let fileName = "widget-snapshot.json"
     static let backgroundRefreshIdentifier = "com.lanshuagent.kanjo.ios.refresh"
     static let overviewDeepLink = URL(string: "kanjo://overview")!
+    static let usageDeepLink = URL(string: "kanjo://usage")!
     static let defaultTimeoutSeconds: TimeInterval = 8.0
     static let sampleModeKey = "widgetSampleMode"
 

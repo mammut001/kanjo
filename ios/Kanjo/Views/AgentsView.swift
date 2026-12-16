@@ -91,7 +91,7 @@ private struct AgentRowView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 7) {
-                AgentDot(agent: row.agent, size: 8)
+                BrandMarkView(id: row.agent, size: 16)
                 Text(row.label)
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)

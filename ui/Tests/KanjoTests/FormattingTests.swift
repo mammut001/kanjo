@@ -25,6 +25,19 @@ final class FormattingTests: KanjoTestCase {
         XCTAssertEqual(Fmt.money(.infinity), "—")
     }
 
+    func testBalanceAndQuotaCount() {
+        XCTAssertEqual(Fmt.balance(36.63, currency: "CNY"), "¥36.63")
+        XCTAssertEqual(Fmt.balance(14.35, currency: "USD"), "$14.35")
+        XCTAssertEqual(Fmt.balance(1234.5, currency: "EUR"), "€1,234.50")
+        XCTAssertEqual(Fmt.balance(9.0, currency: "GBP"), "£9.00")
+        XCTAssertEqual(Fmt.balance(.nan, currency: "USD"), "—")
+        XCTAssertEqual(Fmt.quotaCount(0), "0")
+        XCTAssertEqual(Fmt.quotaCount(300), "300")
+        XCTAssertEqual(Fmt.quotaCount(1500), "1.5k")
+        XCTAssertEqual(Fmt.quotaCount(20000), "20k")
+        XCTAssertEqual(Fmt.quotaCount(1_250_000), "1.3M")
+    }
+
     func testMenuBarMoney() {
         // < 100：两位小数，保留 <$0.01
         XCTAssertEqual(Fmt.menuBarMoney(0.004), "<$0.01")

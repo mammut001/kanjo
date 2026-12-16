@@ -98,6 +98,20 @@ struct KanjoUsageWidget: Widget {
     }
 }
 
+/// W7: 额度与余额看板（主屏中 / 大）
+struct KanjoQuotasBoardWidget: Widget {
+    let kind = "KanjoQuotasBoardWidget"
+
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: kind, provider: KanjoStaticTimelineProvider()) { entry in
+            QuotasBoardWidgetView(entry: entry)
+        }
+        .configurationDisplayName(L10n.tr("ios.widget.quotas_board.name"))
+        .description(L10n.tr("ios.widget.quotas_board.desc"))
+        .supportedFamilies([.systemMedium, .systemLarge])
+    }
+}
+
 @main
 struct KanjoWidgetBundle: WidgetBundle {
     init() {
@@ -111,5 +125,6 @@ struct KanjoWidgetBundle: WidgetBundle {
         KanjoTodayQuotaWidget()
         KanjoInlineWidget()
         KanjoUsageWidget()
+        KanjoQuotasBoardWidget()
     }
 }

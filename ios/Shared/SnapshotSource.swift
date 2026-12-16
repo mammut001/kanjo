@@ -74,6 +74,12 @@ struct BundledSampleSnapshotSource: SnapshotSource {
                 if w.fiveHourWindowHours != nil || w.fiveHourUsedPercent != nil {
                     w.fiveHourResetsAt = fiveReset
                 }
+                if var extras = w.extraWindows {
+                    for index in extras.indices {
+                        extras[index].resetsAt = extras[index].windowHours == 5 ? fiveReset : weekReset
+                    }
+                    w.extraWindows = extras
+                }
                 windows[key] = w
             }
             preview.quotaWindows = windows
