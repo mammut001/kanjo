@@ -8,6 +8,7 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- iPhone: **Kanjo Pro**, a one-time in-app purchase (non-consumable, no subscription; price set in App Store Connect) that unlocks the Home and Lock Screen widgets, Widget order, the usage share card and the 7d / 30d / Last week / Since reset / Billing cycle ranges. Overview (All time, Today), Quotas, drill-downs and Subscription value stay free. Widgets show a locked state that opens the paywall (`kanjo://pro`). Anyone whose first install is a build before 6 is grandfathered and keeps everything free. Sample mode is locked too until the user buys. DEBUG launch arguments `-unlockPro` / `-lockPro` force the state. See `docs/ios-pro.md`.
 - iPhone: **Widget order**. A new top-bar button opens a sheet where subscriptions can be dragged into the slot they should take in widgets, or switched off. Usage, Quotas Board and Quota (medium) fill their slots from the top in that order; widgets set to a specific agent still show it.
 
 ### Changed
