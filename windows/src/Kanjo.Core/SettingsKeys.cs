@@ -190,7 +190,13 @@ public enum AppLanguage
     En,
     ZhHans,
     Fr,
-}public static class AppLanguages
+    Ja,
+    De,
+    Es,
+    Hi,
+}
+
+public static class AppLanguages
 {
     public static AppLanguage? Parse(string? raw) => raw switch
     {
@@ -198,6 +204,10 @@ public enum AppLanguage
         "en" => AppLanguage.En,
         "zh-Hans" => AppLanguage.ZhHans,
         "fr" => AppLanguage.Fr,
+        "ja" => AppLanguage.Ja,
+        "de" => AppLanguage.De,
+        "es" => AppLanguage.Es,
+        "hi" => AppLanguage.Hi,
         _ => null,
     };
     public static string RawValue(this AppLanguage l) => l switch
@@ -205,6 +215,11 @@ public enum AppLanguage
         AppLanguage.System => "system",
         AppLanguage.En => "en",
         AppLanguage.ZhHans => "zh-Hans",
+        AppLanguage.Fr => "fr",
+        AppLanguage.Ja => "ja",
+        AppLanguage.De => "de",
+        AppLanguage.Es => "es",
+        AppLanguage.Hi => "hi",
         _ => "fr",
     };
 
@@ -214,11 +229,16 @@ public enum AppLanguage
         AppLanguage.System => L10n.Tr("settings.language.system"),
         AppLanguage.En => "English",
         AppLanguage.ZhHans => "简体中文",
-        _ => "Français",
+        AppLanguage.Fr => "Français",
+        AppLanguage.Ja => "日本語",
+        AppLanguage.De => "Deutsch",
+        AppLanguage.Es => "Español",
+        AppLanguage.Hi => "हिन्दी",
+        _ => "English",
     };
 
     public static IReadOnlyList<AppLanguage> All { get; } =
-        [AppLanguage.System, AppLanguage.En, AppLanguage.ZhHans, AppLanguage.Fr];
+        [AppLanguage.System, AppLanguage.En, AppLanguage.ZhHans, AppLanguage.Fr, AppLanguage.Ja, AppLanguage.De, AppLanguage.Es, AppLanguage.Hi];
 }
 
 /// <summary>

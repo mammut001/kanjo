@@ -168,13 +168,7 @@ public static class HeatStrip
         return $"{a}–{endLocal.Day}";
     }
 
-    private static string MonthDay(DateTime d, string lang)
-    {
-        var culture = Fmt.CultureFor(lang);
-        return lang.StartsWith("zh", StringComparison.Ordinal)
-            ? $"{d.Month}月{d.Day}日"
-            : $"{culture.DateTimeFormat.GetAbbreviatedMonthName(d.Month)} {d.Day}";
-    }
+    private static string MonthDay(DateTime d, string lang) => Fmt.MonthDayText(d, lang);
 
     private static string FullDay(DateTime d, string lang) =>
         Fmt.DayFormatter(lang)(d);

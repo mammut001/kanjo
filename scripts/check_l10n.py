@@ -13,8 +13,8 @@ Windows reads the same
 (see ``Kanjo.Core.csproj``). iOS has no separate table — it links KanjoCore.
 The iOS widget extension has its own small table in
 ``ios/KanjoWidget/<lang>.lproj/Localizable.strings`` (App Intents titles).
-Windows-only overrides live in ``WindowsL10n.cs`` and must cover en/zh-Hans/fr
-(the Windows app does not offer ja/de/es/hi yet).
+Windows-only overrides live in ``WindowsL10n.cs`` and must cover all seven
+languages.
 The TUI (``cli/kanjo/tui/i18n.py``) only ships ``en`` / ``zh``.
 
 Exit code 0 on success, 1 on any hard error. Unused keys are printed to stdout
@@ -31,8 +31,8 @@ from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 LANGS = ("en", "zh-Hans", "fr", "ja", "de", "es", "hi")
-# Windows-only overrides (WindowsL10n.cs) still ship the original three languages.
-WINDOWS_LANGS = ("en", "zh-Hans", "fr")
+# Windows-only overrides (WindowsL10n.cs) must cover every supported language.
+WINDOWS_LANGS = ("en", "zh-Hans", "fr", "ja", "de", "es", "hi")
 # Matches the conversion set Windows L10n.ToNetFormat accepts (see L10n.cs).
 FORMAT_SPEC = re.compile(
     r"%(?:(\d+)\$)?[-+0#]*\d*(?:\.\d+)?(lld|ld|d|i|u|f|g|s|@|%)"
@@ -356,7 +356,9 @@ def run_checks(root: Optional[Path] = None) -> CheckResult:
                 result.fail(f"WindowsL10n override {key!r} missing language {lang}")
         if all(lang in table for lang in WINDOWS_LANGS):
             expected = normalize_spec_types(table["en"])
-            for lang in ("zh-Hans", "fr"):
+            for lang in WINDOWS_LANGS:
+                if lang == "en":
+                    continue
                 got = normalize_spec_types(table[lang])
                 if got != expected:
                     result.fail(

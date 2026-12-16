@@ -192,19 +192,36 @@ public sealed class QuotaResetRow : StackPanel
         });
     }
 
-    /// <summary>`Sat, Oct 31 at 10:40`（Swift 的 EEEMMMdHHmm 模板）。</summary>
+    /// <summary>`Sat, Oct 31 at 10:40`（Swift 的 EEEMMMdHHmm 模板，跟随 App 内语言）。</summary>
     public static string Stamp(DateTimeOffset date, TimeZoneInfo timezone)
     {
         var local = TimeZoneInfo.ConvertTime(date, timezone);
-        var culture = Fmt.CultureFor(null);
-        var weekday = culture.DateTimeFormat.GetAbbreviatedDayName(local.DayOfWeek);
-        var month = culture.DateTimeFormat.GetAbbreviatedMonthName(local.Month);
         var lang = L10n.CurrentLanguage;
+        var culture = Fmt.CultureFor(lang);
         if (lang.StartsWith("zh", StringComparison.Ordinal))
         {
+            var weekday = culture.DateTimeFormat.GetAbbreviatedDayName(local.DayOfWeek);
             return $"{local.Month}月{local.Day}日 {weekday} {local:HH:mm}";
         }
-        return $"{weekday}, {month} {local.Day} at {local:HH:mm}";
+        if (lang.StartsWith("ja", StringComparison.Ordinal))
+        {
+            return local.ToString("M月d日(ddd) HH:mm", culture);
+        }
+        if (lang.StartsWith("de", StringComparison.Ordinal))
+        {
+            return local.ToString("ddd, d. MMM HH:mm", culture);
+        }
+        if (lang.StartsWith("fr", StringComparison.Ordinal))
+        {
+            return local.ToString("ddd d MMM HH:mm", culture);
+        }
+        if (lang.StartsWith("es", StringComparison.Ordinal) || lang.StartsWith("hi", StringComparison.Ordinal))
+        {
+            return local.ToString("ddd, d MMM HH:mm", culture);
+        }
+        var enWeekday = culture.DateTimeFormat.GetAbbreviatedDayName(local.DayOfWeek);
+        var enMonth = culture.DateTimeFormat.GetAbbreviatedMonthName(local.Month);
+        return $"{enWeekday}, {enMonth} {local.Day} at {local:HH:mm}";
     }
 }
 

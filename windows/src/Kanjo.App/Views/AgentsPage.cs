@@ -813,7 +813,19 @@ public sealed class AgentsPage : ScrollPage, ISnapshotPage
         Grid.SetColumn(pct, 2);
         grid.Children.Add(pct);
 
-        var detail = Ui.Text(row.Detail, 9.5, null, Palette.Secondary, maxLines: 1);
+        // 单行放不下时按比例缩小字号（最小 0.85×，和 Swift 版 minimumScaleFactor(0.85) 一致），避免截断。
+        const double detailFontSize = 9.5;
+        const double minDetailScale = 0.85;
+        const double tickBarWidth = 49; // 20 segments × (1.5 + 1) − 1 gap
+        var detailText = row.CompactDetailText;
+        var detailSize = detailFontSize;
+        var available = Metrics.RowContentWidth - Metrics.RowInset * 2 - 13 - labelWidth - tickBarWidth - 34 - 12;
+        var measured = Type.MeasureWidth(detailText, detailFontSize);
+        if (available > 0 && measured > available)
+        {
+            detailSize = Math.Max(detailFontSize * minDetailScale, detailFontSize * available / measured);
+        }
+        var detail = Ui.Text(detailText, detailSize, null, Palette.Secondary, maxLines: 1);
         detail.TextTrimming = TextTrimming.CharacterEllipsis;
         detail.TextAlignment = TextAlignment.Right;
         detail.VerticalAlignment = VerticalAlignment.Center;
