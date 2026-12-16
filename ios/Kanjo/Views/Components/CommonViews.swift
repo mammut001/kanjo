@@ -70,6 +70,7 @@ func resolvedRange(_ range: TimeRange, in report: UsageReport) -> (range: TimeRa
 struct RangeSegmentedPicker: View {
     @Binding var selection: TimeRange
     let report: UsageReport
+    private var pro: ProStore { .shared }
 
     private var resetAvailable: Bool { !(report.quotaWindows ?? [:]).isEmpty }
     private var cycleAvailable: Bool { !(report.subscriptions ?? [:]).isEmpty }
@@ -82,14 +83,26 @@ struct RangeSegmentedPicker: View {
         }
     }
 
-    private var effective: TimeRange { isAvailable(selection) ? selection : .all }
+    private func isLocked(_ range: TimeRange) -> Bool { pro.isLocked(.timeRange(range)) }
+
+    private var effective: TimeRange {
+        isAvailable(selection) && !isLocked(selection) ? selection : .all
+    }
 
     var body: some View {
         Menu {
-            Picker(selection: Binding(get: { effective }, set: { selection = $0 })) {
+            // 锁住的范围留在菜单里并带锁标，点了打开付费墙，不改变当前选择。
+            Picker(selection: Binding(get: { effective }, set: { newValue in
+                if pro.gate(.timeRange(newValue)) { selection = newValue }
+            })) {
                 ForEach(TimeRange.allCases) { range in
-                    Text(range.longLabel).tag(range)
-                        .disabled(!isAvailable(range))
+                    if isLocked(range) {
+                        Label(range.longLabel, systemImage: "lock.fill").tag(range)
+                            .disabled(!isAvailable(range))
+                    } else {
+                        Text(range.longLabel).tag(range)
+                            .disabled(!isAvailable(range))
+                    }
                 }
             } label: {
                 EmptyView()
@@ -116,6 +129,13 @@ struct RangeSegmentedPicker: View {
         }
         .onChange(of: cycleAvailable) { _, available in
             if !available, selection == .billingCycle { selection = .all }
+        }
+        // 解锁被收回（退款）或进入示例模式后，不能停在已锁的范围上。
+        .onChange(of: pro.isPro) { _, _ in
+            if isLocked(selection) { selection = .all }
+        }
+        .onAppear {
+            if isLocked(selection) { selection = .all }
         }
     }
 }
@@ -312,17 +332,41 @@ struct ModelRowView: View {
 
 struct LanguageMenu: View {
     @Binding var language: String
+    var pro: ProStore = .shared
 
     var body: some View {
         Menu {
-            ForEach(AppLanguage.allCases) { item in
+            // Kanjo Pro 状态与恢复购买。付费墙里也有同样的入口。
+            Section {
                 Button {
-                    language = item.rawValue
+                    pro.showsPaywall = true
                 } label: {
-                    if language == item.rawValue {
-                        Label(item.displayName, systemImage: "checkmark")
+                    if pro.isPro {
+                        Label(L10n.tr("ios.pro.menu.unlocked"), systemImage: "checkmark.seal")
                     } else {
-                        Text(item.displayName)
+                        Label(L10n.tr("ios.pro.menu.unlock"), systemImage: "lock")
+                    }
+                }
+                .accessibilityIdentifier("menu.pro")
+                Button {
+                    // 打开付费墙再恢复，结果（包括「没找到购买」）显示在付费墙里。
+                    pro.showsPaywall = true
+                    Task { await pro.restore() }
+                } label: {
+                    Label(L10n.tr("ios.pro.restore"), systemImage: "arrow.clockwise")
+                }
+                .accessibilityIdentifier("menu.restore")
+            }
+            Section {
+                ForEach(AppLanguage.allCases) { item in
+                    Button {
+                        language = item.rawValue
+                    } label: {
+                        if language == item.rawValue {
+                            Label(item.displayName, systemImage: "checkmark")
+                        } else {
+                            Text(item.displayName)
+                        }
                     }
                 }
             }

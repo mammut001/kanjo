@@ -15,6 +15,7 @@ iPhone 读出来展示。这份文档收集提交 App Store 需要填写的内�
       不要露出自己的真实项目名。建议：总览、项目详情、按模型。
 - [ ] **名称可用**：在 App Store Connect 新建 App 时确认「Kanjo」没有被占用；被占用就用备选名（见下文）。
 - [ ] **版本号**：`ios/project.yml` 的 `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION`，每次上传构建号要递增。
+- [ ] **Kanjo Pro 付费墙**：带付费墙的构建号必须 `>= ProEntitlement.firstPaywallBuild`（6），此前所有构建保持免费；内购商品要先在 App Store Connect 创建（`docs/ios-pro.md`），并随这一版一起提交审核。
 - [ ] **Archive 并上传**：Xcode → Product → Archive → Distribute App → App Store Connect。
 
 加密出口合规已在构建设置里声明（`ITSAppUsesNonExemptEncryption = NO`），上传后不会再询问。
@@ -27,7 +28,7 @@ iPhone 读出来展示。这份文档收集提交 App Store 需要填写的内�
 | 副标题（≤30 字符） | AI coding cost per repo |
 | 主类别 / 次类别 | Developer Tools / Productivity |
 | 年龄分级 | 4+（问卷全部选「无」） |
-| 价格 | 免费 |
+| 价格 | 免费下载；内购 Kanjo Pro（非消耗型，Tier 1，约 0.99 美元，`com.lanshuagent.kanjo.ios.pro`），创建步骤见 `docs/ios-pro.md` |
 | 隐私政策网址 | https://cv.paytonpei.top/kanjo/privacy |
 | 技术支持网址 | https://github.com/mammut001/kanjo/issues |
 | 营销网址（可选） | https://github.com/mammut001/kanjo |
@@ -71,6 +72,22 @@ How to review without a Mac running Kanjo:
 
 All amounts are API-equivalent estimates (tokens x public API price), not money the
 user has paid; the app states this next to every total.
+
+In-app purchase (Kanjo Pro, one-time, non-consumable):
+Kanjo Pro unlocks the Home and Lock Screen widgets, the Widget order screen, the usage
+share card and the extra time ranges (7 days, 30 days, last week, since reset, billing
+cycle). The overview (all time and today), quotas and drill-downs are free. These
+features are locked while the sample data is shown too, so the paywall can be reviewed
+without a Mac, and they unlock there as soon as the purchase completes.
+How to test the purchase:
+1. Tap "Preview Sample Data" (or launch with a Mac snapshot).
+2. Tap the widget icon at the top right (Widget order), or open the range menu
+   at the top of Overview and choose a locked range (shown with a lock), or tap the
+   share icon on Overview. Each opens the Kanjo Pro sheet.
+3. Tap the "Unlock for <price>" button and complete the purchase with a sandbox
+   Apple Account. The sheet changes to "Kanjo Pro is unlocked".
+4. To test Restore: on the same sheet tap "Restore Purchases" (also in the globe menu
+   at the top right). A fresh install restores the purchase after signing in.
 ```
 
 ## 5. 商店描述

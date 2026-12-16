@@ -25,17 +25,22 @@ struct KanjoWidgetEntry: TimelineEntry {
     let snapshot: WidgetSnapshot?
     let selectedAgentID: String?
     let isPreview: Bool
+    /// Kanjo Pro 是否已解锁。小组件进程只读 App Group 里主 App 写的结果，从不碰 StoreKit。
+    /// 添加小组件时的预览（`isPreview`）一律按已解锁渲染，让用户看到解锁后的样子。
+    let isPro: Bool
 
     init(
         date: Date,
         snapshot: WidgetSnapshot?,
         selectedAgentID: String? = nil,
-        isPreview: Bool = false
+        isPreview: Bool = false,
+        isPro: Bool = true
     ) {
         self.date = date
         self.snapshot = snapshot
         self.selectedAgentID = selectedAgentID
         self.isPreview = isPreview
+        self.isPro = isPro
     }
 
     /// 实际展示的单个 agent：用户显式选了就用用户选的；没选则用固定优先级里的默认 agent。
@@ -70,6 +75,86 @@ struct KanjoWidgetEntry: TimelineEntry {
             selectedAgentID: selectedAgentID,
             isPreview: true
         )
+    }
+}
+
+// MARK: - Kanjo Pro 闸门
+
+/// 未解锁 Kanjo Pro 时，所有小组件统一显示这个平静的锁定状态；点击用 `kanjo://pro` 打开 App 的付费墙。
+struct KanjoProGate<Content: View>: View {
+    let entry: KanjoWidgetEntry
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        if entry.isPro {
+            content()
+        } else {
+            KanjoLockedWidgetView()
+        }
+    }
+}
+
+struct KanjoLockedWidgetView: View {
+    @Environment(\.widgetFamily) private var systemFamily
+    @Environment(\.kanjoWidgetFamilyOverride) private var familyOverride
+
+    private var family: WidgetFamily { familyOverride ?? systemFamily }
+
+    var body: some View {
+        content
+            .widgetURL(ProEntitlement.proDeepLink)
+            .containerBackground(for: .widget) {
+                switch family {
+                case .accessoryCircular, .accessoryRectangular, .accessoryInline:
+                    Color.clear
+                default:
+                    Color(uiColor: .systemBackground)
+                }
+            }
+            .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch family {
+        case .accessoryCircular:
+            Image(systemName: "lock.fill")
+                .font(.system(size: 22, weight: .semibold))
+                .widgetAccentable()
+        case .accessoryInline:
+            Label(L10n.tr("ios.pro.widget.locked"), systemImage: "lock.fill")
+        case .accessoryRectangular:
+            VStack(alignment: .leading, spacing: 2) {
+                Label("Kanjo", systemImage: "lock.fill")
+                    .font(.caption.weight(.semibold))
+                    .widgetAccentable()
+                Text(L10n.tr("ios.pro.widget.locked"))
+                    .font(.caption)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        default:
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(IOSPalette.agent("claude"))
+                        .frame(width: 8, height: 8)
+                    Text("Kanjo")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 4)
+                Image(systemName: "lock.fill")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(IOSPalette.agent("claude"))
+                Text(L10n.tr("ios.pro.widget.locked"))
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        }
     }
 }
 

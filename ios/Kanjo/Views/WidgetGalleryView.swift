@@ -185,11 +185,21 @@ private struct WidgetGalleryState: Identifiable {
                 title: "Selected agent without quota data (\(missingAgent))",
                 entry: entry(base, now: now, agent: missingAgent)
             ),
+            WidgetGalleryState(
+                id: "locked",
+                title: "Kanjo Pro locked",
+                entry: KanjoWidgetEntry(date: now, snapshot: base, isPreview: true, isPro: false)
+            ),
         ]
     }
 
     private static func entry(_ snapshot: WidgetSnapshot?, now: Date, agent: String? = nil) -> KanjoWidgetEntry {
-        KanjoWidgetEntry(date: now, snapshot: snapshot, selectedAgentID: agent, isPreview: true)
+        KanjoWidgetEntry(date: now, snapshot: snapshot, selectedAgentID: agent, isPreview: true, isPro: galleryIsPro)
+    }
+
+    /// `-lockPro` 时整本画廊显示未解锁的小组件；否则正常状态按已解锁渲染，末尾另有一行「未解锁」。
+    private static var galleryIsPro: Bool {
+        ProEntitlement.debugForcedState() != false
     }
 
     /// 15:00 in the snapshot zone, so “2 小时前”仍是同一天，跨天状态可以单独把 generatedAt 拨到昨天。
@@ -310,19 +320,19 @@ private enum WidgetGalleryKind: String, CaseIterable, Identifiable {
     func makeView(_ entry: KanjoWidgetEntry) -> some View {
         switch self {
         case .todaySmall, .todayMedium:
-            TodayWidgetView(entry: entry)
+            KanjoProGate(entry: entry) { TodayWidgetView(entry: entry) }
         case .quotaSmall, .quotaMedium:
-            QuotaWidgetView(entry: entry)
+            KanjoProGate(entry: entry) { QuotaWidgetView(entry: entry) }
         case .ring:
-            QuotaRingWidgetView(entry: entry)
+            KanjoProGate(entry: entry) { QuotaRingWidgetView(entry: entry) }
         case .rectangular:
-            TodayQuotaRectangularWidgetView(entry: entry)
+            KanjoProGate(entry: entry) { TodayQuotaRectangularWidgetView(entry: entry) }
         case .inline:
-            TodayInlineWidgetView(entry: entry)
+            KanjoProGate(entry: entry) { TodayInlineWidgetView(entry: entry) }
         case .usageMedium:
-            UsageWidgetView(entry: entry)
+            KanjoProGate(entry: entry) { UsageWidgetView(entry: entry) }
         case .quotasBoardMedium, .quotasBoardLarge:
-            QuotasBoardWidgetView(entry: entry)
+            KanjoProGate(entry: entry) { QuotasBoardWidgetView(entry: entry) }
         }
     }
 }

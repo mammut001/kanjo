@@ -84,6 +84,8 @@ struct OverviewView: View {
                 RangeSegmentedPicker(selection: $range, report: report)
                 Spacer(minLength: 0)
                 headerButton("square.and.arrow.up", label: L10n.tr("menu.copy_usage_image")) {
+                    // 分享卡片是 Pro 功能：未解锁时弹付费墙。
+                    guard ProStore.shared.gate(.shareCard) else { return }
                     shareItem = renderShareImage().map(ShareItem.init)
                 }
                 if let note = report.costNoteDisplayText {
