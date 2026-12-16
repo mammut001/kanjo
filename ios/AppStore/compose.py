@@ -14,6 +14,7 @@ Outputs (all git-ignored):
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -70,7 +71,10 @@ def make_screenshots(lang, out):
             sys.exit(f"missing raw screenshot {src} (run capture.sh --lang {lang})")
         name = f"{i:02d}-{shot['id']}.png"
         files.append(name)
-        jobs.append({"type": "shot", "out": str(primary / name), "raw": str(src), "line1": t[0], "line2": t[1], "sub": t[2]})
+        job = {"type": "shot", "out": str(primary / name), "raw": str(src), "line1": t[0], "line2": t[1], "sub": t[2]}
+        if shot.get("pro"):
+            job["note"] = COPY["languages"][lang]["proNote"]
+        jobs.append(job)
     render(jobs)
     # Re-save without alpha (App Store Connect rejects alpha channels) and derive the optional sizes.
     for name in files:
@@ -111,12 +115,15 @@ def sync_flashes(take):
         area = buf[12 * w:78 * w]           # upper half below the status bar: cards or widgets, white in light mode
         luma.append(sum(area) / len(area))
     proc.wait()
+    # A flash is half a second or more below 120 that gets really dark (< 85) at some point: the Home Screen
+    # repaints wallpaper and widgets in steps, so it can hover around 100 for a while. Its time is the first frame < 120.
     runs, start = [], None
     for i, v in enumerate(luma + [255.0]):
-        if v < 85 and start is None:
+        if v < 120 and start is None:
             start = i
-        elif v >= 85 and start is not None:
-            if i - start >= 15:             # dark for at least half a second
+        elif v >= 120 and start is not None:
+            dark = [k for k in range(start, i) if luma[k] < 85]
+            if i - start >= 15 and dark:
                 runs.append(start / 30)
             start = None
     if len(runs) != 2:
@@ -124,7 +131,7 @@ def sync_flashes(take):
     return runs
 
 
-def make_preview(lang, out):
+def make_preview(lang, out, max_mb=None):
     raw = out / "raw"
     take = raw / "preview-take.mov"
     if not take.exists():
@@ -140,6 +147,7 @@ def make_preview(lang, out):
     for need in ("start", "map", "quotas", "order", "widgets", "end"):
         if need not in marks:
             sys.exit(f"marker '{need}' missing in {raw}")
+    marks["end"] -= 0.5   # stay clear of the closing flash: the Home Screen starts darkening before it is detected
     t0 = marks["start"]
     src_dur = marks["end"] - t0
     # XCUITest adds idle time per interaction; speed the take up a little if it is too long (max 1.3x, never slower).
@@ -157,7 +165,10 @@ def make_preview(lang, out):
     for key, (m0, o0), (m1, o1) in CAPTION_WINDOWS:
         a, b = rel[m0] + o0, rel[m1] + o1
         png = cdir / f"{key}.png"
-        jobs.append({"type": "caption", "out": str(png), "text": caps[key], "width": PREVIEW_SIZE[0], "height": PREVIEW_SIZE[1]})
+        job = {"type": "caption", "out": str(png), "text": caps[key], "width": PREVIEW_SIZE[0], "height": PREVIEW_SIZE[1]}
+        if key in COPY["proCaptions"]:
+            job["note"] = COPY["languages"][lang]["proNote"]
+        jobs.append(job)
         windows.append((png, max(a, 0.0), min(b, dur)))
     render(jobs)
 
@@ -179,12 +190,24 @@ def make_preview(lang, out):
         last = f"v{i}"
     fc.append(f"[{last}]format=yuv420p[vout]")
     n_audio = len(windows) + 1
-    cmd += ["-filter_complex", ";".join(fc), "-map", "[vout]", "-map", f"{n_audio}:a",
-            "-c:v", "libx264", "-profile:v", "high", "-level:v", "4.0", "-pix_fmt", "yuv420p", "-r", "30", "-fps_mode", "cfr",
-            "-b:v", "11M", "-minrate", "11M", "-maxrate", "11M", "-bufsize", "22M", "-x264-params", "nal-hrd=cbr:force-cfr=1",
-            "-c:a", "aac_at", "-aac_at_mode", "cbr", "-b:a", "256k", "-ar", "48000", "-ac", "2",
-            "-t", f"{dur:.3f}", "-movflags", "+faststart", dest]
-    run(cmd)
+    video = ["-filter_complex", ";".join(fc), "-map", "[vout]",
+             "-c:v", "libx264", "-profile:v", "high", "-level:v", "4.0", "-pix_fmt", "yuv420p", "-r", "30", "-fps_mode", "cfr"]
+    audio = ["-map", f"{n_audio}:a", "-c:a", "aac_at", "-aac_at_mode", "cbr", "-b:a", "256k", "-ar", "48000", "-ac", "2"]
+    tail = ["-t", f"{dur:.3f}", "-movflags", "+faststart", dest]
+    if max_mb is None:
+        run(cmd + video + ["-b:v", "11M", "-minrate", "11M", "-maxrate", "11M", "-bufsize", "22M",
+                           "-x264-params", "nal-hrd=cbr:force-cfr=1"] + audio + tail)
+    else:
+        # Two passes at the average bitrate that fits the cap (1 MB = 1e6 bytes, 4% left for muxing and rate error).
+        kbps = int((max_mb * 1e6 * 0.96 * 8 / dur - 256e3) / 1e3)
+        rate = ["-preset", "slow", "-b:v", f"{kbps}k", "-maxrate", f"{kbps * 3}k", "-bufsize", f"{kbps * 4}k",
+                "-passlogfile", pdir / ".x264"]
+        run(cmd + video + rate + ["-pass", "1", "-map", f"{n_audio}:a", "-c:a", "pcm_s16le", "-t", f"{dur:.3f}", "-f", "null", "-"])
+        run(cmd + video + rate + ["-pass", "2"] + audio + tail)
+        for log in pdir.glob(".x264*"):
+            log.unlink()
+        if dest.stat().st_size >= max_mb * 1e6:
+            sys.exit(f"{dest} is {dest.stat().st_size / 1e6:.2f} MB, over the {max_mb} MB cap")
 
     info = ffprobe_json(dest)
     v = next(s for s in info["streams"] if s["codec_type"] == "video")
@@ -192,7 +215,7 @@ def make_preview(lang, out):
     fmt = info["format"]
     report = [
         f"file: {dest}",
-        f"container: {fmt['format_name']}  size: {int(fmt['size']) / 1e6:.1f} MB (limit 500 MB)",
+        f"container: {fmt['format_name']}  size: {int(fmt['size']) / 1e6:.2f} MB (limit {max_mb or 500} MB)",
         f"duration: {float(fmt['duration']):.2f} s (15-30 s)",
         f"video: {v['codec_name']} {v.get('profile')} level {int(v.get('level', 0)) / 10} {v['pix_fmt']} {v['width']}x{v['height']} "
         f"fps {v['avg_frame_rate']} (r_frame_rate {v['r_frame_rate']}) bitrate {int(v.get('bit_rate', 0)) / 1e6:.2f} Mbps",
@@ -215,10 +238,23 @@ def make_preview(lang, out):
     sheet.save(out / "contact-sheet-preview.png")
 
 
+def export(lang, out, dest):
+    """Copies the upload set (5 primary screenshots + preview.mp4) into <dest>/<lang>/."""
+    d = Path(dest).expanduser() / lang
+    d.mkdir(parents=True, exist_ok=True)
+    for i, shot in enumerate(COPY["shots"], start=1):
+        name = f"{i:02d}-{shot['id']}.png"
+        shutil.copy2(out / "screenshots" / "6.9-inch_1320x2868" / name, d / name)
+    shutil.copy2(out / "preview" / "6.9-inch_886x1920" / f"kanjo-preview-{lang}.mp4", d / "preview.mp4")
+    print(f"exported to {d}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--lang", default="en")
     ap.add_argument("--only", choices=["shots", "video", "all"], default="all")
+    ap.add_argument("--max-mb", type=float, help="keep the preview under this many MB (two-pass, lower bitrate)")
+    ap.add_argument("--export", metavar="DIR", help="also copy the upload set to DIR/<lang>/")
     args = ap.parse_args()
     if args.lang not in COPY["languages"]:
         sys.exit(f"no copy for {args.lang} in copy.json")
@@ -226,7 +262,9 @@ def main():
     if args.only in ("all", "shots"):
         make_screenshots(args.lang, out)
     if args.only in ("all", "video"):
-        make_preview(args.lang, out)
+        make_preview(args.lang, out, args.max_mb)
+    if args.export:
+        export(args.lang, out, args.export)
 
 
 if __name__ == "__main__":
