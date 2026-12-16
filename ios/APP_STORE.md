@@ -176,3 +176,191 @@ des montants réellement payés.
 | 2.1 完整性 | 审核员看到空状态 | 指向审核备注里的「Preview Sample Data」步骤 |
 | 5.2 知识产权 | 出现 Claude、OpenAI 等名称 | 只用名称说明兼容的工具，没有使用任何第三方 logo；App 名称和图标不含第三方品牌 |
 | 2.3 准确元数据 | 金额被认为误导 | 每个总额旁都标注「API 等价估算，非实际支出」；描述里也写明 |
+
+## 7. 各语言商店文案（名称 / 副标题 / 推广文本 / 关键词 / 更新说明）
+
+iPhone App 现在支持 7 种语言：en、zh-Hans、fr、ja、de、es、hi（App 内语言菜单、小组件、系统语言跟随都一样）。
+在 App Store Connect 里为每种语言添加一个本地化版本，按下面的表格填写。长描述在 en / zh-Hans / fr 沿用第 5 节，
+ja / de / es / hi 的描述写在各自的小节里。字符数已按 Apple 的上限核对：副标题 ≤30、推广文本 ≤170、关键词 ≤100、描述 ≤4000。
+
+- 名称统一用 `Kanjo`，各语言一样。
+- 截图需要每种语言各一套（用「Preview Sample Data」，在 App 内切换语言后截图）。印地语和日语建议先让母语者看一遍再提交。
+- 这些译文由 AI 翻译，ja / de / es / hi 还没有母语者校对；上架前请找人过一遍。
+- 「已上架的 en / zh-Hans / fr」没有存储过推广文本和更新说明，这里补上了。
+
+## English (en)
+| Field | Content |
+|---|---|
+| Name (≤30 chars) | Kanjo |
+| Subtitle (≤30 chars) | AI coding cost per repo |
+| Promotional text (≤170 chars) | See what Claude Code, Codex, Gemini and other AI coding agents cost per project, on your iPhone. Tokens, quotas and subscription value at a glance. |
+| Keywords (≤100 chars, comma-separated, no spaces) | AI,Claude,Codex,Gemini,tokens,usage,cost,developer,coding,agent,LLM,API,quota,repo,tracker |
+
+**Description**: see section 5, English.
+
+**What's new in this version (≤4000 chars)**
+```text
+Now available in English, French, Simplified Chinese, Japanese, German, Spanish and Hindi. New Widget order setting, plus redesigned Overview and Quotas screens, quota rows and widgets.
+```
+
+## Français (fr)
+| Field | Content |
+|---|---|
+| Name (≤30 chars) | Kanjo |
+| Subtitle (≤30 chars) | Coût du code IA par dépôt |
+| Promotional text (≤170 chars) | Découvrez ce que coûtent Claude Code, Codex, Gemini et d'autres agents de code IA, projet par projet, sur votre iPhone. Tokens, quotas et valeur des abonnements. |
+| Keywords (≤100 chars, comma-separated, no spaces) | IA,AI,Claude,Codex,Gemini,tokens,usage,coût,développeur,code,agent,LLM,API,quota,dépôt,suivi |
+
+**Description**: voir la section 5, Français.
+
+**What's new in this version (≤4000 chars)**
+```text
+Disponible désormais en anglais, français, chinois simplifié, japonais, allemand, espagnol et hindi. Nouveau réglage de l'ordre des widgets, et vues Vue d'ensemble et Quotas, lignes de quota et widgets repensés.
+```
+
+## 简体中文 (zh-Hans)
+| Field | Content |
+|---|---|
+| Name (≤30 chars) | Kanjo |
+| Subtitle (≤30 chars) | 按仓库统计 AI 编程花费 |
+| Promotional text (≤170 chars) | 在 iPhone 上查看 Claude Code、Codex、Gemini 等 AI 编程工具在每个项目上花了多少钱。token、额度和订阅回本情况，一目了然。 |
+| Keywords (≤100 chars, comma-separated, no spaces) | AI,Claude,Codex,Gemini,token,用量,花费,成本,额度,订阅,开发者,编程,助手,LLM,API,仓库 |
+
+**Description**: 见第 5 节「简体中文」。
+
+**What's new in this version (≤4000 chars)**
+```text
+现已支持英语、法语、简体中文、日语、德语、西班牙语和印地语。新增「小组件排列」设置，并重新设计了总览和额度页面、额度行以及小组件。
+```
+
+## Japanese (ja)
+| Field | Content |
+|---|---|
+| Name (≤30 chars) | Kanjo |
+| Subtitle (≤30 chars) | AIコーディングの費用をリポジトリ別に |
+| Promotional text (≤170 chars) | Claude Code、Codex、GeminiなどのAIコーディングエージェントの費用を、プロジェクト別にiPhoneで確認。トークン、クォータ、サブスクの元が取れているかまでひと目でわかります。 |
+| Keywords (≤100 chars, comma-separated, no spaces) | AI,Claude,Codex,Gemini,トークン,コスト,費用,使用量,クォータ,開発者,コーディング,エージェント,LLM,API,リポジトリ,料金,サブスク |
+
+**Description** (≤4000 chars)
+```text
+AIコーディングエージェントに、プロジェクトごとにいくらかかった？
+
+Kanjo for iPhoneは、Mac版Kanjoがローカルに残るAIコーディングエージェントのログから算出した数字を表示します。合計コスト、トークン、セッション数、そしてプロジェクト別・エージェント別・モデル別の内訳です。
+
+• 概要：今日、7日間、30日間、全期間の合計コストとトークン
+• プロジェクト：使ったすべてのエージェントを合算した、gitリポジトリごとのコスト
+• モデル：どのモデルが作業を担ったか
+• サブスクリプション：プランの使用量をAPI課金にした場合のコストと、5時間・週間のクォータ
+
+Claude Code、Codex CLI、Gemini / Antigravity、Grok、Qwen Code、OpenCode、Copilot CLIなどに対応しています。
+
+プライバシーを最優先：処理はすべてMac版Kanjoがお使いのMac上で行い、集計結果だけをご自身のiCloud経由で同期します。アカウント登録もサーバーも追跡もありません。
+
+Mac版Kanjo(無料・オープンソース)が必要です：github.com/mammut001/kanjo
+
+表示される金額は公開APIの価格から算出したAPI換算の推定値で、実際に支払った金額ではありません。
+```
+
+**What's new in this version (≤4000 chars)**
+```text
+英語、フランス語、簡体字中国語、日本語、ドイツ語、スペイン語、ヒンディー語で利用できるようになりました。「ウィジェットの順序」設定を追加し、概要画面とクォータ画面、クォータの行、ウィジェットを刷新しました。
+```
+
+## German (de)
+| Field | Content |
+|---|---|
+| Name (≤30 chars) | Kanjo |
+| Subtitle (≤30 chars) | KI-Coding-Kosten pro Repo |
+| Promotional text (≤170 chars) | Was kosten KI-Coding-Agenten pro Projekt? Kanjo zeigt Kosten, Token und Limits je git-Repository – privat, über das eigene iCloud. Ohne Konto, ohne Tracking. |
+| Keywords (≤100 chars, comma-separated, no spaces) | KI,AI,Claude,Codex,Gemini,Token,Nutzung,Kosten,Entwickler,Coding,Agent,LLM,API,Limit,Repo,Tracker |
+
+**Description** (≤4000 chars)
+```text
+Was haben die KI-Coding-Agenten pro Projekt gekostet?
+
+Kanjo für iPhone zeigt die Zahlen, die Kanjo für Mac aus den lokalen Logs der KI-Coding-Agenten berechnet: Gesamtkosten, Token, Sessions und die Aufteilung nach Projekt, Agent und Modell.
+
+• Übersicht: Gesamtkosten und Token für heute, 7 Tage, 30 Tage oder die gesamte Zeit
+• Projekte: was jedes git-Repository über alle genutzten Agenten gekostet hat
+• Modelle: welche Modelle die Arbeit erledigt haben
+• Abonnements: was die Nutzung des Tarifs bei API-Abrechnung gekostet hätte, dazu das 5-Stunden- und das Wochenlimit
+
+Unterstützt werden Claude Code, Codex CLI, Gemini / Antigravity, Grok, Qwen Code, OpenCode, Copilot CLI und mehr.
+
+Privat von Grund auf: Kanjo für Mac erledigt die gesamte Arbeit auf dem Mac und synchronisiert eine Zusammenfassung über das eigene iCloud. Kein Konto, kein Server, kein Tracking.
+
+Erfordert Kanjo für Mac (kostenlos, Open Source): github.com/mammut001/kanjo
+
+Die Kosten sind API-äquivalente Schätzungen auf Basis öffentlicher Preise, nicht der tatsächlich gezahlte Betrag.
+```
+
+**What's new in this version (≤4000 chars)**
+```text
+Jetzt auf Englisch, Französisch, Vereinfachtem Chinesisch, Japanisch, Deutsch, Spanisch und Hindi verfügbar. Neu: Einstellung für die Widget-Reihenfolge sowie überarbeitete Übersicht, Limits-Ansicht, Limit-Zeilen und Widgets.
+```
+
+## Spanish (es)
+| Field | Content |
+|---|---|
+| Name (≤30 chars) | Kanjo |
+| Subtitle (≤30 chars) | Costo de IA por repositorio |
+| Promotional text (≤170 chars) | Mira cuánto cuestan tus agentes de código con IA en cada proyecto: costo, tokens, sesiones, cuotas y suscripciones, sincronizados desde tu Mac con iCloud. |
+| Keywords (≤100 chars, comma-separated, no spaces) | AI,IA,Claude,Codex,Gemini,tokens,costo,gasto,uso,cuota,desarrollador,programación,agente,LLM,API |
+
+**Description** (≤4000 chars)
+```text
+¿Cuánto han costado tus agentes de programación con IA, proyecto por proyecto?
+
+Kanjo para iPhone muestra las cifras que Kanjo para Mac calcula a partir de los registros locales de tus agentes de programación con IA: costo total, tokens, sesiones y el desglose por proyecto, agente y modelo.
+
+• Resumen: costo total y tokens de hoy, 7 días, 30 días o todo el tiempo
+• Proyectos: cuánto costó cada repositorio git entre todos los agentes que usaste en él
+• Modelos: qué modelos hicieron el trabajo
+• Suscripciones: cuánto habría costado el uso de tu plan con facturación por API, y tus cuotas de 5 horas y semanal
+
+Compatible con Claude Code, Codex CLI, Gemini / Antigravity, Grok, Qwen Code, OpenCode, Copilot CLI y más.
+
+Privado por diseño: Kanjo para Mac hace todo el trabajo en tu Mac y sincroniza un resumen a través de tu propio iCloud. Sin cuenta, sin servidor, sin rastreo.
+
+Requiere Kanjo para Mac (gratis y de código abierto): github.com/mammut001/kanjo
+
+Los costos son estimaciones equivalentes en API calculadas con precios públicos, no lo que realmente pagaste.
+```
+
+**What's new in this version (≤4000 chars)**
+```text
+Ahora disponible en inglés, francés, chino simplificado, japonés, alemán, español y hindi. Nuevo ajuste de orden de widgets, y pantallas de Resumen y Cuotas, filas de cuotas y widgets rediseñados.
+```
+
+## Hindi (hi)
+| Field | Content |
+|---|---|
+| Name (≤30 chars) | Kanjo |
+| Subtitle (≤30 chars) | हर रेपो का AI कोडिंग खर्च |
+| Promotional text (≤170 chars) | देखें कि आपके AI कोडिंग एजेंट ने हर प्रोजेक्ट, एजेंट और मॉडल पर कितना खर्च किया। टोकन, कोटा और सब्सक्रिप्शन की वैल्यू — Mac वाले Kanjo से iCloud के ज़रिए, बिना अकाउंट के। |
+| Keywords (≤100 chars, comma-separated, no spaces) | AI,Claude,Codex,Gemini,टोकन,खर्च,कोटा,डेवलपर,कोडिंग,एजेंट,LLM,API,usage,cost,tokens,git,रेपो |
+
+**Description** (≤4000 chars)
+```text
+आपके AI कोडिंग एजेंट का हर प्रोजेक्ट पर कितना खर्च हुआ?
+
+Kanjo iPhone ऐप वे आंकड़े दिखाता है जो Mac वाला Kanjo आपके लोकल AI कोडिंग एजेंट लॉग से निकालता है: कुल खर्च, टोकन, सेशन, और प्रोजेक्ट, एजेंट व मॉडल के अनुसार बंटवारा।
+
+• ओवरव्यू: आज, 7 दिन, 30 दिन या अब तक का कुल खर्च और टोकन
+• प्रोजेक्ट: हर git रिपॉज़िटरी पर, आपके इस्तेमाल किए सभी एजेंट मिलाकर, कितना खर्च हुआ
+• मॉडल: किन मॉडल ने कितना काम किया
+• सब्सक्रिप्शन: आपके प्लान के उपयोग का API बिलिंग पर कितना खर्च बनता, और आपका 5-घंटे व साप्ताहिक कोटा
+
+Claude Code, Codex CLI, Gemini / Antigravity, Grok, Qwen Code, OpenCode, Copilot CLI और अन्य को सपोर्ट करता है।
+
+निजता पहले: सारा काम आपके Mac पर Kanjo करता है और केवल सारांश आपके अपने iCloud के ज़रिए सिंक होता है। कोई अकाउंट नहीं, कोई सर्वर नहीं, कोई ट्रैकिंग नहीं।
+
+इसके लिए Mac वाला Kanjo चाहिए (मुफ़्त, ओपन-सोर्स): github.com/mammut001/kanjo
+
+खर्च सार्वजनिक कीमतों से निकाले गए API-समतुल्य अनुमान हैं, आपके असल भुगतान नहीं (API-equivalent estimates, not what you actually paid).
+```
+
+**What's new in this version (≤4000 chars)**
+```text
+अब English, Français, 简体中文, 日本語, Deutsch, Español और हिन्दी में उपलब्ध। नई विजेट क्रम सेटिंग, नए डिज़ाइन के ओवरव्यू और कोटा स्क्रीन, कोटा पंक्तियां और विजेट।
+```

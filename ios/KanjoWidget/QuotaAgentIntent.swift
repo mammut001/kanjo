@@ -58,7 +58,7 @@ struct QuotaAgentEntityQuery: EntityStringQuery {
 
 struct SelectQuotaAgentIntent: WidgetConfigurationIntent {
     // App Intents 从小组件扩展自己的 bundle 查这些文案，不走 KanjoCore。
-    // 见 KanjoWidget/{en,zh-Hans,fr}.lproj/Localizable.strings。
+    // 见 KanjoWidget/{en,zh-Hans,fr,ja,de,es,hi}.lproj/Localizable.strings。
     static var title: LocalizedStringResource = "Select Agent"
     static var description = IntentDescription("Choose which AI agent's quota to display.")
 

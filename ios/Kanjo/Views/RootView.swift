@@ -92,6 +92,9 @@ struct RootView: View {
                 mainTabRaw = MainTab.overview.rawValue
             }
             await store.load()
+            if CommandLine.arguments.contains("-startWidgetLayout") {
+                showsWidgetLayout = true
+            }
         }
         .onChange(of: language) { _, newValue in
             WidgetSnapshotCache.syncLanguagePreference(newValue)

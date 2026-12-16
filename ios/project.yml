@@ -5,12 +5,16 @@ options:
     iOS: "17.0"
   createIntermediateGroups: true
   developmentLanguage: en
-  # 小组件配置意图的文案在扩展 bundle 里，工程要声明这三种语言才会打进包。
+  # 小组件配置意图的文案在扩展 bundle 里，工程要声明这七种语言才会打进包。
   knownRegions:
     - en
     - Base
     - zh-Hans
     - fr
+    - ja
+    - de
+    - es
+    - hi
 packages:
   KanjoCore:
     path: ../ui
@@ -84,6 +88,10 @@ targets:
           - en
           - zh-Hans
           - fr
+          - ja
+          - de
+          - es
+          - hi
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:

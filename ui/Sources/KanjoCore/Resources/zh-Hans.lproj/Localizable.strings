@@ -715,7 +715,7 @@
 "ios.widget_layout.menu" = "小组件排列";
 "ios.widget_layout.title" = "小组件排列";
 "ios.widget_layout.intro" = "拖动来决定哪个订阅放在哪个位置，小组件从上往下依次填位置。";
-"ios.widget_layout.slots" = "「用量」显示前 3 个，「额度看板」显示前 4 个（有余额时 3 个），「额度」中号显示前 2 个。关掉某个订阅，它就不再出现在小组件里；单独指定了某个 agent 的小组件仍会显示它。";
+"ios.widget_layout.slots" = "「用量」显示前 3 个，「额度与余额」显示前 4 个（有余额时 3 个），「额度」中号显示前 2 个。关掉某个订阅，它就不再出现在小组件里；单独指定了某个 agent 的小组件仍会显示它。";
 "ios.widget_layout.reset" = "恢复默认";
 "ios.widget_layout.keep_one" = "至少保留一个订阅。";
 "ios.widget_layout.empty" = "还没有可排列的额度数据，请先从 Mac 同步。";

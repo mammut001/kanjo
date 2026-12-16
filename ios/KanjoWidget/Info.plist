@@ -15,6 +15,10 @@
 		<string>en</string>
 		<string>zh-Hans</string>
 		<string>fr</string>
+		<string>ja</string>
+		<string>de</string>
+		<string>es</string>
+		<string>hi</string>
 	</array>
 	<key>CFBundleName</key>
 	<string>$(PRODUCT_NAME)</string>
