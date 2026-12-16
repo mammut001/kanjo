@@ -12,6 +12,11 @@ public sealed class NewLanguagesTests : KanjoTestCase
 
     // MARK: - Tokens (parity with ui/Sources/KanjoCore/Formatting.swift)
 
+    // ICU versions disagree on whether Spanish and French month/weekday abbreviations end in a dot
+    // ("sáb." vs "sáb"), so compare those strings without dots.
+    private static void AssertEqualIgnoringAbbreviationDots(string expected, string actual) =>
+        Assert.Equal(expected.Replace(".", ""), actual.Replace(".", ""));
+
     [Fact]
     public void TestTokensJapaneseMatchesSwift()
     {
@@ -120,18 +125,18 @@ public sealed class NewLanguagesTests : KanjoTestCase
         var date = new DateTimeOffset(2026, 10, 23, 12, 0, 0, TimeSpan.Zero);
         Assert.Equal("Oct 23", Fmt.MonthDay(date, TimeZoneInfo.Utc, "en"));
         Assert.Equal("10月23日", Fmt.MonthDay(date, TimeZoneInfo.Utc, "zh-Hans"));
-        Assert.Equal("23 oct.", Fmt.MonthDay(date, TimeZoneInfo.Utc, "fr"));
+        AssertEqualIgnoringAbbreviationDots("23 oct.", Fmt.MonthDay(date, TimeZoneInfo.Utc, "fr"));
         Assert.Equal("10月23日", Fmt.MonthDay(date, TimeZoneInfo.Utc, "ja"));
         Assert.Equal("23. Okt.", Fmt.MonthDay(date, TimeZoneInfo.Utc, "de"));
-        Assert.Equal("23 oct.", Fmt.MonthDay(date, TimeZoneInfo.Utc, "es"));
+        AssertEqualIgnoringAbbreviationDots("23 oct.", Fmt.MonthDay(date, TimeZoneInfo.Utc, "es"));
         Assert.Equal("23 अक्तू॰", Fmt.MonthDay(date, TimeZoneInfo.Utc, "hi"));
 
         Assert.Equal("Oct 22, 2026", Fmt.Day("2026-10-22", "en"));
         Assert.Equal("2026年10月22日", Fmt.Day("2026-10-22", "zh-Hans"));
         Assert.Equal("2026年10月22日", Fmt.Day("2026-10-22", "ja"));
         Assert.Equal("22. Okt. 2026", Fmt.Day("2026-10-22", "de"));
-        Assert.Equal("22 oct. 2026", Fmt.Day("2026-10-22", "fr"));
-        Assert.Equal("22 oct. 2026", Fmt.Day("2026-10-22", "es"));
+        AssertEqualIgnoringAbbreviationDots("22 oct. 2026", Fmt.Day("2026-10-22", "fr"));
+        AssertEqualIgnoringAbbreviationDots("22 oct. 2026", Fmt.Day("2026-10-22", "es"));
         Assert.Equal("22 अक्तू॰ 2026", Fmt.Day("2026-10-22", "hi"));
     }
 
@@ -175,11 +180,12 @@ public sealed class NewLanguagesTests : KanjoTestCase
         Assert.Equal("Reset in 1 T 0 h · Sa 10:40", SubscriptionValue.ResetText(FixedReset, TimeZoneInfo.Utc, FixedNow));
 
         SetLanguage("es");
-        Assert.Equal("Se reinicia en 1d 0h · sáb. 10:40", SubscriptionValue.ResetText(FixedReset, TimeZoneInfo.Utc, FixedNow));
+        AssertEqualIgnoringAbbreviationDots("Se reinicia en 1d 0h · sáb. 10:40", SubscriptionValue.ResetText(FixedReset, TimeZoneInfo.Utc, FixedNow));
 
         SetLanguage("hi");
         var hi = SubscriptionValue.ResetText(FixedReset, TimeZoneInfo.Utc, FixedNow);
-        Assert.Equal("1d 0h में रीसेट · शनि 10:40 am", hi);
+        // The AM marker is ICU data too ("am" on Windows 11, "पू" on macOS); only check up to the time.
+        Assert.StartsWith("1d 0h में रीसेट · शनि 10:40", hi);
         Assert.DoesNotContain("Sat", hi);
         Assert.DoesNotContain("AM", hi);
         Assert.DoesNotContain(hi, ch => ch >= '\u0966' && ch <= '\u096F'); // ASCII digits only
@@ -200,8 +206,8 @@ public sealed class NewLanguagesTests : KanjoTestCase
         Assert.Equal("10月31日 周六 10:40", StampWith("zh-Hans"));
         Assert.Equal("10月31日(土) 10:40", StampWith("ja"));
         Assert.Equal("Sa, 31. Okt. 10:40", StampWith("de"));
-        Assert.Equal("sáb., 31 oct. 10:40", StampWith("es"));
-        Assert.Equal("sam. 31 oct. 10:40", StampWith("fr"));
+        AssertEqualIgnoringAbbreviationDots("sáb., 31 oct. 10:40", StampWith("es"));
+        AssertEqualIgnoringAbbreviationDots("sam. 31 oct. 10:40", StampWith("fr"));
         Assert.Equal("शनि, 31 अक्तू॰ 10:40", StampWith("hi"));
     }
 
@@ -379,9 +385,9 @@ public sealed class NewLanguagesTests : KanjoTestCase
         Assert.Equal("1d 0h · Sat 10:40 AM", SubscriptionValue.CompactResetText(FixedReset, TimeZoneInfo.Utc, FixedNow, "en"));
         Assert.Equal("1日0時間 · 土 10:40", SubscriptionValue.CompactResetText(FixedReset, TimeZoneInfo.Utc, FixedNow, "ja"));
         Assert.Equal("1 T 0 h · Sa 10:40", SubscriptionValue.CompactResetText(FixedReset, TimeZoneInfo.Utc, FixedNow, "de"));
-        Assert.Equal("1d 0h · sáb. 10:40", SubscriptionValue.CompactResetText(FixedReset, TimeZoneInfo.Utc, FixedNow, "es"));
-        Assert.Equal("1d 0h · शनि 10:40 am", SubscriptionValue.CompactResetText(FixedReset, TimeZoneInfo.Utc, FixedNow, "hi"));
-        Assert.Equal("1 j 0 h · sam. 10:40", SubscriptionValue.CompactResetText(FixedReset, TimeZoneInfo.Utc, FixedNow, "fr"));
+        AssertEqualIgnoringAbbreviationDots("1d 0h · sáb. 10:40", SubscriptionValue.CompactResetText(FixedReset, TimeZoneInfo.Utc, FixedNow, "es"));
+        Assert.StartsWith("1d 0h · शनि 10:40", SubscriptionValue.CompactResetText(FixedReset, TimeZoneInfo.Utc, FixedNow, "hi"));
+        AssertEqualIgnoringAbbreviationDots("1 j 0 h · sam. 10:40", SubscriptionValue.CompactResetText(FixedReset, TimeZoneInfo.Utc, FixedNow, "fr"));
     }
 
     [Fact]
