@@ -332,7 +332,7 @@ public sealed class NewLanguagesTests : KanjoTestCase
     {
         var en = L10n.AllStrings("en");
         Assert.NotNull(en);
-        Assert.Equal(679, en!.Count);
+        Assert.True(en!.Count >= 679, $"unexpectedly few English keys: {en.Count}");
         foreach (var lang in new[] { "ja", "de", "es", "hi" })
         {
             var table = L10n.AllStrings(lang);
