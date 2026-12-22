@@ -429,6 +429,102 @@ final class SnapshotStoreTests: XCTestCase {
         XCTAssertTrue(store.iCloudSignedOut)
     }
 
+    func testSilentCheckEmptyWhenAvailableMovesFailedToEmptyAndThrowKeepsFailed() async throws {
+        let source = Source(.failure(NSError(domain: "net", code: 1)))
+        let store = SnapshotStore(source: source)
+        await store.load()
+        guard case .failed(let originalMessage) = store.state else {
+            return XCTFail("Expected failed state")
+        }
+
+        source.result = .failure(NSError(domain: "still-offline", code: 2))
+        await store.checkForUpdates(force: true)
+        guard case .failed(let retainedMessage) = store.state else {
+            return XCTFail("Expected failed state to stay failed when silent check throws")
+        }
+        XCTAssertEqual(retainedMessage, originalMessage)
+        XCTAssertFalse(store.refreshFailed)
+
+        source.result = .success(nil)
+        source.lastAccountCode = "abc123"
+        source.lastICloudSignedOut = false
+        await store.checkForUpdates(force: true)
+
+        guard case .empty = store.state else {
+            return XCTFail("Expected empty state after successful empty silent check")
+        }
+        XCTAssertFalse(store.iCloudSignedOut)
+        XCTAssertEqual(store.accountCode, "abc123")
+    }
+
+    func testSilentCheckUsesSeparateSilentSource() async throws {
+        let report = try sample()
+        let mainSource = Source(.success(nil))
+        mainSource.lastDeviceName = "Main Mac"
+        let silentSource = Source(.success(report))
+        silentSource.lastDeviceName = "Silent Mac"
+        let store = SnapshotStore(source: mainSource, silentSource: silentSource)
+
+        await store.load()
+        XCTAssertEqual(mainSource.loadCalls, 1)
+        XCTAssertEqual(silentSource.loadCalls, 0)
+        XCTAssertEqual(store.deviceName, "Main Mac")
+        guard case .empty = store.state else { return XCTFail("Expected empty state") }
+
+        await store.checkForUpdates()
+        XCTAssertEqual(mainSource.loadCalls, 1)
+        XCTAssertEqual(silentSource.loadCalls, 1)
+        XCTAssertEqual(store.deviceName, "Silent Mac")
+        guard case .loaded(let loaded) = store.state else { return XCTFail("Expected loaded state") }
+        XCTAssertEqual(loaded, report)
+
+        var refreshed = report
+        refreshed.generatedAt = "2099-01-01T00:00:00Z"
+        mainSource.result = .success(refreshed)
+        mainSource.lastDeviceName = "Refreshed Mac"
+        await store.refresh()
+        XCTAssertEqual(mainSource.loadCalls, 2)
+        XCTAssertEqual(silentSource.loadCalls, 1)
+        XCTAssertEqual(store.deviceName, "Refreshed Mac")
+        guard case .loaded(let afterRefresh) = store.state else { return XCTFail("Expected loaded state") }
+        XCTAssertEqual(afterRefresh.generatedAt, refreshed.generatedAt)
+    }
+
+    func testInFlightSilentCheckDiscardedAfterRefresh() async throws {
+        let initial = try sample()
+        let mainSource = Source(.success(initial))
+        mainSource.lastDeviceName = "Main Mac"
+        var silentReport = initial
+        silentReport.generatedAt = "2099-01-01T00:00:00Z"
+        let silentSource = Source(.success(silentReport))
+        silentSource.lastDeviceName = "Silent Mac"
+        let store = SnapshotStore(source: mainSource, silentSource: silentSource)
+        await store.load()
+
+        let entered = expectation(description: "entered silent check")
+        silentSource.shouldSuspend = true
+        silentSource.onEnterLoad = { entered.fulfill() }
+
+        let silentTask = Task { await store.checkForUpdates(force: true) }
+        await fulfillment(of: [entered], timeout: 2)
+
+        var refreshed = initial
+        refreshed.generatedAt = "2098-01-01T00:00:00Z"
+        mainSource.result = .success(refreshed)
+        mainSource.lastDeviceName = "Refreshed Mac"
+        await store.refresh()
+
+        silentSource.shouldSuspend = false
+        silentSource.onEnterLoad = nil
+        silentSource.resumeLoad()
+        await silentTask.value
+
+        XCTAssertEqual(store.deviceName, "Refreshed Mac")
+        XCTAssertEqual(store.silentArrivalCount, 0)
+        guard case .loaded(let current) = store.state else { return XCTFail("Expected loaded state") }
+        XCTAssertEqual(current.generatedAt, refreshed.generatedAt)
+    }
+
     func testEmptyStep2ContainsLocalizedSyncTabAndToggleNames() throws {
         for lang in L10n.supportedLanguages {
             let table = try XCTUnwrap(L10n.allStrings(for: lang), "no strings table for \(lang)")

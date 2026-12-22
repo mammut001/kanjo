@@ -29,14 +29,21 @@ final class SnapshotStore {
     /// 静默检查首次把 `.empty` 换成真实快照时递增，供视图触发触觉反馈。
     private(set) var silentArrivalCount = 0
     private let source: SnapshotSource
+    private let silentSource: SnapshotSource
     private let now: () -> Date
     private var isCheckingForUpdates = false
     private var lastCheckAttemptAt: Date?
     private var retryAfterDate: Date?
     private var generation = 0
 
-    init(source: SnapshotSource? = nil, now: @escaping () -> Date = Date.init) {
-        self.source = source ?? Self.defaultSource()
+    init(
+        source: SnapshotSource? = nil,
+        silentSource: SnapshotSource? = nil,
+        now: @escaping () -> Date = Date.init
+    ) {
+        let resolvedSource = source ?? Self.defaultSource()
+        self.source = resolvedSource
+        self.silentSource = silentSource ?? (source == nil ? Self.defaultSource() : resolvedSource)
         self.now = now
     }
 
@@ -99,7 +106,7 @@ final class SnapshotStore {
     }
 
     func checkForUpdates(force: Bool = false) async {
-        guard !(source is BundledSampleSnapshotSource) else { return }
+        guard !(source is BundledSampleSnapshotSource), !(silentSource is BundledSampleSnapshotSource) else { return }
         guard !isCheckingForUpdates else { return }
         if case .loading = state { return }
 
@@ -131,7 +138,7 @@ final class SnapshotStore {
         defer { isCheckingForUpdates = false }
 
         do {
-            let report = try await source.load()
+            let report = try await silentSource.load()
             guard generation == checkGeneration else { return }
 
             if startedInSampleMode {
@@ -144,9 +151,9 @@ final class SnapshotStore {
 
             guard let report else {
                 if case .loaded = state { return }
-                accountCode = source.lastAccountCode
-                iCloudSignedOut = source.lastICloudSignedOut
-                if iCloudSignedOut {
+                accountCode = silentSource.lastAccountCode
+                iCloudSignedOut = silentSource.lastICloudSignedOut
+                if case .failed = state {
                     state = .empty
                 }
                 SyncLog.sync.info("silent check finished: no snapshot")
@@ -164,7 +171,7 @@ final class SnapshotStore {
                     return
                 case .orderedSame:
                     refreshFailed = false
-                    accountCode = source.lastAccountCode
+                    accountCode = silentSource.lastAccountCode
                     iCloudSignedOut = false
                     SyncLog.sync.info("silent check finished: snapshot unchanged")
                     return
@@ -173,7 +180,7 @@ final class SnapshotStore {
                 }
             }
 
-            applyReport(report)
+            applyReport(report, from: silentSource)
             if startedEmpty {
                 silentArrivalCount &+= 1
             }
@@ -223,7 +230,7 @@ final class SnapshotStore {
                 }
             }
             if let report {
-                applyReport(report)
+                applyReport(report, from: source)
                 SyncLog.sync.info("load finished: snapshot decoded")
             } else {
                 refreshFailed = false
@@ -247,14 +254,14 @@ final class SnapshotStore {
         }
     }
 
-    private func applyReport(_ report: UsageReport) {
+    private func applyReport(_ report: UsageReport, from loadedSource: SnapshotSource) {
         refreshFailed = false
         realDataAvailable = false
-        deviceName = source.lastDeviceName
-        accountCode = source.lastAccountCode
+        deviceName = loadedSource.lastDeviceName
+        accountCode = loadedSource.lastAccountCode
         iCloudSignedOut = false
         state = .loaded(report)
-        if !isSampleMode && !(source is BundledSampleSnapshotSource) {
+        if !isSampleMode && !(loadedSource is BundledSampleSnapshotSource) {
             let changed = try? WidgetSnapshotCache.writeIfChanged(report: report, deviceName: deviceName)
             if changed == true {
                 Self.reloadWidgets()

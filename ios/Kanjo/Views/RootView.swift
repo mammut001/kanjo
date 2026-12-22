@@ -1,3 +1,4 @@
+import Combine
 import KanjoCore
 import SwiftUI
 import UIKit
@@ -126,7 +127,10 @@ struct RootView: View {
         .onOpenURL { url in
             handleOpenURL(url)
         }
-        .onReceive(NotificationCenter.default.publisher(for: NSUbiquitousKeyValueStore.didChangeExternallyNotification)) { _ in
+        .onReceive(
+            NotificationCenter.default.publisher(for: NSUbiquitousKeyValueStore.didChangeExternallyNotification)
+                .receive(on: RunLoop.main)
+        ) { _ in
             Task { await store.checkForUpdates(force: true) }
         }
         .task(id: shouldPollForSnapshot) {
@@ -384,10 +388,12 @@ struct RootView: View {
                     Text(L10n.tr(copiedLink ? "menu.copied" : "ios.empty.copy_link"))
                 }
                 .font(.caption.weight(.medium))
-                .foregroundStyle(copiedLink ? Color.green : Color.accentColor)
+                .foregroundStyle(copiedLink ? IOSPalette.good : Color.accentColor)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
                 .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(L10n.tr(copiedLink ? "menu.copied" : "ios.empty.copy_link"))
