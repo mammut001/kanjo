@@ -21,22 +21,33 @@ public sealed class DiskPage : Grid, ISnapshotPage
     {
         get
         {
-            if (_page.Children.Count > 0 && _page.Children[0] is StackPanel container)
+            if (_page.Children.Count > 0 && _page.Children[0] is Grid container)
             {
-                for (var i = 0; i < container.Children.Count; i++)
+                ScrollViewer? scroll = null;
+                foreach (var child in container.Children)
                 {
-                    if (container.Children[i] is ScrollViewer scroll && scroll.Content is Control content)
+                    if (child is ScrollViewer candidate && candidate.Content is Control)
                     {
-                        scroll.Content = null;
-                        // 选中条目时页面底部还有一条清除条，出错时顶部还有横幅，一起拼进整页高度。
-                        if (container.Children.Count > 1)
-                        {
-                            container.Children.RemoveAt(i);
-                            container.Children.Insert(i, content);
-                            return container;
-                        }
-                        return content;
+                        scroll = candidate;
+                        break;
                     }
+                }
+                if (scroll is not null && scroll.Content is Control content)
+                {
+                    scroll.Content = null;
+                    // 选中条目时页面底部还有一条清除条，出错时顶部还有横幅，一起拼进整页高度。
+                    if (container.Children.Count > 1)
+                    {
+                        var items = container.Children
+                            .OrderBy(Grid.GetRow)
+                            .Select(c => ReferenceEquals(c, scroll) ? content : c)
+                            .ToList();
+                        container.Children.Clear();
+                        var stack = Ui.V(0);
+                        foreach (var item in items) stack.Children.Add(item);
+                        return stack;
+                    }
+                    return content;
                 }
             }
             return _page;
@@ -58,8 +69,10 @@ public sealed class DiskPage : Grid, ISnapshotPage
     private CleanResult? _finished;
     private string? _actionError;
 
-    private readonly StackPanel _page = new() { Orientation = Orientation.Vertical };
+    private readonly Grid _page = new() { RowDefinitions = new RowDefinitions("*") };
     private readonly Panel _overlay = new();
+    private ScrollPage? _scroll;
+    private double? _pendingScrollOffset;
 
     public DiskPage(AppServices services, bool expandAll, bool snapshot, Action onBack, Action onSettings)
     {
@@ -114,8 +127,27 @@ public sealed class DiskPage : Grid, ISnapshotPage
             .ToHashSet(StringComparer.Ordinal) ?? new HashSet<string>(StringComparer.Ordinal);
         _selected.IntersectWith(reclaimable);
 
+        var keepOffset = !_snapshot && _scroll is { } previous
+            ? _pendingScrollOffset ?? previous.VerticalOffset
+            : 0;
+        _scroll = null;
+        _pendingScrollOffset = null;
         _page.Children.Clear();
-        if (_services.Disk.Report is { } report) _page.Children.Add(LoadedContent(report));
+        if (_services.Disk.Report is { } report)
+        {
+            _page.Children.Add(LoadedContent(report));
+            if (keepOffset > 0 && _scroll is { } scroll)
+            {
+                _pendingScrollOffset = keepOffset;
+                scroll.RestoreOffsetLater(keepOffset);
+                // 同一帧里若连续 Rebuild（例如扫描开始和结束各通知一次），
+                // 第二次重建前 Loaded 回调还没跑，先留着目标偏移，等 RestoreOffsetLater 执行完再清掉。
+                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    if (ReferenceEquals(_scroll, scroll)) _pendingScrollOffset = null;
+                }, Avalonia.Threading.DispatcherPriority.Loaded);
+            }
+        }
         else if (_services.Disk.Error is { } error) _page.Children.Add(Failure(error));
         else _page.Children.Add(Loading());
 
@@ -127,6 +159,7 @@ public sealed class DiskPage : Grid, ISnapshotPage
     private Control Loading()
     {
         var box = Ui.V(8);
+        box.VerticalAlignment = VerticalAlignment.Top;
         box.Margin = new Thickness(Metrics.PagePadding, 12, Metrics.PagePadding, 0);
         var back = Back();
         back.Margin = new Thickness(Metrics.BackInset, 0, 0, 0);
@@ -143,6 +176,7 @@ public sealed class DiskPage : Grid, ISnapshotPage
     private Control Failure(string message)
     {
         var box = Ui.V(12);
+        box.VerticalAlignment = VerticalAlignment.Top;
         box.Margin = new Thickness(Metrics.PagePadding, 12, Metrics.PagePadding, 10);
         var back = Back();
         back.Margin = new Thickness(Metrics.BackInset, 0, 0, 0);
@@ -175,6 +209,7 @@ public sealed class DiskPage : Grid, ISnapshotPage
         // 用 ScrollPage（不是裸 ScrollViewer）：这样滚轮策略和别的页面一致，
         // 指针停在下拉 / 输入框上时也滚页面。
         var scroll = new ScrollPage(_snapshot);
+        _scroll = scroll;
 
         var root = Ui.V(Metrics.SectionSpacing);
         var back = Back();
@@ -208,17 +243,25 @@ public sealed class DiskPage : Grid, ISnapshotPage
         root.Margin = new Thickness(Metrics.PagePadding, 12, Metrics.PagePadding, 10);
         scroll.Content = root;
 
-        var container = Ui.V(0);
+        var container = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto") };
         if (_services.Disk.Error is { } error)
         {
-            container.Children.Add(Widgets.StatusBlock(true,
+            var errorBlock = Widgets.StatusBlock(true,
             [
                 Ui.Text(L10n.Tr("menu.refresh_failed_banner"), 12, FontWeight.SemiBold, Palette.Bad),
                 Ui.Text(error, 12, null, Palette.Bad, wrap: true),
-            ]).WithMargin(Metrics.PagePadding, 10, Metrics.PagePadding, 0));
+            ]).WithMargin(Metrics.PagePadding, 10, Metrics.PagePadding, 0);
+            Grid.SetRow(errorBlock, 0);
+            container.Children.Add(errorBlock);
         }
+        Grid.SetRow(scroll, 1);
         container.Children.Add(scroll);
-        if (_selected.Count > 0) container.Children.Add(CleanBar(report));
+        if (_selected.Count > 0)
+        {
+            var bar = CleanBar(report);
+            Grid.SetRow(bar, 2);
+            container.Children.Add(bar);
+        }
         return container;
     }
 
