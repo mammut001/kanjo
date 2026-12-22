@@ -557,9 +557,15 @@
 "ios.sample.banner" = "Données d'exemple · Activez iCloud sur votre Mac pour voir votre usage";
 "ios.sample.exit" = "Quitter";
 "ios.empty.steps.title" = "Comment connecter votre Mac";
-"ios.empty.step1" = "Installez Kanjo sur votre Mac (gratuit et open source sur GitHub)";
-"ios.empty.step2" = "Ouvrez Réglages Kanjo → Général et activez la synchronisation iCloud";
+"ios.empty.step1" = "Installez l’app gratuite Kanjo sur votre Mac";
+"ios.empty.step2" = "Ouvrez Réglages Kanjo → Synchro et activez « Synchroniser avec iCloud »";
 "ios.empty.step3" = "Assurez-vous que les deux appareils utilisent le même identifiant Apple";
+"ios.empty.send_to_mac" = "Envoyer vers mon Mac";
+"ios.empty.copy_link" = "Copier";
+"ios.empty.waiting" = "En attente de votre Mac. Vos données apparaîtront automatiquement ici.";
+"ios.empty.windows_note" = "Kanjo pour Windows ne peut pas encore se synchroniser avec l’iPhone. Un Mac est nécessaire.";
+"ios.sample.arrived" = "Les données de votre Mac sont arrivées";
+"ios.sample.show_real" = "Voir mes données";
 
 /* Widgets iOS */
 "ios.widget.today.name" = "Aujourd'hui";
@@ -705,7 +711,7 @@
 "ios.usage_sheet.all_healthy" = "Tout est bon";
 "ios.widget.quotas_board.name" = "Quotas et soldes";
 "ios.widget.quotas_board.desc" = "Tous vos quotas IA restants et soldes API en un coup d’œil.";
-"ios.usage_sheet.lowest_remaining" = "Le plus bas";
+"ios.usage_sheet.lowest_remaining" = "Minimum restant";
 "ios.usage_sheet.status_warning" = "Bas";
 "ios.usage_sheet.status_critical" = "Presque épuisé";
 "ios.usage_sheet.more_low" = "%d autres en baisse";
@@ -752,3 +758,7 @@
 "ios.pro.menu.unlocked" = "Kanjo Pro : débloqué";
 "ios.pro.widget.locked" = "Débloquer avec Kanjo Pro";
 "ios.pro.sample_owned" = "Vous avez déjà Kanjo Pro. Quittez les données d’exemple pour l’utiliser.";
+"ios.sample.device_name" = "Mac d’exemple";
+"ios.sample.not_found" = "Données d’exemple introuvables";
+"ios.quota.remaining_percent" = "%@ restants";
+"ios.today.no_update" = "Votre Mac n’a encore rien envoyé aujourd’hui · dernière mise à jour %@";

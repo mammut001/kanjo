@@ -557,9 +557,15 @@
 "ios.sample.banner" = "Sample data · Turn on iCloud sync on your Mac for your own usage";
 "ios.sample.exit" = "Exit";
 "ios.empty.steps.title" = "How to connect your Mac";
-"ios.empty.step1" = "Install Kanjo on your Mac (free & open-source on GitHub)";
-"ios.empty.step2" = "Open Kanjo Settings → General and turn on iCloud sync";
+"ios.empty.step1" = "Install the free Kanjo app on your Mac";
+"ios.empty.step2" = "Open Kanjo Settings → Sync and turn on “Sync to iCloud”";
 "ios.empty.step3" = "Make sure both devices are signed in to the same Apple ID";
+"ios.empty.send_to_mac" = "Send to my Mac";
+"ios.empty.copy_link" = "Copy";
+"ios.empty.waiting" = "Waiting for your Mac. Your data appears here by itself.";
+"ios.empty.windows_note" = "Kanjo for Windows can't sync to iPhone yet. You need a Mac.";
+"ios.sample.arrived" = "Your Mac's data has arrived";
+"ios.sample.show_real" = "Show my data";
 
 /* iOS widgets */
 "ios.widget.today.name" = "Today";
@@ -752,3 +758,7 @@
 "ios.pro.menu.unlocked" = "Kanjo Pro: unlocked";
 "ios.pro.widget.locked" = "Unlock widgets with Kanjo Pro";
 "ios.pro.sample_owned" = "You already have Kanjo Pro. Exit the sample data to use it.";
+"ios.sample.device_name" = "Sample Mac";
+"ios.sample.not_found" = "Sample data not found";
+"ios.quota.remaining_percent" = "%@ left";
+"ios.today.no_update" = "No update from your Mac yet today · last update %@";

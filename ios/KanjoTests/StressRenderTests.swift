@@ -112,6 +112,25 @@ final class StressRenderTests: XCTestCase {
         render(OverviewView(report: report), label: "stale-overview")
     }
 
+    func testEmptyRootRendersAtAccessibilityTextSize() async throws {
+        let store = SnapshotStore(source: StressFixtures.StaticSource(report: nil))
+        await store.load()
+        render(
+            RootView(store: store).environment(\.dynamicTypeSize, .accessibility3),
+            label: "empty-root-ax3"
+        )
+    }
+
+    func testProjectDetailTodayUnknownRenders() throws {
+        let report = try StressFixtures.decode(.stale40Days)
+        XCTAssertTrue(TodayStatus.isUnknown(range: .today, report: report))
+        let project = try XCTUnwrap(report.projects.first)
+        render(
+            ProjectDetailView(project: project, report: report, range: .today),
+            label: "stale-project-detail-today"
+        )
+    }
+
     // MARK: - Render helpers
 
     private func renderMainViews(report: UsageReport, label: String) {

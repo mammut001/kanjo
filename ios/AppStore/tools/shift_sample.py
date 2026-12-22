@@ -3,7 +3,9 @@
 
   python3 shift_sample.py <sample-snapshot.json>      # rewrites the file in place
 
-capture.sh runs this on a copy of the built .app only; the sample data in the repo stays as it is.
+The app now moves the sample's dates itself every time it loads them, and the reset times that
+show up in screenshots come from ios/Shared/SampleSnapshotShifter.swift. capture.sh still runs
+this script on a copy of the built .app only; the sample data in the repo stays as it is.
 """
 import json
 import re

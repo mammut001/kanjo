@@ -28,13 +28,16 @@ extension SnapshotSource {
 struct BundledSampleSnapshotSource: SnapshotSource {
     var bundle: Bundle = .main
     var resourceName = "sample-snapshot"
+    var now: () -> Date = Date.init
+    var timeZone: () -> TimeZone = { .current }
 
     func load() async throws -> UsageReport? {
         guard let url = bundle.url(forResource: resourceName, withExtension: "json") else {
             return nil
         }
         let data = try Data(contentsOf: url)
-        return try ReportDecoder.decode(data)
+        let shifted = (try? SampleSnapshotShifter.shift(data, now: now(), timeZone: timeZone())) ?? data
+        return try ReportDecoder.decode(shifted)
     }
 
     func loadSync() -> UsageReport? {
@@ -109,6 +112,10 @@ final class CloudKitSnapshotSource: SnapshotSource {
     private(set) var lastAccountCode: String?
     private(set) var lastICloudSignedOut = false
 
+    private static let metadataTimeoutSeconds: TimeInterval = 60
+    private static let payloadTimeoutSeconds: TimeInterval = 180
+    private static let accountTimeoutSeconds: TimeInterval = 15
+
     init(containerIdentifier: String = SnapshotRecord.containerIdentifier) {
         let container = CKContainer(identifier: containerIdentifier)
         self.container = container
@@ -146,7 +153,7 @@ final class CloudKitSnapshotSource: SnapshotSource {
             }
             return nil
         }
-        lastAccountCode = await ICloudAccountCode.fetch()
+        lastAccountCode = await fetchAccountCode()
 
         let records: [CKRecord]
         do {
@@ -245,15 +252,66 @@ final class CloudKitSnapshotSource: SnapshotSource {
         }
     }
 
+    private static func configure(_ operation: CKOperation, timeout: TimeInterval) {
+        operation.configuration.qualityOfService = .userInitiated
+        operation.configuration.timeoutIntervalForResource = timeout
+    }
+
     private func accountStatus() async throws -> CKAccountStatus {
-        try await withCheckedThrowingContinuation { continuation in
+        let container = self.container
+        let timeout = Self.accountTimeoutSeconds
+        return try await withCheckedThrowingContinuation { continuation in
+            let gate = ResumeOnce()
+            let timeoutTask = CancelBox()
+
             container.accountStatus { status, error in
+                guard gate.claim() else { return }
+                timeoutTask.cancel()
                 if let error {
                     continuation.resume(throwing: error)
                 } else {
                     continuation.resume(returning: status)
                 }
             }
+
+            let task = Task {
+                do {
+                    try await Task.sleep(for: .seconds(timeout))
+                } catch {
+                    return
+                }
+                guard gate.claim() else { return }
+                SyncLog.sync.info("account status timed out after \(timeout, privacy: .public)s")
+                continuation.resume(throwing: CKError(.networkUnavailable))
+            }
+            timeoutTask.store(task)
+        }
+    }
+
+    private func fetchAccountCode() async -> String? {
+        let timeout = Self.accountTimeoutSeconds
+        return await withCheckedContinuation { continuation in
+            let gate = ResumeOnce()
+            let timeoutTask = CancelBox()
+
+            Task {
+                let code = await ICloudAccountCode.fetch()
+                guard gate.claim() else { return }
+                timeoutTask.cancel()
+                continuation.resume(returning: code)
+            }
+
+            let task = Task {
+                do {
+                    try await Task.sleep(for: .seconds(timeout))
+                } catch {
+                    return
+                }
+                guard gate.claim() else { return }
+                SyncLog.sync.info("account code fetch timed out after \(timeout, privacy: .public)s")
+                continuation.resume(returning: nil)
+            }
+            timeoutTask.store(task)
         }
     }
 
@@ -323,6 +381,7 @@ final class CloudKitSnapshotSource: SnapshotSource {
     private func fetchLatestRecord() async throws -> CKRecord? {
         let recordID = CKRecord.ID(recordName: SnapshotRecord.latestRecordName)
         let operation = CKFetchRecordsOperation(recordIDs: [recordID])
+        Self.configure(operation, timeout: Self.metadataTimeoutSeconds)
         operation.desiredKeys = [
             SnapshotRecord.fieldDeviceName,
             SnapshotRecord.fieldGeneratedAt,
@@ -414,6 +473,7 @@ final class CloudKitSnapshotSource: SnapshotSource {
     }
 
     private func runQueryOperation(_ operation: CKQueryOperation) async throws -> ([CKRecord], CKQueryOperation.Cursor?) {
+        Self.configure(operation, timeout: Self.metadataTimeoutSeconds)
         operation.desiredKeys = [
             SnapshotRecord.fieldDeviceName,
             SnapshotRecord.fieldGeneratedAt,
@@ -446,6 +506,7 @@ final class CloudKitSnapshotSource: SnapshotSource {
 
     private func downloadPayload(recordID: CKRecord.ID) async throws -> Data? {
         let operation = CKFetchRecordsOperation(recordIDs: [recordID])
+        Self.configure(operation, timeout: Self.payloadTimeoutSeconds)
         operation.desiredKeys = [SnapshotRecord.fieldPayload]
         return try await withCheckedThrowingContinuation { continuation in
             let lock = NSLock()
@@ -473,6 +534,43 @@ final class CloudKitSnapshotSource: SnapshotSource {
                 }
             }
             database.add(operation)
+        }
+    }
+
+    private final class ResumeOnce: @unchecked Sendable {
+        private let lock = NSLock()
+        private var claimed = false
+
+        func claim() -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            if claimed { return false }
+            claimed = true
+            return true
+        }
+    }
+
+    private final class CancelBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var task: Task<Void, Never>?
+        private var cancelled = false
+
+        func store(_ task: Task<Void, Never>) {
+            lock.lock()
+            let shouldCancel = cancelled
+            self.task = task
+            lock.unlock()
+            if shouldCancel {
+                task.cancel()
+            }
+        }
+
+        func cancel() {
+            lock.lock()
+            cancelled = true
+            let task = self.task
+            lock.unlock()
+            task?.cancel()
         }
     }
 }

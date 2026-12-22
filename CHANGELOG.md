@@ -6,8 +6,21 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- iPhone: the app looks for new data each time you return to it, and keeps checking while the setup screen or the sample data is showing, so your Mac's data appears by itself; in sample mode a banner tells you when it has arrived.
+- iPhone: a "Send to my Mac" button on the empty setup screen and corrected setup steps pointing to Settings → Sync → "Sync to iCloud".
+
+### Changed
+
+- iPhone: sample data dates, quota windows and billing cycles now shift to the current time when loaded, and Copilot starts with usage left instead of 100% used.
+- iPhone: quota percentages consistently show remaining quota and include the label (for example "87% left") across Quotas, Agents, Subscription value and Overview.
+
 ### Fixed
 
+- iPhone: selecting Today before the Mac's first sync of the day now shows "—" and a waiting-for-update message instead of "$0.00 · No usage", hiding zeroed sections and the share button; project pages follow the same rule.
+- iPhone: with large text sizes, quota names, percentages and the download address are no longer cut off.
+- iPhone: after switching to another iCloud account, the app and the widgets show that account's snapshot even if it is older.
 - Windows: the footer now shows the last successful refresh time instead of the current clock (on main pages and the Disk page); failed refreshes no longer advance it, and `--snapshot` mode keeps using the report time.
 - Windows: a failed disk scan shows the error above the last result.
 - Windows: the Disk page scrolls again, so long lists and the clean-up bar are reachable.

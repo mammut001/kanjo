@@ -554,12 +554,18 @@
 "ios.agents" = "按 agent";
 "ios.language" = "语言";
 "ios.empty.try_sample" = "预览示例数据";
-"ios.sample.banner" = "示例数据 · 在 Mac 上开启 iCloud 同步即可查看您的真实用量";
+"ios.sample.banner" = "示例数据 · 在 Mac 上开启 iCloud 同步即可查看你的真实用量";
 "ios.sample.exit" = "退出";
-"ios.empty.steps.title" = "如何连接您的 Mac";
-"ios.empty.step1" = "在 Mac 上安装 Kanjo（GitHub 免费开源）";
-"ios.empty.step2" = "打开 Kanjo 设置 → 通用，开启 iCloud 同步";
+"ios.empty.steps.title" = "如何连接你的 Mac";
+"ios.empty.step1" = "在 Mac 上安装免费的 Kanjo 应用";
+"ios.empty.step2" = "打开 Kanjo 设置 → 同步，开启「同步到 iCloud」";
 "ios.empty.step3" = "确保两台设备登录同一个 Apple ID";
+"ios.empty.send_to_mac" = "发送到我的 Mac";
+"ios.empty.copy_link" = "复制";
+"ios.empty.waiting" = "正在等你的 Mac，数据到了会自动显示。";
+"ios.empty.windows_note" = "Windows 版暂时不能同步到 iPhone，需要一台 Mac。";
+"ios.sample.arrived" = "你的 Mac 数据到了";
+"ios.sample.show_real" = "查看我的数据";
 
 /* iOS 小组件 */
 "ios.widget.today.name" = "今天";
@@ -752,3 +758,7 @@
 "ios.pro.menu.unlocked" = "Kanjo Pro：已解锁";
 "ios.pro.widget.locked" = "用 Kanjo Pro 解锁小组件";
 "ios.pro.sample_owned" = "你已经拥有 Kanjo Pro。退出示例数据后即可使用。";
+"ios.sample.device_name" = "示例 Mac";
+"ios.sample.not_found" = "找不到示例数据";
+"ios.quota.remaining_percent" = "剩余 %@";
+"ios.today.no_update" = "今天还没收到 Mac 的更新 · 上次更新 %@";
