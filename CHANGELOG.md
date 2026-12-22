@@ -19,6 +19,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - iPhone: selecting Today before the Mac's first sync of the day now shows "—" and a waiting-for-update message instead of "$0.00 · No usage", hiding zeroed sections and the share button; project pages follow the same rule.
+- iPhone: with large text sizes, quota names, percentages and the download address are no longer cut off.
+- iPhone: after switching to another iCloud account, the app and the widgets show that account's snapshot even if it is older.
 
 ## [0.6.22] - 2026-12-16
 
