@@ -206,6 +206,7 @@ struct OverviewView: View {
             Text(title)
                 .font(.subheadline.weight(.semibold))
                 .lineLimit(1)
+                .minimumScaleFactor(0.8)
             Spacer(minLength: 8)
             if let trailing { trailing }
             Image(systemName: "chevron.right")
@@ -745,15 +746,18 @@ struct BucketDetailView: View {
 
     var body: some View {
         let resolved = resolvedRange(range, in: report)
+        let todayUnknown = TodayStatus.isUnknown(range: resolved.range, report: report)
         let raw = kind == .unattributed ? report.buckets.unattributed : report.buckets.excluded
         let bucket = RangeEngine.filter(raw, range: resolved.spec)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 22) {
-                header(bucket, range: resolved.range)
-                VStack(alignment: .leading, spacing: 8) {
-                    SectionHeader(title: L10n.tr("project.section.sessions", bucket.sessionsDetail.count))
-                    SessionListView(sessions: bucket.sessionsDetail, currency: currency)
-                        .kanjoCard()
+                header(bucket, range: resolved.range, todayUnknown: todayUnknown)
+                if !todayUnknown {
+                    VStack(alignment: .leading, spacing: 8) {
+                        SectionHeader(title: L10n.tr("project.section.sessions", bucket.sessionsDetail.count))
+                        SessionListView(sessions: bucket.sessionsDetail, currency: currency)
+                            .kanjoCard()
+                    }
                 }
             }
             .padding(.horizontal, 16)
@@ -765,15 +769,21 @@ struct BucketDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private func header(_ bucket: FilteredBucket, range: TimeRange) -> some View {
+    private func header(_ bucket: FilteredBucket, range: TimeRange, todayUnknown: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             RangeSegmentedPicker(selection: $range, report: report)
-            Text(Fmt.money(bucket.cost, currency: currency))
+            Text(todayUnknown ? "—" : Fmt.money(bucket.cost, currency: currency))
                 .font(.system(size: 46, weight: .semibold, design: .rounded))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.55)
-            if bucket.credits > 0 {
+            if todayUnknown {
+                Text(TodayStatus.noUpdateMessage(for: report))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if bucket.credits > 0 {
                 Text(L10n.tr("overview.credits_count", Fmt.credits(bucket.credits)))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)

@@ -31,6 +31,7 @@ struct RootView: View {
     @AppStorage("ios.mainTab", store: AppDefaults.store) private var mainTabRaw = MainTab.quotas.rawValue
     @State private var navigationResetID = UUID()
     @State private var showsWidgetLayout = false
+    @State private var showsDownloadShare = false
     @State private var pro = ProStore.shared
     @State private var copiedLink = false
     @State private var copyResetTask: Task<Void, Never>?
@@ -103,6 +104,9 @@ struct RootView: View {
                 }
                 .sheet(isPresented: $pro.showsPaywall) {
                     ProPaywallView(pro: pro)
+                }
+                .sheet(isPresented: $showsDownloadShare) {
+                    ShareSheet(items: [KanjoLinks.desktopDownload])
                 }
         }
         .id("\(language)-\(navigationResetID)")
@@ -357,7 +361,9 @@ struct RootView: View {
     }
 
     private func sendToMacButton(isPrimary: Bool) -> some View {
-        ShareLink(item: KanjoLinks.desktopDownload) {
+        Button {
+            showsDownloadShare = true
+        } label: {
             Label(L10n.tr("ios.empty.send_to_mac"), systemImage: "square.and.arrow.up")
                 .font(isPrimary ? .body.weight(.semibold) : .body.weight(.medium))
                 .frame(maxWidth: .infinity)
@@ -366,38 +372,57 @@ struct RootView: View {
                     isPrimary ? Color.accentColor : Color(uiColor: .tertiarySystemFill),
                     in: RoundedRectangle(cornerRadius: 12, style: .continuous)
                 )
-                .foregroundStyle(isPrimary ? Color.white : Color.primary)
+                .foregroundStyle(isPrimary ? Color.white : Color.accentColor)
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(L10n.tr("ios.empty.send_to_mac"))
     }
 
     private var downloadAddressRow: some View {
-        HStack(spacing: 8) {
-            Text(KanjoLinks.desktopDownloadDisplay)
-                .font(.footnote.monospaced())
-                .foregroundStyle(.secondary)
-                .textSelection(.enabled)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-            Spacer(minLength: 4)
-            Button {
-                copyDownloadLink()
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: copiedLink ? "checkmark" : "doc.on.doc")
-                    Text(L10n.tr(copiedLink ? "menu.copied" : "ios.empty.copy_link"))
-                }
-                .font(.caption.weight(.medium))
-                .foregroundStyle(copiedLink ? IOSPalette.good : Color.accentColor)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                Text(KanjoLinks.desktopDownloadDisplay)
+                    .font(.footnote.monospaced())
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 4)
+                copyDownloadButton
+                    .fixedSize(horizontal: true, vertical: false)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(L10n.tr(copiedLink ? "menu.copied" : "ios.empty.copy_link"))
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text(KanjoLinks.desktopDownloadDisplay)
+                    .font(.footnote.monospaced())
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                copyDownloadButton
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    private var copyDownloadButton: some View {
+        Button {
+            copyDownloadLink()
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: copiedLink ? "checkmark" : "doc.on.doc")
+                Text(L10n.tr(copiedLink ? "menu.copied" : "ios.empty.copy_link"))
+            }
+            .font(.caption.weight(.medium))
+            .foregroundStyle(copiedLink ? IOSPalette.good : Color.accentColor)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(L10n.tr(copiedLink ? "menu.copied" : "ios.empty.copy_link"))
     }
 
     private func copyDownloadLink() {

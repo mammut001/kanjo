@@ -8,7 +8,7 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- iPhone: automatic refresh checks iCloud while open and notifies you when your Mac's snapshot arrives, including while viewing sample data.
+- iPhone: the app looks for new data each time you return to it, and keeps checking while the setup screen or the sample data is showing, so your Mac's data appears by itself; in sample mode a banner tells you when it has arrived.
 - iPhone: a "Send to my Mac" button on the empty setup screen and corrected setup steps pointing to Settings → Sync → "Sync to iCloud".
 
 ### Changed
@@ -18,7 +18,7 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
-- iPhone: selecting Today before the Mac's first sync of the day now shows "—" and a waiting-for-update message instead of "$0.00 · No usage", hiding zeroed sections and the share button.
+- iPhone: selecting Today before the Mac's first sync of the day now shows "—" and a waiting-for-update message instead of "$0.00 · No usage", hiding zeroed sections and the share button; project pages follow the same rule.
 
 ## [0.6.22] - 2026-12-16
 

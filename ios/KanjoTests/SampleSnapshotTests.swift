@@ -54,7 +54,8 @@ final class SampleSnapshotTests: XCTestCase {
                 now: { now },
                 timeZone: { tz }
             )
-            let report = try XCTUnwrap(try await source.load(), label)
+            let loaded = try await source.load()
+            let report = try XCTUnwrap(loaded, label)
 
             XCTAssertEqual(report.timezone, tz.identifier, label)
             XCTAssertEqual(report.generatedAt, entry.stamp, label)
@@ -174,23 +175,44 @@ final class SampleSnapshotTests: XCTestCase {
     }
 
     func testSampleSnapshotShifterPreservesLocalWallClockAcrossDST() throws {
-        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: rawSampleData()) as? [String: Any])
-        json["timezone"] = "America/New_York"
-        let nyData = try JSONSerialization.data(withJSONObject: json)
-        let originalReport = try ReportDecoder.decode(nyData)
-        let originalSession = try XCTUnwrap(originalReport.projects.first?.sessionsDetail.first)
-        let originalStarted = try XCTUnwrap(originalSession.startedDate)
-
         let nyTZ = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
         var nyCal = Calendar(identifier: .gregorian)
         nyCal.timeZone = nyTZ
+
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: rawSampleData()) as? [String: Any])
+        json["timezone"] = "America/New_York"
+        let generatedAt = try XCTUnwrap(json["generated_at"] as? String)
+        let generatedDate = try parse(generatedAt)
+        let newestDay = nyCal.startOfDay(for: generatedDate)
+        var projects = try XCTUnwrap(json["projects"] as? [[String: Any]])
+        var firstProject = try XCTUnwrap(projects.first)
+        var sessions = try XCTUnwrap(firstProject["sessions_detail"] as? [[String: Any]])
+        // Pick a session strictly before the newest day so the future-session clamp does not apply,
+        // and tag it with an explicit id because sample sessions omit id (which otherwise embeds started).
+        let targetID = "dst-wall-clock-check"
+        let targetIndex = try XCTUnwrap(sessions.firstIndex { session in
+            guard let ended = (session["ended"] as? String).flatMap(ReportDates.parseTimestamp) else {
+                return false
+            }
+            return nyCal.startOfDay(for: ended) < newestDay
+        })
+        sessions[targetIndex]["id"] = targetID
+        firstProject["sessions_detail"] = sessions
+        projects[0] = firstProject
+        json["projects"] = projects
+
+        let nyData = try JSONSerialization.data(withJSONObject: json)
+        let originalReport = try ReportDecoder.decode(nyData)
+        let originalSession = try XCTUnwrap(originalReport.projects.first?.sessionsDetail.first { $0.id == targetID })
+        let originalStarted = try XCTUnwrap(originalSession.startedDate)
+
         let origWall = nyCal.dateComponents([.hour, .minute, .second], from: originalStarted)
 
         // Fall-back: Oct 2026 (EDT) -> Dec 2026 (EST)
         let winterNow = try parse("2026-12-22T15:00:00Z")
         let winterData = try SampleSnapshotShifter.shift(nyData, now: winterNow, timeZone: nyTZ)
         let winterReport = try ReportDecoder.decode(winterData)
-        let winterStarted = try XCTUnwrap(winterReport.projects.first?.sessionsDetail.first?.startedDate)
+        let winterStarted = try XCTUnwrap(winterReport.projects.first?.sessionsDetail.first { $0.id == targetID }?.startedDate)
         let winterWall = nyCal.dateComponents([.hour, .minute, .second], from: winterStarted)
         XCTAssertEqual(winterWall.hour, origWall.hour)
         XCTAssertEqual(winterWall.minute, origWall.minute)
@@ -200,7 +222,7 @@ final class SampleSnapshotTests: XCTestCase {
         let springNow = try parse("2027-04-15T15:00:00Z")
         let springData = try SampleSnapshotShifter.shift(winterData, now: springNow, timeZone: nyTZ)
         let springReport = try ReportDecoder.decode(springData)
-        let springStarted = try XCTUnwrap(springReport.projects.first?.sessionsDetail.first?.startedDate)
+        let springStarted = try XCTUnwrap(springReport.projects.first?.sessionsDetail.first { $0.id == targetID }?.startedDate)
         let springWall = nyCal.dateComponents([.hour, .minute, .second], from: springStarted)
         XCTAssertEqual(springWall.hour, origWall.hour)
         XCTAssertEqual(springWall.minute, origWall.minute)
@@ -302,11 +324,9 @@ final class SampleSnapshotTests: XCTestCase {
     }
 
     func testStoreSilentlyRefreshesStaleSampleWithCloudKitSource() async throws {
-        let previousTZ = NSTimeZone.default
-        NSTimeZone.default = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
-        defer { NSTimeZone.default = previousTZ }
-
-        var clock = try parse("2026-12-22T15:00:00Z")
+        var localCalendar = Calendar(identifier: .gregorian)
+        localCalendar.timeZone = TimeZone.current
+        var clock = try XCTUnwrap(localCalendar.date(from: DateComponents(year: 2026, month: 12, day: 22, hour: 9)))
         var realReport = try ReportDecoder.decode(rawSampleData())
         realReport.generatedAt = "2099-01-01T00:00:00Z"
         let source = StubSource(.success(realReport))
@@ -351,24 +371,23 @@ final class SampleSnapshotTests: XCTestCase {
     }
 
     func testStoreSilentlyRefreshesStaleSampleInsideMinimumGapOnNewDay() async throws {
-        let previousTZ = NSTimeZone.default
-        NSTimeZone.default = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
-        defer { NSTimeZone.default = previousTZ }
-
-        var clock = try parse("2026-12-22T23:59:50Z")
+        var localCalendar = Calendar(identifier: .gregorian)
+        localCalendar.timeZone = TimeZone.current
+        let midnight = try XCTUnwrap(localCalendar.date(from: DateComponents(year: 2026, month: 12, day: 23)))
+        var clock = midnight.addingTimeInterval(-10)
         let source = StubSource(.success(nil))
         let store = SnapshotStore(source: source, now: { clock })
 
         await store.loadSample()
-        await store.checkForUpdates() // sets lastCheckAttemptAt = 23:59:50Z
+        await store.checkForUpdates() // sets lastCheckAttemptAt 10s before local midnight
 
-        // 20 seconds later is inside the 60s minimum gap, but it is a new calendar day in UTC.
+        // 20 seconds later is inside the 60s minimum gap, but it is a new calendar day in TimeZone.current.
         clock = clock.addingTimeInterval(20)
         await store.checkForUpdates()
         guard case .loaded(let refreshed) = store.state else {
             return XCTFail("Expected sample report to remain loaded")
         }
-        XCTAssertEqual(refreshed.generatedAt, "2026-12-23T00:00:10Z")
+        XCTAssertEqual(refreshed.generatedAt, format(clock))
         XCTAssertTrue(store.isSampleMode)
         XCTAssertFalse(store.realDataAvailable)
         XCTAssertEqual(store.silentArrivalCount, 0)

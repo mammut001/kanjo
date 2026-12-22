@@ -24,6 +24,7 @@ struct SampleBanner: View {
         HStack(spacing: 10) {
             Image(systemName: realDataAvailable ? "checkmark.circle.fill" : "sparkles")
                 .foregroundStyle(realDataAvailable ? Color.accentColor : IOSPalette.agent("claude"))
+                .accessibilityHidden(true)
             Text(L10n.tr(realDataAvailable ? "ios.sample.arrived" : "ios.sample.banner"))
                 .font(.caption)
                 .foregroundStyle(realDataAvailable ? .primary : .secondary)
@@ -207,23 +208,43 @@ struct AgentDots: View {
 struct QuotaBarRow: View {
     let row: QuotaRow
     let agent: String
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         if let used = row.percent, let remaining = QuotaStyle.remainingPercent(fromUsed: used) {
             VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(row.title)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                    Spacer(minLength: 8)
-                    Text(QuotaStyle.remainingText(remaining))
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .layoutPriority(2)
+                if dynamicTypeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(row.title)
+                            .fixedSize(horizontal: false, vertical: true)
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(row.detail)
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 8)
+                            Text(QuotaStyle.remainingText(remaining))
+                                .foregroundStyle(SubscriptionValue.level(used) == .critical ? IOSPalette.bad : Color.secondary)
+                                .monospacedDigit()
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .font(.caption)
+                } else {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(row.title)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                        Spacer(minLength: 8)
+                        Text(QuotaStyle.remainingText(remaining))
+                            .foregroundStyle(SubscriptionValue.level(used) == .critical ? IOSPalette.bad : Color.secondary)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .layoutPriority(2)
+                    }
+                    .font(.caption)
                 }
-                .font(.caption)
 
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
@@ -237,18 +258,20 @@ struct QuotaBarRow: View {
                 }
                 .frame(height: 6)
 
-                Text(row.detail)
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                if !dynamicTypeSize.isAccessibilitySize {
+                    Text(row.detail)
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
             }
             .accessibilityElement(children: .combine)
         } else {
             Text("\(row.title) · \(row.detail)")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                 .accessibilityElement(children: .combine)
         }
     }

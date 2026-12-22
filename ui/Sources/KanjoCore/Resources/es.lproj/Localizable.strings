@@ -761,4 +761,4 @@
 "ios.sample.device_name" = "Mac de ejemplo";
 "ios.sample.not_found" = "No se encontraron los datos de ejemplo";
 "ios.quota.remaining_percent" = "%@ restante";
-"ios.today.no_update" = "Aún no hay actualización del Mac hoy · última actualización %@";
+"ios.today.no_update" = "Tu Mac aún no ha enviado datos hoy · última actualización %@";
