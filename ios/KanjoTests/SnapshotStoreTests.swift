@@ -412,14 +412,17 @@ final class SnapshotStoreTests: XCTestCase {
         let task = Task { await store.checkForUpdates() }
         await fulfillment(of: [entered], timeout: 2)
 
-        await store.checkForUpdates(force: true)
+        let forcedTask = Task { await store.checkForUpdates(force: true) }
+        for _ in 0..<3 { await Task.yield() }
         XCTAssertEqual(source.loadCalls, 1)
 
         source.shouldSuspend = false
         source.onEnterLoad = nil
         source.resumeLoad()
-        await task.value
+        _ = await task.value
+        let forcedOutcome = await forcedTask.value
 
+        XCTAssertEqual(forcedOutcome, .updated)
         XCTAssertEqual(source.loadCalls, 2)
         XCTAssertTrue(source.queuedResults.isEmpty)
         guard case .loaded(let loaded) = store.state else { return XCTFail("Expected loaded state") }
@@ -439,15 +442,20 @@ final class SnapshotStoreTests: XCTestCase {
         let task = Task { await store.checkForUpdates() }
         await fulfillment(of: [entered], timeout: 2)
 
-        await store.checkForUpdates(force: true)
-        await store.checkForUpdates(force: true)
+        let forced1 = Task { await store.checkForUpdates(force: true) }
+        let forced2 = Task { await store.checkForUpdates(force: true) }
+        for _ in 0..<3 { await Task.yield() }
         XCTAssertEqual(source.loadCalls, 1)
 
         source.shouldSuspend = false
         source.onEnterLoad = nil
         source.resumeLoad()
-        await task.value
+        _ = await task.value
+        let outcome1 = await forced1.value
+        let outcome2 = await forced2.value
 
+        XCTAssertEqual(outcome1, .noSnapshot)
+        XCTAssertEqual(outcome2, .noSnapshot)
         XCTAssertEqual(source.loadCalls, 2)
     }
 
@@ -488,7 +496,8 @@ final class SnapshotStoreTests: XCTestCase {
         let task = Task { await store.checkForUpdates() }
         await fulfillment(of: [enteredFirst], timeout: 2)
 
-        await store.checkForUpdates(force: true)
+        let forced1 = Task { await store.checkForUpdates(force: true) }
+        for _ in 0..<3 { await Task.yield() }
         XCTAssertEqual(source.loadCalls, 1)
 
         let enteredSecond = expectation(description: "entered follow-up check")
@@ -498,13 +507,16 @@ final class SnapshotStoreTests: XCTestCase {
         await fulfillment(of: [enteredSecond], timeout: 2)
         XCTAssertEqual(source.loadCalls, 2)
 
-        await store.checkForUpdates(force: true)
+        let forced2 = Task { await store.checkForUpdates(force: true) }
+        for _ in 0..<3 { await Task.yield() }
         XCTAssertEqual(source.loadCalls, 2)
 
         source.shouldSuspend = false
         source.onEnterLoad = nil
         source.resumeLoad()
-        await task.value
+        _ = await task.value
+        _ = await forced1.value
+        _ = await forced2.value
 
         XCTAssertEqual(source.loadCalls, 3)
     }
@@ -581,7 +593,8 @@ final class SnapshotStoreTests: XCTestCase {
         let silentTask = Task { await store.checkForUpdates(force: true) }
         await fulfillment(of: [entered], timeout: 2)
 
-        await store.checkForUpdates(force: true)
+        let forcedTask = Task { await store.checkForUpdates(force: true) }
+        for _ in 0..<3 { await Task.yield() }
         XCTAssertEqual(silentSource.loadCalls, 1)
 
         var refreshed = initial
@@ -593,8 +606,10 @@ final class SnapshotStoreTests: XCTestCase {
         silentSource.shouldSuspend = false
         silentSource.onEnterLoad = nil
         silentSource.resumeLoad()
-        await silentTask.value
+        _ = await silentTask.value
+        let forcedOutcome = await forcedTask.value
 
+        XCTAssertEqual(forcedOutcome, .updated)
         XCTAssertEqual(silentSource.loadCalls, 2)
         XCTAssertEqual(store.deviceName, "Silent Mac")
         guard case .loaded(let loaded) = store.state else { return XCTFail("Expected loaded state") }
@@ -880,14 +895,14 @@ final class SnapshotStoreTests: XCTestCase {
         XCTAssertEqual(current.generatedAt, newer.generatedAt)
     }
 
-    func testEmptyStep2ContainsLocalizedSyncTabAndToggleNames() throws {
+    func testOnboardingWaitingStep1ContainsLocalizedSyncTabAndToggleNames() throws {
         for lang in L10n.supportedLanguages {
             let table = try XCTUnwrap(L10n.allStrings(for: lang), "no strings table for \(lang)")
-            let step2 = try XCTUnwrap(table["ios.empty.step2"], "missing ios.empty.step2 in \(lang)")
+            let step1 = try XCTUnwrap(table["ios.onboarding.waiting.step1"], "missing ios.onboarding.waiting.step1 in \(lang)")
             let syncTab = try XCTUnwrap(table["settings.tab.sync"], "missing settings.tab.sync in \(lang)")
             let syncEnable = try XCTUnwrap(table["settings.sync.enable"], "missing settings.sync.enable in \(lang)")
-            XCTAssertTrue(step2.contains(syncTab), "\(lang) ios.empty.step2 should contain settings.tab.sync (\(syncTab)): \(step2)")
-            XCTAssertTrue(step2.contains(syncEnable), "\(lang) ios.empty.step2 should contain settings.sync.enable (\(syncEnable)): \(step2)")
+            XCTAssertTrue(step1.contains(syncTab), "\(lang) ios.onboarding.waiting.step1 should contain settings.tab.sync (\(syncTab)): \(step1)")
+            XCTAssertTrue(step1.contains(syncEnable), "\(lang) ios.onboarding.waiting.step1 should contain settings.sync.enable (\(syncEnable)): \(step1)")
         }
     }
 
@@ -911,6 +926,84 @@ final class SnapshotStoreTests: XCTestCase {
         XCTAssertTrue(TodayStatus.isUnknown(range: .today, report: report, now: afterMidnight))
         XCTAssertFalse(TodayStatus.isUnknown(range: .all, report: report, now: afterMidnight))
         XCTAssertFalse(TodayStatus.isUnknown(range: .days7, report: report, now: afterMidnight))
+    }
+
+    func testCheckForUpdatesReturnsOutcomes() async throws {
+        var clock = Date(timeIntervalSince1970: 2_000)
+        let source = Source(.success(nil))
+        let store = SnapshotStore(source: source, now: { clock })
+        await store.load()
+
+        // No snapshot
+        let emptyOutcome = await store.checkForUpdates(force: true)
+        XCTAssertEqual(emptyOutcome, .noSnapshot)
+
+        // Failed (non-rate-limit error)
+        source.result = .failure(NSError(domain: "offline", code: 1, userInfo: [NSLocalizedDescriptionKey: "no network"]))
+        let failedOutcome = await store.checkForUpdates(force: true)
+        XCTAssertEqual(failedOutcome, .failed("no network"))
+
+        // Rate-limited error sets retryAfter; subsequent forced check returns .rateLimited
+        let ckError = CKError(.requestRateLimited, userInfo: [CKErrorRetryAfterKey: NSNumber(value: 60.0)])
+        source.result = .failure(SnapshotSourceError.cloudKit(ckError))
+        let rateLimitedOutcome = await store.checkForUpdates(force: true)
+        XCTAssertEqual(rateLimitedOutcome, .rateLimited)
+
+        clock = clock.addingTimeInterval(30)
+        let stillLimitedOutcome = await store.checkForUpdates(force: true)
+        XCTAssertEqual(stillLimitedOutcome, .rateLimited)
+
+        // After retryAfter expires, snapshot updates -> .updated
+        clock = clock.addingTimeInterval(31)
+        let report = try sample()
+        source.result = .success(report)
+        let updatedOutcome = await store.checkForUpdates(force: true)
+        XCTAssertEqual(updatedOutcome, .updated)
+
+        // Unforced within minGap -> .rateLimited
+        let throttledOutcome = await store.checkForUpdates(force: false)
+        XCTAssertEqual(throttledOutcome, .rateLimited)
+    }
+
+    func testForcedCheckDuringRunningCheckWaitsAndGetsFollowUpOutcome() async throws {
+        let source = Source(.success(nil))
+        let store = SnapshotStore(source: source)
+        await store.load()
+        source.queuedResults = [
+            .success(nil),
+            .failure(NSError(domain: "offline", code: 1, userInfo: [NSLocalizedDescriptionKey: "boom"])),
+        ]
+
+        let enteredFirst = expectation(description: "entered first check")
+        source.shouldSuspend = true
+        source.onEnterLoad = { enteredFirst.fulfill() }
+
+        let firstTask = Task { await store.checkForUpdates() }
+        await fulfillment(of: [enteredFirst], timeout: 2)
+
+        var forcedFinished = false
+        let forcedTask = Task { () -> SnapshotStore.CheckOutcome in
+            let outcome = await store.checkForUpdates(force: true)
+            forcedFinished = true
+            return outcome
+        }
+        for _ in 0..<3 { await Task.yield() }
+        XCTAssertFalse(forcedFinished, "Forced check must wait for the running check and follow-up")
+
+        let enteredSecond = expectation(description: "entered follow-up check")
+        source.onEnterLoad = { enteredSecond.fulfill() }
+        source.resumeLoad()
+        await fulfillment(of: [enteredSecond], timeout: 2)
+        XCTAssertFalse(forcedFinished, "Forced check must still wait for the follow-up check")
+
+        source.shouldSuspend = false
+        source.onEnterLoad = nil
+        source.resumeLoad()
+
+        _ = await firstTask.value
+        let outcome = await forcedTask.value
+        XCTAssertTrue(forcedFinished)
+        XCTAssertEqual(outcome, .failed("boom"))
     }
 
 }

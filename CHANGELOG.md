@@ -8,16 +8,25 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- iPhone: a step-by-step first start: what Kanjo shows, how to get it on your Mac, waiting for the first sync, and a "Connected" screen when your data arrives. If iCloud is not available on the iPhone, it says so straight away.
+- iPhone: a Settings screen behind one gear button, with Kanjo Pro, widget order, your Mac, language, hidden projects and About.
+- Mac: a welcome window on first launch with your usage, the iCloud sync switch, a QR code for the iPhone app and "Open Kanjo at login". Existing users do not see it; open it any time from Settings → General.
+- Mac: "Open Kanjo at login" in Settings → General.
 - iPhone: the app looks for new data each time you return to it, and keeps checking while the setup screen or the sample data is showing, so your Mac's data appears by itself; in sample mode a banner tells you when it has arrived.
 - iPhone: a "Send to my Mac" button on the empty setup screen and corrected setup steps pointing to Settings → Sync → "Sync to iCloud".
 
 ### Changed
 
+- iPhone: the Overview shows projects right after the total; low quota gets its own card at the top, and Subscription value and Agents moved below the models.
+- iPhone: the project treemap is larger, labels more tiles with better contrast, and the "+N" tile opens the projects it groups.
 - iPhone: sample data dates, quota windows and billing cycles now shift to the current time when loaded, and Copilot starts with usage left instead of 100% used.
 - iPhone: quota percentages consistently show remaining quota and include the label (for example "87% left") across Quotas, Agents, Subscription value and Overview.
 
 ### Fixed
 
+- iPhone: "Check now" says when iCloud could not be reached instead of reporting that nothing has synced yet.
+- Mac: the footer time no longer advances when a refresh or a disk scan fails.
+- iCloud snapshot: a local model that reports its file path as its name is uploaded under the file name only, so no folder or user names leave the Mac.
 - iPhone: selecting Today before the Mac's first sync of the day now shows "—" and a waiting-for-update message instead of "$0.00 · No usage", hiding zeroed sections and the share button; project pages follow the same rule.
 - iPhone: with large text sizes, quota names, percentages and the download address are no longer cut off.
 - iPhone: after switching to another iCloud account, the app and the widgets show that account's snapshot even if it is older.

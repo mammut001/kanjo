@@ -6,16 +6,26 @@ import KanjoCore
 @main
 enum KanjoAppLauncher {
     private static var windowPreviewDelegate: WindowPreviewAppDelegate?
+    /// 在 FamilyReportMigration.migrate() 与 ReportStore.shared 创建之前采样，
+    /// 避免迁移写入的 familyReportMigrationDone 或首次刷新创建的缓存误判为老用户。
+    static var launchHasPriorUse = false
 
     static func main() {
+        launchHasPriorUse = WelcomeGate.hasPriorUse()
         FamilyReportMigration.migrate()
         if SnapshotConfig.isSnapshotMode {
             SnapshotRunner.runCLI()
         } else if CommandLine.arguments.contains("--share-image") {
             ShareImageRunner.runCLI()
-        } else if CommandLine.arguments.contains("--window") {
+        } else if CommandLine.arguments.contains(AppDefaults.welcomeArgument) {
             let app = NSApplication.shared
-            let delegate = WindowPreviewAppDelegate()
+            let delegate = WindowPreviewAppDelegate(mode: .welcome)
+            windowPreviewDelegate = delegate
+            app.delegate = delegate
+            app.run()
+        } else if CommandLine.arguments.contains(AppDefaults.windowArgument) {
+            let app = NSApplication.shared
+            let delegate = WindowPreviewAppDelegate(mode: .panel)
             windowPreviewDelegate = delegate
             app.delegate = delegate
             app.run()
@@ -26,13 +36,23 @@ enum KanjoAppLauncher {
 }
 
 final class WindowPreviewAppDelegate: NSObject, NSApplicationDelegate {
+    enum Mode {
+        case panel
+        case welcome
+    }
+
+    private let mode: Mode
     private var debugWindow: NSWindow?
 
+    init(mode: Mode = .panel) {
+        self.mode = mode
+        super.init()
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // 开发用：把面板放进普通窗口（便于截图 / 调试）。
+        // 开发用：把面板或欢迎页放进普通窗口（便于截图 / 调试）。
         // 预览模式下不创建 NSStatusItem / MenuBarExtra，避免污染用户的状态栏与偏好设置。
         let store = ReportStore.shared
-        let disk = DiskStore.shared
         NSApp.setActivationPolicy(.regular)
 
         let mainMenu = NSMenu()
@@ -42,6 +62,19 @@ final class WindowPreviewAppDelegate: NSObject, NSApplicationDelegate {
         appMenuItem.submenu = appMenu
         appMenu.addItem(withTitle: "Quit Kanjo", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         NSApp.mainMenu = mainMenu
+
+        if mode == .welcome {
+            let w = WelcomeWindowController.makeWindow(store: store) { [weak self] in
+                self?.debugWindow?.close()
+            }
+            w.makeKeyAndOrderFront(nil)
+            debugWindow = w
+            AppearanceController.applyStored()
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+
+        let disk = DiskStore.shared
 
         // 窗口本身透明，底下垫一层 popover 材质（behind-window），和菜单栏弹出面板一样能透出桌面，
         // 截图里能看到面板的玻璃效果。只影响这个调试窗口。
@@ -95,6 +128,27 @@ final class MenuBarAppDelegate: NSObject, NSApplicationDelegate {
         _ = UpdateController.shared
         AppearanceController.applyStored()
         syncTerminalCLIIfNeeded()
+        handleWelcomeWindowOnLaunch()
+    }
+
+    @MainActor
+    private func handleWelcomeWindowOnLaunch() {
+        let defaults = AppDefaults.store
+        let isPreviewOrTest = WelcomeGate.isPreviewOrTest()
+        let alreadyShown = defaults.bool(forKey: SettingsKeys.welcomeShown)
+        let hasPriorUse = KanjoAppLauncher.launchHasPriorUse
+
+        if WelcomeGate.shouldShow(
+            alreadyShown: alreadyShown,
+            hasPriorUse: hasPriorUse,
+            isPreviewOrTest: isPreviewOrTest
+        ) {
+            defaults.set(true, forKey: SettingsKeys.welcomeShown)
+            WelcomeWindowController.shared.show()
+        } else if !isPreviewOrTest && !alreadyShown && hasPriorUse {
+            // 老用户静默标记为已展示，以后不再弹出。
+            defaults.set(true, forKey: SettingsKeys.welcomeShown)
+        }
     }
 
     private func syncTerminalCLIIfNeeded() {

@@ -74,6 +74,44 @@ final class CloudSyncStore: ObservableObject {
         forceNextUpload = true
     }
 
+    /// 由开关统一触发副作用，避免欢迎窗口与设置页同时打开时重复执行。
+    func setUserEnabled(_ enabled: Bool, reportStore: ReportStore? = nil) {
+        let wasEnabled = defaults.bool(forKey: SettingsKeys.cloudSyncEnabled)
+        guard wasEnabled != enabled else { return }
+        defaults.set(enabled, forKey: SettingsKeys.cloudSyncEnabled)
+        setEnabled(enabled)
+        Task { await loadAccountCode() }
+        if enabled {
+            resetUploadState()
+            let store = reportStore ?? ReportStore.shared
+            if !store.isLoading {
+                store.refresh()
+            }
+        }
+    }
+
+    var statusText: String {
+        switch status {
+        case .off:
+            return L10n.tr("settings.sync.status.off")
+        case .waitingForICloud:
+            return L10n.tr("settings.sync.status.waiting")
+        case .uploaded(let date):
+            return L10n.tr("settings.sync.status.uploaded", SettingsView.clock(date))
+        case .failed(let message):
+            return L10n.tr("settings.sync.status.failed", message)
+        }
+    }
+
+    var statusColor: Color {
+        switch status {
+        case .off, .waitingForICloud, .uploaded:
+            return .secondary
+        case .failed:
+            return .red
+        }
+    }
+
     func reportDidRefresh(_ report: UsageReport) {
         guard isEnabled else {
             status = .off
@@ -428,7 +466,11 @@ final class CloudSyncStore: ObservableObject {
     func setEnabled(_ enabled: Bool) {}
     func loadAccountCode() async {}
     func resetUploadState() {}
+    func setUserEnabled(_ enabled: Bool, reportStore: ReportStore? = nil) {}
     func reportDidRefresh(_ report: UsageReport) {}
+
+    var statusText: String { L10n.tr("settings.sync.status.off") }
+    var statusColor: Color { .secondary }
 }
 
 #endif

@@ -86,7 +86,7 @@ final class StressRenderTests: XCTestCase {
         // Empty / setup surface stands in for settings-about on iOS (no Settings screen yet).
         let store = SnapshotStore(source: StressFixtures.StaticSource(report: nil))
         await store.load()
-        render(RootView(store: store), label: "empty-root-about")
+        render(RootView(store: store), label: "empty-root-about", usesImageRenderer: false)
     }
 
     func testAllTwentyNineAgentsRender() throws {
@@ -117,7 +117,50 @@ final class StressRenderTests: XCTestCase {
         await store.load()
         render(
             RootView(store: store).environment(\.dynamicTypeSize, .accessibility3),
-            label: "empty-root-ax3"
+            label: "empty-root-ax3",
+            usesImageRenderer: false
+        )
+    }
+
+    func testOnboardingScreensRenderAtLargestAccessibilityTextSize() async throws {
+        let store = SnapshotStore(source: StressFixtures.StaticSource(report: nil))
+        await store.load()
+
+        for step in OnboardingStep.allCases {
+            render(
+                OnboardingView(
+                    store: store,
+                    step: .constant(step),
+                    isSignedOut: false,
+                    accountCode: "ABCD",
+                    isDebugPreview: true
+                )
+                .environment(\.dynamicTypeSize, .accessibility5),
+                label: "onboarding-\(step)-ax5"
+            )
+        }
+
+        render(
+            OnboardingView(
+                store: store,
+                step: .constant(.waiting),
+                isSignedOut: true,
+                accountCode: "ABCD",
+                isDebugPreview: true
+            )
+            .environment(\.dynamicTypeSize, .accessibility5),
+            label: "onboarding-waiting-signed-out-ax5"
+        )
+
+        let report = try StressFixtures.decode(.oneProject)
+        render(
+            ConnectedView(
+                report: report,
+                deviceName: "MacBook Pro",
+                onContinue: {}
+            )
+            .environment(\.dynamicTypeSize, .accessibility5),
+            label: "onboarding-connected-ax5"
         )
     }
 
@@ -129,6 +172,66 @@ final class StressRenderTests: XCTestCase {
             ProjectDetailView(project: project, report: report, range: .today),
             label: "stale-project-detail-today"
         )
+    }
+
+    func testSettingsViewRendersAtLargestAccessibilityTextSize() async throws {
+        let report = try StressFixtures.decode(.oneProject)
+        let loadedStore = SnapshotStore(source: StressFixtures.StaticSource(report: report))
+        await loadedStore.load()
+
+        let emptyStore = SnapshotStore(source: StressFixtures.StaticSource(report: nil))
+        await emptyStore.load()
+
+        let sampleStore = SnapshotStore(source: BundledSampleSnapshotSource())
+        await sampleStore.loadSample()
+
+        for scheme in [ColorScheme.light, ColorScheme.dark] {
+            let suffix = scheme == .dark ? "dark" : "light"
+            render(
+                SettingsView(store: loadedStore, language: .constant(AppLanguage.en.rawValue))
+                    .environment(\.dynamicTypeSize, .accessibility5),
+                label: "settings-loaded-ax5-\(suffix)",
+                colorScheme: scheme
+            )
+            render(
+                SettingsView(store: emptyStore, language: .constant(AppLanguage.en.rawValue))
+                    .environment(\.dynamicTypeSize, .accessibility5),
+                label: "settings-empty-ax5-\(suffix)",
+                colorScheme: scheme
+            )
+            render(
+                SettingsView(store: sampleStore, language: .constant(AppLanguage.en.rawValue))
+                    .environment(\.dynamicTypeSize, .accessibility5),
+                label: "settings-sample-ax5-\(suffix)",
+                colorScheme: scheme
+            )
+        }
+    }
+
+    func testProjectMosaicRendersAtLargestAccessibilityTextSize() throws {
+        let cases: [(String, StressFixtures.Kind)] = [
+            ("many", .twoHundredProjects),
+            ("all-agents", .allAgents),
+            ("long-cjk", .longCJKEmojiNames),
+        ]
+        for (name, kind) in cases {
+            let report = try StressFixtures.decode(kind)
+            let spec = RangeEngine.resolve(raw: TimeRange.all.rawValue, report: report, now: Date()).spec
+            let projects = RangeEngine.filtered(report, range: spec, fallbackAgentFor: OverviewView.fallbackAgent)
+                .projects.filter { $0.cost > 0 }
+            for scheme in [ColorScheme.light, ColorScheme.dark] {
+                let suffix = scheme == .dark ? "dark" : "light"
+                render(
+                    NavigationStack {
+                        ProjectMosaic(projects: projects, report: report, range: .all, currency: report.currency)
+                            .padding(16)
+                    }
+                    .environment(\.dynamicTypeSize, .accessibility5),
+                    label: "mosaic-\(name)-ax5-\(suffix)",
+                    colorScheme: scheme
+                )
+            }
+        }
     }
 
     // MARK: - Render helpers
@@ -145,10 +248,18 @@ final class StressRenderTests: XCTestCase {
         render(ByModelView(report: report, range: .all), label: "\(label)-models")
     }
 
-    private func render<V: View>(_ view: V, label: String) {
+    /// `usesImageRenderer`：当 `ImageRenderer` 销毁内含带出现钩子的 `NavigationStack`
+    /// （哪怕只是 `NavigationStack { Text("a").task {} }`）时，SwiftUI 会触发断言
+    /// （"no current update to enqueue action to"）；应用只在分享卡片里使用 `ImageRenderer`，不会用于整个页面。
+    private func render<V: View>(
+        _ view: V,
+        label: String,
+        colorScheme: ColorScheme = .light,
+        usesImageRenderer: Bool = true
+    ) {
         let hosted = view
             .frame(width: phone.width)
-            .environment(\.colorScheme, .light)
+            .environment(\.colorScheme, colorScheme)
         let host = UIHostingController(rootView: hosted)
         let fitting = host.sizeThatFits(in: CGSize(width: phone.width, height: UIView.layoutFittingExpandedSize.height))
         let height = min(max(fitting.height, phone.height), 12_000)
@@ -161,13 +272,15 @@ final class StressRenderTests: XCTestCase {
         assertFiniteFrames(in: host.view, label: label)
 
         // ImageRenderer path (also used by share / screenshot tooling).
-        let renderer = ImageRenderer(content: hosted.frame(height: min(height, phone.height * 2)))
-        renderer.scale = 1
-        let image = renderer.uiImage
-        XCTAssertNotNil(image, "\(label): ImageRenderer returned nil")
-        if let image {
-            XCTAssertGreaterThan(image.size.width, 0, "\(label): empty image width")
-            XCTAssertTrue(image.size.width.isFinite && image.size.height.isFinite, "\(label): image size non-finite")
+        if usesImageRenderer {
+            let renderer = ImageRenderer(content: hosted.frame(height: min(height, phone.height * 2)))
+            renderer.scale = 1
+            let image = renderer.uiImage
+            XCTAssertNotNil(image, "\(label): ImageRenderer returned nil")
+            if let image {
+                XCTAssertGreaterThan(image.size.width, 0, "\(label): empty image width")
+                XCTAssertTrue(image.size.width.isFinite && image.size.height.isFinite, "\(label): image size non-finite")
+            }
         }
 
         // Layer snapshot path.

@@ -11,6 +11,7 @@ public enum AppDefaults {
     public static let suiteArgument = "--defaults-suite"
     public static let suiteEnvironmentKey = "KANJO_DEFAULTS_SUITE"
     public static let windowArgument = "--window"
+    public static let welcomeArgument = "--welcome"
     public static let snapshotArgument = "--snapshot"
     public static let shareImageArgument = "--share-image"
 
@@ -25,7 +26,7 @@ public enum AppDefaults {
     /// 解析当前应使用的 UserDefaults suite 名称：
     /// 1. `--defaults-suite <name>`（或 `--defaults-suite=<name>`）命令行参数
     /// 2. `KANJO_DEFAULTS_SUITE` 环境变量
-    /// 3. `--window`、`--snapshot` 或 `--share-image` -> `"kanjo-preview"`
+    /// 3. `--window`、`--welcome`、`--snapshot` 或 `--share-image` -> `"kanjo-preview"`
     /// 4. 否则返回 `nil`（表示使用 `UserDefaults.standard`）
     ///
     /// `--data` 不切换 suite：它只换用量文件，设置仍是用户自己的。
@@ -53,6 +54,7 @@ public enum AppDefaults {
             return env
         }
         if arguments.contains(windowArgument)
+            || arguments.contains(welcomeArgument)
             || arguments.contains(snapshotArgument)
             || arguments.contains(where: { $0.hasPrefix("\(snapshotArgument)=") })
             || arguments.contains(shareImageArgument)

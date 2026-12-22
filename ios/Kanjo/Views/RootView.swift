@@ -10,6 +10,8 @@ import WidgetKit
 enum KanjoLinks {
     static let desktopDownload = URL(string: "https://cv.paytonpei.top/kanjo")!
     static let desktopDownloadDisplay = (desktopDownload.host ?? "") + desktopDownload.path
+    static let support = URL(string: "https://github.com/mammut001/kanjo/issues")!
+    static let sourceCode = URL(string: "https://github.com/mammut001/kanjo")!
 }
 
 enum MainTab: String, CaseIterable, Identifiable {
@@ -31,20 +33,97 @@ struct RootView: View {
     @AppStorage(SettingsKeys.appLanguage, store: AppDefaults.store) private var language = AppLanguage.system.rawValue
     @AppStorage("ios.mainTab", store: AppDefaults.store) private var mainTabRaw = MainTab.quotas.rawValue
     @State private var navigationResetID = UUID()
+    @State private var showsSettings = false
     @State private var showsWidgetLayout = false
-    @State private var showsDownloadShare = false
     @State private var pro = ProStore.shared
-    @State private var copiedLink = false
-    @State private var copyResetTask: Task<Void, Never>?
-    @ScaledMetric(relativeTo: .caption) private var stepCircleSize: CGFloat = 20
+    @State private var onboardingFlow: OnboardingFlow
+    @State private var onboardingStep: OnboardingStep
+    #if DEBUG
+    @State private var debugLaunch: OnboardingDebugLaunch?
+    @State private var debugConnectedReport: UsageReport?
+    #endif
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(store: SnapshotStore) {
+        self.store = store
+        let loadedFlow = OnboardingFlow.load()
+        _onboardingFlow = State(initialValue: loadedFlow)
+        #if DEBUG
+        let launch = OnboardingDebugLaunch.parse()
+        _debugLaunch = State(initialValue: launch)
+        _onboardingStep = State(initialValue: launch?.step ?? loadedFlow.emptyStep())
+        if launch?.showsConnected == true {
+            _debugConnectedReport = State(initialValue: BundledSampleSnapshotSource().loadSync())
+        } else {
+            _debugConnectedReport = State(initialValue: nil)
+        }
+        #else
+        _onboardingStep = State(initialValue: loadedFlow.emptyStep())
+        #endif
+    }
 
     private var activeTab: MainTab {
         MainTab(rawValue: mainTabRaw) ?? .quotas
     }
 
+    private var onboardingDecision: (screen: OnboardingScreen, updated: OnboardingFlow) {
+        #if DEBUG
+        if let debugLaunch {
+            if debugConnectedReport != nil {
+                return (.connected, onboardingFlow)
+            }
+            if debugLaunch.step != nil, !store.isSampleMode {
+                return (.step(onboardingStep), onboardingFlow)
+            }
+        }
+        #endif
+        return onboardingFlow.resolving(
+            state: store.state,
+            isSampleMode: store.isSampleMode,
+            isSignedOut: store.iCloudSignedOut
+        )
+    }
+
+    private var isDebugOnboardingPreview: Bool {
+        #if DEBUG
+        if debugConnectedReport != nil {
+            return true
+        }
+        if let debugLaunch, debugLaunch.step != nil, !store.isSampleMode {
+            return true
+        }
+        #endif
+        return false
+    }
+
+    private var effectiveSignedOut: Bool {
+        #if DEBUG
+        if let debugLaunch, debugLaunch.step != nil, !store.isSampleMode {
+            return debugLaunch.signedOut
+        }
+        #endif
+        return store.iCloudSignedOut
+    }
+
+    private var showsMainToolbar: Bool {
+        guard case .loaded = store.state else { return false }
+        return onboardingDecision.screen == .main
+    }
+
+    private var stateTransitionKey: String {
+        let phase: String
+        switch store.state {
+        case .loading: phase = "loading"
+        case .empty: phase = "empty"
+        case .failed: phase = "failed"
+        case .loaded: phase = "loaded"
+        }
+        return "\(phase)-\(store.isSampleMode)-\(store.iCloudSignedOut)"
+    }
+
     private var shouldPollForSnapshot: Bool {
-        guard scenePhase == .active else { return false }
+        guard scenePhase == .active, !isDebugOnboardingPreview else { return false }
         if store.isSampleMode {
             return !store.realDataAvailable
         }
@@ -63,7 +142,7 @@ struct RootView: View {
                     ToolbarItem(placement: .topBarLeading) {
                         KanjoAvatarIcon(size: 24)
                     }
-                    if case .loaded = store.state {
+                    if showsMainToolbar {
                         ToolbarItem(placement: .principal) {
                             Picker("", selection: Binding(
                                 get: { activeTab },
@@ -83,35 +162,34 @@ struct RootView: View {
                         }
                     }
                     ToolbarItem(placement: .topBarTrailing) {
-                        HStack(spacing: 4) {
-                            if case .loaded = store.state {
-                                Button {
-                                    // 「小组件排列」是 Pro 功能：未解锁时弹付费墙。
-                                    if pro.gate(.widgetOrder) { showsWidgetLayout = true }
-                                } label: {
-                                    Image(systemName: "widget.small")
-                                }
-                                .accessibilityLabel(L10n.tr("ios.widget_layout.menu"))
-                                .accessibilityIdentifier("toolbar.widgetLayout")
-                            }
-                            LanguageMenu(language: $language, pro: pro)
+                        Button {
+                            showsSettings = true
+                        } label: {
+                            Image(systemName: "gearshape")
                         }
+                        .accessibilityLabel(L10n.tr("settings.title"))
+                        .accessibilityIdentifier("toolbar.settings")
                     }
-                }
-                .sheet(isPresented: $showsWidgetLayout) {
-                    if case .loaded(let report) = store.state {
-                        WidgetLayoutView(report: report, isSampleMode: store.isSampleMode)
-                    }
-                }
-                .sheet(isPresented: $pro.showsPaywall) {
-                    ProPaywallView(pro: pro)
-                }
-                .sheet(isPresented: $showsDownloadShare) {
-                    ShareSheet(items: [KanjoLinks.desktopDownload])
-                        .presentationDetents([.medium, .large])
                 }
         }
         .id("\(language)-\(navigationResetID)")
+        // 设置 sheet 和付费墙挂在 id 子树之外，切换语言重建 NavigationStack 时不会关闭 sheet。
+        .sheet(isPresented: $showsSettings, onDismiss: {
+            if pro.showsPaywall { pro.showsPaywall = false }
+        }) {
+            SettingsView(store: store, language: $language, pro: pro)
+        }
+        .sheet(isPresented: $showsWidgetLayout) {
+            if case .loaded(let report) = store.state {
+                WidgetLayoutView(report: report, isSampleMode: store.isSampleMode)
+            }
+        }
+        .sheet(isPresented: Binding(
+            get: { pro.showsPaywall && !showsSettings },
+            set: { if !$0 && !showsSettings { pro.showsPaywall = false } }
+        )) {
+            ProPaywallView(pro: pro)
+        }
         .task {
             pro.start()
             if CommandLine.arguments.contains("-startTabQuotas") {
@@ -119,10 +197,25 @@ struct RootView: View {
             } else if CommandLine.arguments.contains("-startTabOverview") {
                 mainTabRaw = MainTab.overview.rawValue
             }
+            #if DEBUG
+            if debugLaunch != nil {
+                return
+            }
+            #endif
             await store.load()
+            syncOnboardingWithStore()
+            #if DEBUG
+            if CommandLine.arguments.contains("-startSettings") {
+                showsSettings = true
+                return
+            }
+            #endif
             if CommandLine.arguments.contains("-startWidgetLayout") {
                 showsWidgetLayout = true
             }
+        }
+        .onChange(of: stateTransitionKey) { _, _ in
+            syncOnboardingWithStore()
         }
         .onChange(of: language) { _, newValue in
             WidgetSnapshotCache.syncLanguagePreference(newValue)
@@ -137,12 +230,14 @@ struct RootView: View {
             NotificationCenter.default.publisher(for: NSUbiquitousKeyValueStore.didChangeExternallyNotification)
                 .receive(on: RunLoop.main)
         ) { _ in
+            guard !isDebugOnboardingPreview else { return }
             Task { await store.checkForUpdates(force: true) }
         }
         .onReceive(
             NotificationCenter.default.publisher(for: Notification.Name.CKAccountChanged)
                 .receive(on: RunLoop.main)
         ) { _ in
+            guard !isDebugOnboardingPreview else { return }
             Task { await store.checkForUpdates(force: true) }
         }
         .task(id: shouldPollForSnapshot) {
@@ -161,15 +256,13 @@ struct RootView: View {
             }
         }
         .sensoryFeedback(.success, trigger: store.silentArrivalCount)
-        .onDisappear {
-            copyResetTask?.cancel()
-            copyResetTask = nil
-        }
     }
 
     private func handleOpenURL(_ url: URL) {
         guard url.scheme?.lowercased() == "kanjo" else { return }
-        Task { await store.checkForUpdates() }
+        if !isDebugOnboardingPreview {
+            Task { await store.checkForUpdates() }
+        }
         let host = url.host?.lowercased() ?? ""
         let path = url.path.lowercased()
         if host == "pro" || path == "/pro" {
@@ -178,17 +271,47 @@ struct RootView: View {
             return
         }
         if host == "usage" || host == "quotas" || path == "/usage" || path == "/quotas" {
+            showsSettings = false
+            showsWidgetLayout = false
+            pro.showsPaywall = false
             mainTabRaw = MainTab.quotas.rawValue
             navigationResetID = UUID()
             return
         }
         guard host == "overview" || path == "/overview" || host.isEmpty else { return }
+        showsSettings = false
+        showsWidgetLayout = false
+        pro.showsPaywall = false
         mainTabRaw = MainTab.overview.rawValue
         navigationResetID = UUID()
     }
 
     @ViewBuilder
     private var content: some View {
+        #if DEBUG
+        if let report = debugConnectedReport {
+            ConnectedView(
+                report: report,
+                deviceName: L10n.tr("ios.sample.device_name"),
+                onContinue: {
+                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) {
+                        debugConnectedReport = nil
+                    }
+                    Task { await store.loadSample() }
+                }
+            )
+        } else if let launch = debugLaunch, launch.step != nil, !store.isSampleMode {
+            onboardingView
+        } else {
+            storeContent
+        }
+        #else
+        storeContent
+        #endif
+    }
+
+    @ViewBuilder
+    private var storeContent: some View {
         switch store.state {
         case .loading:
             VStack(spacing: 10) {
@@ -199,106 +322,7 @@ struct RootView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .empty:
-            ScrollView {
-                VStack(spacing: 20) {
-                    KanjoAvatarIcon(size: 72)
-                        .padding(.top, 24)
-
-                    VStack(spacing: 8) {
-                        Text(L10n.tr(store.iCloudSignedOut ? "ios.empty.signed_out.title" : "ios.empty.title"))
-                            .font(.title2.weight(.bold))
-                        Text(L10n.tr(store.iCloudSignedOut ? "ios.empty.signed_out.body" : "ios.empty.body"))
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 24)
-                    }
-
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text(L10n.tr("ios.empty.steps.title"))
-                            .font(.headline)
-                            .foregroundStyle(.primary)
-
-                        VStack(alignment: .leading, spacing: 10) {
-                            setupStepRow(number: "1", text: L10n.tr("ios.empty.step1"))
-                            sendToMacButton(isPrimary: !store.iCloudSignedOut)
-                            downloadAddressRow
-                        }
-                        setupStepRow(number: "2", text: L10n.tr("ios.empty.step2"))
-                        setupStepRow(number: "3", text: L10n.tr("ios.empty.step3"))
-
-                        if let code = store.accountCode {
-                            Divider()
-                            Text(L10n.tr("ios.empty.account", code))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .padding(16)
-                    .background(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .fill(Color(uiColor: .secondarySystemGroupedBackground))
-                    )
-                    .padding(.horizontal, 20)
-
-                    if !store.iCloudSignedOut {
-                        HStack(spacing: 8) {
-                            ProgressView()
-                                .controlSize(.small)
-                            Text(L10n.tr("ios.empty.waiting"))
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                                .multilineTextAlignment(.leading)
-                        }
-                        .padding(.horizontal, 24)
-                    }
-
-                    VStack(spacing: 12) {
-                        if store.iCloudSignedOut, let settingsURL = URL(string: UIApplication.openSettingsURLString) {
-                            Link(destination: settingsURL) {
-                                Text(L10n.tr("ios.empty.signed_out.open_settings"))
-                                    .font(.body.weight(.semibold))
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 14)
-                                    .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                    .foregroundStyle(.white)
-                            }
-                        }
-
-                        Button {
-                            Task { await store.load() }
-                        } label: {
-                            Text(L10n.tr("common.retry"))
-                                .font(.body.weight(.medium))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 14)
-                                .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                .foregroundStyle(.primary)
-                        }
-
-                        Button {
-                            Task { await store.loadSample() }
-                        } label: {
-                            Text(L10n.tr("ios.empty.try_sample"))
-                                .font(.body.weight(.medium))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 14)
-                                .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                .foregroundStyle(.primary)
-                        }
-                    }
-                    .padding(.horizontal, 20)
-                    .padding(.top, 8)
-
-                    Text(L10n.tr("ios.empty.windows_note"))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 28)
-                }
-                .padding(.bottom, 32)
-            }
-            .background(Color(uiColor: .systemGroupedBackground))
+            onboardingView
         case .failed(let message):
             VStack(spacing: 20) {
                 KanjoAvatarIcon(size: 72)
@@ -343,7 +367,13 @@ struct RootView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(uiColor: .systemGroupedBackground))
         case .loaded(let report):
-            if activeTab == .quotas {
+            if onboardingDecision.screen == .connected {
+                ConnectedView(
+                    report: report,
+                    deviceName: store.deviceName,
+                    onContinue: completeOnboarding
+                )
+            } else if activeTab == .quotas {
                 UsageQuotasView(
                     report: report,
                     deviceName: store.deviceName,
@@ -368,94 +398,59 @@ struct RootView: View {
         }
     }
 
-    private func sendToMacButton(isPrimary: Bool) -> some View {
-        Button {
-            showsDownloadShare = true
-        } label: {
-            Label(L10n.tr("ios.empty.send_to_mac"), systemImage: "square.and.arrow.up")
-                .font(isPrimary ? .body.weight(.semibold) : .body.weight(.medium))
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
-                .background(
-                    isPrimary ? Color.accentColor : Color(uiColor: .tertiarySystemFill),
-                    in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                )
-                .foregroundStyle(isPrimary ? Color.white : Color.accentColor)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(L10n.tr("ios.empty.send_to_mac"))
-    }
-
-    private var downloadAddressRow: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
-                Text(KanjoLinks.desktopDownloadDisplay)
-                    .font(.footnote.monospaced())
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .fixedSize(horizontal: true, vertical: false)
-                Spacer(minLength: 4)
-                copyDownloadButton
-                    .fixedSize(horizontal: true, vertical: false)
+    private var onboardingView: some View {
+        OnboardingView(
+            store: store,
+            step: $onboardingStep,
+            isSignedOut: effectiveSignedOut,
+            accountCode: store.accountCode,
+            isReturningUser: onboardingFlow.hasCompleted && !isDebugOnboardingPreview,
+            isDebugPreview: isDebugOnboardingPreview,
+            onAppearStep: { shownStep in
+                guard !isDebugOnboardingPreview else { return }
+                var updated = onboardingFlow
+                updated.markShown(step: shownStep, isSignedOut: store.iCloudSignedOut)
+                if updated != onboardingFlow {
+                    onboardingFlow = updated
+                    onboardingFlow.save()
+                }
+            },
+            onStepChange: { nextStep in
+                guard !isDebugOnboardingPreview, !store.iCloudSignedOut else { return }
+                var updated = onboardingFlow
+                updated.go(to: nextStep)
+                if updated != onboardingFlow {
+                    onboardingFlow = updated
+                    onboardingFlow.save()
+                }
             }
+        )
+    }
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text(KanjoLinks.desktopDownloadDisplay)
-                    .font(.footnote.monospaced())
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                copyDownloadButton
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+    private func syncOnboardingWithStore() {
+        #if DEBUG
+        if debugLaunch != nil { return }
+        #endif
+        let decision = onboardingFlow.resolving(
+            state: store.state,
+            isSampleMode: store.isSampleMode,
+            isSignedOut: store.iCloudSignedOut
+        )
+        if decision.updated != onboardingFlow {
+            onboardingFlow = decision.updated
+            onboardingFlow.save()
+        }
+        if case .step(let resolvedStep) = decision.screen, onboardingStep != resolvedStep {
+            onboardingStep = resolvedStep
         }
     }
 
-    private var copyDownloadButton: some View {
-        Button {
-            copyDownloadLink()
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: copiedLink ? "checkmark" : "doc.on.doc")
-                Text(L10n.tr(copiedLink ? "menu.copied" : "ios.empty.copy_link"))
-            }
-            .font(.caption.weight(.medium))
-            .foregroundStyle(copiedLink ? IOSPalette.good : Color.accentColor)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+    private func completeOnboarding() {
+        var updated = onboardingFlow
+        updated.complete()
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) {
+            onboardingFlow = updated
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(L10n.tr(copiedLink ? "menu.copied" : "ios.empty.copy_link"))
-    }
-
-    private func copyDownloadLink() {
-        UIPasteboard.general.string = KanjoLinks.desktopDownload.absoluteString
-        copiedLink = true
-        copyResetTask?.cancel()
-        copyResetTask = Task {
-            try? await Task.sleep(for: .seconds(2))
-            guard !Task.isCancelled else { return }
-            copiedLink = false
-        }
-    }
-
-    private func setupStepRow(number: String, text: String) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Text(number)
-                .font(.caption.weight(.bold))
-                .foregroundStyle(.white)
-                .frame(width: stepCircleSize, height: stepCircleSize)
-                .background(Circle().fill(Color.accentColor))
-                .accessibilityHidden(true)
-            Text(text)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
+        onboardingFlow.save()
     }
 }

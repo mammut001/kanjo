@@ -10,6 +10,7 @@ struct SettingsGeneralTab: View {
     @AppStorage(SettingsKeys.showRangeInMenuBar, store: AppDefaults.store) private var showRangeInMenuBar = false
     @AppStorage(SettingsKeys.hiddenProjects, store: AppDefaults.store) private var hiddenRaw = ""
     @StateObject private var updates = UpdateController.shared
+    @StateObject private var loginItem = LoginItem.shared
 
     private var menuBarToggleTitle: String {
         menuBarMode == MenuBarMode.tokens.rawValue
@@ -57,6 +58,17 @@ struct SettingsGeneralTab: View {
                     Toggle(L10n.tr("settings.show_menu_bar_range"), isOn: $showRangeInMenuBar)
                         .font(.system(size: 12))
                 }
+
+                if loginItem.isAvailable {
+                    Divider().opacity(0.5)
+                    LoginItemToggleRow()
+                }
+
+                Divider().opacity(0.5)
+                Button(L10n.tr("welcome.show_button")) {
+                    WelcomeWindowController.shared.show()
+                }
+                .font(.system(size: 11))
             }
 
             PanelSection(L10n.tr("settings.section.projects"), inset: true) {

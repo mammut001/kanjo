@@ -380,50 +380,12 @@ struct ModelRowView: View {
     }
 }
 
-struct LanguageMenu: View {
-    @Binding var language: String
-    var pro: ProStore = .shared
+struct SendToMacShareLink<Label: View>: View {
+    @ViewBuilder let label: () -> Label
 
     var body: some View {
-        Menu {
-            // Kanjo Pro 状态与恢复购买。付费墙里也有同样的入口。
-            Section {
-                Button {
-                    pro.showsPaywall = true
-                } label: {
-                    if pro.isPro {
-                        Label(L10n.tr("ios.pro.menu.unlocked"), systemImage: "checkmark.seal")
-                    } else {
-                        Label(L10n.tr("ios.pro.menu.unlock"), systemImage: "lock")
-                    }
-                }
-                .accessibilityIdentifier("menu.pro")
-                Button {
-                    // 打开付费墙再恢复，结果（包括「没找到购买」）显示在付费墙里。
-                    pro.showsPaywall = true
-                    Task { await pro.restore() }
-                } label: {
-                    Label(L10n.tr("ios.pro.restore"), systemImage: "arrow.clockwise")
-                }
-                .accessibilityIdentifier("menu.restore")
-            }
-            Section {
-                ForEach(AppLanguage.allCases) { item in
-                    Button {
-                        language = item.rawValue
-                    } label: {
-                        if language == item.rawValue {
-                            Label(item.displayName, systemImage: "checkmark")
-                        } else {
-                            Text(item.displayName)
-                        }
-                    }
-                }
-            }
-        } label: {
-            Image(systemName: "globe")
-        }
-        .accessibilityLabel(L10n.tr("ios.language"))
+        ShareLink(item: KanjoLinks.desktopDownload, label: label)
+            .accessibilityLabel(L10n.tr("ios.empty.send_to_mac"))
     }
 }
 
