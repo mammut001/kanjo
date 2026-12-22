@@ -1,3 +1,4 @@
+import CloudKit
 import Combine
 import KanjoCore
 import SwiftUI
@@ -48,7 +49,7 @@ struct RootView: View {
             return !store.realDataAvailable
         }
         if case .empty = store.state {
-            return !store.iCloudSignedOut
+            return true
         }
         return false
     }
@@ -133,6 +134,12 @@ struct RootView: View {
         }
         .onReceive(
             NotificationCenter.default.publisher(for: NSUbiquitousKeyValueStore.didChangeExternallyNotification)
+                .receive(on: RunLoop.main)
+        ) { _ in
+            Task { await store.checkForUpdates(force: true) }
+        }
+        .onReceive(
+            NotificationCenter.default.publisher(for: Notification.Name.CKAccountChanged)
                 .receive(on: RunLoop.main)
         ) { _ in
             Task { await store.checkForUpdates(force: true) }

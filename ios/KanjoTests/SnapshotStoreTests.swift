@@ -7,6 +7,7 @@ import KanjoCore
 final class SnapshotStoreTests: XCTestCase {
     final class Source: SnapshotSource {
         var result: Result<UsageReport?, Error>
+        var queuedResults: [Result<UsageReport?, Error>] = []
         var lastDeviceName: String? = "Mac"
         var lastAccountCode: String?
         var lastICloudSignedOut = false
@@ -31,8 +32,41 @@ final class SnapshotStoreTests: XCTestCase {
                     onEnterLoad?()
                 }
             }
+            if !queuedResults.isEmpty {
+                return try queuedResults.removeFirst().get()
+            }
             return try result.get()
         }
+    }
+
+    private var savedWidgetCacheData: Data?
+    private var widgetCacheURL: URL?
+
+    override func setUp() async throws {
+        try await super.setUp()
+        widgetCacheURL = WidgetSnapshotCache.cacheFileURL()
+        if let url = widgetCacheURL, FileManager.default.fileExists(atPath: url.path) {
+            savedWidgetCacheData = try Data(contentsOf: url)
+        } else {
+            savedWidgetCacheData = nil
+        }
+    }
+
+    override func tearDown() async throws {
+        if let url = widgetCacheURL {
+            if let data = savedWidgetCacheData {
+                try? FileManager.default.createDirectory(
+                    at: url.deletingLastPathComponent(),
+                    withIntermediateDirectories: true
+                )
+                try? data.write(to: url, options: [.atomic])
+            } else {
+                try? FileManager.default.removeItem(at: url)
+            }
+        }
+        savedWidgetCacheData = nil
+        widgetCacheURL = nil
+        try await super.tearDown()
     }
 
     private func sample() throws -> UsageReport {
@@ -258,7 +292,7 @@ final class SnapshotStoreTests: XCTestCase {
         // newer report replaces
         clock = clock.addingTimeInterval(61)
         var newer = report
-        newer.generatedAt = "2099-01-01T00:00:00Z"
+        newer.generatedAt = "2026-10-24T00:00:00Z"
         source.result = .success(newer)
         source.lastDeviceName = "New Mac"
         await store.checkForUpdates()
@@ -342,7 +376,7 @@ final class SnapshotStoreTests: XCTestCase {
         XCTAssertEqual(store.deviceName, L10n.tr("ios.sample.device_name"))
 
         var realReport = try sample()
-        realReport.generatedAt = "2099-01-01T00:00:00Z"
+        realReport.generatedAt = "2026-10-24T00:00:00Z"
         source.result = .success(realReport)
         source.lastDeviceName = "Real Mac"
         await store.checkForUpdates()
@@ -362,10 +396,14 @@ final class SnapshotStoreTests: XCTestCase {
     }
 
     func testSilentCheckInFlightGuardSkipsForcedCheck() async throws {
-        let source = Source(.success(nil))
+        let initial = try sample()
+        var newer = initial
+        newer.generatedAt = "2026-10-24T00:00:00Z"
+        let source = Source(.success(initial))
         let store = SnapshotStore(source: source)
         await store.load()
         source.loadCalls = 0
+        source.queuedResults = [.success(initial), .success(newer)]
 
         let entered = expectation(description: "entered silent check")
         source.shouldSuspend = true
@@ -381,11 +419,294 @@ final class SnapshotStoreTests: XCTestCase {
         source.onEnterLoad = nil
         source.resumeLoad()
         await task.value
+
+        XCTAssertEqual(source.loadCalls, 2)
+        XCTAssertTrue(source.queuedResults.isEmpty)
+        guard case .loaded(let loaded) = store.state else { return XCTFail("Expected loaded state") }
+        XCTAssertEqual(loaded.generatedAt, newer.generatedAt)
+    }
+
+    func testMultipleForcedChecksDuringOneCheckRunOnlyOneFollowUp() async throws {
+        let source = Source(.success(nil))
+        let store = SnapshotStore(source: source)
+        await store.load()
+        source.loadCalls = 0
+
+        let entered = expectation(description: "entered silent check")
+        source.shouldSuspend = true
+        source.onEnterLoad = { entered.fulfill() }
+
+        let task = Task { await store.checkForUpdates() }
+        await fulfillment(of: [entered], timeout: 2)
+
+        await store.checkForUpdates(force: true)
+        await store.checkForUpdates(force: true)
+        XCTAssertEqual(source.loadCalls, 1)
+
+        source.shouldSuspend = false
+        source.onEnterLoad = nil
+        source.resumeLoad()
+        await task.value
+
+        XCTAssertEqual(source.loadCalls, 2)
+    }
+
+    func testUnforcedCheckDuringRunningCheckRunsNoFollowUp() async throws {
+        let source = Source(.success(nil))
+        let store = SnapshotStore(source: source)
+        await store.load()
+        source.loadCalls = 0
+
+        let entered = expectation(description: "entered silent check")
+        source.shouldSuspend = true
+        source.onEnterLoad = { entered.fulfill() }
+
+        let task = Task { await store.checkForUpdates() }
+        await fulfillment(of: [entered], timeout: 2)
+
+        await store.checkForUpdates()
+        XCTAssertEqual(source.loadCalls, 1)
+
+        source.shouldSuspend = false
+        source.onEnterLoad = nil
+        source.resumeLoad()
+        await task.value
+
+        XCTAssertEqual(source.loadCalls, 1)
+    }
+
+    func testForcedCheckDuringFollowUpCheckRunsAnotherFollowUp() async throws {
+        let source = Source(.success(nil))
+        let store = SnapshotStore(source: source)
+        await store.load()
+        source.loadCalls = 0
+
+        let enteredFirst = expectation(description: "entered first check")
+        source.shouldSuspend = true
+        source.onEnterLoad = { enteredFirst.fulfill() }
+
+        let task = Task { await store.checkForUpdates() }
+        await fulfillment(of: [enteredFirst], timeout: 2)
+
+        await store.checkForUpdates(force: true)
+        XCTAssertEqual(source.loadCalls, 1)
+
+        let enteredSecond = expectation(description: "entered follow-up check")
+        source.shouldSuspend = true
+        source.onEnterLoad = { enteredSecond.fulfill() }
+        source.resumeLoad()
+        await fulfillment(of: [enteredSecond], timeout: 2)
+        XCTAssertEqual(source.loadCalls, 2)
+
+        await store.checkForUpdates(force: true)
+        XCTAssertEqual(source.loadCalls, 2)
+
+        source.shouldSuspend = false
+        source.onEnterLoad = nil
+        source.resumeLoad()
+        await task.value
+
+        XCTAssertEqual(source.loadCalls, 3)
+    }
+
+    func testForcedCheckDuringInitialLoadRunsOneFollowUp() async throws {
+        let newer = try sample()
+        let source = Source(.success(nil))
+        source.queuedResults = [.success(nil), .success(newer)]
+        let store = SnapshotStore(source: source)
+
+        let entered = expectation(description: "entered initial load")
+        source.shouldSuspend = true
+        source.onEnterLoad = { entered.fulfill() }
+
+        let loadTask = Task { await store.load() }
+        await fulfillment(of: [entered], timeout: 2)
+        guard case .loading = store.state else { return XCTFail("Expected loading state") }
+
+        await store.checkForUpdates(force: true)
+        await store.checkForUpdates(force: true)
+        XCTAssertEqual(source.loadCalls, 1)
+
+        source.shouldSuspend = false
+        source.onEnterLoad = nil
+        source.resumeLoad()
+        await loadTask.value
+
+        XCTAssertEqual(source.loadCalls, 2)
+        XCTAssertTrue(source.queuedResults.isEmpty)
+        guard case .loaded(let loaded) = store.state else { return XCTFail("Expected loaded state") }
+        XCTAssertEqual(loaded.generatedAt, newer.generatedAt)
+    }
+
+    func testForcedCheckDuringThrowingLoadRunsFollowUp() async throws {
+        let source = Source(.success(nil))
+        source.queuedResults = [.failure(NSError(domain: "offline", code: 1)), .success(nil)]
+        let store = SnapshotStore(source: source)
+
+        let entered = expectation(description: "entered failing load")
+        source.shouldSuspend = true
+        source.onEnterLoad = { entered.fulfill() }
+
+        let loadTask = Task { await store.load() }
+        await fulfillment(of: [entered], timeout: 2)
+
+        await store.checkForUpdates(force: true)
+        XCTAssertEqual(source.loadCalls, 1)
+
+        source.shouldSuspend = false
+        source.onEnterLoad = nil
+        source.resumeLoad()
+        await loadTask.value
+
+        XCTAssertEqual(source.loadCalls, 2)
+        guard case .empty = store.state else { return XCTFail("Expected empty state after follow-up check") }
+    }
+
+    func testForcedCheckDuringCheckWithGenerationChangeStillRunsFollowUp() async throws {
+        let initial = try sample()
+        var newer = initial
+        newer.generatedAt = "2026-10-25T00:00:00Z"
+        let mainSource = Source(.success(initial))
+        mainSource.lastDeviceName = "Main Mac"
+        let silentSource = Source(.success(initial))
+        silentSource.lastDeviceName = "Silent Mac"
+        silentSource.queuedResults = [.success(initial), .success(newer)]
+        let store = SnapshotStore(source: mainSource, silentSource: silentSource)
+        await store.load()
+
+        let entered = expectation(description: "entered silent check")
+        silentSource.shouldSuspend = true
+        silentSource.onEnterLoad = { entered.fulfill() }
+
+        let silentTask = Task { await store.checkForUpdates(force: true) }
+        await fulfillment(of: [entered], timeout: 2)
+
+        await store.checkForUpdates(force: true)
+        XCTAssertEqual(silentSource.loadCalls, 1)
+
+        var refreshed = initial
+        refreshed.generatedAt = "2026-10-24T00:00:00Z"
+        mainSource.result = .success(refreshed)
+        mainSource.lastDeviceName = "Refreshed Mac"
+        await store.refresh()
+
+        silentSource.shouldSuspend = false
+        silentSource.onEnterLoad = nil
+        silentSource.resumeLoad()
+        await silentTask.value
+
+        XCTAssertEqual(silentSource.loadCalls, 2)
+        XCTAssertEqual(store.deviceName, "Silent Mac")
+        guard case .loaded(let loaded) = store.state else { return XCTFail("Expected loaded state") }
+        XCTAssertEqual(loaded.generatedAt, newer.generatedAt)
+    }
+
+    func testRefreshInSampleModeKeepsRealDataAvailable() async throws {
+        let source = Source(.success(nil))
+        let store = SnapshotStore(source: source)
+        await store.load()
+        await store.loadSample()
+        XCTAssertTrue(store.isSampleMode)
+        XCTAssertFalse(store.realDataAvailable)
+
+        var realReport = try sample()
+        realReport.generatedAt = "2026-10-24T00:00:00Z"
+        source.result = .success(realReport)
+        await store.checkForUpdates(force: true)
+        XCTAssertTrue(store.realDataAvailable)
+
+        await store.refresh()
+        XCTAssertTrue(store.isSampleMode)
+        XCTAssertTrue(store.realDataAvailable)
+    }
+
+    func testOlderReportFromAnotherAccountReplacesInSilentCheckAndRefresh() async throws {
+        var newer = try sample()
+        newer.generatedAt = "2026-10-24T00:00:00Z"
+        var older = newer
+        older.generatedAt = "2020-01-01T00:00:00Z"
+
+        // Silent check path: different account replaces older report and writes widget cache
+        let source = Source(.success(newer))
+        source.lastDeviceName = "Mac A"
+        source.lastAccountCode = "aaa111"
+        let store = SnapshotStore(source: source)
+        await store.load()
+
+        source.result = .success(older)
+        source.lastDeviceName = "Mac B"
+        source.lastAccountCode = "bbb222"
+        await store.checkForUpdates(force: true)
+        guard case .loaded(let afterSilent) = store.state else { return XCTFail("Expected loaded state") }
+        XCTAssertEqual(afterSilent.generatedAt, older.generatedAt)
+        XCTAssertEqual(store.deviceName, "Mac B")
+        XCTAssertEqual(store.accountCode, "bbb222")
+        XCTAssertFalse(store.refreshFailed)
+        if WidgetSnapshotCache.cacheFileURL() != nil {
+            let cached = WidgetSnapshotCache.read()
+            XCTAssertEqual(cached?.generatedAt, older.generatedAt)
+            XCTAssertEqual(cached?.deviceName, "Mac B")
+        }
+
+        // Refresh path: different account replaces older report, refreshFailed stays false, writes widget cache
+        source.result = .success(newer)
+        source.lastDeviceName = "Mac A"
+        source.lastAccountCode = "aaa111"
+        await store.load()
+
+        source.result = .success(older)
+        source.lastDeviceName = "Mac B"
+        source.lastAccountCode = "bbb222"
+        await store.refresh()
+        guard case .loaded(let afterRefresh) = store.state else { return XCTFail("Expected loaded state") }
+        XCTAssertEqual(afterRefresh.generatedAt, older.generatedAt)
+        XCTAssertEqual(store.deviceName, "Mac B")
+        XCTAssertEqual(store.accountCode, "bbb222")
+        XCTAssertFalse(store.refreshFailed)
+        if WidgetSnapshotCache.cacheFileURL() != nil {
+            let cached = WidgetSnapshotCache.read()
+            XCTAssertEqual(cached?.generatedAt, older.generatedAt)
+            XCTAssertEqual(cached?.deviceName, "Mac B")
+        }
+
+        // Same account and older: kept as today
+        source.result = .success(newer)
+        source.lastDeviceName = "Mac A"
+        source.lastAccountCode = "aaa111"
+        await store.load()
+
+        source.result = .success(older)
+        source.lastDeviceName = "Old Mac A"
+        source.lastAccountCode = "aaa111"
+        await store.checkForUpdates(force: true)
+        guard case .loaded(let afterSameSilent) = store.state else { return XCTFail("Expected loaded state") }
+        XCTAssertEqual(afterSameSilent.generatedAt, newer.generatedAt)
+        XCTAssertEqual(store.deviceName, "Mac A")
+        XCTAssertFalse(store.refreshFailed)
+
+        await store.refresh()
+        guard case .loaded(let afterSameRefresh) = store.state else { return XCTFail("Expected loaded state") }
+        XCTAssertEqual(afterSameRefresh.generatedAt, newer.generatedAt)
+        XCTAssertEqual(store.deviceName, "Mac A")
+        XCTAssertTrue(store.refreshFailed)
+
+        // Unknown incoming account and older: kept as today
+        source.lastAccountCode = nil
+        await store.checkForUpdates(force: true)
+        guard case .loaded(let afterUnknownSilent) = store.state else { return XCTFail("Expected loaded state") }
+        XCTAssertEqual(afterUnknownSilent.generatedAt, newer.generatedAt)
+        XCTAssertEqual(store.deviceName, "Mac A")
+
+        await store.refresh()
+        guard case .loaded(let afterUnknownRefresh) = store.state else { return XCTFail("Expected loaded state") }
+        XCTAssertEqual(afterUnknownRefresh.generatedAt, newer.generatedAt)
+        XCTAssertEqual(store.deviceName, "Mac A")
+        XCTAssertTrue(store.refreshFailed)
     }
 
     func testSilentResultArrivingAfterLoadSampleIsDiscarded() async throws {
         var realReport = try sample()
-        realReport.generatedAt = "2099-01-01T00:00:00Z"
+        realReport.generatedAt = "2026-10-24T00:00:00Z"
         let source = Source(.success(nil))
         let store = SnapshotStore(source: source)
         await store.load()
@@ -479,7 +800,7 @@ final class SnapshotStoreTests: XCTestCase {
         XCTAssertEqual(loaded, report)
 
         var refreshed = report
-        refreshed.generatedAt = "2099-01-01T00:00:00Z"
+        refreshed.generatedAt = "2026-10-24T00:00:00Z"
         mainSource.result = .success(refreshed)
         mainSource.lastDeviceName = "Refreshed Mac"
         await store.refresh()
@@ -495,7 +816,7 @@ final class SnapshotStoreTests: XCTestCase {
         let mainSource = Source(.success(initial))
         mainSource.lastDeviceName = "Main Mac"
         var silentReport = initial
-        silentReport.generatedAt = "2099-01-01T00:00:00Z"
+        silentReport.generatedAt = "2026-10-25T00:00:00Z"
         let silentSource = Source(.success(silentReport))
         silentSource.lastDeviceName = "Silent Mac"
         let store = SnapshotStore(source: mainSource, silentSource: silentSource)
@@ -509,7 +830,7 @@ final class SnapshotStoreTests: XCTestCase {
         await fulfillment(of: [entered], timeout: 2)
 
         var refreshed = initial
-        refreshed.generatedAt = "2098-01-01T00:00:00Z"
+        refreshed.generatedAt = "2026-10-24T00:00:00Z"
         mainSource.result = .success(refreshed)
         mainSource.lastDeviceName = "Refreshed Mac"
         await store.refresh()

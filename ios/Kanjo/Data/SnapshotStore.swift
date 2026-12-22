@@ -32,6 +32,7 @@ final class SnapshotStore {
     private let silentSource: SnapshotSource
     private let now: () -> Date
     private var isCheckingForUpdates = false
+    private var pendingForcedCheck = false
     private var lastCheckAttemptAt: Date?
     private var retryAfterDate: Date?
     private var generation = 0
@@ -62,7 +63,9 @@ final class SnapshotStore {
 
     func loadSample() async {
         generation &+= 1
-        realDataAvailable = false
+        if !isSampleMode {
+            realDataAvailable = false
+        }
         isSampleMode = true
         if WidgetSnapshotCache.setSampleMode(true) {
             Self.reloadWidgets()
@@ -85,6 +88,7 @@ final class SnapshotStore {
         } catch {
             state = .failed(error.localizedDescription)
         }
+        await runPendingForcedCheck()
     }
 
     func exitSampleMode() async {
@@ -113,24 +117,47 @@ final class SnapshotStore {
     func checkForUpdates(force: Bool = false) async {
         await refreshSampleIfStale()
 
-        guard !(source is BundledSampleSnapshotSource), !(silentSource is BundledSampleSnapshotSource) else { return }
-        guard !isCheckingForUpdates else { return }
-        if case .loading = state { return }
-
-        let currentTime = now()
-        if let retryAfterDate, currentTime < retryAfterDate { return }
-        if !force, let lastCheckAttemptAt {
-            let minGap: TimeInterval
-            if case .loaded = state, !isSampleMode {
-                minGap = 60
-            } else {
-                minGap = 5
-            }
-            if currentTime.timeIntervalSince(lastCheckAttemptAt) < minGap {
+        var currentForce = force
+        while true {
+            guard !(source is BundledSampleSnapshotSource), !(silentSource is BundledSampleSnapshotSource) else {
+                pendingForcedCheck = false
                 return
             }
-        }
+            if isCheckingForUpdates {
+                if currentForce { pendingForcedCheck = true }
+                return
+            }
+            if case .loading = state {
+                if currentForce { pendingForcedCheck = true }
+                return
+            }
 
+            let currentTime = now()
+            if let retryAfterDate, currentTime < retryAfterDate { return }
+            if !currentForce, let lastCheckAttemptAt {
+                let minGap: TimeInterval
+                if case .loaded = state, !isSampleMode {
+                    minGap = 60
+                } else {
+                    minGap = 5
+                }
+                if currentTime.timeIntervalSince(lastCheckAttemptAt) < minGap {
+                    return
+                }
+            }
+
+            isCheckingForUpdates = true
+            lastCheckAttemptAt = currentTime
+            await performSilentCheck()
+            isCheckingForUpdates = false
+
+            guard pendingForcedCheck else { return }
+            pendingForcedCheck = false
+            currentForce = true
+        }
+    }
+
+    private func performSilentCheck() async {
         let checkGeneration = generation
         let startedInSampleMode = isSampleMode
         let startedEmpty: Bool
@@ -139,10 +166,6 @@ final class SnapshotStore {
         } else {
             startedEmpty = false
         }
-
-        isCheckingForUpdates = true
-        lastCheckAttemptAt = currentTime
-        defer { isCheckingForUpdates = false }
 
         do {
             let report = try await silentSource.load()
@@ -167,7 +190,11 @@ final class SnapshotStore {
                 return
             }
 
-            if case .loaded(let previous) = state {
+            let accountChanged = Self.isDifferentAccount(
+                current: accountCode,
+                incoming: silentSource.lastAccountCode
+            )
+            if !accountChanged, case .loaded(let previous) = state {
                 guard let comparison = Self.compareTimestamps(report, to: previous) else {
                     SyncLog.sync.info("silent check finished: snapshot timestamp unavailable")
                     return
@@ -187,7 +214,7 @@ final class SnapshotStore {
                 }
             }
 
-            applyReport(report, from: silentSource)
+            applyReport(report, from: silentSource, forceCacheWrite: accountChanged)
             if startedEmpty {
                 silentArrivalCount &+= 1
             }
@@ -204,6 +231,14 @@ final class SnapshotStore {
                 SyncLog.sync.error("silent check failed: \(String(describing: type(of: error)), privacy: .public), description \(error.localizedDescription, privacy: .private)")
             }
         }
+    }
+
+    private func runPendingForcedCheck() async {
+        guard pendingForcedCheck else { return }
+        guard !isCheckingForUpdates else { return }
+        if case .loading = state { return }
+        pendingForcedCheck = false
+        await checkForUpdates(force: true)
     }
 
     private func load(preserveState: Bool) async {
@@ -224,20 +259,26 @@ final class SnapshotStore {
         }
         do {
             let report = try await source.load()
+            let accountChanged = Self.isDifferentAccount(
+                current: accountCode,
+                incoming: source.lastAccountCode
+            )
             if preserveState, case .loaded(let previous) = state {
-                guard let report else {
+                if let report {
+                    if !accountChanged,
+                       let previousDate = ReportDates.parseTimestamp(previous.generatedAt),
+                       let newDate = ReportDates.parseTimestamp(report.generatedAt),
+                       newDate < previousDate {
+                        refreshFailed = true
+                    } else {
+                        applyReport(report, from: source, forceCacheWrite: accountChanged)
+                        SyncLog.sync.info("load finished: snapshot decoded")
+                    }
+                } else {
                     refreshFailed = true
-                    return
                 }
-                if let previousDate = ReportDates.parseTimestamp(previous.generatedAt),
-                   let newDate = ReportDates.parseTimestamp(report.generatedAt),
-                   newDate < previousDate {
-                    refreshFailed = true
-                    return
-                }
-            }
-            if let report {
-                applyReport(report, from: source)
+            } else if let report {
+                applyReport(report, from: source, forceCacheWrite: accountChanged)
                 SyncLog.sync.info("load finished: snapshot decoded")
             } else {
                 refreshFailed = false
@@ -259,9 +300,14 @@ final class SnapshotStore {
                 state = .failed(error.localizedDescription)
             }
         }
+        await runPendingForcedCheck()
     }
 
-    private func applyReport(_ report: UsageReport, from loadedSource: SnapshotSource) {
+    private func applyReport(
+        _ report: UsageReport,
+        from loadedSource: SnapshotSource,
+        forceCacheWrite: Bool = false
+    ) {
         refreshFailed = false
         realDataAvailable = false
         deviceName = loadedSource.lastDeviceName
@@ -269,7 +315,11 @@ final class SnapshotStore {
         iCloudSignedOut = false
         state = .loaded(report)
         if !isSampleMode && !(loadedSource is BundledSampleSnapshotSource) {
-            let changed = try? WidgetSnapshotCache.writeIfChanged(report: report, deviceName: deviceName)
+            let changed = try? WidgetSnapshotCache.writeIfChanged(
+                report: report,
+                deviceName: deviceName,
+                allowOlder: forceCacheWrite
+            )
             if changed == true {
                 Self.reloadWidgets()
             }
@@ -309,6 +359,14 @@ final class SnapshotStore {
         }
         let calendar = RangeEngine.calendar(timezone: timeZone)
         return RangeEngine.dayString(generatedAt, calendar: calendar) != RangeEngine.dayString(currentTime, calendar: calendar)
+    }
+
+    private static func isDifferentAccount(current: String?, incoming: String?) -> Bool {
+        guard let current, !current.isEmpty,
+              let incoming, !incoming.isEmpty else {
+            return false
+        }
+        return current != incoming
     }
 
     private static func compareTimestamps(_ candidate: UsageReport, to previous: UsageReport) -> ComparisonResult? {
