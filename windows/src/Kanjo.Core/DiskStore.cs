@@ -191,7 +191,7 @@ public sealed class DiskStore
                 {
                     _error = error;
                     _state.FinishRefresh(loaded);
-                    _lastRefresh = DateTimeOffset.UtcNow;
+                    if (loaded is not null) _lastRefresh = DateTimeOffset.UtcNow;
                 }
                 else
                 {
