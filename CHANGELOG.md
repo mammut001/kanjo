@@ -9,6 +9,7 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - Windows: the footer now shows the last successful refresh time instead of the current clock (on main pages and the Disk page); failed refreshes no longer advance it, and `--snapshot` mode keeps using the report time.
+- Windows: a failed disk scan shows the error above the last result.
 
 ## [0.6.22] - 2026-12-16
 

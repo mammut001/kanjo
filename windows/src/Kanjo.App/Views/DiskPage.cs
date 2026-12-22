@@ -21,19 +21,23 @@ public sealed class DiskPage : Grid, ISnapshotPage
     {
         get
         {
-            if (_page.Children.Count > 0 && _page.Children[0] is StackPanel container &&
-                container.Children.Count > 0 && container.Children[0] is ScrollViewer scroll &&
-                scroll.Content is Control content)
+            if (_page.Children.Count > 0 && _page.Children[0] is StackPanel container)
             {
-                scroll.Content = null;
-                // 选中条目时页面底部还有一条清除条，一起拼进整页高度。
-                if (container.Children.Count > 1)
+                for (var i = 0; i < container.Children.Count; i++)
                 {
-                    container.Children.RemoveAt(0);
-                    container.Children.Insert(0, content);
-                    return container;
+                    if (container.Children[i] is ScrollViewer scroll && scroll.Content is Control content)
+                    {
+                        scroll.Content = null;
+                        // 选中条目时页面底部还有一条清除条，出错时顶部还有横幅，一起拼进整页高度。
+                        if (container.Children.Count > 1)
+                        {
+                            container.Children.RemoveAt(i);
+                            container.Children.Insert(i, content);
+                            return container;
+                        }
+                        return content;
+                    }
                 }
-                return content;
             }
             return _page;
         }
@@ -205,6 +209,14 @@ public sealed class DiskPage : Grid, ISnapshotPage
         scroll.Content = root;
 
         var container = Ui.V(0);
+        if (_services.Disk.Error is { } error)
+        {
+            container.Children.Add(Widgets.StatusBlock(true,
+            [
+                Ui.Text(L10n.Tr("menu.refresh_failed_banner"), 12, FontWeight.SemiBold, Palette.Bad),
+                Ui.Text(error, 12, null, Palette.Bad, wrap: true),
+            ]).WithMargin(Metrics.PagePadding, 10, Metrics.PagePadding, 0));
+        }
         container.Children.Add(scroll);
         if (_selected.Count > 0) container.Children.Add(CleanBar(report));
         return container;

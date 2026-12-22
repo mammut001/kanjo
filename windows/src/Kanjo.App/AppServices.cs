@@ -202,6 +202,9 @@ public sealed class AppServices
     /// </summary>
     public bool RunsBackground => !SnapshotMode;
 
+    /// <summary>当前时钟（默认 UtcNow）；测试可替换它来固定「现在」。</summary>
+    public Func<DateTimeOffset> Clock { get; set; } = () => DateTimeOffset.UtcNow;
+
     /// <summary>
     /// 当前时刻：正常运行时是真实时钟（和 Mac 一致）；只有 --snapshot 才固定在报告的 generated_at，
     /// 这样截图里的相对日期 / 账期倒计时可复现。
@@ -210,13 +213,13 @@ public sealed class AppServices
     {
         get
         {
-            if (!SnapshotMode) return DateTimeOffset.UtcNow;
+            if (!SnapshotMode) return Clock();
             if (Report is { } r && ReportDates.ParseTimestamp(r.GeneratedAt) is { } generated) return generated;
             if (Disk.Report is { } d && ReportDates.ParseTimestamp(d.ScannedAt ?? d.GeneratedAt) is { } scanned)
             {
                 return scanned;
             }
-            return DateTimeOffset.UtcNow;
+            return Clock();
         }
     }
 
@@ -298,7 +301,7 @@ public sealed class AppServices
                 {
                     Report = loaded;
                     Error = null;
-                    LastRefresh = DateTimeOffset.UtcNow;
+                    LastRefresh = Clock();
                     ReconcilePendingAccountPlans(loaded);
                 }
             }
@@ -345,7 +348,7 @@ public sealed class AppServices
         {
             Report = LoadReport();
             Error = null;
-            LastRefresh = DateTimeOffset.UtcNow;
+            LastRefresh = Clock();
             ReconcilePendingAccountPlans(Report);
         }
         catch (Exception e)

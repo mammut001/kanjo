@@ -470,4 +470,136 @@ public sealed class PageRebuildTests : KanjoTestCase
             Assert.IsType<OverviewPage>(panel.CurrentPage);
         });
     }
+
+    private sealed class SwitchableDiskSource : IDiskSource
+    {
+        public Func<DiskReport> LoadFunc { get; set; } = () => throw new InvalidOperationException("not configured");
+
+        public DiskReport Load() => LoadFunc();
+
+        public CleanResult Clean(IReadOnlyList<string> ids, string? olderThan, bool confirmed,
+            IReadOnlyList<string>? onlyPaths = null) => throw new NotSupportedException();
+    }
+
+    private static AppServices NewLiveServices(IDiskSource? diskSource = null)
+    {
+        var settings = AppSettings.InMemory();
+        settings.Set(SettingsKeys.AppLanguage, "en");
+        L10n.Store = settings;
+        L10n.ResetCache();
+        return new AppServices(settings, ["--data", FixturePath], TempDir(),
+            new FakeBackgroundScheduler(), new FakeLogWatcherFactory(), new FakePowerMonitor(),
+            familyTokens: new InMemoryFamilyTokenStorage(),
+            diskSource: diskSource,
+            loadCliReport: _ => throw new InvalidOperationException("CLI must not run in test"));
+    }
+
+    private static DiskReport FreshDiskReport()
+    {
+        var root = DefaultPaths.RepoRoot ?? throw new InvalidOperationException("repo root unavailable");
+        var text = File.ReadAllText(Path.Combine(root, "ui", "fixtures", "disk-sample.json"));
+        var stamped = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+        text = text.Replace("\"generated_at\": \"2026-10-25T10:00:00Z\"",
+            "\"generated_at\": \"" + stamped + "\"", StringComparison.Ordinal);
+        return DiskDecoder.Decode(System.Text.Encoding.UTF8.GetBytes(text));
+    }
+
+    private static string FooterStatusText(PanelView panel)
+    {
+        var refreshButton = panel.GetVisualDescendants().OfType<Clickable>()
+            .First(c => ToolTip.GetTip(c) as string == L10n.Tr("menu.refresh_now"));
+        var left = Assert.IsType<StackPanel>(refreshButton.GetVisualParent());
+        return left.Children.OfType<TextBlock>().Single().Text ?? "";
+    }
+
+    [Fact]
+    public void TestFooterShowsLastRefreshTimeOutsideSnapshotMode()
+    {
+        OnUi(() =>
+        {
+            var overviewRefresh = new DateTimeOffset(2026, 6, 15, 8, 10, 0, TimeSpan.Zero);
+            var diskRefresh = new DateTimeOffset(2026, 6, 15, 9, 25, 0, TimeSpan.Zero);
+            var now = diskRefresh.AddMinutes(90);
+
+            var expectedOverview = L10n.TrL(null, "menu.updated_at", ShortDate.Clock(overviewRefresh));
+            var expectedDisk = L10n.TrL(null, "menu.updated_at", ShortDate.Clock(diskRefresh));
+            var currentClock = ShortDate.Clock(now);
+            Assert.NotEqual(expectedOverview, expectedDisk);
+            Assert.DoesNotContain(currentClock, expectedOverview);
+            Assert.DoesNotContain(currentClock, expectedDisk);
+
+            var diskSource = new SwitchableDiskSource { LoadFunc = FreshDiskReport };
+            var services = NewLiveServices(diskSource);
+            services.Clock = () => overviewRefresh;
+            services.Disk.Clock = () => diskRefresh;
+
+            services.LoadQuietly();
+            services.Disk.RefreshBlocking();
+            services.Clock = () => now;
+            services.Disk.Clock = () => now;
+
+            Assert.False(services.SnapshotMode);
+            Assert.Equal(overviewRefresh, services.LastRefresh);
+            Assert.Equal(diskRefresh, services.Disk.LastRefresh);
+
+            var panel = Show(services, AppRoute.Overview);
+            var overviewFooter = FooterStatusText(panel);
+            Assert.Equal(expectedOverview, overviewFooter);
+            Assert.DoesNotContain(currentClock, overviewFooter);
+
+            panel.Navigate(AppRoute.Disk);
+            Dispatcher.UIThread.RunJobs();
+            panel.UpdateLayout();
+
+            var diskFooter = FooterStatusText(panel);
+            Assert.Equal(expectedDisk, diskFooter);
+            Assert.DoesNotContain(currentClock, diskFooter);
+            Assert.NotEqual(expectedOverview, diskFooter);
+        });
+    }
+
+    [Fact]
+    public void TestDiskErrorBannerShownOverReportAndClearedOnSuccess()
+    {
+        OnUi(() =>
+        {
+            var report = FreshDiskReport();
+            var diskSource = new SwitchableDiskSource { LoadFunc = () => report };
+            var services = NewLiveServices(diskSource);
+            services.Disk.RefreshBlocking();
+
+            var panel = Show(services, AppRoute.Disk);
+            var page = Assert.IsType<DiskPage>(panel.CurrentPage);
+            var bannerTitle = L10n.Tr("menu.refresh_failed_banner");
+
+            var initialTexts = page.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
+            Assert.Contains(L10n.Tr("disk.by_agent"), initialTexts);
+            Assert.DoesNotContain(bannerTitle, initialTexts);
+
+            diskSource.LoadFunc = () => throw new InvalidOperationException("disk scan timed out");
+            services.Disk.RefreshBlocking();
+            Dispatcher.UIThread.RunJobs();
+            panel.UpdateLayout();
+
+            Assert.Same(page, panel.CurrentPage);
+            Assert.NotNull(services.Disk.Report);
+            Assert.Equal("disk scan timed out", services.Disk.Error);
+            var failedTexts = page.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
+            Assert.Contains(L10n.Tr("disk.by_agent"), failedTexts);
+            Assert.Contains(bannerTitle, failedTexts);
+            Assert.Contains("disk scan timed out", failedTexts);
+
+            diskSource.LoadFunc = () => report;
+            services.Disk.RefreshBlocking();
+            Dispatcher.UIThread.RunJobs();
+            panel.UpdateLayout();
+
+            Assert.Same(page, panel.CurrentPage);
+            Assert.Null(services.Disk.Error);
+            var recoveredTexts = page.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
+            Assert.Contains(L10n.Tr("disk.by_agent"), recoveredTexts);
+            Assert.DoesNotContain(bannerTitle, recoveredTexts);
+            Assert.DoesNotContain("disk scan timed out", recoveredTexts);
+        });
+    }
 }
