@@ -339,7 +339,7 @@ final class SnapshotStoreTests: XCTestCase {
         await store.loadSample()
         XCTAssertTrue(store.isSampleMode)
         XCTAssertFalse(store.realDataAvailable)
-        XCTAssertEqual(store.deviceName, "Sample Mac")
+        XCTAssertEqual(store.deviceName, L10n.tr("ios.sample.device_name"))
 
         var realReport = try sample()
         realReport.generatedAt = "2099-01-01T00:00:00Z"
@@ -349,7 +349,7 @@ final class SnapshotStoreTests: XCTestCase {
 
         XCTAssertTrue(store.isSampleMode)
         XCTAssertTrue(store.realDataAvailable)
-        XCTAssertEqual(store.deviceName, "Sample Mac")
+        XCTAssertEqual(store.deviceName, L10n.tr("ios.sample.device_name"))
         guard case .loaded(let retained) = store.state else { return XCTFail("Expected sample report") }
         XCTAssertNotEqual(retained.generatedAt, realReport.generatedAt)
 
@@ -408,7 +408,7 @@ final class SnapshotStoreTests: XCTestCase {
 
         XCTAssertTrue(store.isSampleMode)
         XCTAssertFalse(store.realDataAvailable)
-        XCTAssertEqual(store.deviceName, "Sample Mac")
+        XCTAssertEqual(store.deviceName, L10n.tr("ios.sample.device_name"))
         XCTAssertEqual(store.silentArrivalCount, 0)
         guard case .loaded(let current) = store.state else { return XCTFail("Expected sample report") }
         XCTAssertNotEqual(current.generatedAt, realReport.generatedAt)
@@ -534,6 +534,109 @@ final class SnapshotStoreTests: XCTestCase {
             XCTAssertTrue(step2.contains(syncTab), "\(lang) ios.empty.step2 should contain settings.tab.sync (\(syncTab)): \(step2)")
             XCTAssertTrue(step2.contains(syncEnable), "\(lang) ios.empty.step2 should contain settings.sync.enable (\(syncEnable)): \(step2)")
         }
+    }
+
+    func testSampleSnapshotShifterUpdatesDatesQuotasAndPreservesAllTimeCost() throws {
+        let url = try XCTUnwrap(Bundle(for: SnapshotStore.self).url(forResource: "sample-snapshot", withExtension: "json"))
+        let rawData = try Data(contentsOf: url)
+        let rawReport = try ReportDecoder.decode(rawData)
+        let now = try XCTUnwrap(ReportDates.parseTimestamp("2026-12-22T07:14:05Z"))
+
+        let shiftedData = try SampleSnapshotShifter.shift(rawData, now: now)
+        let shifted = try ReportDecoder.decode(shiftedData)
+
+        XCTAssertEqual(shifted.generatedAt, "2026-12-22T07:14:05Z")
+
+        let reportTZ = RangeEngine.timezone(of: shifted)
+        let reportCal = RangeEngine.calendar(timezone: reportTZ)
+        let todayKey = RangeEngine.dayString(now, calendar: reportCal)
+        let newestDay = try XCTUnwrap(shifted.projects.flatMap(\.byDay).map(\.day).max())
+        XCTAssertEqual(newestDay, todayKey)
+
+        let windows = try XCTUnwrap(shifted.quotaWindows)
+        XCTAssertFalse(windows.isEmpty)
+        for (agent, window) in windows {
+            let weeklyReset = try XCTUnwrap(ReportDates.parseTimestamp(window.weeklyResetsAt), "\(agent) weekly reset")
+            XCTAssertGreaterThan(weeklyReset, now, "\(agent) weekly reset should be in the future")
+            if let hours = window.fiveHourWindowHours, hours > 0 {
+                let fiveReset = try XCTUnwrap(window.fiveHourResetsAt.flatMap(ReportDates.parseTimestamp), "\(agent) 5h reset")
+                XCTAssertGreaterThan(fiveReset, now, "\(agent) 5h reset should be in the future")
+            }
+            for extra in window.extraWindows ?? [] {
+                let extraReset = try XCTUnwrap(extra.resetsAt.flatMap(ReportDates.parseTimestamp), "\(agent) \(extra.id) reset")
+                XCTAssertGreaterThan(extraReset, now, "\(agent) \(extra.id) reset should be in the future")
+            }
+        }
+
+        XCTAssertEqual(shifted.totals.cost, rawReport.totals.cost, accuracy: 0.0001)
+
+        // Idempotent: shifting twice equals shifting once.
+        let shiftedTwiceData = try SampleSnapshotShifter.shift(shiftedData, now: now)
+        XCTAssertEqual(shiftedTwiceData, shiftedData)
+        XCTAssertEqual(try ReportDecoder.decode(shiftedTwiceData), shifted)
+
+        // Today, 7d, and 30d of the shifted sample are all above zero.
+        for range in [TimeRange.today, .days7, .days30] {
+            let spec = RangeEngine.spec(range, report: shifted, now: now)
+            let filtered = RangeEngine.filtered(shifted, range: spec, fallbackAgentFor: OverviewView.fallbackAgent)
+            XCTAssertGreaterThan(filtered.cost, 0, "\(range.rawValue) cost should be above zero")
+        }
+    }
+
+    func testSampleSnapshotShifterPreservesLocalWallClockAcrossDST() throws {
+        let url = try XCTUnwrap(Bundle(for: SnapshotStore.self).url(forResource: "sample-snapshot", withExtension: "json"))
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        json["timezone"] = "America/New_York"
+        let nyData = try JSONSerialization.data(withJSONObject: json)
+        let originalReport = try ReportDecoder.decode(nyData)
+        let originalSession = try XCTUnwrap(originalReport.projects.first?.sessionsDetail.first)
+        let originalStarted = try XCTUnwrap(originalSession.startedDate)
+
+        var nyCal = Calendar(identifier: .gregorian)
+        nyCal.timeZone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
+        let origWall = nyCal.dateComponents([.hour, .minute, .second], from: originalStarted)
+
+        // Fall-back: Oct 2026 (EDT) -> Dec 2026 (EST)
+        let winterNow = try XCTUnwrap(ReportDates.parseTimestamp("2026-12-22T15:00:00Z"))
+        let winterData = try SampleSnapshotShifter.shift(nyData, now: winterNow)
+        let winterReport = try ReportDecoder.decode(winterData)
+        let winterStarted = try XCTUnwrap(winterReport.projects.first?.sessionsDetail.first?.startedDate)
+        let winterWall = nyCal.dateComponents([.hour, .minute, .second], from: winterStarted)
+        XCTAssertEqual(winterWall.hour, origWall.hour)
+        XCTAssertEqual(winterWall.minute, origWall.minute)
+        XCTAssertEqual(winterWall.second, origWall.second)
+
+        // Spring-forward: Dec 2026 (EST) -> Apr 2027 (EDT)
+        let springNow = try XCTUnwrap(ReportDates.parseTimestamp("2027-04-15T15:00:00Z"))
+        let springData = try SampleSnapshotShifter.shift(winterData, now: springNow)
+        let springReport = try ReportDecoder.decode(springData)
+        let springStarted = try XCTUnwrap(springReport.projects.first?.sessionsDetail.first?.startedDate)
+        let springWall = nyCal.dateComponents([.hour, .minute, .second], from: springStarted)
+        XCTAssertEqual(springWall.hour, origWall.hour)
+        XCTAssertEqual(springWall.minute, origWall.minute)
+        XCTAssertEqual(springWall.second, origWall.second)
+    }
+
+    func testRemainingPercentHelper() {
+        XCTAssertEqual(QuotaStyle.remainingPercent(fromUsed: 13), 87)
+        XCTAssertEqual(QuotaStyle.remainingPercent(fromUsed: -10), 100)
+        XCTAssertEqual(QuotaStyle.remainingPercent(fromUsed: 120), 0)
+        XCTAssertNil(QuotaStyle.remainingPercent(fromUsed: nil))
+        XCTAssertNil(QuotaStyle.remainingPercent(fromUsed: .nan))
+    }
+
+    func testTodayStatusHelper() throws {
+        var report = try sample()
+        report.timezone = "Asia/Shanghai" // UTC+8
+        report.generatedAt = "2026-12-22T15:00:00Z" // 2026-12-22 23:00 in Shanghai
+
+        let sameDay = try XCTUnwrap(ReportDates.parseTimestamp("2026-12-22T15:59:00Z")) // 23:59 in Shanghai
+        let afterMidnight = try XCTUnwrap(ReportDates.parseTimestamp("2026-12-22T16:01:00Z")) // 2026-12-23 00:01 in Shanghai
+
+        XCTAssertFalse(TodayStatus.isUnknown(range: .today, report: report, now: sameDay))
+        XCTAssertTrue(TodayStatus.isUnknown(range: .today, report: report, now: afterMidnight))
+        XCTAssertFalse(TodayStatus.isUnknown(range: .all, report: report, now: afterMidnight))
+        XCTAssertFalse(TodayStatus.isUnknown(range: .days7, report: report, now: afterMidnight))
     }
 
 }

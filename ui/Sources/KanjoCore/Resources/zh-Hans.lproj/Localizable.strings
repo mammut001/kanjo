@@ -758,3 +758,7 @@
 "ios.pro.menu.unlocked" = "Kanjo Pro：已解锁";
 "ios.pro.widget.locked" = "用 Kanjo Pro 解锁小组件";
 "ios.pro.sample_owned" = "你已经拥有 Kanjo Pro。退出示例数据后即可使用。";
+"ios.sample.device_name" = "示例 Mac";
+"ios.sample.not_found" = "找不到示例数据";
+"ios.quota.remaining_percent" = "剩余 %@";
+"ios.today.no_update" = "今天还没收到 Mac 的更新 · 上次更新 %@";

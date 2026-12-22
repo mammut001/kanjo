@@ -6,6 +6,20 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- iPhone: automatic refresh checks iCloud while open and notifies you when your Mac's snapshot arrives, including while viewing sample data.
+- iPhone: a "Send to my Mac" button on the empty setup screen and corrected setup steps pointing to Settings → Sync → "Sync to iCloud".
+
+### Changed
+
+- iPhone: sample data dates, quota windows and billing cycles now shift to the current time when loaded, and Copilot starts with usage left instead of 100% used.
+- iPhone: quota percentages consistently show remaining quota and include the label (for example "87% left") across Quotas, Agents, Subscription value and Overview.
+
+### Fixed
+
+- iPhone: selecting Today before the Mac's first sync of the day now shows "—" and a waiting-for-update message instead of "$0.00 · No usage", hiding zeroed sections and the share button.
+
 ## [0.6.22] - 2026-12-16
 
 ### Added

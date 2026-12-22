@@ -45,8 +45,8 @@
     "copilot": {
       "weekly_resets_at": "2026-11-23T02:00:00Z",
       "weekly_window_hours": 720,
-      "weekly_used_percent": 100.0,
-      "weekly_used": 20000.0,
+      "weekly_used_percent": 62.0,
+      "weekly_used": 12400.0,
       "weekly_limit": 20000.0,
       "weekly_unit": "credits",
       "five_hour_resets_at": null,

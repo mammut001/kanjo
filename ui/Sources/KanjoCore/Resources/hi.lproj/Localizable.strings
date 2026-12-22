@@ -758,3 +758,7 @@
 "ios.pro.menu.unlocked" = "Kanjo Pro: अनलॉक है";
 "ios.pro.widget.locked" = "Kanjo Pro से विजेट अनलॉक करें";
 "ios.pro.sample_owned" = "आपके पास Kanjo Pro पहले से है। इसे इस्तेमाल करने के लिए सैंपल डेटा से बाहर निकलें।";
+"ios.sample.device_name" = "सैंपल Mac";
+"ios.sample.not_found" = "सैंपल डेटा नहीं मिला";
+"ios.quota.remaining_percent" = "%@ बाकी";
+"ios.today.no_update" = "आज अभी तक Mac से अपडेट नहीं मिला · पिछला अपडेट %@";

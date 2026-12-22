@@ -329,14 +329,17 @@ private struct QuotaWindowLineView: View {
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                         .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                        .minimumScaleFactor(0.7)
+                        .layoutPriority(0)
                 }
                 Spacer(minLength: 8)
-                Text(row.remainingPercent.map(QuotaStyle.percentText) ?? "—")
+                Text(row.remainingPercent.map(QuotaStyle.remainingText) ?? "—")
                     .font(.system(.body, design: .rounded).weight(.semibold))
                     .foregroundStyle(row.isEnded ? Color.secondary : QuotaStyle.percentColor(row.level))
                     .monospacedDigit()
                     .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .layoutPriority(2)
             }
 
             if !row.isEnded {
@@ -363,6 +366,15 @@ private struct QuotaWindowLineView: View {
 enum QuotaStyle {
     static func percentText(_ pct: Double) -> String {
         String(format: "%.0f%%", pct)
+    }
+
+    static func remainingPercent(fromUsed used: Double?) -> Double? {
+        guard let used, used.isFinite else { return nil }
+        return max(0, min(100, (100 - used).rounded()))
+    }
+
+    static func remainingText(_ remainingPercent: Double) -> String {
+        L10n.tr("ios.quota.remaining_percent", percentText(remainingPercent))
     }
 
     static func levelColor(_ level: QuotaLevel) -> Color {

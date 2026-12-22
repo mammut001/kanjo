@@ -69,13 +69,13 @@ final class SnapshotStore {
         do {
             let sampleSource = BundledSampleSnapshotSource()
             if let report = try await sampleSource.load() {
-                deviceName = "Sample Mac"
+                deviceName = L10n.tr("ios.sample.device_name")
                 accountCode = nil
                 iCloudSignedOut = false
                 state = .loaded(report)
                 SyncLog.sync.info("sample snapshot loaded")
             } else {
-                state = .failed("Sample data not found")
+                state = .failed(L10n.tr("ios.sample.not_found"))
             }
         } catch {
             state = .failed(error.localizedDescription)

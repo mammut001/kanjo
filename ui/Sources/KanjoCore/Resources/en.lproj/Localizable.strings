@@ -758,3 +758,7 @@
 "ios.pro.menu.unlocked" = "Kanjo Pro: unlocked";
 "ios.pro.widget.locked" = "Unlock widgets with Kanjo Pro";
 "ios.pro.sample_owned" = "You already have Kanjo Pro. Exit the sample data to use it.";
+"ios.sample.device_name" = "Sample Mac";
+"ios.sample.not_found" = "Sample data not found";
+"ios.quota.remaining_percent" = "%@ left";
+"ios.today.no_update" = "No update from your Mac yet today · last update %@";

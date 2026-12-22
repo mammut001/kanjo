@@ -34,6 +34,7 @@ struct OverviewView: View {
 
     var body: some View {
         let result = filtered
+        let todayUnknown = TodayStatus.isUnknown(range: resolved.range, report: report)
         let lists = ProjectPrefs.arrange(result.projects.filter(\.hasUsage), id: { $0.project.name },
                                          pinned: ProjectPrefs.parse(pinnedRaw),
                                          hidden: ProjectPrefs.parse(hiddenRaw))
@@ -49,7 +50,7 @@ struct OverviewView: View {
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                header(result)
+                header(result, todayUnknown: todayUnknown)
                 let refNow = AgentSummary.quotaReference(
                     report: report,
                     now: Date(),
@@ -57,11 +58,13 @@ struct OverviewView: View {
                 )
                 let usageBoard = UsageQuotaBoard.build(report: report, now: refNow)
                 entriesCard(usageBoard)
-                projectsSection(projects, hidden: lists.hidden)
-                modelsSection(result)
-                bucketsSection(result)
-                if resolved.range == .all {
-                    reconciliationSection
+                if !todayUnknown {
+                    projectsSection(projects, hidden: lists.hidden)
+                    modelsSection(result)
+                    bucketsSection(result)
+                    if resolved.range == .all {
+                        reconciliationSection
+                    }
                 }
                 footer
             }
@@ -78,15 +81,17 @@ struct OverviewView: View {
         }
     }
 
-    private func header(_ result: FilteredReport) -> some View {
+    private func header(_ result: FilteredReport, todayUnknown: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 4) {
                 RangeSegmentedPicker(selection: $range, report: report)
                 Spacer(minLength: 0)
-                headerButton("square.and.arrow.up", label: L10n.tr("menu.copy_usage_image")) {
-                    // 分享卡片是 Pro 功能：未解锁时弹付费墙。
-                    guard ProStore.shared.gate(.shareCard) else { return }
-                    shareItem = renderShareImage().map(ShareItem.init)
+                if !todayUnknown {
+                    headerButton("square.and.arrow.up", label: L10n.tr("menu.copy_usage_image")) {
+                        // 分享卡片是 Pro 功能：未解锁时弹付费墙。
+                        guard ProStore.shared.gate(.shareCard) else { return }
+                        shareItem = renderShareImage().map(ShareItem.init)
+                    }
                 }
                 if let note = report.costNoteDisplayText {
                     headerButton("info.circle", label: note) { showsCostNote = true }
@@ -102,12 +107,12 @@ struct OverviewView: View {
                 Text(L10n.tr("overview.total_cost"))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                Text(Fmt.money(result.cost, currency: currency))
+                Text(todayUnknown ? "—" : Fmt.money(result.cost, currency: currency))
                     .font(.system(size: 46, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.55)
-                if result.credits > 0 {
+                if !todayUnknown, result.credits > 0 {
                     Text(L10n.tr("overview.credits_count", Fmt.credits(result.credits)))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
@@ -115,7 +120,7 @@ struct OverviewView: View {
                 }
             }
             .accessibilityElement(children: .combine)
-            Text(summary(result))
+            Text(todayUnknown ? TodayStatus.noUpdateMessage(for: report) : summary(result))
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
@@ -225,13 +230,16 @@ struct OverviewView: View {
                         .frame(width: 6, height: 6)
                 }
                 BrandMarkView(id: lowest.card.agent, size: 14)
-                Text(QuotaStyle.percentText(pct))
+                Text(QuotaStyle.remainingText(pct))
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(level == .critical ? IOSPalette.bad : Color.secondary)
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .layoutPriority(2)
             }
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(lowest.card.title) \(lowest.row.label) \(QuotaStyle.percentText(pct))")
+            .accessibilityLabel("\(lowest.card.title) \(lowest.row.label) \(QuotaStyle.remainingText(pct))")
         }
     }
 

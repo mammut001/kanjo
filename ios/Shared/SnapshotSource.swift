@@ -34,7 +34,8 @@ struct BundledSampleSnapshotSource: SnapshotSource {
             return nil
         }
         let data = try Data(contentsOf: url)
-        return try ReportDecoder.decode(data)
+        let shifted = (try? SampleSnapshotShifter.shift(data, now: Date())) ?? data
+        return try ReportDecoder.decode(shifted)
     }
 
     func loadSync() -> UsageReport? {

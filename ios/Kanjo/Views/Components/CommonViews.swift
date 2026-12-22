@@ -70,6 +70,21 @@ func resolvedRange(_ range: TimeRange, in report: UsageReport) -> (range: TimeRa
     return (resolved.range, resolved.spec)
 }
 
+/// 当范围解析为「今天」，但报告在自身时区里还没更新到今天时，界面不能把 $0.00 当成事实。
+enum TodayStatus {
+    static func isUnknown(range: TimeRange, report: UsageReport, now: Date = Date()) -> Bool {
+        range == .today && !WidgetSnapshot.isTodayKnown(
+            generatedAt: report.generatedAt,
+            timezone: RangeEngine.timezone(of: report),
+            now: now
+        )
+    }
+
+    static func noUpdateMessage(for report: UsageReport) -> String {
+        L10n.tr("ios.today.no_update", Fmt.timestamp(report.generatedAt))
+    }
+}
+
 /// 七个范围全部列出（和 Mac 一致）。没有对应数据的两段置灰、不可选。
 /// 七个短名横排放不进 iPhone 一行（「Since reset」曾被截断且看不出能滚动），
 /// 所以收成一颗显示当前范围的下拉胶囊，点开是完整菜单。
@@ -194,14 +209,19 @@ struct QuotaBarRow: View {
     let agent: String
 
     var body: some View {
-        if let percent = row.percent {
+        if let used = row.percent, let remaining = QuotaStyle.remainingPercent(fromUsed: used) {
             VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(row.title)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                     Spacer(minLength: 8)
-                    Text(String(format: "%.0f%%", percent))
+                    Text(QuotaStyle.remainingText(remaining))
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .layoutPriority(2)
                 }
                 .font(.caption)
 
@@ -209,9 +229,9 @@ struct QuotaBarRow: View {
                     ZStack(alignment: .leading) {
                         Capsule().fill(Color.primary.opacity(0.08))
                         Capsule()
-                            .fill(tint(for: percent))
+                            .fill(tint(for: used))
                             .frame(width: LayoutMath.barWidth(available: geo.size.width,
-                                                              fraction: percent / 100,
+                                                              fraction: remaining / 100,
                                                               minWidth: 0))
                     }
                 }
@@ -221,6 +241,7 @@ struct QuotaBarRow: View {
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
             .accessibilityElement(children: .combine)
         } else {
@@ -232,8 +253,8 @@ struct QuotaBarRow: View {
         }
     }
 
-    private func tint(for percent: Double) -> Color {
-        switch SubscriptionValue.level(percent) {
+    private func tint(for usedPercent: Double) -> Color {
+        switch SubscriptionValue.level(usedPercent) {
         case .normal: return IOSPalette.agent(agent)
         case .warning: return IOSPalette.quotaWarn
         case .critical: return IOSPalette.bad
