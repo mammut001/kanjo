@@ -21,19 +21,34 @@ public sealed class DiskPage : Grid, ISnapshotPage
     {
         get
         {
-            if (_page.Children.Count > 0 && _page.Children[0] is StackPanel container &&
-                container.Children.Count > 0 && container.Children[0] is ScrollViewer scroll &&
-                scroll.Content is Control content)
+            if (_page.Children.Count > 0 && _page.Children[0] is Grid container)
             {
-                scroll.Content = null;
-                // 选中条目时页面底部还有一条清除条，一起拼进整页高度。
-                if (container.Children.Count > 1)
+                ScrollViewer? scroll = null;
+                foreach (var child in container.Children)
                 {
-                    container.Children.RemoveAt(0);
-                    container.Children.Insert(0, content);
-                    return container;
+                    if (child is ScrollViewer candidate && candidate.Content is Control)
+                    {
+                        scroll = candidate;
+                        break;
+                    }
                 }
-                return content;
+                if (scroll is not null && scroll.Content is Control content)
+                {
+                    scroll.Content = null;
+                    // 选中条目时页面底部还有一条清除条，出错时顶部还有横幅，一起拼进整页高度。
+                    if (container.Children.Count > 1)
+                    {
+                        var items = container.Children
+                            .OrderBy(Grid.GetRow)
+                            .Select(c => ReferenceEquals(c, scroll) ? content : c)
+                            .ToList();
+                        container.Children.Clear();
+                        var stack = Ui.V(0);
+                        foreach (var item in items) stack.Children.Add(item);
+                        return stack;
+                    }
+                    return content;
+                }
             }
             return _page;
         }
@@ -54,8 +69,10 @@ public sealed class DiskPage : Grid, ISnapshotPage
     private CleanResult? _finished;
     private string? _actionError;
 
-    private readonly StackPanel _page = new() { Orientation = Orientation.Vertical };
+    private readonly Grid _page = new() { RowDefinitions = new RowDefinitions("*") };
     private readonly Panel _overlay = new();
+    private ScrollPage? _scroll;
+    private double? _pendingScrollOffset;
 
     public DiskPage(AppServices services, bool expandAll, bool snapshot, Action onBack, Action onSettings)
     {
@@ -110,8 +127,27 @@ public sealed class DiskPage : Grid, ISnapshotPage
             .ToHashSet(StringComparer.Ordinal) ?? new HashSet<string>(StringComparer.Ordinal);
         _selected.IntersectWith(reclaimable);
 
+        var keepOffset = !_snapshot && _scroll is { } previous
+            ? _pendingScrollOffset ?? previous.VerticalOffset
+            : 0;
+        _scroll = null;
+        _pendingScrollOffset = null;
         _page.Children.Clear();
-        if (_services.Disk.Report is { } report) _page.Children.Add(LoadedContent(report));
+        if (_services.Disk.Report is { } report)
+        {
+            _page.Children.Add(LoadedContent(report));
+            if (keepOffset > 0 && _scroll is { } scroll)
+            {
+                _pendingScrollOffset = keepOffset;
+                scroll.RestoreOffsetLater(keepOffset);
+                // 同一帧里若连续 Rebuild（例如扫描开始和结束各通知一次），
+                // 第二次重建前 Loaded 回调还没跑，先留着目标偏移，等 RestoreOffsetLater 执行完再清掉。
+                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    if (ReferenceEquals(_scroll, scroll)) _pendingScrollOffset = null;
+                }, Avalonia.Threading.DispatcherPriority.Loaded);
+            }
+        }
         else if (_services.Disk.Error is { } error) _page.Children.Add(Failure(error));
         else _page.Children.Add(Loading());
 
@@ -123,6 +159,7 @@ public sealed class DiskPage : Grid, ISnapshotPage
     private Control Loading()
     {
         var box = Ui.V(8);
+        box.VerticalAlignment = VerticalAlignment.Top;
         box.Margin = new Thickness(Metrics.PagePadding, 12, Metrics.PagePadding, 0);
         var back = Back();
         back.Margin = new Thickness(Metrics.BackInset, 0, 0, 0);
@@ -139,6 +176,7 @@ public sealed class DiskPage : Grid, ISnapshotPage
     private Control Failure(string message)
     {
         var box = Ui.V(12);
+        box.VerticalAlignment = VerticalAlignment.Top;
         box.Margin = new Thickness(Metrics.PagePadding, 12, Metrics.PagePadding, 10);
         var back = Back();
         back.Margin = new Thickness(Metrics.BackInset, 0, 0, 0);
@@ -171,6 +209,7 @@ public sealed class DiskPage : Grid, ISnapshotPage
         // 用 ScrollPage（不是裸 ScrollViewer）：这样滚轮策略和别的页面一致，
         // 指针停在下拉 / 输入框上时也滚页面。
         var scroll = new ScrollPage(_snapshot);
+        _scroll = scroll;
 
         var root = Ui.V(Metrics.SectionSpacing);
         var back = Back();
@@ -204,9 +243,25 @@ public sealed class DiskPage : Grid, ISnapshotPage
         root.Margin = new Thickness(Metrics.PagePadding, 12, Metrics.PagePadding, 10);
         scroll.Content = root;
 
-        var container = Ui.V(0);
+        var container = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto") };
+        if (_services.Disk.Error is { } error)
+        {
+            var errorBlock = Widgets.StatusBlock(true,
+            [
+                Ui.Text(L10n.Tr("menu.refresh_failed_banner"), 12, FontWeight.SemiBold, Palette.Bad),
+                Ui.Text(error, 12, null, Palette.Bad, wrap: true),
+            ]).WithMargin(Metrics.PagePadding, 10, Metrics.PagePadding, 0);
+            Grid.SetRow(errorBlock, 0);
+            container.Children.Add(errorBlock);
+        }
+        Grid.SetRow(scroll, 1);
         container.Children.Add(scroll);
-        if (_selected.Count > 0) container.Children.Add(CleanBar(report));
+        if (_selected.Count > 0)
+        {
+            var bar = CleanBar(report);
+            Grid.SetRow(bar, 2);
+            container.Children.Add(bar);
+        }
         return container;
     }
 
@@ -334,19 +389,9 @@ public sealed class DiskPage : Grid, ISnapshotPage
             // 磁盘行是「勾选若干条」的语义，所以仍然是 CheckBox（不是 ToggleSwitch）。
             var checkedNow = _selected.Contains(entry.Id);
             var locked = _checking || _applying || _pending is not null;
-            var check = new CheckBox
-            {
-                IsChecked = checkedNow,
-                IsEnabled = !locked,
-                MinWidth = 0,
-                Padding = new Thickness(0),
-                VerticalAlignment = VerticalAlignment.Center,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                // Fluent 的 CheckBox 模板自带 32px 的高度和左边距，这里压回 16px 的槽位。
-                MinHeight = slot,
-                Height = slot,
-                Width = slot,
-            };
+            var check = Ui.SmallCheckBox(checkedNow, !locked);
+            check.VerticalAlignment = VerticalAlignment.Center;
+            check.HorizontalAlignment = HorizontalAlignment.Center;
             check.IsCheckedChanged += (_, _) =>
             {
                 if (check.IsChecked == true) _selected.Add(entry.Id);
@@ -426,6 +471,17 @@ public sealed class DiskPage : Grid, ISnapshotPage
 
         var button = Ui.ProminentButton(title, DryRun, enabled: !_checking && !_applying && _pending is null);
         button.HorizontalAlignment = HorizontalAlignment.Stretch;
+        if (button is Button enabledButton)
+        {
+            enabledButton.HorizontalContentAlignment = HorizontalAlignment.Center;
+            enabledButton.VerticalContentAlignment = VerticalAlignment.Center;
+        }
+        else if (button is Border { Child: TextBlock label })
+        {
+            label.HorizontalAlignment = HorizontalAlignment.Center;
+            label.VerticalAlignment = VerticalAlignment.Center;
+            label.TextAlignment = TextAlignment.Center;
+        }
         if (_checking || _applying) button.Opacity = 0.6;
         ToolTip.SetTip(button, WindowsL10n.Tr("disk.clean_help"));
 

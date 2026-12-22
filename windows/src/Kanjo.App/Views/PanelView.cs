@@ -610,28 +610,20 @@ public sealed class PanelView : Grid
         UpdateChrome();
     }
 
-    /// <summary>状态文字：正常运行时是真实时钟；--snapshot 时固定在报告时间（截图可复现，见 README）。</summary>
+    /// <summary>状态文字：正常运行时取上次刷新时间；--snapshot 时固定在报告时间（截图可复现，见 README）。</summary>
     private void UpdateChrome()
     {
         _refreshButton.Opacity = _services.IsLoading || _services.Disk.IsLoading ? 0.45 : 1;
-        if (Route.Kind == AppRouteKind.Disk)
-        {
-            _statusText.Text = _services.Disk.IsLoading
-                ? L10n.Tr("menu.refreshing")
-                : _services.Disk.LastRefresh is not null
-                    ? L10n.TrL(null, "menu.updated_at", ShortDate.Clock(_services.Now))
-                    : L10n.Tr("menu.not_refreshed_yet");
-            ToolTip.SetTip(_statusText, _services.Disk.SourceDescription);
-        }
-        else
-        {
-            _statusText.Text = _services.IsLoading
-                ? L10n.Tr("menu.refreshing")
-                : _services.LastRefresh is not null
-                    ? L10n.TrL(null, "menu.updated_at", ShortDate.Clock(_services.Now))
-                    : L10n.Tr("menu.not_refreshed_yet");
-            ToolTip.SetTip(_statusText, _services.DescribeSource());
-        }
+        var isDisk = Route.Kind == AppRouteKind.Disk;
+        var isLoading = isDisk ? _services.Disk.IsLoading : _services.IsLoading;
+        var lastRefresh = isDisk ? _services.Disk.LastRefresh : _services.LastRefresh;
+        var updatedAt = ShortDate.UpdatedAt(lastRefresh, _services.Now, _services.SnapshotMode);
+        _statusText.Text = isLoading
+            ? L10n.Tr("menu.refreshing")
+            : updatedAt is { } timestamp
+                ? L10n.TrL(null, "menu.updated_at", ShortDate.Clock(timestamp))
+                : L10n.Tr("menu.not_refreshed_yet");
+        ToolTip.SetTip(_statusText, isDisk ? _services.Disk.SourceDescription : _services.DescribeSource());
     }
 
     /// <summary>截图用：内容建好后不依赖事件，直接重排并定位固定悬停卡。</summary>

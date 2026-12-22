@@ -58,4 +58,11 @@ public static class ShortDate
     }
 
     public static string Clock(DateTimeOffset d) => d.ToLocalTime().ToString("HH:mm");
+
+    /// <summary>
+    /// 底栏「Updated HH:MM」使用的时间戳：正常运行时取上次刷新时间，--snapshot 时固定在报告时间（截图可复现）。
+    /// 还没成功刷新过（<paramref name="lastRefresh"/> 为 null）时返回 null，让界面显示「not refreshed yet」。
+    /// </summary>
+    public static DateTimeOffset? UpdatedAt(DateTimeOffset? lastRefresh, DateTimeOffset now, bool snapshotMode) =>
+        lastRefresh is null ? null : snapshotMode ? now : lastRefresh.Value;
 }
