@@ -1,8 +1,14 @@
 import KanjoCore
 import SwiftUI
+import UIKit
 #if canImport(WidgetKit)
 import WidgetKit
 #endif
+
+enum KanjoLinks {
+    static let desktopDownload = URL(string: "https://cv.paytonpei.top/kanjo")!
+    static let desktopDownloadDisplay = (desktopDownload.host ?? "") + desktopDownload.path
+}
 
 enum MainTab: String, CaseIterable, Identifiable {
     case quotas
@@ -25,9 +31,24 @@ struct RootView: View {
     @State private var navigationResetID = UUID()
     @State private var showsWidgetLayout = false
     @State private var pro = ProStore.shared
+    @State private var copiedLink = false
+    @State private var copyResetTask: Task<Void, Never>?
+    @ScaledMetric(relativeTo: .caption) private var stepCircleSize: CGFloat = 20
+    @Environment(\.scenePhase) private var scenePhase
 
     private var activeTab: MainTab {
         MainTab(rawValue: mainTabRaw) ?? .quotas
+    }
+
+    private var shouldPollForSnapshot: Bool {
+        guard scenePhase == .active else { return false }
+        if store.isSampleMode {
+            return !store.realDataAvailable
+        }
+        if case .empty = store.state {
+            return !store.iCloudSignedOut
+        }
+        return false
     }
 
     var body: some View {
@@ -105,10 +126,34 @@ struct RootView: View {
         .onOpenURL { url in
             handleOpenURL(url)
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSUbiquitousKeyValueStore.didChangeExternallyNotification)) { _ in
+            Task { await store.checkForUpdates(force: true) }
+        }
+        .task(id: shouldPollForSnapshot) {
+            guard shouldPollForSnapshot else { return }
+            let startedAt = ContinuousClock.now
+            while !Task.isCancelled {
+                let elapsed = startedAt.duration(to: .now)
+                let delay: Duration = elapsed < .seconds(5 * 60) ? .seconds(15) : .seconds(60)
+                do {
+                    try await Task.sleep(for: delay)
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled else { return }
+                await store.checkForUpdates()
+            }
+        }
+        .sensoryFeedback(.success, trigger: store.silentArrivalCount)
+        .onDisappear {
+            copyResetTask?.cancel()
+            copyResetTask = nil
+        }
     }
 
     private func handleOpenURL(_ url: URL) {
         guard url.scheme?.lowercased() == "kanjo" else { return }
+        Task { await store.checkForUpdates() }
         let host = url.host?.lowercased() ?? ""
         let path = url.path.lowercased()
         if host == "pro" || path == "/pro" {
@@ -158,7 +203,11 @@ struct RootView: View {
                             .font(.headline)
                             .foregroundStyle(.primary)
 
-                        setupStepRow(number: "1", text: L10n.tr("ios.empty.step1"))
+                        VStack(alignment: .leading, spacing: 10) {
+                            setupStepRow(number: "1", text: L10n.tr("ios.empty.step1"))
+                            sendToMacButton(isPrimary: !store.iCloudSignedOut)
+                            downloadAddressRow
+                        }
                         setupStepRow(number: "2", text: L10n.tr("ios.empty.step2"))
                         setupStepRow(number: "3", text: L10n.tr("ios.empty.step3"))
 
@@ -176,6 +225,18 @@ struct RootView: View {
                     )
                     .padding(.horizontal, 20)
 
+                    if !store.iCloudSignedOut {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                                .controlSize(.small)
+                            Text(L10n.tr("ios.empty.waiting"))
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.leading)
+                        }
+                        .padding(.horizontal, 24)
+                    }
+
                     VStack(spacing: 12) {
                         if store.iCloudSignedOut, let settingsURL = URL(string: UIApplication.openSettingsURLString) {
                             Link(destination: settingsURL) {
@@ -192,11 +253,11 @@ struct RootView: View {
                             Task { await store.load() }
                         } label: {
                             Text(L10n.tr("common.retry"))
-                                .font(.body.weight(.semibold))
+                                .font(.body.weight(.medium))
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 14)
-                                .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                .foregroundStyle(.white)
+                                .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .foregroundStyle(.primary)
                         }
 
                         Button {
@@ -212,6 +273,12 @@ struct RootView: View {
                     }
                     .padding(.horizontal, 20)
                     .padding(.top, 8)
+
+                    Text(L10n.tr("ios.empty.windows_note"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 28)
                 }
                 .padding(.bottom, 32)
             }
@@ -285,13 +352,67 @@ struct RootView: View {
         }
     }
 
+    private func sendToMacButton(isPrimary: Bool) -> some View {
+        ShareLink(item: KanjoLinks.desktopDownload) {
+            Label(L10n.tr("ios.empty.send_to_mac"), systemImage: "square.and.arrow.up")
+                .font(isPrimary ? .body.weight(.semibold) : .body.weight(.medium))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+                .background(
+                    isPrimary ? Color.accentColor : Color(uiColor: .tertiarySystemFill),
+                    in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                )
+                .foregroundStyle(isPrimary ? Color.white : Color.primary)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var downloadAddressRow: some View {
+        HStack(spacing: 8) {
+            Text(KanjoLinks.desktopDownloadDisplay)
+                .font(.footnote.monospaced())
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Spacer(minLength: 4)
+            Button {
+                copyDownloadLink()
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: copiedLink ? "checkmark" : "doc.on.doc")
+                    Text(L10n.tr(copiedLink ? "menu.copied" : "ios.empty.copy_link"))
+                }
+                .font(.caption.weight(.medium))
+                .foregroundStyle(copiedLink ? Color.green : Color.accentColor)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(L10n.tr(copiedLink ? "menu.copied" : "ios.empty.copy_link"))
+        }
+    }
+
+    private func copyDownloadLink() {
+        UIPasteboard.general.string = KanjoLinks.desktopDownload.absoluteString
+        copiedLink = true
+        copyResetTask?.cancel()
+        copyResetTask = Task {
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            copiedLink = false
+        }
+    }
+
     private func setupStepRow(number: String, text: String) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Text(number)
                 .font(.caption.weight(.bold))
                 .foregroundStyle(.white)
-                .frame(width: 20, height: 20)
+                .frame(width: stepCircleSize, height: stepCircleSize)
                 .background(Circle().fill(Color.accentColor))
+                .accessibilityHidden(true)
             Text(text)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)

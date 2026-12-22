@@ -8,9 +8,31 @@ final class SnapshotStoreTests: XCTestCase {
     final class Source: SnapshotSource {
         var result: Result<UsageReport?, Error>
         var lastDeviceName: String? = "Mac"
+        var lastAccountCode: String?
         var lastICloudSignedOut = false
+        var loadCalls = 0
+        var shouldSuspend = false
+        var onEnterLoad: (() -> Void)?
+        private var suspended: CheckedContinuation<Void, Never>?
+
         init(_ result: Result<UsageReport?, Error>) { self.result = result }
-        func load() async throws -> UsageReport? { try result.get() }
+
+        func resumeLoad() {
+            let continuation = suspended
+            suspended = nil
+            continuation?.resume()
+        }
+
+        func load() async throws -> UsageReport? {
+            loadCalls += 1
+            if shouldSuspend {
+                await withCheckedContinuation { continuation in
+                    suspended = continuation
+                    onEnterLoad?()
+                }
+            }
+            return try result.get()
+        }
     }
 
     private func sample() throws -> UsageReport {
@@ -136,6 +158,286 @@ final class SnapshotStoreTests: XCTestCase {
         let session = try XCTUnwrap(report.projects.flatMap(\.sessionsDetail).first)
         XCTAssertEqual(session.id, "\(session.agent)@\(session.started)")
         XCTAssertNil(report.timezone)
+    }
+
+    func testSilentCheckTransitionsEmptyToLoaded() async throws {
+        let report = try sample()
+        let source = Source(.success(nil))
+        source.lastAccountCode = "abc123"
+        let store = SnapshotStore(source: source)
+        await store.load()
+        guard case .empty = store.state else { return XCTFail("Expected empty state") }
+        XCTAssertEqual(store.silentArrivalCount, 0)
+
+        source.result = .success(report)
+        source.lastDeviceName = "MacBook Pro"
+        source.lastAccountCode = "def456"
+        await store.checkForUpdates()
+
+        guard case .loaded(let loaded) = store.state else { return XCTFail("Expected loaded state") }
+        XCTAssertEqual(loaded, report)
+        XCTAssertEqual(store.deviceName, "MacBook Pro")
+        XCTAssertEqual(store.accountCode, "def456")
+        XCTAssertFalse(store.refreshFailed)
+        XCTAssertFalse(store.iCloudSignedOut)
+        XCTAssertEqual(store.silentArrivalCount, 1)
+    }
+
+    func testFailingSilentCheckLeavesEmptyFailedAndLoadedUnchanged() async throws {
+        let error = NSError(domain: "offline", code: 1)
+
+        // empty stays empty
+        let emptySource = Source(.success(nil))
+        let emptyStore = SnapshotStore(source: emptySource)
+        await emptyStore.load()
+        emptySource.result = .failure(error)
+        await emptyStore.checkForUpdates()
+        guard case .empty = emptyStore.state else { return XCTFail("Expected empty state to stay empty") }
+        XCTAssertFalse(emptyStore.refreshFailed)
+
+        // failed stays failed
+        let failedSource = Source(.failure(NSError(domain: "initial", code: 2)))
+        let failedStore = SnapshotStore(source: failedSource)
+        await failedStore.load()
+        guard case .failed(let originalMessage) = failedStore.state else {
+            return XCTFail("Expected failed state")
+        }
+        failedSource.result = .failure(error)
+        await failedStore.checkForUpdates()
+        guard case .failed(let retainedMessage) = failedStore.state else {
+            return XCTFail("Expected failed state to stay failed")
+        }
+        XCTAssertEqual(retainedMessage, originalMessage)
+        XCTAssertFalse(failedStore.refreshFailed)
+
+        // loaded keeps its report and does not raise refreshFailed
+        let report = try sample()
+        let loadedSource = Source(.success(report))
+        let loadedStore = SnapshotStore(source: loadedSource)
+        await loadedStore.load()
+        loadedSource.result = .failure(error)
+        await loadedStore.checkForUpdates()
+        guard case .loaded(let retained) = loadedStore.state else {
+            return XCTFail("Expected loaded state to stay loaded")
+        }
+        XCTAssertEqual(retained, report)
+        XCTAssertFalse(loadedStore.refreshFailed)
+    }
+
+    func testSilentCheckDoesNotReplaceWithOlderOrEqualReport() async throws {
+        let report = try sample()
+        let source = Source(.success(report))
+        source.lastDeviceName = "Primary Mac"
+        var clock = Date(timeIntervalSince1970: 1_000)
+        let store = SnapshotStore(source: source, now: { clock })
+        await store.load()
+
+        // older report
+        var older = report
+        older.generatedAt = "2020-01-01T00:00:00Z"
+        source.result = .success(older)
+        source.lastDeviceName = "Old Mac"
+        await store.checkForUpdates()
+        guard case .loaded(let afterOlder) = store.state else { return XCTFail("Expected loaded state") }
+        XCTAssertEqual(afterOlder.generatedAt, report.generatedAt)
+        XCTAssertEqual(store.deviceName, "Primary Mac")
+        XCTAssertFalse(store.refreshFailed)
+
+        // equal report
+        clock = clock.addingTimeInterval(61)
+        var equal = report
+        equal.currency = "EUR"
+        source.result = .success(equal)
+        source.lastDeviceName = "Same Mac"
+        await store.checkForUpdates()
+        guard case .loaded(let afterEqual) = store.state else { return XCTFail("Expected loaded state") }
+        XCTAssertEqual(afterEqual.currency, report.currency)
+        XCTAssertEqual(store.deviceName, "Primary Mac")
+        XCTAssertFalse(store.refreshFailed)
+
+        // newer report replaces
+        clock = clock.addingTimeInterval(61)
+        var newer = report
+        newer.generatedAt = "2099-01-01T00:00:00Z"
+        source.result = .success(newer)
+        source.lastDeviceName = "New Mac"
+        await store.checkForUpdates()
+        guard case .loaded(let afterNewer) = store.state else { return XCTFail("Expected loaded state") }
+        XCTAssertEqual(afterNewer.generatedAt, newer.generatedAt)
+        XCTAssertEqual(store.deviceName, "New Mac")
+        XCTAssertEqual(store.silentArrivalCount, 0)
+    }
+
+    func testSilentCheckMinimumGapAndForce() async throws {
+        var clock = Date(timeIntervalSince1970: 1_000)
+        let source = Source(.success(nil))
+        let store = SnapshotStore(source: source, now: { clock })
+        await store.load()
+        source.loadCalls = 0
+
+        // Empty state: 5 s minimum gap
+        await store.checkForUpdates()
+        XCTAssertEqual(source.loadCalls, 1)
+
+        clock = clock.addingTimeInterval(4)
+        await store.checkForUpdates()
+        XCTAssertEqual(source.loadCalls, 1)
+
+        await store.checkForUpdates(force: true)
+        XCTAssertEqual(source.loadCalls, 2)
+
+        clock = clock.addingTimeInterval(5)
+        await store.checkForUpdates()
+        XCTAssertEqual(source.loadCalls, 3)
+
+        // Loaded state: 60 s minimum gap
+        source.result = .success(try sample())
+        clock = clock.addingTimeInterval(5)
+        await store.checkForUpdates()
+        XCTAssertEqual(source.loadCalls, 4)
+        guard case .loaded = store.state else { return XCTFail("Expected loaded state") }
+
+        clock = clock.addingTimeInterval(59)
+        await store.checkForUpdates()
+        XCTAssertEqual(source.loadCalls, 4)
+
+        await store.checkForUpdates(force: true)
+        XCTAssertEqual(source.loadCalls, 5)
+
+        clock = clock.addingTimeInterval(60)
+        await store.checkForUpdates()
+        XCTAssertEqual(source.loadCalls, 6)
+    }
+
+    func testSilentCheckRespectsCloudKitRetryAfter() async throws {
+        var clock = Date(timeIntervalSince1970: 1_000)
+        let source = Source(.success(nil))
+        let store = SnapshotStore(source: source, now: { clock })
+        await store.load()
+        source.loadCalls = 0
+
+        let ckError = CKError(.requestRateLimited, userInfo: [CKErrorRetryAfterKey: NSNumber(value: 120.0)])
+        source.result = .failure(SnapshotSourceError.cloudKit(ckError))
+        await store.checkForUpdates()
+        XCTAssertEqual(source.loadCalls, 1)
+
+        clock = clock.addingTimeInterval(60)
+        await store.checkForUpdates(force: true)
+        XCTAssertEqual(source.loadCalls, 1)
+
+        source.result = .success(try sample())
+        clock = clock.addingTimeInterval(60)
+        await store.checkForUpdates()
+        XCTAssertEqual(source.loadCalls, 2)
+        guard case .loaded = store.state else { return XCTFail("Expected loaded state") }
+    }
+
+    func testSilentCheckInSampleModeSetsRealDataAvailableAndKeepsSample() async throws {
+        let source = Source(.success(nil))
+        let store = SnapshotStore(source: source)
+        await store.load()
+        await store.loadSample()
+        XCTAssertTrue(store.isSampleMode)
+        XCTAssertFalse(store.realDataAvailable)
+        XCTAssertEqual(store.deviceName, "Sample Mac")
+
+        var realReport = try sample()
+        realReport.generatedAt = "2099-01-01T00:00:00Z"
+        source.result = .success(realReport)
+        source.lastDeviceName = "Real Mac"
+        await store.checkForUpdates()
+
+        XCTAssertTrue(store.isSampleMode)
+        XCTAssertTrue(store.realDataAvailable)
+        XCTAssertEqual(store.deviceName, "Sample Mac")
+        guard case .loaded(let retained) = store.state else { return XCTFail("Expected sample report") }
+        XCTAssertNotEqual(retained.generatedAt, realReport.generatedAt)
+
+        await store.exitSampleMode()
+        XCTAssertFalse(store.isSampleMode)
+        XCTAssertFalse(store.realDataAvailable)
+        XCTAssertEqual(store.deviceName, "Real Mac")
+        guard case .loaded(let realLoaded) = store.state else { return XCTFail("Expected real report") }
+        XCTAssertEqual(realLoaded.generatedAt, realReport.generatedAt)
+    }
+
+    func testSilentCheckInFlightGuardSkipsForcedCheck() async throws {
+        let source = Source(.success(nil))
+        let store = SnapshotStore(source: source)
+        await store.load()
+        source.loadCalls = 0
+
+        let entered = expectation(description: "entered silent check")
+        source.shouldSuspend = true
+        source.onEnterLoad = { entered.fulfill() }
+
+        let task = Task { await store.checkForUpdates() }
+        await fulfillment(of: [entered], timeout: 2)
+
+        await store.checkForUpdates(force: true)
+        XCTAssertEqual(source.loadCalls, 1)
+
+        source.shouldSuspend = false
+        source.onEnterLoad = nil
+        source.resumeLoad()
+        await task.value
+    }
+
+    func testSilentResultArrivingAfterLoadSampleIsDiscarded() async throws {
+        var realReport = try sample()
+        realReport.generatedAt = "2099-01-01T00:00:00Z"
+        let source = Source(.success(nil))
+        let store = SnapshotStore(source: source)
+        await store.load()
+
+        let entered = expectation(description: "entered silent check")
+        source.result = .success(realReport)
+        source.lastDeviceName = "Real Mac"
+        source.shouldSuspend = true
+        source.onEnterLoad = { entered.fulfill() }
+
+        let silentTask = Task { await store.checkForUpdates() }
+        await fulfillment(of: [entered], timeout: 2)
+
+        source.shouldSuspend = false
+        source.onEnterLoad = nil
+        await store.loadSample()
+
+        source.resumeLoad()
+        await silentTask.value
+
+        XCTAssertTrue(store.isSampleMode)
+        XCTAssertFalse(store.realDataAvailable)
+        XCTAssertEqual(store.deviceName, "Sample Mac")
+        XCTAssertEqual(store.silentArrivalCount, 0)
+        guard case .loaded(let current) = store.state else { return XCTFail("Expected sample report") }
+        XCTAssertNotEqual(current.generatedAt, realReport.generatedAt)
+    }
+
+    func testSilentCheckEmptyWithSignedOutMovesFailedToEmpty() async throws {
+        let source = Source(.failure(NSError(domain: "net", code: 1)))
+        let store = SnapshotStore(source: source)
+        await store.load()
+        guard case .failed = store.state else { return XCTFail("Expected failed state") }
+
+        source.result = .success(nil)
+        source.lastAccountCode = nil
+        source.lastICloudSignedOut = true
+        await store.checkForUpdates()
+
+        guard case .empty = store.state else { return XCTFail("Expected empty state when signed out") }
+        XCTAssertTrue(store.iCloudSignedOut)
+    }
+
+    func testEmptyStep2ContainsLocalizedSyncTabAndToggleNames() throws {
+        for lang in L10n.supportedLanguages {
+            let table = try XCTUnwrap(L10n.allStrings(for: lang), "no strings table for \(lang)")
+            let step2 = try XCTUnwrap(table["ios.empty.step2"], "missing ios.empty.step2 in \(lang)")
+            let syncTab = try XCTUnwrap(table["settings.tab.sync"], "missing settings.tab.sync in \(lang)")
+            let syncEnable = try XCTUnwrap(table["settings.sync.enable"], "missing settings.sync.enable in \(lang)")
+            XCTAssertTrue(step2.contains(syncTab), "\(lang) ios.empty.step2 should contain settings.tab.sync (\(syncTab)): \(step2)")
+            XCTAssertTrue(step2.contains(syncEnable), "\(lang) ios.empty.step2 should contain settings.sync.enable (\(syncEnable)): \(step2)")
+        }
     }
 
 }

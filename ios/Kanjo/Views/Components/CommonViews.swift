@@ -16,13 +16,17 @@ struct SectionHeader: View {
 struct SampleBanner: View {
     var store: SnapshotStore?
 
+    private var realDataAvailable: Bool {
+        store?.realDataAvailable == true
+    }
+
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "sparkles")
-                .foregroundStyle(IOSPalette.agent("claude"))
-            Text(L10n.tr("ios.sample.banner"))
+            Image(systemName: realDataAvailable ? "checkmark.circle.fill" : "sparkles")
+                .foregroundStyle(realDataAvailable ? Color.accentColor : IOSPalette.agent("claude"))
+            Text(L10n.tr(realDataAvailable ? "ios.sample.arrived" : "ios.sample.banner"))
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(realDataAvailable ? .primary : .secondary)
                 // 德语 / 西班牙语 / 印地语的提示更长，给三行，不再截成省略号。
                 .lineLimit(3)
                 .minimumScaleFactor(0.9)
@@ -30,12 +34,12 @@ struct SampleBanner: View {
             Button {
                 Task { await store?.exitSampleMode() }
             } label: {
-                Text(L10n.tr("ios.sample.exit"))
+                Text(L10n.tr(realDataAvailable ? "ios.sample.show_real" : "ios.sample.exit"))
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(realDataAvailable ? Color.white : Color.primary)
                     .padding(.horizontal, 12)
                     .frame(minHeight: 32)
-                    .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                    .background(realDataAvailable ? Color.accentColor : Color(uiColor: .tertiarySystemFill), in: Capsule())
             }
             .buttonStyle(.plain)
         }

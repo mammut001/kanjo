@@ -24,10 +24,20 @@ final class SnapshotStore {
     /// 没有快照的原因是这台 iPhone 没登录 iCloud，空状态据此给出专门提示。
     private(set) var iCloudSignedOut = false
     private(set) var refreshFailed = false
+    /// 示例模式下检测到 Mac 的真实快照已到达。
+    private(set) var realDataAvailable = false
+    /// 静默检查首次把 `.empty` 换成真实快照时递增，供视图触发触觉反馈。
+    private(set) var silentArrivalCount = 0
     private let source: SnapshotSource
+    private let now: () -> Date
+    private var isCheckingForUpdates = false
+    private var lastCheckAttemptAt: Date?
+    private var retryAfterDate: Date?
+    private var generation = 0
 
-    init(source: SnapshotSource? = nil) {
+    init(source: SnapshotSource? = nil, now: @escaping () -> Date = Date.init) {
         self.source = source ?? Self.defaultSource()
+        self.now = now
     }
 
     static func defaultSource(arguments: [String] = CommandLine.arguments) -> SnapshotSource {
@@ -39,6 +49,8 @@ final class SnapshotStore {
     }
 
     func loadSample() async {
+        generation &+= 1
+        realDataAvailable = false
         isSampleMode = true
         if WidgetSnapshotCache.setSampleMode(true) {
             Self.reloadWidgets()
@@ -64,6 +76,8 @@ final class SnapshotStore {
     }
 
     func exitSampleMode() async {
+        generation &+= 1
+        realDataAvailable = false
         isSampleMode = false
         await load()
     }
@@ -71,6 +85,7 @@ final class SnapshotStore {
     func load() async {
         let usingBundledSample = (source is BundledSampleSnapshotSource)
         isSampleMode = usingBundledSample
+        realDataAvailable = false
         if WidgetSnapshotCache.setSampleMode(usingBundledSample) {
             Self.reloadWidgets()
         }
@@ -83,7 +98,102 @@ final class SnapshotStore {
         await load(preserveState: true)
     }
 
+    func checkForUpdates(force: Bool = false) async {
+        guard !(source is BundledSampleSnapshotSource) else { return }
+        guard !isCheckingForUpdates else { return }
+        if case .loading = state { return }
+
+        let currentTime = now()
+        if let retryAfterDate, currentTime < retryAfterDate { return }
+        if !force, let lastCheckAttemptAt {
+            let minGap: TimeInterval
+            if case .loaded = state, !isSampleMode {
+                minGap = 60
+            } else {
+                minGap = 5
+            }
+            if currentTime.timeIntervalSince(lastCheckAttemptAt) < minGap {
+                return
+            }
+        }
+
+        let checkGeneration = generation
+        let startedInSampleMode = isSampleMode
+        let startedEmpty: Bool
+        if case .empty = state {
+            startedEmpty = true
+        } else {
+            startedEmpty = false
+        }
+
+        isCheckingForUpdates = true
+        lastCheckAttemptAt = currentTime
+        defer { isCheckingForUpdates = false }
+
+        do {
+            let report = try await source.load()
+            guard generation == checkGeneration else { return }
+
+            if startedInSampleMode {
+                if report != nil {
+                    realDataAvailable = true
+                    SyncLog.sync.info("silent check finished: real snapshot available in sample mode")
+                }
+                return
+            }
+
+            guard let report else {
+                if case .loaded = state { return }
+                accountCode = source.lastAccountCode
+                iCloudSignedOut = source.lastICloudSignedOut
+                if iCloudSignedOut {
+                    state = .empty
+                }
+                SyncLog.sync.info("silent check finished: no snapshot")
+                return
+            }
+
+            if case .loaded(let previous) = state {
+                guard let comparison = Self.compareTimestamps(report, to: previous) else {
+                    SyncLog.sync.info("silent check finished: snapshot timestamp unavailable")
+                    return
+                }
+                switch comparison {
+                case .orderedAscending:
+                    SyncLog.sync.info("silent check finished: snapshot older than current")
+                    return
+                case .orderedSame:
+                    refreshFailed = false
+                    accountCode = source.lastAccountCode
+                    iCloudSignedOut = false
+                    SyncLog.sync.info("silent check finished: snapshot unchanged")
+                    return
+                case .orderedDescending:
+                    break
+                }
+            }
+
+            applyReport(report)
+            if startedEmpty {
+                silentArrivalCount &+= 1
+            }
+            SyncLog.sync.info("silent check finished: snapshot updated")
+        } catch {
+            guard generation == checkGeneration else { return }
+            if let delay = Self.retryAfterSeconds(from: error) {
+                retryAfterDate = now().addingTimeInterval(delay)
+                SyncLog.sync.info("silent check deferred for \(delay, privacy: .public)s due to CKError retryAfter")
+            }
+            if let ckError = error as? CKError {
+                SyncLog.sync.error("silent check failed: CKError code \(ckError.code.rawValue, privacy: .public), description \(ckError.localizedDescription, privacy: .private)")
+            } else {
+                SyncLog.sync.error("silent check failed: \(String(describing: type(of: error)), privacy: .public), description \(error.localizedDescription, privacy: .private)")
+            }
+        }
+    }
+
     private func load(preserveState: Bool) async {
+        generation &+= 1
         if isSampleMode {
             if preserveState {
                 await loadSample()
@@ -91,6 +201,7 @@ final class SnapshotStore {
             }
             if !(source is BundledSampleSnapshotSource) {
                 isSampleMode = false
+                realDataAvailable = false
             }
         }
         if !preserveState {
@@ -111,20 +222,14 @@ final class SnapshotStore {
                     return
                 }
             }
-            refreshFailed = false
-            deviceName = source.lastDeviceName
-            accountCode = source.lastAccountCode
-            iCloudSignedOut = report == nil && source.lastICloudSignedOut
             if let report {
-                state = .loaded(report)
+                applyReport(report)
                 SyncLog.sync.info("load finished: snapshot decoded")
-                if !isSampleMode && !(source is BundledSampleSnapshotSource) {
-                    let changed = try? WidgetSnapshotCache.writeIfChanged(report: report, deviceName: deviceName)
-                    if changed == true {
-                        Self.reloadWidgets()
-                    }
-                }
             } else {
+                refreshFailed = false
+                deviceName = source.lastDeviceName
+                accountCode = source.lastAccountCode
+                iCloudSignedOut = source.lastICloudSignedOut
                 state = .empty
                 SyncLog.sync.info("load finished: no snapshot, showing empty state")
             }
@@ -140,6 +245,42 @@ final class SnapshotStore {
                 state = .failed(error.localizedDescription)
             }
         }
+    }
+
+    private func applyReport(_ report: UsageReport) {
+        refreshFailed = false
+        realDataAvailable = false
+        deviceName = source.lastDeviceName
+        accountCode = source.lastAccountCode
+        iCloudSignedOut = false
+        state = .loaded(report)
+        if !isSampleMode && !(source is BundledSampleSnapshotSource) {
+            let changed = try? WidgetSnapshotCache.writeIfChanged(report: report, deviceName: deviceName)
+            if changed == true {
+                Self.reloadWidgets()
+            }
+        }
+    }
+
+    private static func compareTimestamps(_ candidate: UsageReport, to previous: UsageReport) -> ComparisonResult? {
+        guard let previousDate = ReportDates.parseTimestamp(previous.generatedAt),
+              let candidateDate = ReportDates.parseTimestamp(candidate.generatedAt) else {
+            return nil
+        }
+        return candidateDate.compare(previousDate)
+    }
+
+    private static func retryAfterSeconds(from error: Error) -> TimeInterval? {
+        let underlying: Error
+        if case SnapshotSourceError.cloudKit(let inner) = error {
+            underlying = inner
+        } else {
+            underlying = error
+        }
+        if let ckError = underlying as? CKError, let delay = ckError.retryAfterSeconds, delay > 0 {
+            return delay
+        }
+        return nil
     }
 
     private static func reloadWidgets() {

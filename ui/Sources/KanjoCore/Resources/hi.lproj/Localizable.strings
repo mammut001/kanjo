@@ -557,9 +557,15 @@
 "ios.sample.banner" = "सैंपल डेटा · अपना उपयोग देखने के लिए Mac पर iCloud सिंक चालू करें";
 "ios.sample.exit" = "बाहर";
 "ios.empty.steps.title" = "अपना Mac कैसे जोड़ें";
-"ios.empty.step1" = "अपने Mac पर Kanjo इंस्टॉल करें (GitHub पर मुफ़्त और ओपन-सोर्स)";
-"ios.empty.step2" = "Kanjo सेटिंग्स → सामान्य खोलें और iCloud सिंक चालू करें";
+"ios.empty.step1" = "अपने Mac पर मुफ़्त Kanjo ऐप इंस्टॉल करें";
+"ios.empty.step2" = "Kanjo सेटिंग्स → सिंक खोलें और “iCloud में सिंक करें” चालू करें";
 "ios.empty.step3" = "पक्का करें कि दोनों डिवाइस एक ही Apple ID से साइन इन हैं";
+"ios.empty.send_to_mac" = "मेरे Mac पर भेजें";
+"ios.empty.copy_link" = "कॉपी करें";
+"ios.empty.waiting" = "आपके Mac का इंतज़ार है। डेटा आते ही यहाँ अपने-आप दिखेगा।";
+"ios.empty.windows_note" = "Windows के लिए Kanjo अभी iPhone से सिंक नहीं हो सकता। आपको Mac चाहिए।";
+"ios.sample.arrived" = "आपके Mac का डेटा आ गया है";
+"ios.sample.show_real" = "मेरा डेटा देखें";
 
 /* iOS widgets */
 "ios.widget.today.name" = "आज";
