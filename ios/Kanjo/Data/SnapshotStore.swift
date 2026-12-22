@@ -257,6 +257,12 @@ final class SnapshotStore {
             state = .loading
             refreshFailed = false
         }
+        let startedGeneratedAt: String?
+        if preserveState, case .loaded(let startedReport) = state {
+            startedGeneratedAt = startedReport.generatedAt
+        } else {
+            startedGeneratedAt = nil
+        }
         do {
             let report = try await source.load()
             let accountChanged = Self.isDifferentAccount(
@@ -269,7 +275,11 @@ final class SnapshotStore {
                        let previousDate = ReportDates.parseTimestamp(previous.generatedAt),
                        let newDate = ReportDates.parseTimestamp(report.generatedAt),
                        newDate < previousDate {
-                        refreshFailed = true
+                        if previous.generatedAt == startedGeneratedAt {
+                            refreshFailed = true
+                        } else {
+                            SyncLog.sync.info("load finished: older snapshot arrived after newer update")
+                        }
                     } else {
                         applyReport(report, from: source, forceCacheWrite: accountChanged)
                         SyncLog.sync.info("load finished: snapshot decoded")

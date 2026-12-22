@@ -108,6 +108,7 @@ struct RootView: View {
                 }
                 .sheet(isPresented: $showsDownloadShare) {
                     ShareSheet(items: [KanjoLinks.desktopDownload])
+                        .presentationDetents([.medium, .large])
                 }
         }
         .id("\(language)-\(navigationResetID)")

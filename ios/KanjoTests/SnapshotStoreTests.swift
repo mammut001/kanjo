@@ -846,6 +846,40 @@ final class SnapshotStoreTests: XCTestCase {
         XCTAssertEqual(current.generatedAt, refreshed.generatedAt)
     }
 
+    func testStaleRefreshAfterSilentCheckKeepsNewerReportWithoutFailure() async throws {
+        let initial = try sample()
+        var newer = initial
+        newer.generatedAt = "2026-10-25T00:00:00Z"
+        let mainSource = Source(.success(initial))
+        mainSource.lastDeviceName = "Main Mac"
+        let silentSource = Source(.success(newer))
+        silentSource.lastDeviceName = "Silent Mac"
+        let store = SnapshotStore(source: mainSource, silentSource: silentSource)
+        await store.load()
+
+        let entered = expectation(description: "entered refresh")
+        mainSource.shouldSuspend = true
+        mainSource.onEnterLoad = { entered.fulfill() }
+
+        let refreshTask = Task { await store.refresh() }
+        await fulfillment(of: [entered], timeout: 2)
+
+        await store.checkForUpdates(force: true)
+        guard case .loaded(let afterSilent) = store.state else { return XCTFail("Expected loaded state") }
+        XCTAssertEqual(afterSilent.generatedAt, newer.generatedAt)
+        XCTAssertEqual(store.deviceName, "Silent Mac")
+
+        mainSource.shouldSuspend = false
+        mainSource.onEnterLoad = nil
+        mainSource.resumeLoad()
+        await refreshTask.value
+
+        XCTAssertFalse(store.refreshFailed)
+        XCTAssertEqual(store.deviceName, "Silent Mac")
+        guard case .loaded(let current) = store.state else { return XCTFail("Expected loaded state") }
+        XCTAssertEqual(current.generatedAt, newer.generatedAt)
+    }
+
     func testEmptyStep2ContainsLocalizedSyncTabAndToggleNames() throws {
         for lang in L10n.supportedLanguages {
             let table = try XCTUnwrap(L10n.allStrings(for: lang), "no strings table for \(lang)")
