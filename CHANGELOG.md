@@ -6,6 +6,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.23] - 2026-12-22
+
 ### Added
 
 - iPhone: a step-by-step first start: what Kanjo shows, how to get it on your Mac, waiting for the first sync, and a "Connected" screen when your data arrives. If iCloud is not available on the iPhone, it says so straight away.
