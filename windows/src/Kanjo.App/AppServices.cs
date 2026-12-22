@@ -298,6 +298,7 @@ public sealed class AppServices
                 {
                     Report = loaded;
                     Error = null;
+                    LastRefresh = DateTimeOffset.UtcNow;
                     ReconcilePendingAccountPlans(loaded);
                 }
             }
@@ -319,7 +320,6 @@ public sealed class AppServices
                 cancellation.Dispose();
                 if (!superseded)
                 {
-                    LastRefresh = DateTimeOffset.UtcNow;
                     IsLoading = false;
                 }
             }
