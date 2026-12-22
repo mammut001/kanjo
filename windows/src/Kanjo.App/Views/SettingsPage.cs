@@ -1170,18 +1170,9 @@ public sealed class SettingsPage : ScrollPage
                 var label = agentLabels?.GetValueOrDefault(agent)
                             ?? AgentColors.DefaultLabels.GetValueOrDefault(agent, agent);
 
-                var check = new CheckBox
-                {
-                    IsChecked = isChecked,
-                    IsEnabled = canToggle,
-                    MinWidth = 0,
-                    Padding = new Thickness(0),
-                    VerticalAlignment = VerticalAlignment.Center,
-                    HorizontalAlignment = HorizontalAlignment.Left,
-                    MinHeight = 16,
-                    Height = 16,
-                    Width = 16,
-                };
+                var check = Ui.SmallCheckBox(isChecked, canToggle);
+                check.VerticalAlignment = VerticalAlignment.Center;
+                check.HorizontalAlignment = HorizontalAlignment.Left;
                 check.IsCheckedChanged += (_, _) =>
                 {
                     ToggleCustomFamilyAgent(agent, check.IsChecked == true, allSelectableAgents, activeCustomSelection);

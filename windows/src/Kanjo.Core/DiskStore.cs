@@ -56,6 +56,9 @@ public sealed class DiskStore
         get { lock (_lock) return _error; }
     }
 
+    /// <summary>当前时钟（默认 UtcNow）；测试可替换它来固定 <see cref="LastRefresh"/>。</summary>
+    internal Func<DateTimeOffset> Clock { get; set; } = () => DateTimeOffset.UtcNow;
+
     public DateTimeOffset? LastRefresh
     {
         get { lock (_lock) return _lastRefresh; }
@@ -191,7 +194,7 @@ public sealed class DiskStore
                 {
                     _error = error;
                     _state.FinishRefresh(loaded);
-                    _lastRefresh = DateTimeOffset.UtcNow;
+                    if (loaded is not null) _lastRefresh = Clock();
                 }
                 else
                 {

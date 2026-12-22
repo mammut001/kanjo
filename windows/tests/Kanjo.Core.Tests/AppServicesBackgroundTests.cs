@@ -51,6 +51,33 @@ public sealed class AppServicesBackgroundTests : KanjoTestCase
     }
 
     [Fact]
+    public void TestRefreshFailureDoesNotUpdateLastRefresh()
+    {
+        var path = Path.Combine(TempDir(), "usage.json");
+        var services = NewServices(new FakeBackgroundScheduler(), new FakeLogWatcherFactory(),
+            new FakePowerMonitor(), "--data", path);
+
+        // 首次刷新就失败：LastRefresh 应保持为 null（底栏显示「not refreshed yet」）。
+        services.Refresh();
+        Assert.NotNull(services.Error);
+        Assert.Null(services.LastRefresh);
+
+        File.Copy(FixturePath, path);
+        services.Refresh();
+        Assert.Null(services.Error);
+        var previous = services.LastRefresh;
+        Assert.NotNull(previous);
+
+        // 确保时钟已经前进，避免失败时误写入同一 tick 让断言假通过。
+        Assert.True(SpinWait.SpinUntil(() => DateTimeOffset.UtcNow > previous!.Value, TimeSpan.FromSeconds(1)));
+
+        File.Delete(path);
+        services.Refresh();
+        Assert.NotNull(services.Error);
+        Assert.Equal(previous, services.LastRefresh);
+    }
+
+    [Fact]
     public void TestDiskPrefetchScheduledAfterRefresh()
     {
         var timers = new FakeBackgroundScheduler();
