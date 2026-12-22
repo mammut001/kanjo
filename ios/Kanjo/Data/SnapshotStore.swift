@@ -36,21 +36,26 @@ final class SnapshotStore {
     private var retryAfterDate: Date?
     private var generation = 0
 
+    private static let sampleMaxAge: TimeInterval = 3600
+
     init(
         source: SnapshotSource? = nil,
         silentSource: SnapshotSource? = nil,
         now: @escaping () -> Date = Date.init
     ) {
-        let resolvedSource = source ?? Self.defaultSource()
+        let resolvedSource = source ?? Self.defaultSource(now: now)
         self.source = resolvedSource
-        self.silentSource = silentSource ?? (source == nil ? Self.defaultSource() : resolvedSource)
+        self.silentSource = silentSource ?? (source == nil ? Self.defaultSource(now: now) : resolvedSource)
         self.now = now
     }
 
-    static func defaultSource(arguments: [String] = CommandLine.arguments) -> SnapshotSource {
+    static func defaultSource(
+        arguments: [String] = CommandLine.arguments,
+        now: @escaping () -> Date = Date.init
+    ) -> SnapshotSource {
         if arguments.contains("-useSampleSnapshot") {
             SyncLog.sync.info("fallback to sample: -useSampleSnapshot argument")
-            return BundledSampleSnapshotSource()
+            return BundledSampleSnapshotSource(now: now)
         }
         return CloudKitSnapshotSource()
     }
@@ -67,7 +72,7 @@ final class SnapshotStore {
         refreshFailed = false
         state = .loading
         do {
-            let sampleSource = BundledSampleSnapshotSource()
+            let sampleSource = resolvedSampleSource()
             if let report = try await sampleSource.load() {
                 deviceName = L10n.tr("ios.sample.device_name")
                 accountCode = nil
@@ -106,6 +111,8 @@ final class SnapshotStore {
     }
 
     func checkForUpdates(force: Bool = false) async {
+        await refreshSampleIfStale()
+
         guard !(source is BundledSampleSnapshotSource), !(silentSource is BundledSampleSnapshotSource) else { return }
         guard !isCheckingForUpdates else { return }
         if case .loading = state { return }
@@ -267,6 +274,41 @@ final class SnapshotStore {
                 Self.reloadWidgets()
             }
         }
+    }
+
+    private func resolvedSampleSource() -> BundledSampleSnapshotSource {
+        if let bundled = source as? BundledSampleSnapshotSource {
+            return bundled
+        }
+        return BundledSampleSnapshotSource(now: now)
+    }
+
+    private func refreshSampleIfStale() async {
+        guard isSampleMode, case .loaded(let currentReport) = state else { return }
+        let sampleSource = resolvedSampleSource()
+        let currentTime = now()
+        let currentTimeZone = sampleSource.timeZone()
+        guard Self.isSampleStale(currentReport, now: currentTime, timeZone: currentTimeZone) else { return }
+
+        let refreshGeneration = generation
+        do {
+            guard let refreshed = try await sampleSource.load() else { return }
+            guard generation == refreshGeneration, isSampleMode, case .loaded = state else { return }
+            state = .loaded(refreshed)
+            SyncLog.sync.info("sample snapshot silently refreshed")
+        } catch {
+            SyncLog.sync.error("sample snapshot silent refresh failed: \(error.localizedDescription, privacy: .private)")
+        }
+    }
+
+    private static func isSampleStale(_ report: UsageReport, now currentTime: Date, timeZone: TimeZone) -> Bool {
+        guard report.timezone == timeZone.identifier else { return true }
+        guard let generatedAt = ReportDates.parseTimestamp(report.generatedAt) else { return true }
+        if currentTime.timeIntervalSince(generatedAt) > sampleMaxAge {
+            return true
+        }
+        let calendar = RangeEngine.calendar(timezone: timeZone)
+        return RangeEngine.dayString(generatedAt, calendar: calendar) != RangeEngine.dayString(currentTime, calendar: calendar)
     }
 
     private static func compareTimestamps(_ candidate: UsageReport, to previous: UsageReport) -> ComparisonResult? {

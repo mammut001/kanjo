@@ -38,7 +38,7 @@ enum SampleSnapshotShifter {
         return cal
     }()
 
-    static func shift(_ data: Data, now: Date) throws -> Data {
+    static func shift(_ data: Data, now: Date, timeZone: TimeZone) throws -> Data {
         guard let rawObject = try? JSONSerialization.jsonObject(with: data),
               let rootDict = rawObject as? [String: Any] else {
             throw ShiftError.invalidJSON
@@ -51,15 +51,29 @@ enum SampleSnapshotShifter {
         }
 
         let tzIdentifier = rootDict["timezone"] as? String
-        let tz = tzIdentifier.flatMap { $0.isEmpty ? nil : TimeZone(identifier: $0) }
+        let sourceTZ = tzIdentifier.flatMap { $0.isEmpty ? nil : TimeZone(identifier: $0) }
             ?? TimeZone(secondsFromGMT: 0)!
-        var reportCalendar = Calendar(identifier: .gregorian)
-        reportCalendar.timeZone = tz
+        var sourceCalendar = Calendar(identifier: .gregorian)
+        sourceCalendar.timeZone = sourceTZ
+
+        var targetCalendar = Calendar(identifier: .gregorian)
+        targetCalendar.timeZone = timeZone
 
         let truncatedNow = Date(timeIntervalSince1970: floor(now.timeIntervalSince1970))
-        let deltaDays = calendarDayDelta(from: generatedDate, to: truncatedNow, calendar: reportCalendar)
+        let deltaDays = calendarDayDelta(
+            from: generatedDate, in: sourceCalendar,
+            to: truncatedNow, in: targetCalendar
+        )
 
-        var shifted = shiftValue(rootDict, deltaDays: deltaDays, reportCalendar: reportCalendar) as? [String: Any] ?? rootDict
+        var shifted = shiftValue(
+            rootDict,
+            deltaDays: deltaDays,
+            from: sourceCalendar,
+            to: targetCalendar
+        ) as? [String: Any] ?? rootDict
+
+        shifted = clampFutureSessions(in: shifted, now: truncatedNow, calendar: targetCalendar)
+        shifted["timezone"] = timeZone.identifier
 
         let nowStamp = formatStamp(truncatedNow)
         shifted["generated_at"] = nowStamp
@@ -114,33 +128,41 @@ enum SampleSnapshotShifter {
     }
 
     /// Recursively shifts every `YYYY-MM-DD` key/value and `YYYY-MM-DDTHH:MM:SSZ` value.
-    private static func shiftValue(_ value: Any, deltaDays: Int, reportCalendar: Calendar) -> Any {
+    private static func shiftValue(
+        _ value: Any,
+        deltaDays: Int,
+        from sourceCalendar: Calendar,
+        to targetCalendar: Calendar
+    ) -> Any {
         if let dict = value as? [String: Any] {
             var out: [String: Any] = Dictionary(minimumCapacity: dict.count)
             for (key, val) in dict {
                 let newKey = isDayString(key) ? shiftDay(key, deltaDays: deltaDays) : key
-                out[newKey] = shiftValue(val, deltaDays: deltaDays, reportCalendar: reportCalendar)
+                out[newKey] = shiftValue(val, deltaDays: deltaDays, from: sourceCalendar, to: targetCalendar)
             }
             return out
         }
         if let array = value as? [Any] {
-            return array.map { shiftValue($0, deltaDays: deltaDays, reportCalendar: reportCalendar) }
+            return array.map { shiftValue($0, deltaDays: deltaDays, from: sourceCalendar, to: targetCalendar) }
         }
         if let str = value as? String {
             if isDayString(str) {
                 return shiftDay(str, deltaDays: deltaDays)
             }
             if isStampString(str) {
-                return shiftStamp(str, deltaDays: deltaDays, reportCalendar: reportCalendar)
+                return shiftStamp(str, deltaDays: deltaDays, from: sourceCalendar, to: targetCalendar)
             }
         }
         return value
     }
 
-    /// Computes `(day(to) - day(from))` in `calendar`'s local time zone, immune to DST transitions.
-    private static func calendarDayDelta(from start: Date, to end: Date, calendar: Calendar) -> Int {
-        let sc = calendar.dateComponents([.year, .month, .day], from: start)
-        let ec = calendar.dateComponents([.year, .month, .day], from: end)
+    /// Computes `(day(to in endCalendar) - day(from in startCalendar))`, immune to DST transitions.
+    private static func calendarDayDelta(
+        from start: Date, in startCalendar: Calendar,
+        to end: Date, in endCalendar: Calendar
+    ) -> Int {
+        let sc = startCalendar.dateComponents([.year, .month, .day], from: start)
+        let ec = endCalendar.dateComponents([.year, .month, .day], from: end)
         guard let sUTC = utcCalendar.date(from: DateComponents(year: sc.year, month: sc.month, day: sc.day)),
               let eUTC = utcCalendar.date(from: DateComponents(year: ec.year, month: ec.month, day: ec.day)) else {
             return 0
@@ -168,13 +190,129 @@ enum SampleSnapshotShifter {
         return String(format: "%04d-%02d-%02d", sy, sm, sd)
     }
 
-    private static func shiftStamp(_ string: String, deltaDays: Int, reportCalendar: Calendar) -> String {
-        guard deltaDays != 0 else { return string }
+    private static func shiftStamp(
+        _ string: String,
+        deltaDays: Int,
+        from sourceCalendar: Calendar,
+        to targetCalendar: Calendar
+    ) -> String {
+        if deltaDays == 0 && sourceCalendar.timeZone == targetCalendar.timeZone {
+            return string
+        }
         guard let date = parseStamp(string),
-              let shifted = reportCalendar.date(byAdding: .day, value: deltaDays, to: date) else {
+              let shifted = shiftWallClock(date, deltaDays: deltaDays, from: sourceCalendar, to: targetCalendar) else {
             return string
         }
         return formatStamp(shifted)
+    }
+
+    /// Reads `date`'s local wall-clock time in `sourceCalendar`, adds `deltaDays`, and writes
+    /// the same wall-clock time in `targetCalendar`. Nonexistent DST spring-forward times
+    /// advance to the next valid instant (the transition time).
+    private static func shiftWallClock(
+        _ date: Date,
+        deltaDays: Int,
+        from sourceCalendar: Calendar,
+        to targetCalendar: Calendar
+    ) -> Date? {
+        let sc = sourceCalendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+        guard let y = sc.year, let m = sc.month, let d = sc.day,
+              let hh = sc.hour, let mm = sc.minute, let ss = sc.second,
+              let sourceDay = utcCalendar.date(from: DateComponents(year: y, month: m, day: d)),
+              let targetDay = utcCalendar.date(byAdding: .day, value: deltaDays, to: sourceDay) else {
+            return nil
+        }
+        let tc = utcCalendar.dateComponents([.year, .month, .day], from: targetDay)
+        guard let sy = tc.year, let sm = tc.month, let sd = tc.day else {
+            return nil
+        }
+        let desired = DateComponents(year: sy, month: sm, day: sd, hour: hh, minute: mm, second: ss)
+        if let candidate = targetCalendar.date(from: desired) {
+            let roundTrip = targetCalendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: candidate)
+            if roundTrip.year == sy && roundTrip.month == sm && roundTrip.day == sd
+                && roundTrip.hour == hh && roundTrip.minute == mm && roundTrip.second == ss {
+                return candidate
+            }
+        }
+        guard let desiredUTC = utcCalendar.date(from: desired) else {
+            return targetCalendar.date(from: desired)
+        }
+        let desiredKey = wallClockKey(year: sy, month: sm, day: sd, hour: hh, minute: mm, second: ss)
+        let tz = targetCalendar.timeZone
+        var cursor = desiredUTC.addingTimeInterval(-2 * 86400)
+        for _ in 0..<8 {
+            guard let transition = tz.nextDaylightSavingTimeTransition(after: cursor) else { break }
+            let c = targetCalendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: transition)
+            let key = wallClockKey(
+                year: c.year ?? 0, month: c.month ?? 0, day: c.day ?? 0,
+                hour: c.hour ?? 0, minute: c.minute ?? 0, second: c.second ?? 0
+            )
+            if key >= desiredKey {
+                return transition
+            }
+            cursor = transition
+        }
+        return targetCalendar.date(from: desired)
+    }
+
+    private static func wallClockKey(year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int) -> Int64 {
+        let d = Int64(year) * 10000 + Int64(month) * 100 + Int64(day)
+        let t = Int64(hour) * 10000 + Int64(minute) * 100 + Int64(second)
+        return d * 1_000_000 + t
+    }
+
+    private static func clampFutureSessions(in root: [String: Any], now: Date, calendar: Calendar) -> [String: Any] {
+        var out = root
+        if var projects = out["projects"] as? [[String: Any]] {
+            for projectIndex in projects.indices {
+                guard var sessions = projects[projectIndex]["sessions_detail"] as? [[String: Any]] else {
+                    continue
+                }
+                for sessionIndex in sessions.indices {
+                    sessions[sessionIndex] = clampSession(sessions[sessionIndex], now: now, calendar: calendar)
+                }
+                projects[projectIndex]["sessions_detail"] = sessions
+            }
+            out["projects"] = projects
+        }
+        if var buckets = out["buckets"] as? [String: Any] {
+            for (name, rawBucket) in buckets {
+                guard var bucket = rawBucket as? [String: Any],
+                      var sessions = bucket["sessions_detail"] as? [[String: Any]] else {
+                    continue
+                }
+                for sessionIndex in sessions.indices {
+                    sessions[sessionIndex] = clampSession(sessions[sessionIndex], now: now, calendar: calendar)
+                }
+                bucket["sessions_detail"] = sessions
+                buckets[name] = bucket
+            }
+            out["buckets"] = buckets
+        }
+        return out
+    }
+
+    private static func clampSession(_ session: [String: Any], now: Date, calendar: Calendar) -> [String: Any] {
+        guard let startedStr = session["started"] as? String,
+              let endedStr = session["ended"] as? String,
+              let started = parseStamp(startedStr),
+              let ended = parseStamp(endedStr),
+              ended > now else {
+            return session
+        }
+        let duration = max(0, ended.timeIntervalSince(started))
+        let ownMidnight = calendar.startOfDay(for: started)
+        let candidateStart = now.addingTimeInterval(-duration)
+        let newStart: Date
+        if ownMidnight < now {
+            newStart = max(ownMidnight, min(candidateStart, now.addingTimeInterval(-1)))
+        } else {
+            newStart = min(started, now)
+        }
+        var updated = session
+        updated["started"] = formatStamp(newStart)
+        updated["ended"] = formatStamp(now)
+        return updated
     }
 
     private static func isDayString(_ string: String) -> Bool {

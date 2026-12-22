@@ -26,6 +26,7 @@
 		459625FF1AA031A842E38230 /* WidgetGalleryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BAA4AEA51935C278F9E1F368 /* WidgetGalleryView.swift */; };
 		4A827A1FB89A027A68504E11 /* WidgetAgentLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12C675E21CA323C2AF177790 /* WidgetAgentLayout.swift */; };
 		4B1C06207740050EBA332631 /* ByModelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3C46E10884DB3956B665DC7 /* ByModelView.swift */; };
+		5027A7AFC0A88E27F7E9F8BE /* SampleSnapshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08FED259673C706707DE0134 /* SampleSnapshotTests.swift */; };
 		5EBE11A8494221DC8422C02C /* QuotasBoardWidgetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EA1978A7D726BC52F1BFD80 /* QuotasBoardWidgetView.swift */; };
 		68DFE3A7D3853CB5CD738F9A /* KanjoAvatarIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E4C917DEC7EA914B04DE6C0 /* KanjoAvatarIcon.swift */; };
 		6EFE2DCF6E15AFED768174E9 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6942A238E68DF45A2BF1878A /* RootView.swift */; };
@@ -100,6 +101,7 @@
 		044E994AE39AB51A03189673 /* KanjoTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = KanjoTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		06CEDA058F5A9C3F605001A0 /* ProEntitlement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProEntitlement.swift; sourceTree = "<group>"; };
 		073AF8EB1EE8E9134B76022C /* StressRenderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StressRenderTests.swift; sourceTree = "<group>"; };
+		08FED259673C706707DE0134 /* SampleSnapshotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SampleSnapshotTests.swift; sourceTree = "<group>"; };
 		09B43875F7229CDF9786A0B8 /* BrandIcons.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = BrandIcons.xcassets; sourceTree = "<group>"; };
 		0DF37EF14822735E35F74792 /* KanjoWidget.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = KanjoWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		11501081076B36A53170935D /* Kanjo.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Kanjo.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -290,6 +292,7 @@
 				FBE9722149E866C3A063D1ED /* LocalizationCompletenessTests.swift */,
 				B0641B166439367B45388B34 /* MobileExportDecodeTests.swift */,
 				5ABA3C7B945DCEF092D154D5 /* ProEntitlementTests.swift */,
+				08FED259673C706707DE0134 /* SampleSnapshotTests.swift */,
 				6234BE9DD1F6402C9969216B /* SnapshotStoreTests.swift */,
 				073AF8EB1EE8E9134B76022C /* StressRenderTests.swift */,
 				6DF6309AC145A0E0084CE81E /* WidgetAgentLayoutTests.swift */,
@@ -470,6 +473,7 @@
 				9AA339362F726805BC7700AF /* LocalizationCompletenessTests.swift in Sources */,
 				1A33068AA6BB530A7CE8E4E2 /* MobileExportDecodeTests.swift in Sources */,
 				358286DBC80C62CAA9B72999 /* ProEntitlementTests.swift in Sources */,
+				5027A7AFC0A88E27F7E9F8BE /* SampleSnapshotTests.swift in Sources */,
 				BE8F206916111521EDF4530A /* SnapshotStoreTests.swift in Sources */,
 				1CE0E2B45F357A13BF7051E8 /* StressRenderTests.swift in Sources */,
 				2F43B67D994CB07ECD885881 /* WidgetAgentLayoutTests.swift in Sources */,

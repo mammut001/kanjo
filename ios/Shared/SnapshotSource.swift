@@ -28,13 +28,15 @@ extension SnapshotSource {
 struct BundledSampleSnapshotSource: SnapshotSource {
     var bundle: Bundle = .main
     var resourceName = "sample-snapshot"
+    var now: () -> Date = Date.init
+    var timeZone: () -> TimeZone = { .current }
 
     func load() async throws -> UsageReport? {
         guard let url = bundle.url(forResource: resourceName, withExtension: "json") else {
             return nil
         }
         let data = try Data(contentsOf: url)
-        let shifted = (try? SampleSnapshotShifter.shift(data, now: Date())) ?? data
+        let shifted = (try? SampleSnapshotShifter.shift(data, now: now(), timeZone: timeZone())) ?? data
         return try ReportDecoder.decode(shifted)
     }
 

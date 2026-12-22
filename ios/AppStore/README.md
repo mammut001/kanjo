@@ -88,8 +88,9 @@ sheet dragging a subscription to slot 1, Home Screen widgets following the new o
 3. A take is about 30 s of wall clock (XCUITest adds idle time to every interaction); `compose.py` speeds it up
    uniformly, about 1.1x, to a 27 s preview. With `--max-mb N` the preview is encoded in two passes to stay under N MB
    (about 2.4 Mbps for 9.5 MB), which is below Apple's 10 to 12 Mbps *target* bit rate; leave the option out for that.
-4. The bundled sample data has fixed dates, so its quota windows expire. `capture.sh` installs a copy of the built app
-   whose `sample-snapshot.json` is moved to today by `tools/shift_sample.py`; the repo and the shipped app are untouched.
+4. The app now moves the sample's dates itself every time it loads them, and the reset times that show up in screenshots
+   come from `ios/Shared/SampleSnapshotShifter.swift`. `capture.sh` still installs a copy of the built app whose
+   `sample-snapshot.json` is moved to today by `tools/shift_sample.py`; the repo and the shipped app are untouched.
 5. The status bar override, test clones and simulator are cleaned up / shut down at the end of `capture.sh`.
 
 Requirements: Xcode (with `swiftc`, `xcodebuild`), `xcodegen`, `ffmpeg`/`ffprobe`, Python 3 with Pillow. No global installs.
