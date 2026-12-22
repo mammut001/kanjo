@@ -389,19 +389,9 @@ public sealed class DiskPage : Grid, ISnapshotPage
             // 磁盘行是「勾选若干条」的语义，所以仍然是 CheckBox（不是 ToggleSwitch）。
             var checkedNow = _selected.Contains(entry.Id);
             var locked = _checking || _applying || _pending is not null;
-            var check = new CheckBox
-            {
-                IsChecked = checkedNow,
-                IsEnabled = !locked,
-                MinWidth = 0,
-                Padding = new Thickness(0),
-                VerticalAlignment = VerticalAlignment.Center,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                // Fluent 的 CheckBox 模板自带 32px 的高度和左边距，这里压回 16px 的槽位。
-                MinHeight = slot,
-                Height = slot,
-                Width = slot,
-            };
+            var check = Ui.SmallCheckBox(checkedNow, !locked);
+            check.VerticalAlignment = VerticalAlignment.Center;
+            check.HorizontalAlignment = HorizontalAlignment.Center;
             check.IsCheckedChanged += (_, _) =>
             {
                 if (check.IsChecked == true) _selected.Add(entry.Id);
@@ -481,6 +471,17 @@ public sealed class DiskPage : Grid, ISnapshotPage
 
         var button = Ui.ProminentButton(title, DryRun, enabled: !_checking && !_applying && _pending is null);
         button.HorizontalAlignment = HorizontalAlignment.Stretch;
+        if (button is Button enabledButton)
+        {
+            enabledButton.HorizontalContentAlignment = HorizontalAlignment.Center;
+            enabledButton.VerticalContentAlignment = VerticalAlignment.Center;
+        }
+        else if (button is Border { Child: TextBlock label })
+        {
+            label.HorizontalAlignment = HorizontalAlignment.Center;
+            label.VerticalAlignment = VerticalAlignment.Center;
+            label.TextAlignment = TextAlignment.Center;
+        }
         if (_checking || _applying) button.Opacity = 0.6;
         ToolTip.SetTip(button, WindowsL10n.Tr("disk.clean_help"));
 

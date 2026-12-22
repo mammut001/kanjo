@@ -765,4 +765,84 @@ public sealed class PageRebuildTests : KanjoTestCase
             Assert.Equal(offset, refreshedScroll.VerticalOffset, 1);
         });
     }
+
+    [Fact]
+    public void TestDiskPageCheckBoxIsNotClippedAndUsesSlotSize()
+    {
+        OnUi(() =>
+        {
+            var services = NewServices(FreshDiskFile());
+            services.Disk.RefreshBlocking();
+            var panel = Show(services, AppRoute.Disk with { Anchor = RouteAnchors.DiskExpanded });
+            var page = Assert.IsType<DiskPage>(panel.CurrentPage);
+            panel.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            var check = page.GetVisualDescendants().OfType<CheckBox>().First(c => c.IsEnabled);
+            var normalRect = check.GetVisualDescendants().OfType<Border>()
+                .Single(b => b.Name == "NormalRectangle");
+            Assert.True(normalRect.Bounds.Width > 0 && normalRect.Bounds.Height > 0);
+            var topLeft = normalRect.TranslatePoint(default, check);
+            var bottomRight = normalRect.TranslatePoint(
+                new Point(normalRect.Bounds.Width, normalRect.Bounds.Height), check);
+            Assert.NotNull(topLeft);
+            Assert.NotNull(bottomRight);
+            Assert.True(topLeft!.Value.X >= -0.01 && topLeft.Value.Y >= -0.01 &&
+                        bottomRight!.Value.X <= check.Bounds.Width + 0.01 &&
+                        bottomRight.Value.Y <= check.Bounds.Height + 0.01,
+                $"normalRect=[{topLeft},{bottomRight}] checkBounds={check.Bounds}");
+
+            var layoutWidth = check.Bounds.Width + check.Margin.Left + check.Margin.Right;
+            var layoutHeight = check.Bounds.Height + check.Margin.Top + check.Margin.Bottom;
+            Assert.Equal(16, layoutWidth, 1);
+            Assert.Equal(16, layoutHeight, 1);
+        });
+    }
+
+    [Fact]
+    public void TestDiskPageCleanButtonTextIsCentered()
+    {
+        OnUi(() =>
+        {
+            var services = NewServices(FreshDiskFile());
+            services.Disk.RefreshBlocking();
+            var panel = Show(services, AppRoute.Disk with { Anchor = RouteAnchors.DiskExpanded });
+            var page = Assert.IsType<DiskPage>(panel.CurrentPage);
+            var check = page.GetVisualDescendants().OfType<CheckBox>().First(c => c.IsEnabled);
+            check.IsChecked = true;
+            Dispatcher.UIThread.RunJobs();
+            panel.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            var button = page.GetVisualDescendants().OfType<Button>()
+                .Single(b => ToolTip.GetTip(b) as string == WindowsL10n.Tr("disk.clean_help"));
+            AssertTextCenteredIn(button);
+
+            typeof(DiskPage).GetField("_checking", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(page, true);
+            page.Rebuild();
+            Dispatcher.UIThread.RunJobs();
+            panel.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            var disabled = page.GetVisualDescendants().OfType<Border>()
+                .Single(b => ToolTip.GetTip(b) as string == WindowsL10n.Tr("disk.clean_help"));
+            AssertTextCenteredIn(disabled);
+        });
+    }
+
+    private static void AssertTextCenteredIn(Control button)
+    {
+        var label = button.GetVisualDescendants().OfType<TextBlock>().Single();
+        var topLeft = label.TranslatePoint(default, button);
+        Assert.NotNull(topLeft);
+        var labelCenterX = topLeft!.Value.X + label.Bounds.Width / 2;
+        var labelCenterY = topLeft.Value.Y + label.Bounds.Height / 2;
+        var buttonCenterX = button.Bounds.Width / 2;
+        var buttonCenterY = button.Bounds.Height / 2;
+        Assert.True(Math.Abs(labelCenterX - buttonCenterX) < 1.5,
+            $"dx={Math.Abs(labelCenterX - buttonCenterX)} labelCenterX={labelCenterX} buttonCenterX={buttonCenterX}");
+        Assert.True(Math.Abs(labelCenterY - buttonCenterY) < 1.5,
+            $"dy={Math.Abs(labelCenterY - buttonCenterY)} labelCenterY={labelCenterY} buttonCenterY={buttonCenterY}");
+    }
 }

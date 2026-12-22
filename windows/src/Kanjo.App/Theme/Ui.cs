@@ -276,6 +276,33 @@ public static class Ui
         new(Text(text, 11, null, enabled ? Palette.Link : Palette.Disabled), onClick, radius: 4,
             hoverFill: enabled, hand: enabled);
 
+    /// <summary>
+    /// 16×16 槽位里的勾选框：保留 Fluent 模板的自然尺寸（20×32），
+    /// 按 80% 缩放并用负外边距抵消多出的宽高，避免模板被裁剪。
+    /// </summary>
+    public static CheckBox SmallCheckBox(bool isChecked, bool enabled)
+    {
+        const double slot = 16;
+        const double templateWidth = 20;
+        const double templateHeight = 32;
+        const double scale = slot / templateWidth;
+        const double marginX = (slot - templateWidth) / 2;
+        const double marginY = (slot - templateHeight) / 2;
+        return new CheckBox
+        {
+            IsChecked = isChecked,
+            IsEnabled = enabled,
+            MinWidth = 0,
+            MinHeight = templateHeight,
+            Width = templateWidth,
+            Height = templateHeight,
+            Padding = new Thickness(0),
+            Margin = new Thickness(marginX, marginY),
+            RenderTransformOrigin = RelativePoint.Center,
+            RenderTransform = new ScaleTransform(scale, scale),
+        };
+    }
+
     /// <summary>输入框 + 输入框本身（Fluent TextBox，占位符走 Watermark）。</summary>
     public sealed record TextInput(TextBox Box, Grid Root);
 
