@@ -41,6 +41,9 @@ public enum SettingsKeys {
     public static let familyReportLastResult = "familyReportLastResult"
     public static let familyReportMigrationDone = "familyReportMigrationDone"
     public static let diskAutoCleanMergedWorktrees = "diskAutoCleanMergedWorktrees" // 默认关闭（Disk 页开关）
+    public static let iosOnboardingStep = "ios.onboardingStep"
+    public static let iosOnboardingCompleted = "ios.onboardingCompleted"
+    public static let welcomeShown = "welcomeShown"
 }
 
 public enum BackgroundRefreshInterval: Int, CaseIterable, Identifiable {

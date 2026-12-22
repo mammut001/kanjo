@@ -76,7 +76,7 @@ final class DiskStore: ObservableObject {
                 }
             }
             state.finishRefresh(report: gate.accepts(gen) ? loaded : nil)
-            if gate.accepts(gen) { lastRefresh = Date() }
+            if gate.accepts(gen), loaded != nil { lastRefresh = Date() }
             if let loaded { autoCleanMergedWorktrees(after: loaded) }
             if let force = gate.takePending() {
                 refresh(rescan: force)

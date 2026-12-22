@@ -9,6 +9,9 @@ import WidgetKit
 struct WidgetLayoutView: View {
     let report: UsageReport
     var isSampleMode = false
+    /// 从设置页 push 进来时不包第二层 NavigationStack；Done 回调用于关闭整个设置 sheet。
+    var embedded = false
+    var onDone: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @State private var agents: [String] = []
@@ -17,50 +20,65 @@ struct WidgetLayoutView: View {
     @State private var hidden: Set<String> = []
 
     var body: some View {
-        NavigationStack {
-            List {
-                if agents.isEmpty {
-                    Section {
-                        Text(L10n.tr("ios.widget_layout.empty"))
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                } else {
-                    Section {
-                        ForEach(Array(agents.enumerated()), id: \.element) { index, agent in
-                            row(agent: agent, slot: index + 1)
-                        }
-                        .onMove(perform: move)
-                    } header: {
-                        Text(L10n.tr("ios.widget_layout.intro"))
-                            .textCase(nil)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .padding(.bottom, 4)
-                    } footer: {
-                        Text(L10n.tr("ios.widget_layout.slots"))
-                    }
-
-                    Section {
-                        Button(L10n.tr("ios.widget_layout.reset"), role: .destructive) {
-                            WidgetAgentLayout.reset()
-                            load()
-                            commit(save: false)
-                        }
-                    }
-                }
+        if embedded {
+            listContent
+                .onAppear(perform: load)
+        } else {
+            NavigationStack {
+                listContent
             }
-            .environment(\.editMode, .constant(.active))
-            .navigationTitle(L10n.tr("ios.widget_layout.title"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(L10n.tr("common.done")) { dismiss() }
-                        .fontWeight(.semibold)
+            .onAppear(perform: load)
+        }
+    }
+
+    private var listContent: some View {
+        List {
+            if agents.isEmpty {
+                Section {
+                    Text(L10n.tr("ios.widget_layout.empty"))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                Section {
+                    ForEach(Array(agents.enumerated()), id: \.element) { index, agent in
+                        row(agent: agent, slot: index + 1)
+                    }
+                    .onMove(perform: move)
+                } header: {
+                    Text(L10n.tr("ios.widget_layout.intro"))
+                        .textCase(nil)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .padding(.bottom, 4)
+                } footer: {
+                    Text(L10n.tr("ios.widget_layout.slots"))
+                }
+
+                Section {
+                    Button(L10n.tr("ios.widget_layout.reset"), role: .destructive) {
+                        WidgetAgentLayout.reset()
+                        load()
+                        commit(save: false)
+                    }
                 }
             }
         }
-        .onAppear(perform: load)
+        .environment(\.editMode, .constant(.active))
+        .navigationTitle(L10n.tr("ios.widget_layout.title"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(L10n.tr("common.done")) {
+                    if let onDone {
+                        onDone()
+                    } else {
+                        dismiss()
+                    }
+                }
+                .fontWeight(.semibold)
+            }
+        }
     }
 
     private func row(agent: String, slot: Int) -> some View {

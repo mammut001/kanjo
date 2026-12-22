@@ -93,6 +93,9 @@ struct KanjoApp: App {
                 hasActivatedOnce = true
                 BackgroundRefreshManager.schedule()
             } else if newPhase == .active, !ProStore.isRunningUnitTests {
+                #if DEBUG
+                if OnboardingDebugLaunch.parse() != nil { return }
+                #endif
                 // 回到前台时重新核对 Pro 资格（退款、家庭共享、离线期间的变化）。
                 Task { await ProStore.shared.refreshEntitlement() }
                 if hasActivatedOnce {

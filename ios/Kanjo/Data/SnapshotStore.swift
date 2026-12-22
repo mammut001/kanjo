@@ -17,6 +17,13 @@ final class SnapshotStore {
         case loaded(UsageReport)
     }
 
+    enum CheckOutcome: Equatable, Sendable {
+        case updated
+        case noSnapshot
+        case failed(String)
+        case rateLimited
+    }
+
     private(set) var state: State = .loading
     private(set) var deviceName: String?
     private(set) var accountCode: String?
@@ -31,7 +38,7 @@ final class SnapshotStore {
     private let source: SnapshotSource
     private let silentSource: SnapshotSource
     private let now: () -> Date
-    private var isCheckingForUpdates = false
+    private var activeCheckTask: Task<CheckOutcome, Never>?
     private var pendingForcedCheck = false
     private var lastCheckAttemptAt: Date?
     private var retryAfterDate: Date?
@@ -114,50 +121,90 @@ final class SnapshotStore {
         await load(preserveState: true)
     }
 
-    func checkForUpdates(force: Bool = false) async {
+    @discardableResult
+    func checkForUpdates(force: Bool = false) async -> CheckOutcome {
         await refreshSampleIfStale()
 
-        var currentForce = force
-        while true {
-            guard !(source is BundledSampleSnapshotSource), !(silentSource is BundledSampleSnapshotSource) else {
-                pendingForcedCheck = false
-                return
-            }
-            if isCheckingForUpdates {
-                if currentForce { pendingForcedCheck = true }
-                return
-            }
-            if case .loading = state {
-                if currentForce { pendingForcedCheck = true }
-                return
-            }
-
-            let currentTime = now()
-            if let retryAfterDate, currentTime < retryAfterDate { return }
-            if !currentForce, let lastCheckAttemptAt {
-                let minGap: TimeInterval
-                if case .loaded = state, !isSampleMode {
-                    minGap = 60
-                } else {
-                    minGap = 5
-                }
-                if currentTime.timeIntervalSince(lastCheckAttemptAt) < minGap {
-                    return
-                }
-            }
-
-            isCheckingForUpdates = true
-            lastCheckAttemptAt = currentTime
-            await performSilentCheck()
-            isCheckingForUpdates = false
-
-            guard pendingForcedCheck else { return }
+        guard !(source is BundledSampleSnapshotSource), !(silentSource is BundledSampleSnapshotSource) else {
             pendingForcedCheck = false
-            currentForce = true
+            return .noSnapshot
         }
+
+        if let running = activeCheckTask {
+            if force {
+                pendingForcedCheck = true
+                return await running.value
+            }
+            return .rateLimited
+        }
+
+        if case .loading = state {
+            if force { pendingForcedCheck = true }
+            return .rateLimited
+        }
+
+        let currentTime = now()
+        if let retryAfterDate, currentTime < retryAfterDate {
+            return .rateLimited
+        }
+        if !force, let lastCheckAttemptAt {
+            let minGap: TimeInterval
+            if case .loaded = state, !isSampleMode {
+                minGap = 60
+            } else {
+                minGap = 5
+            }
+            if currentTime.timeIntervalSince(lastCheckAttemptAt) < minGap {
+                return .rateLimited
+            }
+        }
+
+        let task = Task<CheckOutcome, Never> { @MainActor in
+            defer { self.activeCheckTask = nil }
+            var currentForce = force
+            var lastOutcome: CheckOutcome = .noSnapshot
+            while true {
+                guard !(self.source is BundledSampleSnapshotSource), !(self.silentSource is BundledSampleSnapshotSource) else {
+                    self.pendingForcedCheck = false
+                    return .noSnapshot
+                }
+                if case .loading = self.state {
+                    if currentForce { self.pendingForcedCheck = true }
+                    return .rateLimited
+                }
+
+                let attemptTime = self.now()
+                if let retryAfterDate = self.retryAfterDate, attemptTime < retryAfterDate {
+                    self.pendingForcedCheck = false
+                    return .rateLimited
+                }
+                if !currentForce, let lastCheckAttemptAt = self.lastCheckAttemptAt {
+                    let minGap: TimeInterval
+                    if case .loaded = self.state, !self.isSampleMode {
+                        minGap = 60
+                    } else {
+                        minGap = 5
+                    }
+                    if attemptTime.timeIntervalSince(lastCheckAttemptAt) < minGap {
+                        return .rateLimited
+                    }
+                }
+
+                self.lastCheckAttemptAt = attemptTime
+                lastOutcome = await self.performSilentCheck()
+
+                guard self.pendingForcedCheck else {
+                    return lastOutcome
+                }
+                self.pendingForcedCheck = false
+                currentForce = true
+            }
+        }
+        activeCheckTask = task
+        return await task.value
     }
 
-    private func performSilentCheck() async {
+    private func performSilentCheck() async -> CheckOutcome {
         let checkGeneration = generation
         let startedInSampleMode = isSampleMode
         let startedEmpty: Bool
@@ -169,25 +216,26 @@ final class SnapshotStore {
 
         do {
             let report = try await silentSource.load()
-            guard generation == checkGeneration else { return }
+            guard generation == checkGeneration else { return .noSnapshot }
 
             if startedInSampleMode {
                 if report != nil {
                     realDataAvailable = true
                     SyncLog.sync.info("silent check finished: real snapshot available in sample mode")
+                    return .updated
                 }
-                return
+                return .noSnapshot
             }
 
             guard let report else {
-                if case .loaded = state { return }
+                if case .loaded = state { return .noSnapshot }
                 accountCode = silentSource.lastAccountCode
                 iCloudSignedOut = silentSource.lastICloudSignedOut
                 if case .failed = state {
                     state = .empty
                 }
                 SyncLog.sync.info("silent check finished: no snapshot")
-                return
+                return .noSnapshot
             }
 
             let accountChanged = Self.isDifferentAccount(
@@ -197,18 +245,18 @@ final class SnapshotStore {
             if !accountChanged, case .loaded(let previous) = state {
                 guard let comparison = Self.compareTimestamps(report, to: previous) else {
                     SyncLog.sync.info("silent check finished: snapshot timestamp unavailable")
-                    return
+                    return .noSnapshot
                 }
                 switch comparison {
                 case .orderedAscending:
                     SyncLog.sync.info("silent check finished: snapshot older than current")
-                    return
+                    return .noSnapshot
                 case .orderedSame:
                     refreshFailed = false
                     accountCode = silentSource.lastAccountCode
                     iCloudSignedOut = false
                     SyncLog.sync.info("silent check finished: snapshot unchanged")
-                    return
+                    return .noSnapshot
                 case .orderedDescending:
                     break
                 }
@@ -219,9 +267,11 @@ final class SnapshotStore {
                 silentArrivalCount &+= 1
             }
             SyncLog.sync.info("silent check finished: snapshot updated")
+            return .updated
         } catch {
-            guard generation == checkGeneration else { return }
-            if let delay = Self.retryAfterSeconds(from: error) {
+            guard generation == checkGeneration else { return .noSnapshot }
+            let delay = Self.retryAfterSeconds(from: error)
+            if let delay {
                 retryAfterDate = now().addingTimeInterval(delay)
                 SyncLog.sync.info("silent check deferred for \(delay, privacy: .public)s due to CKError retryAfter")
             }
@@ -230,12 +280,16 @@ final class SnapshotStore {
             } else {
                 SyncLog.sync.error("silent check failed: \(String(describing: type(of: error)), privacy: .public), description \(error.localizedDescription, privacy: .private)")
             }
+            if delay != nil {
+                return .rateLimited
+            }
+            return .failed(error.localizedDescription)
         }
     }
 
     private func runPendingForcedCheck() async {
         guard pendingForcedCheck else { return }
-        guard !isCheckingForUpdates else { return }
+        guard activeCheckTask == nil else { return }
         if case .loading = state { return }
         pendingForcedCheck = false
         await checkForUpdates(force: true)

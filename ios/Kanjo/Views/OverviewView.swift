@@ -57,10 +57,15 @@ struct OverviewView: View {
                     isSnapshot: store?.isSampleMode == true
                 )
                 let usageBoard = UsageQuotaBoard.build(report: report, now: refNow)
-                entriesCard(usageBoard)
+                if !usageBoard.isEmpty, usageBoard.overallLevel != .normal {
+                    lowQuotaCard(usageBoard)
+                }
                 if !todayUnknown {
                     projectsSection(projects, hidden: lists.hidden)
                     modelsSection(result)
+                }
+                entriesCard
+                if !todayUnknown {
                     bucketsSection(result)
                     if resolved.range == .all {
                         reconciliationSection
@@ -145,28 +150,28 @@ struct OverviewView: View {
         .accessibilityLabel(label)
     }
 
-    /// 一张分组卡放三个二级入口：额度、订阅价值、Agents。
-    /// 以前是三张各自 44pt 高的卡，图标宽度不一，文字左边不齐；现在图标占固定列，行间用分隔线。
-    private func entriesCard(_ board: UsageQuotaBoard) -> some View {
+    /// 顶部已经有「额度」标签页，额度正常时不占位置；只有告急时单独一张卡片置顶提醒。
+    private func lowQuotaCard(_ board: UsageQuotaBoard) -> some View {
+        Button {
+            if let onOpenUsage {
+                onOpenUsage()
+            } else {
+                showsUsageSheet = true
+            }
+        } label: {
+            entryRow(symbol: "gauge.with.dots.needle.67percent",
+                     title: L10n.tr("ios.usage_sheet.overview_link"),
+                     trailing: AnyView(quotaHint(board)))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("overview.usageQuotas")
+        .kanjoCard()
+    }
+
+    /// 二级入口卡片：订阅价值、Agents。额度告急时已单独放在 header 下方。
+    private var entriesCard: some View {
         let hasSubscriptions = !(report.subscriptions ?? [:]).isEmpty
         return VStack(spacing: 0) {
-            // 顶部已经有「额度」标签页，额度正常时这里不再占一行；只有告急时才作为快捷入口出现。
-            if !board.isEmpty, board.overallLevel != .normal {
-                Button {
-                    if let onOpenUsage {
-                        onOpenUsage()
-                    } else {
-                        showsUsageSheet = true
-                    }
-                } label: {
-                    entryRow(symbol: "gauge.with.dots.needle.67percent",
-                             title: L10n.tr("ios.usage_sheet.overview_link"),
-                             trailing: AnyView(quotaHint(board)))
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("overview.usageQuotas")
-                Divider().padding(.leading, 52)
-            }
             if hasSubscriptions {
                 NavigationLink {
                     ScrollView {
@@ -586,10 +591,11 @@ struct OverviewView: View {
     }
 }
 
-private struct AllProjectsView: View {
+struct AllProjectsView: View {
     let projects: [FilteredProject]
     let report: UsageReport
     let range: TimeRange
+    var title: String? = nil
     @State private var query = ""
     @AppStorage(SettingsKeys.hiddenProjects, store: AppDefaults.store) private var hiddenRaw = ""
     @AppStorage(SettingsKeys.pinnedProjects, store: AppDefaults.store) private var pinnedRaw = ""
@@ -630,7 +636,7 @@ private struct AllProjectsView: View {
         }
         .listStyle(.insetGrouped)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always))
-        .navigationTitle(L10n.tr("ios.all_projects"))
+        .navigationTitle(title ?? L10n.tr("ios.all_projects"))
         .navigationBarTitleDisplayMode(.inline)
     }
 }

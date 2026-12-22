@@ -10,7 +10,7 @@ struct ProjectMosaic: View {
     let range: TimeRange
     let currency: String
 
-    static let height: CGFloat = 160
+    static let height: CGFloat = 200
     static let gap: CGFloat = 2
     static let mergeThreshold = 0.015
     private static let moreID = "\u{0}more"
@@ -32,6 +32,16 @@ struct ProjectMosaic: View {
                 return dominantAgent(item.byAgent).map { IOSPalette.agent($0.agent) } ?? IOSPalette.neutral
             case .more:
                 return IOSPalette.neutral
+            }
+        }
+
+        var inkColor: Color {
+            switch kind {
+            case .project(let item):
+                return dominantAgent(item.byAgent).map { IOSPalette.ink(onAgent: $0.agent) }
+                    ?? IOSPalette.ink(on: AgentColors.neutral)
+            case .more:
+                return IOSPalette.ink(on: AgentColors.neutral)
             }
         }
 
@@ -73,10 +83,21 @@ struct ProjectMosaic: View {
             .accessibilityLabel(item.project.name)
             .accessibilityValue(Fmt.money(tile.cost, currency: currency))
         case .more(let items):
-            tileBody(tile)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(L10n.tr("mosaic.more.format", items.count))
-                .accessibilityValue(Fmt.money(tile.cost, currency: currency))
+            NavigationLink {
+                AllProjectsView(
+                    projects: items,
+                    report: report,
+                    range: range,
+                    title: L10n.tr("mosaic.more.format", items.count)
+                )
+            } label: {
+                tileBody(tile)
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityLabel(L10n.tr("mosaic.more.format", items.count))
+            .accessibilityValue(Fmt.money(tile.cost, currency: currency))
         }
     }
 
@@ -114,21 +135,26 @@ struct ProjectMosaic: View {
     }
 }
 
-private struct MosaicLabel: View {
+struct MosaicLabel: View {
     let tile: ProjectMosaic.Tile
     let currency: String
 
-    private static let minWidth: CGFloat = 72
+    static let minWidth: CGFloat = 40
+    static let minHeight: CGFloat = 18
+    static let minVisibleChars = 3
     private static let fullHeight: CGFloat = 40
-    private static let padX: CGFloat = 6
     private static let padTop: CGFloat = 5
     private static let nameFont = UIFont.systemFont(ofSize: 11, weight: .semibold)
     private static let amountFont = UIFont.monospacedDigitSystemFont(ofSize: 10, weight: .regular)
-    private static let ink = Color.white.opacity(0.92)
+
+    private static func horizontalPadding(forWidth width: CGFloat) -> CGFloat {
+        width < 56 ? 4 : 6
+    }
 
     var body: some View {
         let amount = Fmt.money(tile.cost, currency: currency)
         let fit = Self.fit(names: tile.names, amount: amount, size: tile.rect.size)
+        let padX = Self.horizontalPadding(forWidth: tile.rect.width)
         VStack(alignment: .leading, spacing: 1) {
             if let name = fit.name {
                 Text(name)
@@ -143,24 +169,35 @@ private struct MosaicLabel: View {
                     .fixedSize()
             }
         }
-        .foregroundColor(Self.ink)
-        .shadow(color: .black.opacity(0.25), radius: 1, x: 0, y: 0.5)
-        .padding(.horizontal, Self.padX)
+        .foregroundStyle(tile.inkColor)
+        .padding(.horizontal, padX)
         .padding(.top, Self.padTop)
         .frame(width: tile.rect.width, height: tile.rect.height, alignment: .topLeading)
         .clipped()
     }
 
     static func fit(names: [String], amount: String, size: CGSize) -> (name: String?, amount: Bool) {
-        guard size.width >= minWidth, size.height >= 20 else { return (nil, false) }
+        guard size.width >= minWidth, size.height >= minHeight else { return (nil, false) }
+        let padX = horizontalPadding(forWidth: size.width)
         let available = size.width - padX * 2
+        guard available > 0 else { return (nil, false) }
         let width = { (text: String, font: UIFont) in
             ceil((text as NSString).size(withAttributes: [.font: font]).width)
         }
-        guard let name = names.first(where: { width($0, nameFont) <= available }) else {
-            return (nil, false)
-        }
         let showAmount = size.height >= fullHeight && width(amount, amountFont) <= available
-        return (name, showAmount)
+        // 先找可以完整放下的候选名称（例如 "+12" 优于 "+12…"）。
+        if let exact = names.first(where: { width($0, nameFont) <= available }) {
+            return (exact, showAmount)
+        }
+        // 放不下时按顺序尝试用省略号截断，至少保留 3 个可见字符。
+        for candidate in names where candidate.count > minVisibleChars {
+            for len in stride(from: candidate.count - 1, through: minVisibleChars, by: -1) {
+                let truncated = String(candidate.prefix(len)) + "…"
+                if width(truncated, nameFont) <= available {
+                    return (truncated, showAmount)
+                }
+            }
+        }
+        return (nil, false)
     }
 }

@@ -74,14 +74,6 @@ struct SettingsSyncTab: View {
             reconcilePendingFamilyScope(with: report)
         }
         .task { await cloudSync.loadAccountCode() }
-        .onChange(of: cloudSyncEnabled) { enabled in
-            cloudSync.setEnabled(enabled)
-            Task { await cloudSync.loadAccountCode() }
-            if enabled {
-                cloudSync.resetUploadState()
-                store.refresh()
-            }
-        }
         .onChange(of: cloudSyncHideNames) { _ in
             cloudSync.resetUploadState()
             if cloudSyncEnabled { store.refresh() }
@@ -90,15 +82,21 @@ struct SettingsSyncTab: View {
 
     private var iCloudSection: some View {
         PanelSection(L10n.tr("settings.section.icloud"), inset: true) {
-            Toggle(L10n.tr("settings.sync.enable"), isOn: $cloudSyncEnabled)
-                .font(.system(size: 12))
+            Toggle(
+                L10n.tr("settings.sync.enable"),
+                isOn: Binding(
+                    get: { cloudSyncEnabled },
+                    set: { cloudSync.setUserEnabled($0, reportStore: store) }
+                )
+            )
+            .font(.system(size: 12))
             if cloudSyncEnabled {
                 Toggle(L10n.tr("settings.sync.hide_names"), isOn: $cloudSyncHideNames)
                     .font(.system(size: 12))
             }
-            Text(syncStatusText)
+            Text(cloudSync.statusText)
                 .font(.system(size: 10.5))
-                .foregroundStyle(syncStatusColor)
+                .foregroundStyle(cloudSync.statusColor)
                 .fixedSize(horizontal: false, vertical: true)
             if cloudSyncEnabled, let code = cloudSync.accountCode {
                 Text(L10n.tr("sync.account_code", code))
@@ -774,28 +772,6 @@ struct SettingsSyncTab: View {
         let ordered = Self.orderedCustomFamilyAgents(next, selectableAgents: selectableAgents)
         pendingCustomFamilyAgents = ordered
         enqueueFamilyAgentsWrite(ordered.joined(separator: ","))
-    }
-
-    private var syncStatusText: String {
-        switch cloudSync.status {
-        case .off:
-            return L10n.tr("settings.sync.status.off")
-        case .waitingForICloud:
-            return L10n.tr("settings.sync.status.waiting")
-        case .uploaded(let date):
-            return L10n.tr("settings.sync.status.uploaded", SettingsView.clock(date))
-        case .failed(let message):
-            return L10n.tr("settings.sync.status.failed", message)
-        }
-    }
-
-    private var syncStatusColor: Color {
-        switch cloudSync.status {
-        case .off, .waitingForICloud, .uploaded:
-            return .secondary
-        case .failed:
-            return .red
-        }
     }
 
     private var publishStatusText: String {
