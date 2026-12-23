@@ -372,7 +372,7 @@ final class AntigravityAccountLogicTests: KanjoTestCase {
         XCTAssertFalse(state.cardClosed())
         XCTAssertEqual(state.phase, .checking(email: "b@example.com"))
 
-        XCTAssertFalse(state.resolveRunningCount(0))
+        XCTAssertTrue(state.resolveRunningCount(0))
         XCTAssertFalse(state.cardClosed())
         XCTAssertEqual(state.phase, .switching(email: "b@example.com"))
         state.finish(success: true, message: "Switched")
