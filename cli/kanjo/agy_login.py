@@ -481,6 +481,7 @@ def switch(
         if not target_bytes:
             return _no_saved_login()
         if backend.read_slot() == target_bytes:
+            _record_slot_write(target_bytes, target, cache_dir=cache_dir)
             quit_count = 0
             return _ok_result()
         before = list_running_agy_pids()
@@ -502,6 +503,7 @@ def switch(
     target_bytes = backend.read_saved(target)
     slot_bytes = backend.read_slot()
     if target_bytes and slot_bytes == target_bytes:
+        _record_slot_write(target_bytes, target, cache_dir=cache_dir)
         return _ok_result()
 
     # 2. if slot owner is unknown and slot is non-empty and differs from every saved copy, refuse

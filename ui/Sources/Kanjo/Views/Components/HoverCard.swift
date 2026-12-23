@@ -705,10 +705,6 @@ struct QuotaCard: View {
     var currency: String = "USD"
     var timezone: TimeZone = .current
 
-    @State private var switchingEmail: String? = nil
-    @State private var statusMessage: String? = nil
-    @State private var isSuccess: Bool = false
-
     init(
         agent: String,
         planLabel: String,
@@ -782,24 +778,12 @@ struct QuotaCard: View {
                 }
             }
 
-            if let statusMessage {
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Image(systemName: isSuccess ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                        .foregroundStyle(isSuccess ? AgentPalette.good : AgentPalette.bad)
-                        .font(.system(size: 10))
-                    Text(statusMessage)
-                        .font(.system(size: 10))
-                        .foregroundStyle(isSuccess ? .secondary : AgentPalette.bad)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(.top, 2)
-            }
+            AgySwitchFeedbackBlock(accounts: agy.accounts)
         }
     }
 
     private func accountRow(_ acc: AntigravityAccount, currentEmail: String?, displayName: String) -> some View {
         let isCurrent = (acc.email.lowercased() == (currentEmail ?? "").lowercased())
-        let state = AntigravityAccountLogic.buttonState(for: acc, currentEmail: currentEmail)
         let quotaText: String? = (!isCurrent && acc.quota != nil)
             ? AntigravityAccountLogic.compactQuotaText(acc.quota!, timezone: timezone)
             : nil
@@ -833,7 +817,7 @@ struct QuotaCard: View {
                         .foregroundStyle(acc.costUsd == 0 ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.secondary))
                 }
 
-                actionButton(for: acc, state: state)
+                AgyAccountActionButton(account: acc, currentEmail: currentEmail)
             }
 
             if let quotaText {
@@ -843,35 +827,6 @@ struct QuotaCard: View {
                     .monospacedDigit()
                     .fixedSize(horizontal: false, vertical: true)
             }
-        }
-    }
-
-    @ViewBuilder
-    private func actionButton(for acc: AntigravityAccount, state: AntigravityAccountButtonState) -> some View {
-        switch state {
-        case .current:
-            EmptyView()
-        case .canSwitch:
-            if switchingEmail == acc.email {
-                ProgressView()
-                    .controlSize(.small)
-                    .scaleEffect(0.65)
-                    .frame(width: 38, height: 16)
-            } else {
-                Button(L10n.tr("overview.agy.switch")) {
-                    requestSwitch(acc.email)
-                }
-                .buttonStyle(.bordered)
-                .font(.system(size: 9.5, weight: .medium))
-                .controlSize(.mini)
-            }
-        case .needSignInOnce:
-            Button(L10n.tr("overview.agy.sign_in_once")) {}
-                .buttonStyle(.bordered)
-                .font(.system(size: 9.5))
-                .controlSize(.mini)
-                .disabled(true)
-                .hoverTip(L10n.tr("overview.agy.sign_in_once_tip"))
         }
     }
 
@@ -894,130 +849,6 @@ struct QuotaCard: View {
                 Text(Fmt.money(unk.costUsd, currency: currency))
                     .font(.system(size: 10.5, weight: .medium, design: .rounded))
                     .foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    /// Number of running `agy` processes (nil when pgrep fails).
-    nonisolated private static func runningAgyCount() -> Int? {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
-        p.arguments = ["-x", "agy"]
-        let pipe = Pipe()
-        p.standardOutput = pipe
-        p.standardError = FileHandle.nullDevice
-        do { try p.run() } catch { return nil }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        p.waitUntilExit()
-        guard p.terminationStatus == 0 || p.terminationStatus == 1 else { return nil }
-        return String(decoding: data, as: UTF8.self)
-            .split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.count
-    }
-
-    private static func shellWord(_ raw: String) -> String {
-        let ok = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_:./")
-        if !raw.isEmpty && raw.unicodeScalars.allSatisfy({ ok.contains($0) }) { return raw }
-        return "'" + raw.replacingOccurrences(of: "'", with: "'\\''") + "'"
-    }
-
-    /// Running agy sessions would write their old login back; ask before quitting them.
-    private func requestSwitch(_ email: String) {
-        guard switchingEmail == nil else { return }
-        switchingEmail = email
-        statusMessage = nil
-        Task { @MainActor in
-            let running = await Task.detached(priority: .userInitiated) {
-                Self.runningAgyCount() ?? 0
-            }.value
-            guard running > 0 else {
-                switchAccount(email, quitRunning: false)
-                return
-            }
-            NSApp.activate(ignoringOtherApps: true)
-            let alert = NSAlert()
-            alert.messageText = L10n.tr("overview.agy.quit_confirm_title", running)
-            alert.informativeText = L10n.tr("overview.agy.quit_confirm_body")
-            alert.addButton(withTitle: L10n.tr("overview.agy.quit_confirm_quit"))
-            alert.addButton(withTitle: L10n.tr("overview.agy.quit_confirm_keep"))
-            alert.addButton(withTitle: L10n.tr("overview.agy.quit_confirm_cancel"))
-            switch alert.runModal() {
-            case .alertFirstButtonReturn:
-                switchAccount(email, quitRunning: true)
-            case .alertSecondButtonReturn:
-                switchAccount(email, quitRunning: false)
-            default:
-                switchingEmail = nil
-            }
-        }
-    }
-
-    private func switchAccount(_ email: String, quitRunning: Bool = false) {
-        switchingEmail = email
-        statusMessage = nil
-        Task { @MainActor in
-            let defaults = AppDefaults.store
-            let baseCli = CLILaunch.command(defaults: defaults)
-            let workingDir = CLILaunch.workingDirectory(defaults: defaults)
-            do {
-                let command: String
-                if let derived = try? AgyAccountCommand.switchCommand(from: baseCli, email: email, quitRunning: quitRunning) {
-                    command = derived
-                } else {
-                    let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
-                    command = "python3 -m kanjo agy-account switch \(Self.shellWord(cleanEmail)) --json" + (quitRunning ? " --quit-running" : "")
-                }
-                let (status, outData, errData, timedOut) = try await Task.detached(priority: .userInitiated) {
-                    try CLIDataSource.run(
-                        command: command,
-                        cwd: workingDir,
-                        timeout: 40,
-                        qualityOfService: .userInitiated
-                    )
-                }.value
-
-                switchingEmail = nil
-                if timedOut {
-                    statusMessage = "Command timed out after 40s"
-                    isSuccess = false
-                    return
-                }
-
-                let outStr = String(decoding: outData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-                let errStr = String(decoding: errData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-
-                var parsedJson: [String: Any]? = nil
-                if let d = outStr.data(using: .utf8), let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
-                    parsedJson = j
-                } else if let d = errStr.data(using: .utf8), let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
-                    parsedJson = j
-                }
-
-                if status == 0 && parsedJson?["status"] as? String == "ok" {
-                    isSuccess = true
-                    if let running = parsedJson?["running_agy"] as? Int, running > 0 {
-                        statusMessage = L10n.tr("overview.agy.running_note", running)
-                    } else {
-                        statusMessage = L10n.tr("overview.agy.switched_note")
-                    }
-                    ReportStore.shared.refresh()
-                } else {
-                    isSuccess = false
-                    let errCode = parsedJson?["error"] as? String
-                    let rawMsg = (parsedJson?["message"] as? String) ?? (!errStr.isEmpty ? errStr : outStr)
-                    if errCode == "no_saved_login" {
-                        statusMessage = L10n.tr("overview.agy.no_saved_login")
-                    } else if errCode == "agy_still_running" {
-                        statusMessage = L10n.tr("overview.agy.still_running")
-                    } else if errCode == "unsaved_login" || rawMsg.contains("current login is not saved yet") {
-                        statusMessage = L10n.tr("overview.agy.unsaved_login")
-                    } else {
-                        statusMessage = rawMsg.isEmpty ? L10n.tr("overview.agy.switch_failed") : rawMsg
-                    }
-                }
-            } catch {
-                switchingEmail = nil
-                isSuccess = false
-                statusMessage = error.localizedDescription
             }
         }
     }

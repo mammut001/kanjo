@@ -6,6 +6,12 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Antigravity accounts can now be switched directly from the **Agents** detail card.
+- The confirmation for running `agy` sessions now appears inside the card instead of a separate dialog, so it can no longer hide behind the panel.
+- After switching the Antigravity account, Kanjo now shows the new account as current right away (before, it kept showing the old one although the switch had worked).
+
 ## [0.6.24] - 2026-12-23
 
 ### Fixed

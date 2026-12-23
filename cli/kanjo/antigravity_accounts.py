@@ -40,6 +40,7 @@ import bisect
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import json
+import math
 import os
 import re
 import sys
@@ -407,11 +408,40 @@ class AntigravityAccountIndex:
         # c. else None (unknown)
         return None
 
+    def _slot_write_event(self) -> Optional[Tuple[float, str]]:
+        """Validated (written_at, email) from Kanjo's last switch record, if any."""
+        from .agy_login import _read_slot_write_record
+
+        record = _read_slot_write_record(self.cache_dir)
+        if not record:
+            return None
+        written_at = record.get("written_at")
+        if not isinstance(written_at, (int, float)) or isinstance(written_at, bool):
+            return None
+        try:
+            ts = float(written_at)
+        except (ValueError, OverflowError):
+            return None
+        if not math.isfinite(ts) or ts > time.time() + 60.0:
+            return None
+        raw_email = record.get("email")
+        if not isinstance(raw_email, str):
+            return None
+        email = raw_email.strip().lower()
+        if not email:
+            return None
+        seen = {em.lower() for span in self.spans for em in span.emails}
+        if email not in seen:
+            return None
+        return (ts, email)
+
     def get_current_account(self) -> Optional[str]:
-        """Active email at the most recent slot-writing event (login or refresh)
-        across all files; else the latest auth event of any kind. Never pick
-        between two emails at the same instant."""
-        # Slot-writing events: in-session logins and token refreshes.
+        """Active email at the most recent slot-writing event (login, refresh,
+        or a recorded Kanjo switch) across all files; else the latest auth
+        event of any kind. Never pick between two emails at the same instant."""
+        switch_event = self._slot_write_event()
+
+        # Slot-writing events: in-session logins, token refreshes, and switches.
         slot_events: List[Tuple[float, str]] = []
         for span in self.spans:
             for ts, email, via in span.auth_events:
@@ -421,15 +451,18 @@ class AntigravityAccountIndex:
                 em = span.active_email_at(ts)
                 if em:
                     slot_events.append((ts, em.lower()))
-        owner = self._latest_unique_email(slot_events)
-        if owner is not None or slot_events:
-            return owner
+        if slot_events:
+            if switch_event is not None:
+                slot_events.append(switch_event)
+            return self._latest_unique_email(slot_events)
 
         # Fall back to the latest auth event of any kind (e.g. keyring-only).
         auth_all: List[Tuple[float, str]] = []
         for span in self.spans:
             for ts, email, _via in span.auth_events:
                 auth_all.append((ts, email.lower()))
+        if switch_event is not None:
+            auth_all.append(switch_event)
         return self._latest_unique_email(auth_all)
 
     @staticmethod

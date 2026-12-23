@@ -6,6 +6,131 @@ public enum AntigravityAccountButtonState: Equatable, Sendable {
     case needSignInOnce
 }
 
+public struct AgyPendingSwitch: Equatable, Sendable {
+    public let email: String
+    public let runningCount: Int
+
+    public init(email: String, runningCount: Int) {
+        self.email = email
+        self.runningCount = runningCount
+    }
+}
+
+public enum AgySwitchPhase: Equatable, Sendable {
+    case idle
+    case checking(email: String)
+    case confirming(AgyPendingSwitch)
+    case switching(email: String)
+}
+
+/// Pure state transitions for switching the active Antigravity account.
+public struct AgySwitchState: Equatable, Sendable {
+    public var phase: AgySwitchPhase
+    public var statusMessage: String?
+    public var isSuccess: Bool
+
+    public init(
+        phase: AgySwitchPhase = .idle,
+        statusMessage: String? = nil,
+        isSuccess: Bool = false
+    ) {
+        self.phase = phase
+        self.statusMessage = statusMessage
+        self.isSuccess = isSuccess
+    }
+
+    /// True while counting running agy sessions or running the switch command.
+    public var isBusy: Bool {
+        switch phase {
+        case .checking, .switching: return true
+        case .idle, .confirming: return false
+        }
+    }
+
+    /// Email currently checking or switching (shows a spinner).
+    public var activeEmail: String? {
+        switch phase {
+        case .checking(let email), .switching(let email): return email
+        case .idle, .confirming: return nil
+        }
+    }
+
+    public var pendingConfirmation: AgyPendingSwitch? {
+        if case .confirming(let pending) = phase { return pending }
+        return nil
+    }
+
+    /// True when an unpinned side card must stay open even if the pointer leaves.
+    public var keepsCardOpen: Bool {
+        phase != .idle
+    }
+
+    /// Starts a switch request; ignored while checking or switching.
+    /// Clears any old status message and replaces any pending confirmation.
+    @discardableResult
+    public mutating func beginRequest(email: String) -> Bool {
+        guard !isBusy else { return false }
+        phase = .checking(email: email)
+        statusMessage = nil
+        isSuccess = false
+        return true
+    }
+
+    /// Records the count of running agy sessions.
+    /// Returns true when the caller should switch immediately (0 running).
+    @discardableResult
+    public mutating func resolveRunningCount(_ count: Int) -> Bool {
+        guard case .checking(let email) = phase else { return false }
+        if count > 0 {
+            phase = .confirming(AgyPendingSwitch(email: email, runningCount: count))
+            return false
+        }
+        phase = .switching(email: email)
+        return true
+    }
+
+    /// Moves a pending confirmation into `.switching` and returns its email.
+    public mutating func confirmPending() -> String? {
+        guard case .confirming(let pending) = phase else { return nil }
+        phase = .switching(email: pending.email)
+        statusMessage = nil
+        isSuccess = false
+        return pending.email
+    }
+
+    /// Clears a pending confirmation without disturbing an in-flight check or switch.
+    public mutating func cancelPending() {
+        guard case .confirming = phase else { return }
+        phase = .idle
+    }
+
+    /// Called when the side card closes: drops a pending confirmation and a finished
+    /// status message. An in-flight check or switch keeps running, so its result still
+    /// appears when the card is reopened. Returns true when anything changed.
+    @discardableResult
+    public mutating func cardClosed() -> Bool {
+        guard !isBusy else { return false }
+        var changed = false
+        if case .confirming = phase {
+            phase = .idle
+            changed = true
+        }
+        if statusMessage != nil || isSuccess {
+            statusMessage = nil
+            isSuccess = false
+            changed = true
+        }
+        return changed
+    }
+
+    /// Finishes a switch command with a user-facing status message.
+    public mutating func finish(success: Bool, message: String?) {
+        phase = .idle
+        isSuccess = success
+        statusMessage = message
+    }
+}
+
 public struct AntigravityAccountShare: Equatable, Identifiable, Sendable {
     public var id: String { email ?? "__unattributed__" }
     public var email: String?
@@ -183,6 +308,31 @@ public enum AntigravityAccountLogic {
         }
         out.append(contentsOf: zeroRows)
         return out
+    }
+
+    /// Rows to display in the Agents detail card's "By account" section.
+    /// Non-empty shares are returned unchanged. When shares are empty (no usage
+    /// in the chosen range), configured accounts are returned at zero usage so
+    /// switching remains available.
+    public static func displayShares(
+        shares: [AntigravityAccountShare],
+        accounts: [AntigravityAccount]?
+    ) -> [AntigravityAccountShare] {
+        if !shares.isEmpty { return shares }
+        guard let accounts, !accounts.isEmpty else { return [] }
+        var seen = Set<String>()
+        let uniqueAccounts = accounts.filter { seen.insert($0.email.lowercased()).inserted }
+        let emails = uniqueAccounts.map(\.email)
+        return uniqueAccounts.map { acc in
+            AntigravityAccountShare(
+                email: acc.email,
+                displayName: displayName(forEmail: acc.email, amongEmails: emails),
+                tokens: 0,
+                costUsd: 0.0,
+                messages: 0,
+                share: 0.0
+            )
+        }
     }
 
     /// Compact single-line summary of a non-current account's last-seen quota windows,

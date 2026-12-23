@@ -15,6 +15,7 @@ from unittest.mock import patch
 from kanjo.agy_login import (
     KeychainBackend,
     SecurityKeychainBackend,
+    _read_slot_write_record,
     _record_slot_write,
     count_running_agy,
     forget,
@@ -322,6 +323,11 @@ class AgyLoginSyncSwitchTest(unittest.TestCase):
         self.assertEqual(res["status"], "ok")
         self.assertEqual(res["running_agy"], 2)
         self.assertEqual(len(backend.write_slot_calls), 0)
+        rec = _read_slot_write_record(self.tmp)
+        self.assertIsNotNone(rec)
+        self.assertEqual(rec["email"], "bob@example.com")
+        self.assertEqual(rec["sha256"], hashlib.sha256(b"bob_secret").hexdigest())
+        self.assertIsInstance(rec["written_at"], (int, float))
 
     def test_switch_counts_running_agy_by_default(self):
         backend = FakeKeychainBackend(slot=b"bob_secret", slot_mdat=150.0,
@@ -393,6 +399,11 @@ class AgyLoginSyncSwitchTest(unittest.TestCase):
         q.assert_not_called()
         lp.assert_not_called()
         self.assertEqual(len(backend.write_slot_calls), 0)
+        rec = _read_slot_write_record(self.tmp)
+        self.assertIsNotNone(rec)
+        self.assertEqual(rec["email"], "bob@example.com")
+        self.assertEqual(rec["sha256"], hashlib.sha256(b"bob_secret").hexdigest())
+        self.assertIsInstance(rec["written_at"], (int, float))
 
     def test_list_and_forget(self):
         s = _span("cli-1.log", 100.0, 300.0,
