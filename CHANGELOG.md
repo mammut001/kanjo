@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Claude Code workflow sub-agents are now counted (earlier days are filled in while the logs still exist).
+- Prices for Claude Opus 5.6, Sonnet 5.6, Sonnet 5.5 and Grok 4.7 now match the public API prices, so earlier costs for these models change.
+
 ## [0.6.23] - 2026-12-22
 
 ### Added
