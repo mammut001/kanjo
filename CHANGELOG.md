@@ -6,6 +6,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.24] - 2026-12-23
+
 ### Fixed
 
 - Claude Code workflow sub-agents are now counted (earlier days are filled in while the logs still exist).
