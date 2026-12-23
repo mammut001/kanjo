@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Antigravity accounts can now be switched directly from the **Agents** detail card (including when a range has no usage yet).
+- The confirmation for running `agy` sessions now appears inside the card instead of a separate dialog, so it can no longer hide behind the panel.
+
 ## [0.6.24] - 2026-12-23
 
 ### Fixed

@@ -242,4 +242,104 @@ final class AntigravityAccountLogicTests: KanjoTestCase {
         let emptyQuota = AntigravityAccountQuota(capturedAt: "2026-11-17T21:30:00Z", windows: [])
         XCTAssertNil(AntigravityAccountLogic.compactQuotaText(emptyQuota, timezone: utc, language: "en"))
     }
+
+    func testDisplaySharesFallbackAndPassthrough() {
+        let alex1 = AntigravityAccount(email: "alex@example.com", tokens: 0, costUsd: 0, messages: 0, savedLogin: true)
+        let alex2 = AntigravityAccount(email: "alex@work.com", tokens: 0, costUsd: 0, messages: 0, savedLogin: false)
+        let bob = AntigravityAccount(email: "bob@example.com", tokens: 0, costUsd: 0, messages: 0, savedLogin: true)
+
+        // Empty shares + accounts -> zero rows with disambiguated display names
+        let zeroRows = AntigravityAccountLogic.displayShares(shares: [], accounts: [alex1, alex2, bob])
+        XCTAssertEqual(zeroRows.map(\.email), ["alex@example.com", "alex@work.com", "bob@example.com"])
+        XCTAssertEqual(zeroRows.map(\.displayName), ["alex@example.com", "alex@work.com", "bob"])
+        XCTAssertEqual(zeroRows.map(\.tokens), [0, 0, 0])
+        XCTAssertEqual(zeroRows.map(\.costUsd), [0.0, 0.0, 0.0])
+        XCTAssertEqual(zeroRows.map(\.messages), [0, 0, 0])
+        XCTAssertEqual(zeroRows.map(\.share), [0.0, 0.0, 0.0])
+
+        // Non-empty shares are returned unchanged even when accounts differ
+        let existing = [
+            AntigravityAccountShare(email: "custom@example.com", displayName: "custom", tokens: 42, costUsd: 1.5, messages: 3, share: 1.0)
+        ]
+        XCTAssertEqual(
+            AntigravityAccountLogic.displayShares(shares: existing, accounts: [alex1, bob]),
+            existing
+        )
+
+        // Empty shares + nil or empty accounts -> empty
+        XCTAssertTrue(AntigravityAccountLogic.displayShares(shares: [], accounts: nil).isEmpty)
+        XCTAssertTrue(AntigravityAccountLogic.displayShares(shares: [], accounts: []).isEmpty)
+
+        // Case-insensitive duplicate accounts in fallback are deduplicated
+        let alexDup = AntigravityAccount(email: "ALEX@EXAMPLE.COM", tokens: 0, costUsd: 0, messages: 0, savedLogin: true)
+        let deduped = AntigravityAccountLogic.displayShares(shares: [], accounts: [alex1, alexDup, bob])
+        XCTAssertEqual(deduped.map(\.email), ["alex@example.com", "bob@example.com"])
+        XCTAssertEqual(deduped.map(\.displayName), ["alex", "bob"])
+    }
+
+    func testAgySwitchStateTransitions() {
+        var state = AgySwitchState()
+        XCTAssertEqual(state.phase, .idle)
+        XCTAssertFalse(state.isBusy)
+        XCTAssertFalse(state.keepsCardOpen)
+
+        // Request with prior status message clears status and enters checking
+        state.statusMessage = "old error"
+        state.isSuccess = false
+        XCTAssertTrue(state.beginRequest(email: "a@example.com"))
+        XCTAssertNil(state.statusMessage)
+        XCTAssertEqual(state.phase, .checking(email: "a@example.com"))
+        XCTAssertTrue(state.isBusy)
+        XCTAssertEqual(state.activeEmail, "a@example.com")
+        XCTAssertTrue(state.keepsCardOpen)
+
+        // Further request while checking is ignored
+        XCTAssertFalse(state.beginRequest(email: "b@example.com"))
+        XCTAssertEqual(state.activeEmail, "a@example.com")
+
+        // Running agy > 0 -> pending confirmation
+        XCTAssertFalse(state.resolveRunningCount(2))
+        XCTAssertEqual(state.pendingConfirmation, AgyPendingSwitch(email: "a@example.com", runningCount: 2))
+        XCTAssertFalse(state.isBusy)
+        XCTAssertNil(state.activeEmail)
+        XCTAssertTrue(state.keepsCardOpen)
+
+        // Requesting another account while pending replaces the pending one
+        XCTAssertTrue(state.beginRequest(email: "b@example.com"))
+        XCTAssertNil(state.pendingConfirmation)
+        XCTAssertFalse(state.resolveRunningCount(3))
+        XCTAssertEqual(state.pendingConfirmation, AgyPendingSwitch(email: "b@example.com", runningCount: 3))
+
+        // Cancel clears pending confirmation
+        state.cancelPending()
+        XCTAssertEqual(state.phase, .idle)
+        XCTAssertNil(state.pendingConfirmation)
+        XCTAssertFalse(state.keepsCardOpen)
+
+        // Request -> pending -> confirm proceeds to switching
+        XCTAssertTrue(state.beginRequest(email: "b@example.com"))
+        XCTAssertFalse(state.resolveRunningCount(1))
+        XCTAssertEqual(state.confirmPending(), "b@example.com")
+        XCTAssertEqual(state.phase, .switching(email: "b@example.com"))
+        XCTAssertTrue(state.isBusy)
+        XCTAssertTrue(state.keepsCardOpen)
+
+        // Request and cancel while switching are ignored / no-op
+        XCTAssertFalse(state.beginRequest(email: "c@example.com"))
+        state.cancelPending()
+        XCTAssertEqual(state.phase, .switching(email: "b@example.com"))
+
+        // Finish returns to idle with status message
+        state.finish(success: true, message: "Switched")
+        XCTAssertEqual(state.phase, .idle)
+        XCTAssertTrue(state.isSuccess)
+        XCTAssertEqual(state.statusMessage, "Switched")
+        XCTAssertFalse(state.keepsCardOpen)
+
+        // Request with 0 running proceeds immediately to switching
+        XCTAssertTrue(state.beginRequest(email: "c@example.com"))
+        XCTAssertNil(state.statusMessage)
+        XCTAssertTrue(state.resolveRunningCount(0))
+        XCTAssertEqual(state.phase, .switching(email: "c@example.com"))
+    }
 }
