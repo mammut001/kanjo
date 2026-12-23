@@ -318,6 +318,14 @@ private struct AgentDetailRow: View {
 
     private var accentColor: Color { AgentPalette.color(for: row.agent) }
 
+    private var antigravityContentKey: String {
+        guard row.agent == "antigravity", let agy = report.antigravityAccounts else { return "" }
+        let accountsKey = agy.accounts
+            .map { "\($0.email.lowercased()):\($0.savedLogin ? 1 : 0)" }
+            .joined(separator: ",")
+        return "\(agy.current?.lowercased() ?? "")|\(accountsKey)"
+    }
+
     var body: some View {
         Button(action: onTogglePin) {
             rowHeader
@@ -329,7 +337,7 @@ private struct AgentDetailRow: View {
         .hoverCard(
             id: AgentsRoute.cardId(for: row.agent),
             isPinned: isPinned,
-            contentKey: "\(report.generatedAt)|\(rangeRaw)|\(currency)|\(row.agent)|\(row.cost)|\(row.tokens)|\(row.credits)|\(row.quotaRows.count)|\(row.models.count)",
+            contentKey: "\(report.generatedAt)|\(rangeRaw)|\(currency)|\(row.agent)|\(row.cost)|\(row.tokens)|\(row.credits)|\(row.quotaRows.count)|\(row.models.count)|\(antigravityContentKey)",
             onDismiss: onDismiss
         ) {
             AgentDetailCard(
@@ -458,15 +466,26 @@ struct AgentDetailCard: View {
 
     private var accentColor: Color { AgentPalette.color(for: row.agent) }
 
+    private var displayAccountShares: [AntigravityAccountShare] {
+        guard !forShare, row.agent == "antigravity" else {
+            return row.antigravityAccountShares
+        }
+        return AntigravityAccountLogic.displayShares(
+            shares: row.antigravityAccountShares,
+            accounts: report.antigravityAccounts?.accounts
+        )
+    }
+
     var body: some View {
+        let accountShares = displayAccountShares
         let content = VStack(alignment: .leading, spacing: 9) {
             headerBlock
             tokensBlock
             Divider().opacity(0.45)
             perfBlock
-            if !row.antigravityAccountShares.isEmpty {
+            if !accountShares.isEmpty {
                 Divider().opacity(0.45)
-                byAccountBlock
+                byAccountBlock(shares: accountShares)
             }
             if !row.models.isEmpty {
                 Divider().opacity(0.45)
@@ -611,46 +630,98 @@ struct AgentDetailCard: View {
         }
     }
 
-    private var byAccountBlock: some View {
-        VStack(alignment: .leading, spacing: 6) {
+    private func matchedAccount(for share: AntigravityAccountShare) -> AntigravityAccount? {
+        guard !forShare,
+              let email = share.email?.lowercased(),
+              let accounts = report.antigravityAccounts?.accounts else {
+            return nil
+        }
+        return accounts.first { $0.email.lowercased() == email }
+    }
+
+    private func byAccountBlock(shares: [AntigravityAccountShare]) -> some View {
+        let agy = report.antigravityAccounts
+        return VStack(alignment: .leading, spacing: 6) {
             SectionTitle(L10n.tr("agents.detail.by_account"))
             VStack(alignment: .leading, spacing: 6) {
-                ForEach(row.antigravityAccountShares) { acc in
+                ForEach(shares) { acc in
                     let isDimmed = acc.tokens == 0 && acc.costUsd == 0
+                    let matched = matchedAccount(for: acc)
+                    let isCurrent = matched.map {
+                        AntigravityAccountLogic.buttonState(for: $0, currentEmail: agy?.current) == .current
+                    } ?? false
+                    let showActionButton = (matched != nil && !isCurrent)
+
                     VStack(alignment: .leading, spacing: 2.5) {
-                        HStack(alignment: .firstTextBaseline, spacing: 4) {
-                            Text(acc.displayName)
-                                .font(.system(size: 10.5, weight: isDimmed ? .regular : .medium))
-                                .foregroundStyle(isDimmed ? .secondary : .primary)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                                .hoverTip(acc.email)
-                            Spacer(minLength: 6)
-                            Text(Fmt.tokens(acc.tokens))
-                                .font(.system(size: 10.5, weight: .medium, design: .rounded))
-                                .foregroundStyle(isDimmed ? .tertiary : .primary)
-                                .fixedSize(horizontal: true, vertical: false)
-                            Text("·")
-                                .font(.system(size: 9.5))
-                                .foregroundStyle(.tertiary)
-                            Text(Fmt.percent(acc.share))
-                                .font(.system(size: 10.5, weight: .semibold, design: .rounded))
-                                .foregroundStyle(isDimmed ? AnyShapeStyle(.tertiary) : AnyShapeStyle(accentColor))
-                                .fixedSize(horizontal: true, vertical: false)
-                            Text("·")
-                                .font(.system(size: 9.5))
-                                .foregroundStyle(.tertiary)
-                            Text(Fmt.money(acc.costUsd, currency: currency))
-                                .font(.system(size: 10.5, weight: .medium, design: .rounded))
-                                .foregroundStyle(isDimmed ? .tertiary : .secondary)
-                                .fixedSize(horizontal: true, vertical: false)
+                        if showActionButton, let matched {
+                            HStack(alignment: .center, spacing: 6) {
+                                Text(acc.displayName)
+                                    .font(.system(size: 10.5, weight: isDimmed ? .regular : .medium))
+                                    .foregroundStyle(isDimmed ? .secondary : .primary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                    .hoverTip(acc.email)
+                                    .opacity(isDimmed ? 0.5 : 1.0)
+                                Spacer(minLength: 6)
+                                AgyAccountActionButton(account: matched, currentEmail: agy?.current)
+                                    .fixedSize(horizontal: true, vertical: false)
+                            }
+                            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                                Spacer(minLength: 0)
+                                accountShareNumbers(acc, isDimmed: isDimmed)
+                            }
+                        } else {
+                            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                                Text(acc.displayName)
+                                    .font(.system(size: 10.5, weight: isDimmed ? .regular : .medium))
+                                    .foregroundStyle(isDimmed ? .secondary : .primary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                    .hoverTip(acc.email)
+                                    .opacity(isDimmed ? 0.5 : 1.0)
+                                if isCurrent {
+                                    Text(L10n.tr("overview.agy.current_badge"))
+                                        .font(.system(size: 9.5, weight: .semibold))
+                                        .foregroundStyle(accentColor)
+                                        .fixedSize(horizontal: true, vertical: false)
+                                }
+                                Spacer(minLength: 6)
+                                accountShareNumbers(acc, isDimmed: isDimmed)
+                            }
                         }
                         QuotaBar(fraction: acc.share, color: accentColor, height: 3)
+                            .opacity(isDimmed ? 0.5 : 1.0)
                     }
-                    .opacity(isDimmed ? 0.5 : 1.0)
                 }
             }
+            if !forShare, row.agent == "antigravity", let accounts = agy?.accounts, !accounts.isEmpty {
+                AgySwitchFeedbackBlock(accounts: accounts)
+            }
         }
+    }
+
+    private func accountShareNumbers(_ acc: AntigravityAccountShare, isDimmed: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text(Fmt.tokens(acc.tokens))
+                .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                .foregroundStyle(isDimmed ? .tertiary : .primary)
+                .fixedSize(horizontal: true, vertical: false)
+            Text("·")
+                .font(.system(size: 9.5))
+                .foregroundStyle(.tertiary)
+            Text(Fmt.percent(acc.share))
+                .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                .foregroundStyle(isDimmed ? AnyShapeStyle(.tertiary) : AnyShapeStyle(accentColor))
+                .fixedSize(horizontal: true, vertical: false)
+            Text("·")
+                .font(.system(size: 9.5))
+                .foregroundStyle(.tertiary)
+            Text(Fmt.money(acc.costUsd, currency: currency))
+                .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                .foregroundStyle(isDimmed ? .tertiary : .secondary)
+                .fixedSize(horizontal: true, vertical: false)
+        }
+        .opacity(isDimmed ? 0.5 : 1.0)
     }
 
     private var modelsBlock: some View {
