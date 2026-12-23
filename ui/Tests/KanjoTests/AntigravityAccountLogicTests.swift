@@ -342,4 +342,40 @@ final class AntigravityAccountLogicTests: KanjoTestCase {
         XCTAssertTrue(state.resolveRunningCount(0))
         XCTAssertEqual(state.phase, .switching(email: "c@example.com"))
     }
+
+    func testAgySwitchStateCardClosed() {
+        // Idle with nothing to clear: no change reported
+        var state = AgySwitchState()
+        XCTAssertFalse(state.cardClosed())
+        XCTAssertEqual(state, AgySwitchState())
+
+        // Pending confirmation is dropped
+        XCTAssertTrue(state.beginRequest(email: "a@example.com"))
+        XCTAssertFalse(state.resolveRunningCount(2))
+        XCTAssertTrue(state.cardClosed())
+        XCTAssertEqual(state.phase, .idle)
+        XCTAssertNil(state.pendingConfirmation)
+        XCTAssertFalse(state.keepsCardOpen)
+
+        // Finished status message is cleared, success flag included
+        state.finish(success: true, message: "Switched")
+        XCTAssertTrue(state.cardClosed())
+        XCTAssertEqual(state, AgySwitchState())
+
+        state.finish(success: false, message: "Failed")
+        XCTAssertTrue(state.cardClosed())
+        XCTAssertNil(state.statusMessage)
+        XCTAssertFalse(state.isSuccess)
+
+        // An in-flight check or switch is left untouched so its result still shows later
+        XCTAssertTrue(state.beginRequest(email: "b@example.com"))
+        XCTAssertFalse(state.cardClosed())
+        XCTAssertEqual(state.phase, .checking(email: "b@example.com"))
+
+        XCTAssertFalse(state.resolveRunningCount(0))
+        XCTAssertFalse(state.cardClosed())
+        XCTAssertEqual(state.phase, .switching(email: "b@example.com"))
+        state.finish(success: true, message: "Switched")
+        XCTAssertEqual(state.statusMessage, "Switched")
+    }
 }

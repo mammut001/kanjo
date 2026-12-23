@@ -61,6 +61,14 @@ final class AgyAccountSwitcher: ObservableObject {
         state.cancelPending()
     }
 
+    /// Side card closed: drop a pending confirmation and a finished status message,
+    /// leaving an in-flight check or switch alone so its result still shows on reopen.
+    func cardClosed() {
+        var next = state
+        guard next.cardClosed() else { return }
+        state = next
+    }
+
     private func switchAccount(_ email: String, quitRunning: Bool) {
         Task { @MainActor in
             let defaults = AppDefaults.store

@@ -205,7 +205,7 @@ final class SideCardController {
                 onClosed?()
             }
             naturalHeightsById.removeValue(forKey: previous.id)
-            AgyAccountSwitcher.shared.cancelPending()
+            AgyAccountSwitcher.shared.cardClosed()
         } else if let previous = activePayload, let next = payload, previous.contentKey != next.contentKey {
             naturalHeightsById.removeValue(forKey: previous.id)
         }
@@ -436,7 +436,7 @@ final class SideCardController {
             if panel?.isVisible == true {
                 Self.logger.info("hide id=\(activeId, privacy: .public) reason=\(reason, privacy: .public)")
             }
-            AgyAccountSwitcher.shared.cancelPending()
+            AgyAccountSwitcher.shared.cardClosed()
         }
         scheduledSyncWork?.cancel()
         scheduledSyncWork = nil

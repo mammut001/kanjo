@@ -104,6 +104,25 @@ public struct AgySwitchState: Equatable, Sendable {
         phase = .idle
     }
 
+    /// Called when the side card closes: drops a pending confirmation and a finished
+    /// status message. An in-flight check or switch keeps running, so its result still
+    /// appears when the card is reopened. Returns true when anything changed.
+    @discardableResult
+    public mutating func cardClosed() -> Bool {
+        guard !isBusy else { return false }
+        var changed = false
+        if case .confirming = phase {
+            phase = .idle
+            changed = true
+        }
+        if statusMessage != nil || isSuccess {
+            statusMessage = nil
+            isSuccess = false
+            changed = true
+        }
+        return changed
+    }
+
     /// Finishes a switch command with a user-facing status message.
     public mutating func finish(success: Bool, message: String?) {
         phase = .idle
