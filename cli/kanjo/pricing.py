@@ -37,7 +37,7 @@ _DATA_DIR = os.path.dirname(_HERE)
 BUILTIN_PRICES = {
     "anthropic/claude-fable-5.1": {"in": 10.0, "out": 50.0, "cache_read": 0.25, "cache_write": 12.5, "write1h": 20.0},
     "anthropic/claude-sonnet-5": {"in": 2.0, "out": 10.0, "cache_read": 0.2, "cache_write": 2.5},
-    "anthropic/claude-sonnet-5.5": {"in": 2.0, "out": 10.0, "cache_read": 0.2, "cache_write": 2.5},
+    "anthropic/claude-sonnet-5.5": {"in": 2.0, "out": 10.0, "cache_read": 0.1, "cache_write": 2.5},
     "anthropic/claude-opus-5.5": {"in": 4.0, "out": 20.0, "cache_read": 0.2, "cache_write": 5.0},
     "anthropic/claude-haiku-5.5": {"in": 0.1, "out": 0.5, "cache_read": 0.01, "cache_write": 0.125},
     "anthropic/claude-opus-4.8": {"in": 5.0, "out": 25.0, "cache_read": 0.5, "cache_write": 6.25},
