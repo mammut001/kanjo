@@ -22,17 +22,35 @@ public static class Program
     [STAThread]
     public static int Main(string[] args)
     {
-        // Velopack 必须第一个跑：安装后首次启动 / 更新后的钩子、启动时应用已下载的更新都靠它。
-        // 开发运行（Debug）和截图 / 预览模式不允许它接管进程（见 UpdatePolicy）。
+        // Velopack 必须第一个跑：安装后首次启动 / 更新后的钩子靠它。
+        // 启动时不自动应用已下载的更新：和 Mac 一样，只有用户接受了才装（见 UpdateCoordinator.InstallAsync）。
         var velopack = VelopackApp.Build()
-            .SetAutoApplyOnStartup(UpdatePolicy.ShouldAutoApplyOnStartup(args, DefaultPaths.IsDebugBuild));
+            .SetAutoApplyOnStartup(false);
         if (OperatingSystem.IsWindows())
         {
             // 卸载钩子：清掉可能存在的开机自启项（App 默认不写它，见 WindowsStartup；这里只是兜底）。
             // 用户数据 %APPDATA%\Kanjo 和 %LOCALAPPDATA%\kanjo 一律保留，和 Mac 的 zap 规则一致。
-            velopack = velopack.OnBeforeUninstallFastCallback(_ => WindowsStartup.RemoveRunEntry());
+            velopack = velopack.OnBeforeUninstallFastCallback(_ =>
+            {
+                WindowsStartup.RemoveRunEntry();
+                // 「登录 iCloud」时注册过的回调链接指向即将删掉的目录，一起删。
+                new WindowsUrlSchemeRegistrar().Unregister(CloudSignInCallback.Scheme);
+            });
         }
         velopack.Run();
+
+        // 浏览器带着登录回调拉起的进程：把地址交给正在运行的实例就退出，别的参数一概不看
+        // （地址是网页能控制的内容）。没有正在运行的实例就没有正在等的登录，直接丢掉。
+        if (CloudSignInCallback.IsCallbackLaunch(args, out var callbackUrl))
+        {
+            if (callbackUrl is not null)
+            {
+                using var transport = new NamedPipeSingleInstanceTransport();
+                transport.Send(SingleInstanceCoordinator.DefaultName,
+                    SingleInstanceMessage.SignInCallback(callbackUrl));
+            }
+            return 0;
+        }
 
         L10n.Store ??= AppSettings.ForLaunch(args, AppSettings.ReadEnvironment());
         L10n.ResetCache();
@@ -80,6 +98,7 @@ public static class Program
             return AppBuilder.Configure<KanjoApplication>()
                 .UsePlatformDetect()
                 .WithInterFont()
+                .With(Type.FontOptions())
                 .LogToTrace()
                 .StartWithClassicDesktopLifetime(args);
         }
@@ -157,10 +176,10 @@ public sealed class KanjoApplication : Application
             // 纯托盘应用：不占任务栏按钮，关掉主窗口也不会退出。
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
-            // 自动更新（只在 Velopack 装出来的正式版里真的检查；非安装版是一个 NotInstalled 的空壳，
-            // 设置页仍然显示版本号）。启动 30 秒后检查、之后每 6 小时一次，后台下载，
-            // 下载完面板顶部出现横幅、设置页按钮变成「Restart to update」，托盘菜单也多一项。
-            _updates = UpdateService.Create(args, dispatch: services.DispatchAction);
+            // 自动更新（只在 Velopack 装出来的正式版里真的检查；非安装版是一个 NotInstalled 的空壳）。
+            // 启动 30 秒后检查、之后每 6 小时一次（设置里可以关掉自动检查）；发现新版本只在面板和设置页
+            // 提示，用户点「Update」才下载、装上并重启。
+            _updates = UpdateService.Create(args, dispatch: services.DispatchAction, settings: services.Settings);
             services.UseUpdates(_updates);
             _tray = new TrayController(services, _updates);
 
@@ -168,6 +187,8 @@ public sealed class KanjoApplication : Application
             if (SingleInstance is { IsPrimary: true } coordinator)
             {
                 coordinator.ActivateRequested += () => _tray?.ActivateFromSecondLaunch();
+                // iCloud 登录回调：只有正在等的那一次登录认它（CloudSignIn）。
+                coordinator.SignInCallbackReceived += url => _ = HandleSignInCallbackAsync(services, url);
                 coordinator.FlushPending();
             }
 
@@ -183,11 +204,23 @@ public sealed class KanjoApplication : Application
         base.OnFrameworkInitializationCompleted();
     }
 
+    private async Task HandleSignInCallbackAsync(AppServices services, string url)
+    {
+        try
+        {
+            // 认下了就弹出设置的同步页，让用户核对账户（浏览器抢走焦点时面板已经收起）。
+            await services.CloudSignIn.HandleCallbackAsync(url, () => _tray?.ShowSyncSettings());
+        }
+        catch (Exception)
+        {
+            // 登录没成不影响别的；设置页上仍然是「登录」按钮或重试。
+        }
+    }
+
     private void DisposeServices()
     {
         ProcessLifetime.Shared.Dispose();
         _services?.Background.Dispose();
-        _services?.DiskPrefetch.Dispose();
         _updates?.Dispose();
         SingleInstance?.Dispose();
         _tray?.Dispose();

@@ -152,6 +152,19 @@ public sealed class AtomicFileTests : KanjoTestCase
     }
 
     [Fact]
+    public void ReplaceWaitsForAnotherProcessToCloseTheTarget()
+    {
+        // 共享冲突是 Windows 行为；别处打开的文件照样能被替换。
+        if (!OperatingSystem.IsWindows()) return;
+        var path = Path.Combine(TempDir(), "settings.json");
+        File.WriteAllText(path, "old contents");
+        var reader = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        using var release = new Timer(_ => reader.Dispose(), null, 60, Timeout.Infinite);
+        AtomicFile.WriteAllText(path, "new contents");
+        Assert.Equal("new contents", File.ReadAllText(path));
+    }
+
+    [Fact]
     public void ConcurrentSettingsSavesKeepEveryKey()
     {
         var path = Path.Combine(TempDir(), "settings.json");

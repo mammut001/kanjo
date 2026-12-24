@@ -1,22 +1,23 @@
 namespace Kanjo.Core;
 
 /// <summary>
-/// 更新状态机：把 <see cref="IUpdateManager"/> 的「检查 / 下载 / 重启装上」串起来，
-/// 维护界面要读的 <see cref="Status"/>，并把通知切到 UI 线程。
+/// 更新状态机：把 <see cref="IUpdateManager"/> 的「检查」和用户接受后的「下载 → 装上并重启」串起来，
+/// 维护界面要读的 <see cref="Status"/>，并把通知切到 UI 线程。和 Mac（Sparkle）一样：
+/// 检查只负责发现新版本，**不经用户同意绝不下载、绝不安装**。
 ///
 /// 这里的每一条都对应界面上的东西：
 /// <list type="bullet">
-/// <item>Idle → Checking → UpToDate：设置页按钮的「Checking… / You're up to date」；</item>
-/// <item>Checking → Downloading(progress)：横幅的「Downloading Kanjo 0.5.3… 42%」和进度条；</item>
-/// <item>Downloading → Ready(version)：横幅的「Kanjo 0.5.3 is ready」+ 按钮，按钮走
-///       <see cref="RestartToUpdate"/>（和托盘菜单同一条路径）；</item>
-/// <item>任何一步异常 → Failed(短消息)：设置页显示可重试的错误，下次定时检查还会再来。</item>
+/// <item>Idle → Checking → UpToDate：设置页的「Checking… / You're up to date」；</item>
+/// <item>Checking → Available(version)：面板和设置页的「Kanjo 0.5.3 is available」+「Update」，
+///       按钮走 <see cref="InstallAsync"/>；</item>
+/// <item>Available → Downloading(progress) → Ready(version) → 重启装上；</item>
+/// <item>任何一步异常 → Failed(短消息)：可重试，下次定时检查还会再来。</item>
 /// </list>
 ///
-/// 同一时间只有一次检查 / 下载：定时器、托盘、设置页按钮都调 <see cref="CheckNowAsync"/>，
-/// 正在跑时直接拿到同一个 Task（不叠加、不互相打断）。
-/// 已有的定时后台检查（启动 30 秒 + 每 6 小时）和「下次启动自动装上」都在
-/// <see cref="Start"/> / Velopack 的 SetAutoApplyOnStartup 上，行为不变。
+/// 同一时间只有一次检查：定时器、设置页按钮都调 <see cref="CheckNowAsync"/>，
+/// 正在跑时直接拿到同一个 Task；下载安装期间不再检查。
+/// 定时检查（启动 30 秒 + 每 6 小时）受「自动检查更新」开关控制，手动检查不受限。
+/// 上次检查时间记在设置里，重启后还在。
 /// </summary>
 public sealed class UpdateCoordinator : IDisposable
 {
@@ -25,10 +26,14 @@ public sealed class UpdateCoordinator : IDisposable
     private readonly Action<Action> _dispatch;
     private readonly object _lock = new();
 
+    private readonly AppSettings? _settings;
+
     private IBackgroundTimer? _firstCheck;
     private IBackgroundTimer? _periodic;
     private Task? _running;
+    private Task? _installing;
     private int _runId;
+    private DateTimeOffset? _lastCheckedAt;
     private UpdateStatus _status;
     private string? _dismissedVersion;
     private bool _disposed;
@@ -40,21 +45,28 @@ public sealed class UpdateCoordinator : IDisposable
     /// <param name="currentVersion">本进程的版本号（非安装版也显示）。</param>
     /// <param name="timers">定时器工厂（测试注入假实现）。</param>
     /// <param name="dispatch">把回调切到 UI 线程；默认直接执行（单元测试）。</param>
+    /// <param name="settings">自动检查开关和上次检查时间存这里；null = 开关恒开、时间不落盘。</param>
     public UpdateCoordinator(IUpdateManager? manager, string currentVersion, IBackgroundScheduler? timers = null,
-        Action<Action>? dispatch = null)
+        Action<Action>? dispatch = null, AppSettings? settings = null)
     {
         _manager = manager;
         _timers = timers ?? ThreadPoolBackgroundScheduler.Shared;
         _dispatch = dispatch ?? (action => action());
+        _settings = settings;
+        _lastCheckedAt = settings?.GetDate(SettingsKeys.UpdateLastCheckedAt);
         CurrentVersion = currentVersion;
-        _status = manager is null
+        _status = Stamp(manager is null
             ? UpdateStatus.NotInstalled(currentVersion)
-            // 上次已经下载好、但还没装上（正常路径下 Velopack 会在启动时自己装上，
-            // 这里是「用户没重启、进程又起来了」的兜底）：直接进 Ready，界面立刻能重启更新。
+            // 上次用户接受过、下载好了但没装上（重启没起来 / 进程中途退出）：直接进 Ready，界面立刻能重启更新。
             : manager.PendingRestartVersion is { Length: > 0 } pending
                 ? new UpdateStatus(UpdateState.Ready, pending) { CurrentVersion = currentVersion }
-                : new UpdateStatus(UpdateState.Idle) { CurrentVersion = currentVersion };
+                : new UpdateStatus(UpdateState.Idle) { CurrentVersion = currentVersion });
     }
+
+    /// <summary>设置里的「自动检查更新」（默认开，和 Sparkle 的 SUEnableAutomaticChecks 一致）。</summary>
+    public bool AutomaticChecks => _settings?.Bool(SettingsKeys.AutomaticUpdateChecks, true) ?? true;
+
+    private UpdateStatus Stamp(UpdateStatus status) => status with { LastCheckedAt = _lastCheckedAt };
 
     /// <summary>本进程的版本号（设置页「Current version」）。</summary>
     public string CurrentVersion { get; }
@@ -106,18 +118,33 @@ public sealed class UpdateCoordinator : IDisposable
             if (_disposed || _manager is null || _firstCheck is not null) return;
             _firstCheck = _timers.ScheduleOnce(UpdatePolicy.InitialDelay, () =>
             {
-                _ = CheckNowAsync();
+                ScheduledCheck();
                 lock (_lock)
                 {
                     if (_disposed) return;
-                    _periodic = _timers.SchedulePeriodic(UpdatePolicy.Interval, () => _ = CheckNowAsync());
+                    _periodic = _timers.SchedulePeriodic(UpdatePolicy.Interval, ScheduledCheck);
                 }
             });
         }
     }
 
+    /// <summary>定时器触发的检查：开关关着就什么都不做（定时器照跑，重新打开后自然恢复）。</summary>
+    private void ScheduledCheck()
+    {
+        if (AutomaticChecks) _ = CheckNowAsync();
+    }
+
+    /// <summary>开关刚被改过：打开且离上次检查已超过一个周期时立刻补一次。</summary>
+    public void OnAutomaticChecksChanged()
+    {
+        if (!AutomaticChecks) return;
+        DateTimeOffset? last;
+        lock (_lock) last = _lastCheckedAt;
+        if (last is null || DateTimeOffset.UtcNow - last >= UpdatePolicy.Interval) _ = CheckNowAsync();
+    }
+
     /// <summary>
-    /// 检查 → 有新版本就在后台下载。正在检查 / 下载时返回同一个 Task（不重复跑）。
+    /// 只问有没有新版本（不下载）。正在检查时返回同一个 Task；正在下载安装时返回安装的那个。
     /// </summary>
     public Task CheckNowAsync()
     {
@@ -126,6 +153,7 @@ public sealed class UpdateCoordinator : IDisposable
         lock (_lock)
         {
             if (_disposed || _manager is null) return Task.CompletedTask;
+            if (_installing is { IsCompleted: false }) return _installing;
             if (_running is { IsCompleted: false }) return _running;
             manager = _manager;
             runId = ++_runId;
@@ -139,49 +167,93 @@ public sealed class UpdateCoordinator : IDisposable
     {
         try
         {
-            // 已经下载好一个版本（Ready）：后台检查不能把「Restart to update」藏起来，
-            // 检查失败 / 没有更新的版本时原样保留 Ready。
-            var ready = Status is { State: UpdateState.Ready } current ? current : null;
-            if (ready is null)
+            // 已经有可下载 / 可装上的版本：后台检查不能把那个按钮藏起来，检查失败时原样保留。
+            var offered = Status is { State: UpdateState.Available or UpdateState.Ready } current ? current : null;
+            if (offered is null)
                 SetStatus(new UpdateStatus(UpdateState.Checking) { CurrentVersion = CurrentVersion });
 
-            string? version;
+            string? version = null;
+            Exception? failure = null;
             try
             {
                 version = await manager.CheckForUpdateAsync().ConfigureAwait(false);
             }
             catch (Exception e)
             {
-                if (ready is not null)
-                {
-                    System.Diagnostics.Trace.WriteLine($"kanjo: update check failed: {e.Message}");
-                    FinishRun(runId, ready);
-                    return;
-                }
-                Fail(e, runId);
-                return;
+                failure = e;
             }
             if (IsDisposed) return;
+            RecordCheck();
 
-            if (ready is not null && (version is not { Length: > 0 } || version == ready.Version))
+            if (failure is not null)
             {
-                FinishRun(runId, ready);
-                return;
-            }
-
-            if (version is not { Length: > 0 })
-            {
-                FinishRun(runId, new UpdateStatus(UpdateState.UpToDate, null, 0, null, DateTimeOffset.UtcNow)
+                if (offered is null)
                 {
-                    CurrentVersion = CurrentVersion,
-                });
+                    Fail(failure, runId: runId);
+                    return;
+                }
+                System.Diagnostics.Trace.WriteLine($"kanjo: update check failed: {failure.Message}");
+                FinishRun(runId, offered);
                 return;
             }
 
-            SetStatus(new UpdateStatus(UpdateState.Downloading, version, 0, null, DateTimeOffset.UtcNow)
+            // 已下载的版本：没有更新的就保持 Ready。
+            if (offered is { State: UpdateState.Ready } &&
+                (version is not { Length: > 0 } || version == offered.Version))
             {
-                CurrentVersion = CurrentVersion,
-            });
+                FinishRun(runId, offered);
+                return;
+            }
+
+            FinishRun(runId, version is { Length: > 0 }
+                ? new UpdateStatus(UpdateState.Available, version) { CurrentVersion = CurrentVersion }
+                : new UpdateStatus(UpdateState.UpToDate) { CurrentVersion = CurrentVersion });
+        }
+        finally
+        {
+            lock (_lock)
+            {
+                if (_runId == runId) _running = null;
+            }
+        }
+    }
+
+    private void RecordCheck()
+    {
+        var now = DateTimeOffset.UtcNow;
+        lock (_lock) _lastCheckedAt = now;
+        _settings?.SetDate(SettingsKeys.UpdateLastCheckedAt, now);
+    }
+
+    /// <summary>
+    /// 用户接受了更新：下载发现的那个版本，装上并重启。只在 Available（或上次安装失败、仍带版本号的
+    /// Failed）时有效；重复点击返回同一个 Task。
+    /// </summary>
+    public Task InstallAsync()
+    {
+        lock (_lock)
+        {
+            if (_disposed || _manager is null) return Task.CompletedTask;
+            if (_installing is { IsCompleted: false }) return _installing;
+            if (_status is not { State: UpdateState.Available or UpdateState.Failed, Version.Length: > 0 })
+                return Task.CompletedTask;
+            _dismissedVersion = null;
+            var manager = _manager;
+            var checking = _running;
+            _installing = Task.Run(() => InstallCoreAsync(manager, checking));
+            return _installing;
+        }
+    }
+
+    private async Task InstallCoreAsync(IUpdateManager manager, Task? checking)
+    {
+        try
+        {
+            if (checking is not null) await checking.ConfigureAwait(false);
+            if (Status is not { State: UpdateState.Available or UpdateState.Failed, Version: { Length: > 0 } version })
+                return;
+
+            SetStatus(new UpdateStatus(UpdateState.Downloading, version) { CurrentVersion = CurrentVersion });
             var lastReported = 0;
             var progressGate = new object();
             try
@@ -197,45 +269,49 @@ public sealed class UpdateCoordinator : IDisposable
                         if (percent is > 0 and < 100 && percent - lastReported < 5) return;
                         lastReported = percent;
                     }
-                    SetStatus(new UpdateStatus(UpdateState.Downloading, version, percent, null,
-                        DateTimeOffset.UtcNow) { CurrentVersion = CurrentVersion });
+                    SetStatus(new UpdateStatus(UpdateState.Downloading, version, percent)
+                    {
+                        CurrentVersion = CurrentVersion,
+                    });
                 }, CancellationToken.None).ConfigureAwait(false);
+                if (IsDisposed) return;
+
+                FinishInstall(new UpdateStatus(UpdateState.Ready, version, 100) { CurrentVersion = CurrentVersion });
+                manager.RestartToApply();
             }
             catch (Exception e)
             {
-                if (ready is not null)
-                {
-                    System.Diagnostics.Trace.WriteLine($"kanjo: update download failed: {e.Message}");
-                    FinishRun(runId, ready);
-                    return;
-                }
-                Fail(e, runId);
-                return;
+                Fail(e, version);
             }
-            if (IsDisposed) return;
-
-            FinishRun(runId, new UpdateStatus(UpdateState.Ready, version, 100, null, DateTimeOffset.UtcNow)
-            {
-                CurrentVersion = CurrentVersion,
-            });
         }
         finally
         {
-            lock (_lock)
-            {
-                if (_runId == runId) _running = null;
-            }
+            lock (_lock) _installing = null;
         }
     }
 
-    /// <summary>失败只记一句短消息（界面上是「retry」），下次定时检查会再试。</summary>
-    private void Fail(Exception e, int? runId = null)
+    /// <summary>和 <see cref="FinishRun"/> 一样：清掉「正在安装」和写入状态在同一把锁里。</summary>
+    private void FinishInstall(UpdateStatus status)
+    {
+        lock (_lock)
+        {
+            _installing = null;
+            if (_disposed) return;
+            _status = Stamp(status);
+        }
+        Notify();
+    }
+
+    /// <summary>失败只记一句短消息（界面上可重试），下次定时检查会再试。</summary>
+    private void Fail(Exception e, string? version = null, int? runId = null)
     {
         System.Diagnostics.Trace.WriteLine($"kanjo: update failed: {e.Message}");
-        var status = new UpdateStatus(UpdateState.Failed, null, 0, UpdateStatusText.Shorten(e.Message),
-            DateTimeOffset.UtcNow) { CurrentVersion = CurrentVersion };
+        var status = new UpdateStatus(UpdateState.Failed, version, 0, UpdateStatusText.Shorten(e.Message))
+        {
+            CurrentVersion = CurrentVersion,
+        };
         if (runId is { } id) FinishRun(id, status);
-        else SetStatus(status);
+        else FinishInstall(status);
     }
 
     /// <summary>
@@ -249,7 +325,7 @@ public sealed class UpdateCoordinator : IDisposable
         {
             if (_runId == runId) _running = null;
             if (_disposed) return;
-            _status = status;
+            _status = Stamp(status);
         }
         Notify();
     }
@@ -260,10 +336,12 @@ public sealed class UpdateCoordinator : IDisposable
     public void RestartToUpdate()
     {
         IUpdateManager? manager;
+        string? version;
         lock (_lock)
         {
             if (_disposed) return;
             manager = _manager;
+            version = _status.Version;
         }
         if (manager is null) return;
 
@@ -276,8 +354,8 @@ public sealed class UpdateCoordinator : IDisposable
             }
             catch (Exception e)
             {
-                // 更新器起不来就算了：下次启动 Velopack 照样会应用已下载的更新。
-                Fail(e);
+                // 更新器起不来：显示原因，可以再点一次。
+                Fail(e, version);
             }
         });
     }
@@ -292,7 +370,7 @@ public sealed class UpdateCoordinator : IDisposable
         lock (_lock)
         {
             if (_disposed) return;
-            _status = status;
+            _status = Stamp(status);
         }
         Notify();
     }

@@ -1,5 +1,3 @@
-using System.Globalization;
-
 namespace Kanjo.Core;
 
 /// <summary>
@@ -18,7 +16,9 @@ public sealed class RangeContext
     public RangeContext(UsageReport report, string? raw, DateTimeOffset? now = null)
     {
         Report = report;
-        var reset = report.QuotaWindows is { Count: > 0 };
+        // 只有百分比、没有重置时间的额度条目撑不起「Since reset」。
+        var reset = report.QuotaWindows?.Values.Any(
+            q => ReportDates.ParseTimestamp(q.WeeklyResetsAt) is not null) == true;
         var cycle = report.Subscriptions is { Count: > 0 };
         var wanted = TimeRanges.Parse(raw) ?? TimeRange.All;
         if (wanted == TimeRange.SinceReset && !reset) wanted = TimeRange.All;
@@ -135,9 +135,7 @@ public static class RangeCaptionBuilder
                 var withReset = agentOrder.Where(a => spec.AgentStarts.ContainsKey(a)).ToList();
                 var without = agentOrder.Where(a => !spec.AgentStarts.ContainsKey(a)).ToList();
 
-                string Stamp(string agent) =>
-                    Fmt.MonthDay(spec.AgentStarts[agent], tz, lang) + " " +
-                    TimeZoneInfo.ConvertTime(spec.AgentStarts[agent], tz).ToString("HH:mm", CultureInfo.InvariantCulture);
+                string Stamp(string agent) => Fmt.MonthDayTime(spec.AgentStarts[agent], tz, lang);
 
                 var parts = withReset.Select(agent =>
                     L10n.TrL(lang, "timerange.caption.reset", ShortName(agent, agentLabels), Stamp(agent))).ToList();

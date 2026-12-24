@@ -184,8 +184,8 @@ public sealed class ShareImageView : Border
             var multiplierBrush = row.Multiplier is > 0 ? AgentBrush(row.Agent) : Brushes.Transparent;
             AddRow(grid, i,
                 DotLabel(row.Label, AgentBrush(row.Agent), ink),
-                Ui.Text(Fmt.Tokens(row.Tokens), 11, null, secondary, mono: true, maxLines: 1),
-                Ui.Text(Fmt.Money(row.Cost, summary.Currency), 11, null, ink, mono: true, maxLines: 1),
+                Ui.Text(Fmt.Tokens(row.Tokens), 13, null, secondary, mono: true, maxLines: 1),
+                Ui.Text(Fmt.Money(row.Cost, summary.Currency), 13, null, ink, mono: true, maxLines: 1),
                 Ui.Text(multiplier, 13, FontWeight.SemiBold, multiplierBrush, mono: true, maxLines: 1));
         }
 
@@ -204,7 +204,7 @@ public sealed class ShareImageView : Border
             AddRow(grid, shown.Count,
                 DotLabel(L10n.Tr("share.more_agents", overflow), null, secondary, dot),
                 Ui.Text(" ", 13, null, secondary, mono: true),
-                Ui.Text(Fmt.Money(cost, summary.Currency), 11, null, ink, mono: true, maxLines: 1),
+                Ui.Text(Fmt.Money(cost, summary.Currency), 13, null, ink, mono: true, maxLines: 1),
                 Ui.Text(" ", 13, FontWeight.SemiBold, Brushes.Transparent, mono: true));
         }
         return grid;
@@ -336,18 +336,9 @@ public sealed class ShareImageView : Border
         protected override Size ArrangeOverride(Size finalSize)
         {
             const double gap = 1.5;
-            var count = Children.Count;
-            var avail = Math.Max(finalSize.Width - Math.Max(count - 1, 0) * gap, 0);
-            var minimum = count > 0 ? Math.Min(2, avail / count) : 0;
-            var remainder = Math.Max(0, avail - minimum * count);
-            var sum = _shares.Sum();
-            var x = 0.0;
-            for (var i = 0; i < count; i++)
-            {
-                var width = minimum + (sum > 0 ? remainder * _shares[i] / sum : 0);
-                Children[i].Arrange(new Rect(x, 0, width, 6));
-                x += width + gap;
-            }
+            // 和 Mac 一样按 LayoutMath.segmentWidths 分：没有 token（只有 credits）的 agent 不占段。
+            var widths = AgentSummary.FittedSegmentWidths(finalSize.Width, _shares, gap, 2);
+            SegmentRow.Arrange(this, finalSize, widths, gap);
             return new Size(finalSize.Width, 6);
         }
     }

@@ -21,6 +21,7 @@ except ImportError:
     curses = None
     HAVE_CURSES = False
 
+from .. import winsupport
 from .model import (
     AntigravityAccountsSection, FilteredData, ProjectRowViewModel, TimeRange,
     ViewMode, RANGE_TABS, VIEW_MODES, available_view_modes,
@@ -1297,7 +1298,8 @@ def run_curses_tui(
                             pass
                         elif not row.saved_login:
                             set_status(t("accounts.no_saved_login", lang))
-                        elif sys.platform != "darwin" and switch_login is None:
+                        elif (sys.platform != "darwin" and switch_login is None
+                              and not winsupport.agy_switch_enabled()):
                             set_status(t("accounts.macos_only", lang))
                         else:
                             state.confirm_switch_email = row.email

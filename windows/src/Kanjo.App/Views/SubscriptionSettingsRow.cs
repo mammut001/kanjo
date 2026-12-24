@@ -7,8 +7,9 @@ using Kanjo.Core;
 namespace Kanjo.App.Views;
 
 /// <summary>
-/// 订阅行（SubscriptionSettingsRow）：展示 / 空 / 编辑三种形态。
-/// 展示：档位 · 月费、Renews on day N 步进、Apply / Reset / Edit、来源、billing 链接。
+/// 订阅行（SubscriptionSettingsRow）：折叠时只有一行摘要（Mac 的 <c>DisclosureGroup</c>），
+/// 展开后是展示 / 空 / 编辑三种形态之一。
+/// 展示：Renews on day N 步进、Apply / Reset / Edit、来源、billing 链接。
 /// 编辑：档位下拉（来自 `config plans --json`）+ 自定义文本、月费、续费日、Apply / Cancel / Remove。
 ///
 /// 续费日用的是两个 30×30 的步进按钮；指针停在上面时滚轮滚页面（<see cref="WheelPolicy"/> 会拦下来），
@@ -18,11 +19,15 @@ public sealed class SubscriptionSettingsRow : StackPanel
 {
     private readonly AppServices _services;
     private readonly string _agent;
-    private readonly string _label;
-    private readonly string _currency;
-    private readonly AntigravityAccounts? _antigravityAccounts;
+    private string _label;
+    private string _currency;
+    private AntigravityAccounts? _antigravityAccounts;
+    private readonly bool _initiallyEditing;
+    /// <summary>上一次画这一行时用的订阅，用来判断数据是不是真的变了。</summary>
+    private Subscription? _seen;
     private bool _editing;
     private bool _saving;
+    private bool _expanded;
     private string? _error;
     private int _day;
     private string _planKey;
@@ -30,13 +35,17 @@ public sealed class SubscriptionSettingsRow : StackPanel
     private string _price;
 
     public SubscriptionSettingsRow(AppServices services, string agent, string label, Subscription? sub,
-        string currency, bool initiallyEditing, AntigravityAccounts? antigravityAccounts = null)
+        string currency, bool initiallyEditing, AntigravityAccounts? antigravityAccounts = null,
+        bool expanded = true)
     {
+        _expanded = expanded;
         _services = services;
         _agent = agent;
         _label = label;
         _currency = currency;
         _antigravityAccounts = antigravityAccounts;
+        _initiallyEditing = initiallyEditing;
+        _seen = sub;
         _editing = initiallyEditing;
         _day = SubscriptionRenewalDay.StepperValue(sub?.AnchorDay);
 
@@ -60,8 +69,29 @@ public sealed class SubscriptionSettingsRow : StackPanel
     /// <summary>
     /// 档位表在后台预热完成后调用：重建这一行，让编辑表单用上真实的档位列表
     /// （之前用的是内置兜底表）。不阻塞打开设置的那一帧。
+    /// 用户自己点开的编辑表单不重读（Mac 的 <c>onChange(of: store.knownPlans)</c>）。
     /// </summary>
-    public void PlansLoaded() => Rebuild();
+    public void PlansLoaded()
+    {
+        if (!_editing || _initiallyEditing) SyncInputs(Current);
+        Rebuild();
+    }
+
+    /// <summary>
+    /// 页面重建时用新数据刷新这一行。行实例保留，所以打开着的编辑表单、敲了一半的套餐 / 月费、
+    /// 步进器上选的续费日都不丢（Mac 上它们是 <c>@State</c>）。
+    /// </summary>
+    public void Update(string label, Subscription? sub, string currency,
+        AntigravityAccounts? antigravityAccounts)
+    {
+        _label = label;
+        _currency = currency;
+        _antigravityAccounts = antigravityAccounts;
+        if (sub?.AnchorDay != _seen?.AnchorDay) _day = SubscriptionRenewalDay.StepperValue(sub?.AnchorDay);
+        if (!Equals(sub, _seen) && !_editing) SyncInputs(sub);
+        _seen = sub;
+        Build(sub);
+    }
 
     private IReadOnlyList<KnownPlan>? LoadedPlans => _services.Config.CachedPlans?.GetValueOrDefault(_agent);
 
@@ -74,41 +104,32 @@ public sealed class SubscriptionSettingsRow : StackPanel
 
     private Subscription? Current => _services.Report?.Subscriptions?.GetValueOrDefault(_agent);
 
+    /// <summary>这一行是哪个 agent。</summary>
+    public string Agent => _agent;
+
+    /// <summary>展开 / 折叠。行实例跨页面重建保留，所以展开状态不会丢。</summary>
+    public bool Expanded
+    {
+        get => _expanded;
+        set
+        {
+            if (_expanded == value) return;
+            _expanded = value;
+            Rebuild();
+        }
+    }
+
+    /// <summary>还没有订阅的行点了「取消」：页面据此撤掉刚从「添加订阅」里加出来的那一行。</summary>
+    public Action? CancelledUnconfigured { get; set; }
+
     private void Build(Subscription? sub)
     {
         Children.Clear();
-        // 标题一行只放色点 + 名称；套餐/月费单独一行（过长时在「 · 」处断，或省略），
-        // 避免和名称挤在同一行时被卡片右缘从字中间裁掉。
-        var header = Ui.V(2);
-        var title = Ui.H(8);
-        title.Children.Add(Ui.Dot(_agent, 8));
-        var name = Ui.Text(_label, Type.BodySize, FontWeight.SemiBold, maxLines: 1);
-        name.TextTrimming = TextTrimming.CharacterEllipsis;
-        title.Children.Add(name);
-        header.Children.Add(title);
-        if (sub is not null)
-        {
-            var (summaryLabel, summaryPrice, accountCount) = SummaryHeader(sub);
-            var price = Fmt.PerMonth(summaryPrice, _currency);
-            // 8px 色点 + 8px 间距，和总览订阅行说明左缘对齐。
-            const double captionIndent = 16;
-            var caption = Ui.V(0);
-            caption.Margin = new Thickness(captionIndent, 0, 0, 0);
-            AddSummaryCaption(caption, summaryLabel, price, Metrics.RowContentWidth - captionIndent);
-            header.Children.Add(caption);
-            if (accountCount is > 1)
-            {
-                var count = Ui.Text(L10n.TrL(null, "overview.accounts_count", accountCount.Value),
-                    Type.CaptionSize, null, Palette.Secondary, maxLines: 1);
-                count.Margin = new Thickness(captionIndent, 0, 0, 0);
-                header.Children.Add(count);
-            }
-        }
-        Children.Add(new Border
-        {
-            Child = header,
-            Padding = new Thickness(Metrics.RowInset, 10, Metrics.RowInset, sub is null ? 2 : 4),
-        });
+        Children.Add(Header(sub));
+        if (!_expanded) return;
+
+        // 账号数 / 还没落进报告的套餐选择：Mac 写在展开内容的开头。
+        if (ExpandedSummary(sub) is { } summaryCaption) Children.Add(summaryCaption);
 
         if (_editing) Children.Add(EditingForm(sub));
         else if (sub is not null) Children.Add(DisplayForm(sub));
@@ -129,7 +150,7 @@ public sealed class SubscriptionSettingsRow : StackPanel
         {
             var block = Widgets.StatusBlock(true,
             [
-                Ui.Text(error, Type.CaptionSize, null, Palette.Bad, wrap: true),
+                Ui.Text(error, Type.CaptionSize, null, Palette.Bad, wrap: true, selectable: true),
             ]);
             block.Margin = new Thickness(Metrics.RowInset, 0, Metrics.RowInset, 10);
             Children.Add(block);
@@ -138,6 +159,81 @@ public sealed class SubscriptionSettingsRow : StackPanel
         {
             Children.Add(new Border { Height = 6 });
         }
+    }
+
+    /// <summary>
+    /// 折叠行：箭头、色点、名称，右边是「套餐 · 月费」（套餐名放不下时省略，月费不截断）。
+    /// </summary>
+    private Control Header(Subscription? sub)
+    {
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,Auto,*,Auto") };
+        var chevron = Icons.Chevron(_expanded, 10, Palette.Secondary);
+        chevron.VerticalAlignment = VerticalAlignment.Center;
+        chevron.Margin = new Thickness(0, 0, 8, 0);
+        grid.Children.Add(chevron);
+
+        var dot = Ui.Dot(_agent, 8);
+        dot.VerticalAlignment = VerticalAlignment.Center;
+        dot.Margin = new Thickness(0, 0, 8, 0);
+        Grid.SetColumn(dot, 1);
+        grid.Children.Add(dot);
+
+        var name = Ui.Text(_label, Type.BodySize, FontWeight.SemiBold, maxLines: 1);
+        name.TextTrimming = TextTrimming.CharacterEllipsis;
+        name.VerticalAlignment = VerticalAlignment.Center;
+        name.MaxWidth = 150;
+        Grid.SetColumn(name, 2);
+        grid.Children.Add(name);
+
+        if (SummaryHeader(sub) is { } summary)
+        {
+            var plan = CaptionLine(summary.Label);
+            plan.HorizontalAlignment = HorizontalAlignment.Right;
+            plan.VerticalAlignment = VerticalAlignment.Center;
+            plan.Margin = new Thickness(8, 0, 0, 0);
+            Grid.SetColumn(plan, 3);
+            grid.Children.Add(plan);
+            if (summary.Price is { } price)
+            {
+                var amount = Ui.Text($"· {price}", Type.CaptionSize, null, Palette.Secondary, maxLines: 1);
+                amount.VerticalAlignment = VerticalAlignment.Center;
+                amount.Margin = new Thickness(4, 0, 0, 0);
+                Grid.SetColumn(amount, 4);
+                grid.Children.Add(amount);
+            }
+        }
+
+        var toggle = new Clickable(
+            new Border { Child = grid, Padding = new Thickness(Metrics.RowInset, 10, Metrics.RowInset, 10) },
+            () => Expanded = !Expanded, radius: 0)
+        {
+            MinHeight = 40,
+        };
+        Avalonia.Automation.AutomationProperties.SetName(toggle, _label);
+        return toggle;
+    }
+
+    /// <summary>展开后的账号数；账号套餐刚改过还没落进报告时，再写一遍按选择重算的合计。</summary>
+    private Control? ExpandedSummary(Subscription? sub)
+    {
+        if (SummaryHeader(sub) is not { } summary) return null;
+        var pending = _agent == "antigravity" && _antigravityAccounts?.Accounts is { } accounts &&
+                      accounts.Any(a => _services.PendingAntigravityAccountPlans.ContainsKey(a.Email.ToLowerInvariant()));
+        if (!pending && summary.AccountCount is not > 1) return null;
+        // 选择全清掉了：只有原来就按账号汇总的订阅才在这里写「无」（Mac 同样，标题行照常写）。
+        if (pending && summary.Price is null && sub?.AccountsPriced is null) return null;
+
+        var box = Ui.V(0);
+        if (pending)
+        {
+            AddSummaryCaption(box, summary.Label, summary.Price, Metrics.RowContentWidth);
+        }
+        if (summary.AccountCount is > 1)
+        {
+            box.Children.Add(Ui.Text(L10n.TrL(null, "overview.accounts_count", summary.AccountCount.Value),
+                Type.CaptionSize, null, Palette.Secondary, maxLines: 1));
+        }
+        return new Border { Child = box, Padding = new Thickness(Metrics.RowInset, 0, Metrics.RowInset, 6) };
     }
 
     private Control DisplayForm(Subscription sub)
@@ -167,15 +263,13 @@ public sealed class SubscriptionSettingsRow : StackPanel
             };
             var apply = Ui.AccentButton(L10n.Tr("common.apply"), () => SaveAnchor(_day), enabled: CanEdit);
             var reset = Ui.StandardButton(L10n.Tr("common.reset"), ResetAll, enabled: CanEdit, compact: true);
-            // Edit 只切换本地的「编辑表单」，不碰 CLI，所以**始终可用**（Mac 版把它和 Apply / Reset
-            // 放在同一个 `.disabled(...)` 里，结果在 --data / 文件来源下连编辑都进不去）。
-            // 真正需要 gating 的是表单里的 Apply / Remove（它们写配置）。
+            // 和 Mac 一样：数据来自文件 / --data 时四个按钮一起禁用。
             var edit = Ui.StandardButton(L10n.Tr("settings.edit"), () =>
             {
                 SyncInputs(sub);
                 _editing = true;
                 Rebuild();
-            }, compact: true);
+            }, enabled: CanEdit, compact: true);
             // 移除直接放在展示态，不用先进编辑表单（和 Mac 一致）。
             var remove = Ui.StandardButton(L10n.Tr("settings.remove_subscription"), RemoveAll,
                 enabled: CanEdit, compact: true);
@@ -250,6 +344,11 @@ public sealed class SubscriptionSettingsRow : StackPanel
         Grid.SetColumn(addButton, 1);
         actionRow.Children.Add(addButton);
         box.Children.Add(actionRow);
+        // 还没有订阅时也能直接给每个账号选套餐（和 Mac 一样）。
+        if (_agent == "antigravity" && EffectiveAntigravityAccounts() is { Count: > 0 } accounts)
+        {
+            box.Children.Add(AntigravityAccountPickers(accounts));
+        }
         if (SubscriptionValue.BillingPage(_agent) is { } url)
         {
             box.Children.Add(Ui.SmallLink(L10n.Tr("settings.open_billing_page"), () => ProjectActions.OpenUrl(url)));
@@ -264,11 +363,6 @@ public sealed class SubscriptionSettingsRow : StackPanel
     private Control EditingForm(Subscription? sub)
     {
         var box = Ui.V(10);
-
-        if (_agent == "antigravity" && EffectiveAntigravityAccounts() is { Count: > 0 } agyAccounts)
-        {
-            box.Children.Add(AntigravityAccountPickers(agyAccounts));
-        }
 
         var plans = KnownPlans;
         if (plans.Count > 0)
@@ -303,18 +397,19 @@ public sealed class SubscriptionSettingsRow : StackPanel
             FontWeight.SemiBold, Palette.Secondary));
         var price = Ui.TextField(_price, L10n.Tr("settings.monthly_price_usd"), mono: true, width: 110);
         var priceField = price.Box;
+        priceField.Tag = new Ui.FieldTag($"sub:{_agent}:price", _price);
+        // 上面那行标题和框没有关联：读屏软件靠这个名称认它（Mac 是 TextField 的标题）。
+        Avalonia.Automation.AutomationProperties.SetName(priceField, L10n.Tr("settings.monthly_price_usd"));
         priceField.TextChanged += (_, _) => _price = priceField.Text ?? "";
-        ToolTip.SetTip(priceField, L10n.Tr("settings.monthly_price_usd"));
         priceBlock.Children.Add(price.Root);
         box.Children.Add(priceBlock);
 
         // 续费日步进器单独一行：和 110px 的价格框并排会超出 332px 的可用宽度
         // （旧版两个小箭头总宽才 52px 所以放得下，换成 96px 的数字框后必须落行）。
-        box.Children.Add(Stepper(!_saving));
+        box.Children.Add(Stepper(!_saving && !_services.IsLoading));
 
         var actions = Ui.H(8);
-        var applyEnabled = !_saving && !_services.IsLoading;
-        var applyButton = Ui.AccentButton(L10n.Tr("common.apply"), ApplyManual, enabled: applyEnabled);
+        var applyButton = Ui.AccentButton(L10n.Tr("common.apply"), ApplyManual, enabled: CanEdit);
         var cancelButton = Ui.StandardButton(L10n.Tr("common.cancel"), () =>
         {
             _editing = false;
@@ -322,13 +417,14 @@ public sealed class SubscriptionSettingsRow : StackPanel
             _services.RecordConfigWriteError(ConfigWriteKind.Subscription, _agent, null);
             SyncInputs(Current);
             Rebuild();
-        }, enabled: !_saving);
+            if (Current is null) CancelledUnconfigured?.Invoke();
+        }, enabled: !_saving && !_services.IsLoading);
         actions.Children.Add(applyButton);
         actions.Children.Add(cancelButton);
         if (sub is not null)
         {
             actions.Children.Add(Ui.StandardButton(L10n.Tr("settings.remove_subscription"), RemoveAll,
-                enabled: !_saving));
+                enabled: CanEdit));
         }
         var actionRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         Grid.SetColumn(actions, 1);
@@ -358,6 +454,7 @@ public sealed class SubscriptionSettingsRow : StackPanel
             Background = Palette.ControlFill,
             BorderBrush = new SolidColorBrush(Palette.CardStrokeColor),
             BorderThickness = new Thickness(1),
+            Tag = new Ui.FieldTag($"sub:{_agent}:plan", value),
         };
         text.TextChanged += (_, _) => onChange(text.Text ?? "");
         box.Children.Add(text);
@@ -386,18 +483,21 @@ public sealed class SubscriptionSettingsRow : StackPanel
         var arrows = Ui.H(6);
         arrows.HorizontalAlignment = HorizontalAlignment.Right;
         arrows.VerticalAlignment = VerticalAlignment.Center;
-        arrows.Children.Add(SpinButton(Icons.ChevronUp(14, enabled ? Palette.Secondary : Palette.Disabled, 1.8),
+        // 和 Mac 的 Stepper(in: 1...28) 一样到头就停，不绕回去。
+        var canRaise = enabled && _day < 28;
+        var canLower = enabled && _day > 1;
+        arrows.Children.Add(SpinButton(Icons.ChevronUp(14, canRaise ? Palette.Secondary : Palette.Disabled, 1.8),
             () =>
             {
-                _day = _day >= 28 ? 1 : _day + 1;
+                _day = Math.Min(28, _day + 1);
                 Rebuild();
-            }, enabled));
-        arrows.Children.Add(SpinButton(Icons.ChevronDown(14, enabled ? Palette.Secondary : Palette.Disabled, 1.8),
+            }, canRaise));
+        arrows.Children.Add(SpinButton(Icons.ChevronDown(14, canLower ? Palette.Secondary : Palette.Disabled, 1.8),
             () =>
             {
-                _day = _day <= 1 ? 28 : _day - 1;
+                _day = Math.Max(1, _day - 1);
                 Rebuild();
-            }, enabled));
+            }, canLower));
         Grid.SetColumn(arrows, 1);
         row.Children.Add(arrows);
         return row;
@@ -433,17 +533,25 @@ public sealed class SubscriptionSettingsRow : StackPanel
         Build(Current);
     }
 
-    private (string Label, double? Price, int? AccountCount) SummaryHeader(Subscription sub)
+    /// <summary>
+    /// 标题下那行摘要（Mac 的 <c>subscriptionHeaderSummary</c>）：有还没落进报告的账号套餐选择时按选择重算，
+    /// 全清掉了就只写「无」；否则直接用报告里的订阅。没有订阅也没有待定选择时不显示。
+    /// </summary>
+    private (string Label, string? Price, int? AccountCount)? SummaryHeader(Subscription? sub)
     {
-        if (_agent == "antigravity" && EffectiveAntigravityAccounts() is { } accounts)
+        if (_agent == "antigravity" && _antigravityAccounts?.Accounts is { } accounts)
         {
-            var agg = AntigravityAggregation.Aggregate(accounts);
-            if (agg is not null)
+            var pending = _services.PendingAntigravityAccountPlans;
+            if (accounts.Any(a => pending.ContainsKey(a.Email.ToLowerInvariant())))
             {
-                return (agg.PlanLabel, agg.MonthlyPriceUsd, agg.AccountsPriced);
+                var applied = AntigravityAggregation.ApplyPending(accounts, pending, KnownPlans);
+                return AntigravityAggregation.Aggregate(applied) is { } agg
+                    ? (agg.PlanLabel, Fmt.PerMonth(agg.MonthlyPriceUsd, _currency), agg.AccountsPriced)
+                    : (L10n.Tr("settings.plan_none"), null, null);
             }
         }
-        return (sub.PlanLabel, sub.MonthlyPriceUsd, null);
+        if (sub is null) return null;
+        return (sub.PlanLabel, Fmt.PerMonth(sub.MonthlyPriceUsd, _currency), sub.AccountsPriced);
     }
 
     private IReadOnlyList<AntigravityAccount>? EffectiveAntigravityAccounts()
@@ -459,8 +567,13 @@ public sealed class SubscriptionSettingsRow : StackPanel
     /// 套餐说明：一行放得下就一行；放不下时在「 · 」处把月费换到下一行，
     /// 套餐名仍超出则省略号（和总览订阅行同一套节奏）。
     /// </summary>
-    private static void AddSummaryCaption(StackPanel box, string label, string price, double width)
+    private static void AddSummaryCaption(StackPanel box, string label, string? price, double width)
     {
+        if (price is null)
+        {
+            box.Children.Add(CaptionLine(label));
+            return;
+        }
         var full = $"{label} · {price}";
         if (Type.MeasureWidth(full, Type.CaptionSize) <= width)
         {
@@ -539,9 +652,12 @@ public sealed class SubscriptionSettingsRow : StackPanel
                     new ColumnDefinition(GridLength.Auto),
                 },
             };
-            var name = Ui.Text(AntigravityAccountLogic.DisplayName(acc, accounts), Type.CaptionSize, maxLines: 1);
-            name.TextTrimming = TextTrimming.CharacterEllipsis;
-            name.TextWrapping = TextWrapping.NoWrap;
+            // Mac：truncationMode(.middle)，账号名头尾都认得出。
+            var name = new MiddleTruncatedText(AntigravityAccountLogic.DisplayName(acc, accounts), 10.5,
+                family: Type.Font)
+            {
+                UiBaseline = true,
+            };
             name.HorizontalAlignment = HorizontalAlignment.Stretch;
             name.MinWidth = 0;
             name.Margin = new Thickness(0, 0, 8, 0);
@@ -565,7 +681,7 @@ public sealed class SubscriptionSettingsRow : StackPanel
             // 单条删除：只清掉这一个账号的套餐（写显式 "none"，不会回落到 attribution.toml）。
             var clearEnabled = _services.CanEditSubscriptions && current.Length > 0;
             var clearAccount = Ui.IconButton(
-                Icons.Close(9, clearEnabled ? Palette.Secondary : Palette.Disabled),
+                Icons.Trash(11, clearEnabled ? Palette.Secondary : Palette.Disabled),
                 () => _services.SetAntigravityAccountPlan(acc.Email, null),
                 L10n.Tr("settings.remove_account_plan"));
             clearAccount.IsEnabled = clearEnabled;
@@ -619,6 +735,8 @@ public sealed class SubscriptionSettingsRow : StackPanel
 
     private void ApplyManual()
     {
+        // 写入路径也挡一次（Mac 的 ReportStore 在非 CLI 数据源下拒绝写配置）。
+        if (!CanEdit) return;
         var (fields, error) = SubscriptionPlanForm.Validate(_planKey, _customPlan, _price, HasKnownPlans,
             KnownPlans, _day);
         if (error is not null)
@@ -656,6 +774,7 @@ public sealed class SubscriptionSettingsRow : StackPanel
     /// </summary>
     private void RemoveAll()
     {
+        if (!CanEdit) return;
         _saving = true;
         _error = null;
         _services.RecordConfigWriteError(ConfigWriteKind.Subscription, _agent, null);
@@ -705,6 +824,7 @@ public sealed class SubscriptionSettingsRow : StackPanel
     /// <summary>只清掉手动覆盖，让检测源重新接管；和 Remove（写墓碑）相反。</summary>
     private void ResetOverrides()
     {
+        if (!CanEdit) return;
         _saving = true;
         _error = null;
         _services.RecordConfigWriteError(ConfigWriteKind.Subscription, _agent, null);

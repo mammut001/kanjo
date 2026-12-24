@@ -18,7 +18,7 @@ import shutil
 import stat
 import subprocess
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime, timezone
 from typing import Dict, List, Optional, Tuple
 
@@ -122,12 +122,12 @@ def use_recycle_bin(explicit_trash_dir: Optional[str] = None) -> bool:
 
 
 def _default_scratch() -> str:
-    """Claude Code's scratch dir: ``/tmp/claude-<uid>``, or ``%TEMP%\\claude-<uid>``."""
-    uid = os.getuid() if hasattr(os, "getuid") else 0
+    """Claude Code's scratch dir: ``/tmp/claude-<uid>``, or ``%TEMP%\\claude`` (no uid on Windows)."""
     if winsupport.is_windows():
         base = winsupport.temp_dirs()
-        return winsupport.join(base[0], "claude-%s" % uid) if base else winsupport.join(
-            winsupport.local_app_data() or os.path.expanduser("~"), "Temp", "claude-%s" % uid)
+        return winsupport.join(base[0], "claude") if base else winsupport.join(
+            winsupport.local_app_data() or os.path.expanduser("~"), "Temp", "claude")
+    uid = os.getuid() if hasattr(os, "getuid") else 0
     return "/tmp/claude-%s" % uid
 
 
@@ -260,6 +260,56 @@ def _stat_bytes(st) -> int:
     return int(getattr(st, "st_size", 0))
 
 
+def _is_reparse(st) -> bool:
+    """True for a junction or symlink, from a stat result. Windows only.
+
+    ``DirEntry.is_dir()`` and ``os.walk`` report a junction as a plain directory and
+    ``os.path.islink`` says False for it, so every walk checks this as well. Other
+    reparse points, such as OneDrive cloud folders, hold their own files and are not
+    links: only "name surrogate" tags count.
+    """
+    if not getattr(st, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        return False
+    tag = getattr(st, "st_reparse_tag", 0)
+    return not tag or bool(tag & 0x20000000)
+
+def _is_link_path(path: str) -> bool:
+    return os.path.islink(path) or winsupport.is_junction(path)
+
+
+def _real_dir(ent) -> bool:
+    """A directory entry that is not a symlink or junction: the only kind a walk may enter."""
+    try:
+        if not ent.is_dir(follow_symlinks=False) or ent.is_symlink():
+            return False
+        return not _is_reparse(ent.stat(follow_symlinks=False))
+    except OSError:
+        return False
+
+
+def _has_reparse_below(root: str) -> bool:
+    """True when a junction or link is anywhere under ``root`` (links are not followed).
+
+    An unreadable folder counts as yes: the caller must not guess what is inside it.
+    """
+    folders = [root]
+    while folders:
+        try:
+            with os.scandir(folders.pop()) as it:
+                for ent in it:
+                    try:
+                        st = ent.stat(follow_symlinks=False)
+                    except OSError:
+                        return True
+                    if _is_reparse(st) or ent.is_symlink():
+                        return True
+                    if stat.S_ISDIR(st.st_mode):
+                        folders.append(ent.path)
+        except OSError:
+            return True
+    return False
+
+
 def _measure_heavy_dir(dir_path: str, dir_st) -> Tuple[int, int, Optional[float], Optional[float], int]:
     """Measure a heavy build/dependency directory with du -sk and fast file count.
     Returns (bytes, files, oldest, newest, errors).
@@ -302,7 +352,8 @@ def _measure_heavy_dir(dir_path: str, dir_st) -> Tuple[int, int, Optional[float]
                     continue
                 if stat.S_ISDIR(st.st_mode):
                     total_bytes += _stat_bytes(st)
-                    stack.append(ent.path)
+                    if not _is_reparse(st):  # a junction's target is not part of this folder
+                        stack.append(ent.path)
                 else:
                     total_bytes += _stat_bytes(st)
                     file_count += 1
@@ -393,7 +444,8 @@ def measure(path: str, now: float, exclude: Optional[List[str]] = None,
         errors += 1
         return {"bytes": 0, "files": 0, "oldest": None, "newest": None, "errors": errors, "active": False}
 
-    stack = [path]
+    # A junction or link given as the root is measured as itself, never as its target.
+    stack = [] if _is_reparse(root_st) else [path]
     seen = set()
     heavy_dirs: List[Tuple[str, Any]] = []
 
@@ -418,6 +470,10 @@ def measure(path: str, now: float, exclude: Optional[List[str]] = None,
                     continue
                 mode = st.st_mode
                 if (mode & 0o170000) == 0o040000:  # stat.S_ISDIR
+                    if _is_reparse(st):
+                        # Junction: its own entry counts, its target is not walked.
+                        total += _stat_bytes(st)
+                        continue
                     if _submit is not None:
                         _submit(ent.path, st)
                     elif ent.name in HEAVY_DIRS:
@@ -1006,6 +1062,11 @@ def _collect(roots: dict, now: float, imported: Dict[str, set],
             add(agent, take_id(f"{agent}:sessions"), "sessions", cand,
                 note=f"{LABELS[agent]} renderer logs.")
 
+    if winsupport.is_windows():
+        # The in-use probe renames a folder, which NTFS refuses while this scan's own threads
+        # or git processes are still inside it: let every one of them finish first.
+        wait([future for *_, counts, git_checks, _shallow, parts, _deletable, cached in pending
+              if cached is None for future in (counts, *git_checks, *parts) if future is not None])
     # Resolve in discovery order so scheduling never changes ids or JSON ordering.
     cwds: List[Optional[List[str]]] = []
     for agent, eid, kind, path, blocked, note, counts, git_checks, shallow, parts, deletable, cached_e in pending:
@@ -1165,7 +1226,7 @@ def _log_paths(agent: str, root: str) -> Optional[List[str]]:
     module = _PARSERS.get(agent)
     if module is None:
         return None
-    return [path for path, _parent in module.discover([root])]
+    return [winsupport.openable_path(path) for path, _parent in module.discover([root])]
 
 
 def _reimport_changed_logs(agent: str, root: str, ledger: Ledger) -> None:
@@ -1206,7 +1267,7 @@ def _kept_in_sessions(agent: str, root: str) -> List[str]:
     found = []
     try:
         with os.scandir(root) as it:
-            projects = sorted(ent.path for ent in it if ent.is_dir(follow_symlinks=False))
+            projects = sorted(ent.path for ent in it if _real_dir(ent))
     except OSError:
         return []
     for project in projects:
@@ -1239,7 +1300,7 @@ def _find_worktrees(root: str) -> List[Tuple[str, str]]:
             children = list(os.scandir(path))
         except OSError:
             return
-        dirs = [ent for ent in children if ent.is_dir(follow_symlinks=False) and not ent.is_symlink()]
+        dirs = [ent for ent in children if _real_dir(ent)]
         dirs.sort(key=lambda ent: ent.name)
         for ent in dirs:
             child_rel = ent.name if not rel else "%s/%s" % (rel, ent.name)
@@ -1261,7 +1322,7 @@ def _brain_scratches(brain_root: str) -> List[Tuple[str, str]]:
     except OSError:
         return found
     for ent in kids:
-        if not ent.is_dir(follow_symlinks=False) or ent.is_symlink():
+        if not _real_dir(ent):
             continue
         scratch = os.path.join(ent.path, "scratch")
         if os.path.isdir(scratch):
@@ -1405,7 +1466,7 @@ def _scan_for_worktrees(root: str, max_depth: int = WORKTREE_SCAN_DEPTH) -> List
         try:
             with os.scandir(path) as it:
                 children = [ent for ent in it
-                            if ent.name not in _SCAN_SKIP and ent.is_dir(follow_symlinks=False)]
+                            if ent.name not in _SCAN_SKIP and _real_dir(ent)]
         except OSError:
             return
         children.sort(key=lambda ent: ent.name)
@@ -1442,7 +1503,7 @@ def _scratch_sessions(root: str, worktrees: List[str]) -> List[Tuple[str, str]]:
 def _subdirs(path: str) -> list:
     try:
         with os.scandir(path) as it:
-            kids = [ent for ent in it if ent.is_dir(follow_symlinks=False)]
+            kids = [ent for ent in it if _real_dir(ent)]
     except OSError:
         return []
     kids.sort(key=lambda ent: ent.name)
@@ -1720,9 +1781,12 @@ def _lsof_bin() -> Optional[str]:
 
 
 def _path_in_use(path: str, paths: Optional[List[str]]) -> Optional[bool]:
-    """True when a process cwd or open file is under ``path``; ``None`` if unknown (POSIX lsof)."""
+    """True when a process cwd or open file is under ``path``; ``None`` if unknown (POSIX lsof).
+
+    Windows has no lsof (``paths`` is ``None`` there), so the filesystem is asked instead.
+    """
     if winsupport.is_windows():
-        return False
+        return winsupport.folder_in_use(path)
     if not _lsof_bin():
         return None
     if paths is None:
@@ -1758,7 +1822,7 @@ def _clean_tree(entry: dict, days: Optional[int], now: float, do_it: bool, trash
         root = _norm(root)
     if not os.path.exists(root):
         return [], 0, "not_found", []
-    if os.path.islink(root) or getattr(os.path, "isjunction", lambda _p: False)(root):
+    if os.path.islink(root) or winsupport.is_junction(root):
         return [], 0, "refused", []
     if agent in ("minimax", "opencode", "qoderwork", "zcode", "qoder_ide", "hermes", "devin", "mimocode"):
         return [], 0, "never", []
@@ -1776,12 +1840,13 @@ def _clean_tree(entry: dict, days: Optional[int], now: float, do_it: bool, trash
     if days is None and nested:
         # Other entries live inside (worktrees in a session folder, sessions under
         # the scratch root): move everything around them, leave them in place.
-        items = _items_around(root, nested)
+        items, links = _items_around(root, nested)
+        # A junction is left where it is: moving it is not needed, and its target is not ours.
+        changed = [{"id": path, "reason": "refused"} for path in links]
         if not items:
-            return [], 0, "nothing_to_move", []
+            return [], 0, "nothing_to_move", changed
         moved = []
         freed = 0
-        changed = []
         for path in items:
             if allowed is not None and path not in allowed:
                 changed.append({"id": path, "reason": "changed"})
@@ -1800,7 +1865,11 @@ def _clean_tree(entry: dict, days: Optional[int], now: float, do_it: bool, trash
         if allowed is not None and root not in allowed:
             return [], 0, "changed", []
         if do_it:
-            _relocate(root, _dest(entry["id"], os.path.basename(os.path.normpath(root))))
+            before = _child_paths(root)
+            try:
+                _relocate(root, _dest(entry["id"], os.path.basename(os.path.normpath(root))))
+            except OSError:
+                return _partial_root_move(entry, root, before, now)
         return [root], entry["bytes"], None, []
     logs = None
     if entry.get("kind") == "sessions":
@@ -1853,6 +1922,10 @@ def _clean_worktree(entry: dict, days: Optional[int], now: float, do_it: bool):
     path = entry["path"]
     if not os.path.exists(path):
         return [], 0, "not_found", None
+    # Git for Windows reports success on a junction, but only deletes its own record of the
+    # worktree: the junction and every file stay behind and stop being a repository.
+    if winsupport.is_windows() and (os.path.islink(path) or winsupport.is_junction(path)):
+        return [], 0, "refused", None
     if days is not None and _has_newer_file(path, now, days):
         return [], 0, "newer_than_cutoff", None
     # Recheck immediately before removal; the report's cached status can be stale.
@@ -1863,14 +1936,22 @@ def _clean_worktree(entry: dict, days: Optional[int], now: float, do_it: bool):
     _ref, target = _default_ref(path)
     if not head or not target or _is_merged(path, head.strip(), target) is not True:
         return [], 0, "not_merged", None
+    # The report is a moment old, and Windows would delete the files out from under a
+    # process before failing on the folder it still holds.
+    if winsupport.is_windows() and winsupport.folder_in_use(path):
+        return [], 0, "active", None
     if not do_it:
         return [path], entry["bytes"], None, None
     main = _main_repo(path)
     if not main:
         return [], 0, "not_a_worktree", None
+    # Without long paths Git for Windows stops at the first path over 260 characters,
+    # leaving a half-deleted worktree (dependency folders reach that easily).
+    long_paths = ["-c", "core.longpaths=true"] if winsupport.is_windows() else []
     try:
         subprocess.run(
-            ["git", "-c", "core.hooksPath=" + _no_hooks(), "-C", main, "worktree", "remove", path],
+            ["git", "-c", "core.hooksPath=" + _no_hooks()] + long_paths
+            + ["-C", main, "worktree", "remove", path],
             check=True, capture_output=True, text=True, encoding="utf-8", timeout=120, env=_git_env(),
         )
     except subprocess.CalledProcessError as exc:
@@ -1881,10 +1962,40 @@ def _clean_worktree(entry: dict, days: Optional[int], now: float, do_it: bool):
     return [path], entry["bytes"], None, None
 
 
-def _items_around(root: str, nested: List[str]) -> List[str]:
-    """Top-most paths under ``root`` that hold none of ``nested`` (which stay put)."""
+def _child_paths(folder: str) -> List[str]:
+    """Paths of the immediate children of ``folder`` (empty when unreadable)."""
+    try:
+        with os.scandir(folder) as it:
+            return [ent.path for ent in it]
+    except OSError:
+        return []
+
+
+def _partial_root_move(entry: dict, root: str, before: List[str], now: float):
+    """``(moved, freed, reason, skips)`` after a whole-folder move failed part-way.
+
+    The move may have taken some of the folder (the shell stops at a file in use, and a
+    cross-volume copy can fail after part of the tree is gone). Report the immediate
+    children that actually left, and their bytes, instead of nothing.
+    """
+    if not os.path.lexists(root):
+        # The folder itself is gone, so the whole move completed.
+        return [root], entry["bytes"], None, []
+    gone = [path for path in before if not os.path.lexists(path)]
+    if not gone:
+        return [], 0, "move_failed", []
+    remaining = measure(root, now)["bytes"]
+    return gone, max(0, entry["bytes"] - remaining), "move_failed", []
+
+
+def _items_around(root: str, nested: List[str]) -> Tuple[List[str], List[str]]:
+    """``(items, links)``: top-most paths under ``root`` that hold none of ``nested``.
+
+    ``links`` are junctions and symlinks found on the way; they stay where they are.
+    """
     skip = _PathSet(nested)
     found = []
+    links = []
 
     def walk(path: str) -> None:
         try:
@@ -1895,13 +2006,15 @@ def _items_around(root: str, nested: List[str]) -> List[str]:
         for ent in kids:
             if skip.has(ent):
                 continue
-            if ent.is_dir(follow_symlinks=False) and any(_inside(p, ent.path) for p in nested):
+            if _real_dir(ent) and any(_inside(p, ent.path) for p in nested):
                 walk(ent.path)
+            elif ent.is_dir(follow_symlinks=False) and winsupport.is_junction(ent.path):
+                links.append(ent.path)
             else:
                 found.append(ent.path)
 
     walk(root)
-    return found
+    return found, links
 
 
 def _files_older_than(root: str, now: float, days: int,
@@ -1910,7 +2023,8 @@ def _files_older_than(root: str, now: float, days: int,
     found = []
     skipped = _PathSet(skip or [])
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
-        dirnames[:] = [d for d in dirnames if not os.path.islink(os.path.join(dirpath, d))
+        # os.walk reports a junction as a directory and would descend into its target.
+        dirnames[:] = [d for d in dirnames if not _is_link_path(os.path.join(dirpath, d))
                        and not (skipped and os.path.join(dirpath, d) in skipped)]
         for name in filenames:
             path = os.path.join(dirpath, name)
@@ -1926,7 +2040,7 @@ def _files_older_than(root: str, now: float, days: int,
 def _has_newer_file(root: str, now: float, days: int) -> bool:
     limit = days * 86400
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
-        dirnames[:] = [d for d in dirnames if not os.path.islink(os.path.join(dirpath, d))]
+        dirnames[:] = [d for d in dirnames if not _is_link_path(os.path.join(dirpath, d))]
         for name in filenames:
             path = os.path.join(dirpath, name)
             try:
@@ -1961,7 +2075,22 @@ def _relocate(src: str, dst: Optional[str]) -> None:
     except OSError as exc:
         if exc.errno != errno.EXDEV:
             raise
+        # shutil.move copies across volumes and copies follow junctions: the target would
+        # be copied into the Trash, and the source then removed. Refuse instead.
+        if winsupport.is_windows() and os.path.isdir(src) and _has_reparse_below(src):
+            raise OSError(errno.EXDEV, "junction inside %s: not moved across volumes" % src, src)
         shutil.move(src, dst)
+
+
+def _file_id(path: str) -> Optional[Tuple[int, int]]:
+    """(volume, file index) of ``path``: the same folder under any spelling has one id."""
+    try:
+        st = os.stat(path)
+    except (OSError, ValueError):
+        return None
+    if not st.st_ino:
+        return None
+    return (st.st_dev, st.st_ino)
 
 
 def _refused(path: str) -> bool:
@@ -1977,7 +2106,15 @@ def _refused(path: str) -> bool:
             if value:
                 banned.add(_norm(value))
     # Windows paths compare case-insensitively; POSIX keys are unchanged.
-    return winsupport.normcase_key(norm) in {winsupport.normcase_key(p) for p in banned}
+    if winsupport.normcase_key(norm) in {winsupport.normcase_key(p) for p in banned}:
+        return True
+    # The same folder spelled differently (8.3 name, junction, other case) is the same
+    # file, so compare identities too. A path that cannot be stat'ed falls back to the
+    # string check above.
+    target = _file_id(path)
+    if target is None:
+        return False
+    return any(_file_id(p) == target for p in banned)
 
 
 def _parents(paths: List[str]) -> List[str]:

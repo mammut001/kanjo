@@ -41,17 +41,17 @@ public sealed class RefreshEngineTests : KanjoTestCase
         engine.StartWatcher(["/tmp/kanjo-logs"]);
         Assert.True(engine.IsWatching);
 
-        // 事件落在 t=1000；上次刷新时间是「很久以前」，所以只受 60 秒防抖限制。
+        // 事件落在 t=1000；上次刷新时间是「很久以前」，所以只等 5 秒。
         watchers.RaiseFileEvent();
         var pending = timers.LastPending;
         Assert.NotNull(pending);
-        Assert.Equal(TimeSpan.FromSeconds(60), pending!.Delay);
+        Assert.Equal(TimeSpan.FromSeconds(5), pending!.Delay);
         Assert.Empty(refreshes);
 
-        // 防抖期间再来事件：重新计时（仍然是 60 秒，从最后一个事件算）。
-        clock.Advance(10);
+        // 期间再来事件：不重新计时。
+        clock.Advance(2);
         watchers.RaiseFileEvent();
-        Assert.Equal(TimeSpan.FromSeconds(60), timers.LastPending!.Delay);
+        Assert.Same(pending, timers.LastPending);
 
         // 计时器到点 → 后台刷新一次。
         timers.LastPending!.Fire();
@@ -59,27 +59,85 @@ public sealed class RefreshEngineTests : KanjoTestCase
     }
 
     [Fact]
-    public void TestDebounceNeverWaitsLongerThanMaxWait()
+    public void TestIntervalChangeReschedulesPendingRefresh()
+    {
+        var (engine, timers, watchers, _, clock, _) = NewEngine();
+        using var _engine = engine;
+        engine.StartWatcher(["/tmp/kanjo-logs"]);
+        engine.BeginRefresh();
+        engine.EndRefresh();
+
+        clock.Advance(10);
+        watchers.RaiseFileEvent();
+        var armed = timers.LastPending!;
+        Assert.Equal(TimeSpan.FromSeconds(50), armed.Delay);
+
+        engine.SetBackgroundInterval(TimeSpan.FromMinutes(5));
+        Assert.True(armed.WasCancelled);
+        Assert.Equal(TimeSpan.FromSeconds(290), timers.LastPending!.Delay);
+        Assert.Equal(TimeSpan.FromMinutes(5), engine.BackgroundInterval);
+    }
+
+    [Fact]
+    public void TestIntervalChangeNeverRefreshesOnTheCallingThread()
     {
         var (engine, timers, watchers, _, clock, refreshes) = NewEngine();
         using var _engine = engine;
+        var probes = 0;
+        engine.SystemBusyProbe = () =>
+        {
+            probes++;
+            return false;
+        };
+        engine.SetBackgroundInterval(TimeSpan.FromMinutes(5));
+        engine.StartWatcher(["/tmp/kanjo-logs"]);
+        engine.BeginRefresh();
+        engine.EndRefresh();
+        clock.Advance(10);
+        watchers.RaiseFileEvent();
+        var armed = timers.LastPending!;
+
+        // 换成 1 分钟时这次刷新早就到点了：只排到计时器上，调用方不跑探针也不跑刷新。
+        clock.Advance(60);
+        engine.SetBackgroundInterval(TimeSpan.FromMinutes(1));
+        Assert.Empty(refreshes);
+        Assert.Equal(0, probes);
+        Assert.True(armed.WasCancelled);
+        Assert.Equal(TimeSpan.Zero, timers.LastPending!.Delay);
+
+        timers.LastPending!.Fire();
+        Assert.Equal([RefreshTrigger.Background], refreshes);
+        Assert.Equal(1, probes);
+    }
+
+    [Fact]
+    public void TestBusySystemDefersBackgroundRefresh()
+    {
+        var (engine, timers, watchers, _, clock, refreshes) = NewEngine();
+        using var _engine = engine;
+        var busy = true;
+        engine.SystemBusyProbe = () => busy;
         engine.StartWatcher(["/tmp/kanjo-logs"]);
 
-        // 每 40 秒一个事件：debounce 一直往后推，但 180 秒后必须刷。
-        RefreshAction? last = null;
-        for (var i = 0; i < 30 && refreshes.Count == 0; i++)
-        {
-            watchers.RaiseFileEvent();
-            if (timers.LastPending is { IsPending: true } p)
-            {
-                last = new RefreshAction(RefreshActionKind.ScheduleRefresh, p.Delay);
-                clock.Advance(Math.Min(40, p.Delay.TotalSeconds));
-                p.Fire();
-            }
-        }
-        Assert.NotEmpty(refreshes);
-        Assert.NotNull(last);
-        Assert.True(last!.Value.Delay <= RefreshScheduler.MaxDebounceWait);
+        watchers.RaiseFileEvent();
+        timers.LastPending!.Fire();
+        Assert.Empty(refreshes);
+        Assert.True(engine.IsSystemBusy);
+        Assert.True(engine.PendingWakeRefresh);
+        Assert.Equal(RefreshEngine.BusyRecheckInterval, timers.Periodic!.Interval);
+
+        // 还忙着：再看一次仍然不刷。
+        clock.Advance(60);
+        timers.Periodic!.Fire();
+        Assert.Empty(refreshes);
+
+        busy = false;
+        clock.Advance(60);
+        var check = timers.Periodic!;
+        check.Fire();
+        Assert.Equal([RefreshTrigger.Background], refreshes);
+        Assert.True(check.WasCancelled);
+        Assert.False(engine.IsSystemBusy);
     }
 
     [Fact]
@@ -173,7 +231,7 @@ public sealed class RefreshEngineTests : KanjoTestCase
         Assert.Null(timers.LastPending);
         Assert.Empty(refreshes);
 
-        // 唤醒：距上次刷新已超过 120 秒 → 立刻刷。
+        // 唤醒：距上次刷新已超过后台间隔 → 立刻刷。
         clock.Advance(120);
         power.RaiseResume();
         Assert.False(engine.IsAsleep);
@@ -196,9 +254,9 @@ public sealed class RefreshEngineTests : KanjoTestCase
         clock.Advance(10);
         power.RaiseResume();
 
-        // 距上次刷新只有 10 秒：安排剩下的 110 秒再刷，不立刻刷。
+        // 距上次刷新只有 10 秒：安排剩下的 50 秒再刷，不立刻刷。
         Assert.Empty(refreshes);
-        Assert.Equal(TimeSpan.FromSeconds(110), timers.LastPending!.Delay);
+        Assert.Equal(TimeSpan.FromSeconds(50), timers.LastPending!.Delay);
     }
 
     /// <summary>防抖刷新已经排好、电脑睡了：唤醒后要补刷（Suspend 取消了计时器，不能就此丢掉）。</summary>
@@ -285,6 +343,49 @@ public sealed class RefreshEngineTests : KanjoTestCase
         Assert.True(engine.PendingWakeRefresh);
     }
 
+    /// <summary>系统时区换了：通知界面重画，并像文件变化一样排一次重读（报告按时区分日）。</summary>
+    [Fact]
+    public void TestTimeZoneChangeNotifiesAndSchedulesRefresh()
+    {
+        var (engine, timers, _, power, clock, refreshes) = NewEngine();
+        using var _engine = engine;
+        engine.BeginRefresh();
+        engine.EndRefresh();
+        clock.Advance(3600);
+        var notified = 0;
+        engine.TimeZoneChanged += () => notified++;
+
+        power.RaiseTimeZoneChanged();
+
+        Assert.Equal(1, notified);
+        Assert.True(engine.HasScheduledRefresh);
+        timers.LastPending!.Fire();
+        Assert.Equal([RefreshTrigger.Background], refreshes);
+    }
+
+    [Fact]
+    public void TestTimeZoneTrackerReportsOnlyRealChanges()
+    {
+        var zone = "China Standard Time";
+        var tracker = new LocalTimeZoneTracker(() => zone);
+        Assert.False(tracker.Check());
+
+        zone = "Tokyo Standard Time";
+        Assert.True(tracker.Check());
+        Assert.False(tracker.Check());
+    }
+
+    /// <summary>读系统时区前要清掉 .NET 的缓存，否则改了时区读到的还是旧值。</summary>
+    [Fact]
+    public void TestReadingSystemTimeZoneDropsTheCache()
+    {
+        var cached = TimeZoneInfo.Local;
+        var read = LocalTimeZoneTracker.ReadSystem();
+
+        Assert.NotSame(cached, TimeZoneInfo.Local);
+        Assert.StartsWith(TimeZoneInfo.Local.Id + "|", read);
+    }
+
     [Fact]
     public void TestPanelOpenRefreshesOnlyWhenStale()
     {
@@ -299,14 +400,13 @@ public sealed class RefreshEngineTests : KanjoTestCase
         engine.BeginRefresh();
         engine.EndRefresh();
 
-        // 刚刷过：不刷。
-        clock.Advance(60);
+        // 刷过之后打开面板不再刷（Mac：后台结果直接显示），多久以前刷的都一样。
+        clock.Advance(3600);
         engine.OnPanelOpened();
         Assert.Empty(refreshes);
 
-        // 超过 120 秒：刷。
-        clock.Advance(90);
-        engine.OnPanelOpened();
+        // 显示的是启动缓存里的旧报告：刷。
+        engine.OnPanelOpened(isStaleReport: true);
         Assert.Equal([RefreshTrigger.Background], refreshes);
     }
 

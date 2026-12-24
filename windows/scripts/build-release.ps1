@@ -89,11 +89,33 @@ finally {
     Remove-Item -Force $PyZip -ErrorAction SilentlyContinue
 }
 
+# The embeddable Python has no time zone database, and Windows has none that zoneinfo
+# reads: without tzdata the CLI falls back to a fixed offset and misplaces DST days.
+# Same pin as build-release.sh.
+Write-Host "==> bundle tzdata 2025.2" -ForegroundColor Cyan
+$TzTmp = Join-Path ([System.IO.Path]::GetTempPath()) ("kanjo-tzdata-" + [guid]::NewGuid().ToString("N"))
+$SitePackages = Join-Path $PyDir "Lib\site-packages"
+try {
+    python -m pip download --disable-pip-version-check --only-binary=:all: --no-deps --dest $TzTmp "tzdata==2025.2"
+    if ($LASTEXITCODE -ne 0) { throw "pip download tzdata failed with $LASTEXITCODE (python with pip must be on PATH)" }
+    $Wheel = Get-ChildItem -Path $TzTmp -Filter "tzdata-*.whl" | Select-Object -First 1
+    if (-not $Wheel) { throw "no tzdata wheel in $TzTmp" }
+    New-Item -ItemType Directory -Path $SitePackages -Force | Out-Null
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [System.IO.Compression.ZipFile]::ExtractToDirectory($Wheel.FullName, $SitePackages)
+}
+finally {
+    Remove-Item -Recurse -Force $TzTmp -ErrorAction SilentlyContinue
+}
+
 # `._pth` is read relative to python.exe: `../cli` puts <appdir>\cli on sys.path so
 # `python.exe -m kanjo --version` works. `import site` stays commented out (not needed).
 $Pth = Get-ChildItem -Path $PyDir -Filter "python*._pth" | Select-Object -First 1
 if (-not $Pth) { throw "no python*._pth in $PyDir" }
 $PthLines = Get-Content -Path $Pth.FullName
+if ($PthLines -notcontains "Lib/site-packages") {
+    Add-Content -Path $Pth.FullName -Value "Lib/site-packages" -Encoding ASCII
+}
 if ($PthLines -notcontains "../cli") {
     Add-Content -Path $Pth.FullName -Value "../cli" -Encoding ASCII
 }
@@ -143,6 +165,7 @@ Write-Host "==> verify bundle layout" -ForegroundColor Cyan
 $required = @(
     (Join-Path $Out "Kanjo.exe"),
     (Join-Path $PyDir "python.exe"),
+    (Join-Path $PyDir "Lib\site-packages\tzdata\zoneinfo\America\New_York"),
     (Join-Path $CliDir "kanjo\__init__.py"),
     (Join-Path $CliDir "pricing.json"),
     (Join-Path $CliDir "pricing_overrides.json"),

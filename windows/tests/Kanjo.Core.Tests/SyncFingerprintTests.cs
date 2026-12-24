@@ -60,4 +60,27 @@ public sealed class SyncFingerprintTests : KanjoTestCase
         var costRounded = report with { Totals = report.Totals with { Cost = 10.004 } };
         Assert.Equal(baseValue, SyncFingerprint.Make(costRounded));
     }
+
+    [Fact]
+    public void TestFingerprintTracksWeeklyCountsAndBalances()
+    {
+        var report = LoadFixture();
+        QuotaWindow claude = report.QuotaWindows!["claude"] with { WeeklyUsed = 10.4, WeeklyLimit = 100 };
+        UsageReport With(QuotaWindow window, double balance) => report with
+        {
+            QuotaWindows = new Dictionary<string, QuotaWindow> { ["claude"] = window },
+            ProviderBalances = new RoList<ProviderBalance>(
+            [
+                new ProviderBalance("openrouter", "OpenRouter", 2, "USD", null, null, "2026-11-17T00:00:00Z", "live"),
+                new ProviderBalance("deepseek", "DeepSeek", balance, "CNY", null, null, "2026-11-17T00:00:00Z", "live"),
+            ]),
+        };
+
+        var baseValue = SyncFingerprint.Make(With(claude, 1.5));
+        // 和 Mac 的拼法一样。
+        Assert.Contains("claude.weekly_count:10/100", baseValue);
+        Assert.EndsWith("|bal.deepseek-CNY:150|bal.openrouter-USD:200", baseValue);
+        Assert.NotEqual(baseValue, SyncFingerprint.Make(With(claude with { WeeklyUsed = 11 }, 1.5)));
+        Assert.NotEqual(baseValue, SyncFingerprint.Make(With(claude, 1.51)));
+    }
 }

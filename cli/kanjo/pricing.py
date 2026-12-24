@@ -62,6 +62,39 @@ BUILTIN_PRICES = {
     "tencent/hy3": {"in": 0.14, "out": 0.58, "cache_read": 0.035, "cache_write": 0.0},
 }
 
+# Service tiers. A request served at a tier bills every token class at this
+# multiple of the model's standard rate and is listed under the model id plus
+# the tier suffix (``<model>-fast``, ``<model>-ultrafast``). Claude fast mode
+# (``usage.speed == "fast"``) uses ``-fast``; Codex uses ``-fast`` and
+# ``-ultrafast`` from its ``service_tier``.
+# https://platform.claude.com/docs/en/build-with-claude/fast-mode
+FAST_TIER_MULTIPLIERS = {
+    "-fast": {
+        "anthropic/claude-fable-5.2": 2.0,
+        "anthropic/claude-opus-5.6": 2.0,
+        "anthropic/claude-opus-5.5": 2.0,
+        "anthropic/claude-opus-5": 2.0,
+        "openai/gpt-5.6-sol": 2.0,
+        "openai/gpt-5.6-terra": 2.0,
+        "openai/gpt-5.6-luna": 2.0,
+        "openai/gpt-5.5": 2.5,
+        "openai/gpt-6-astra": 2.0,
+        "openai/gpt-6-sol": 2.0,
+        "openai/gpt-6-luna": 2.0,
+        "openai/gpt-6.1-sol": 2.0,
+        "openai/gpt-6.1-terra": 2.0,
+        "openai/gpt-6.2-astra": 2.0,
+        "openai/gpt-6.2-sol": 2.0,
+        "openai/gpt-6.3-astra": 2.0,
+    },
+    "-ultrafast": {
+        "openai/gpt-6.2-astra": 3.0,
+        "openai/gpt-6.2-sol": 3.0,
+        "openai/gpt-6-astra": 6.0,
+        "openai/gpt-6.1-sol": 6.0,
+    },
+}
+
 # (prompt token limit, input/cache multiplier, output multiplier).
 LONG_PROMPT_TIERS = {
     "anthropic/claude-haiku-5.5": (100_000, 5.0, 5.0),
@@ -159,6 +192,19 @@ class PriceBook:
                 merged = dict(self.prices.get(model_id, {}))
                 merged.update(price)
                 self.prices[model_id] = merged
+        # Derived tier id -> base id, so the derived id keeps the base's long-prompt tier.
+        self._derived_from: Dict[str, str] = {}
+        for suffix, multipliers in FAST_TIER_MULTIPLIERS.items():
+            for model_id, multiplier in multipliers.items():
+                base = self.prices.get(model_id)
+                if not base:
+                    continue
+                derived_id = model_id + suffix
+                fast = {k: v * multiplier for k, v in base.items()
+                        if k in ("in", "out", "cache_read", "cache_write", "write1h")}
+                fast.update(self.prices.get(derived_id, {}))
+                self.prices[derived_id] = fast
+                self._derived_from[derived_id] = model_id
         self._lines = None
         self._cache: Dict[Tuple[str, str], Tuple[Optional[str], bool]] = {}
         self._price_cache: Dict[str, dict] = {}
@@ -168,7 +214,7 @@ class PriceBook:
     def sig(self) -> str:
         if not hasattr(self, "_sig"):
             import hashlib
-            self._sig = hashlib.sha1(json.dumps(["resolver-v6", sorted(self.prices.items()), sorted(self.aliases.items()), sorted(LONG_PROMPT_TIERS.items())]).encode("utf-8")).hexdigest()
+            self._sig = hashlib.sha1(json.dumps(["resolver-v7", sorted(self.prices.items()), sorted(self.aliases.items()), sorted(LONG_PROMPT_TIERS.items()), sorted(self._derived_from.items())]).encode("utf-8")).hexdigest()
         return self._sig
 
     # ---- catalog helpers -------------------------------------------------
@@ -309,6 +355,20 @@ class PriceBook:
         if self.known(direct):
             return direct, False
 
+        # Service-tier ids: priced from the base model's derived tier id when the
+        # tier is priced for that model; otherwise at the base's standard rate, estimated.
+        low_raw = raw.lower()
+        for suffix in ("-ultrafast", "-fast"):
+            if not low_raw.endswith(suffix):
+                continue
+            base_raw = raw[:-len(suffix)]
+            if not (low_raw.startswith("claude") or (self.normalize(base_raw) or "").startswith("openai/")):
+                continue
+            base_id, estimated = self.resolve(base_raw, agent)
+            if base_id and self.known(base_id + suffix):
+                return base_id + suffix, estimated
+            return base_id, True
+
         # Cloud provider wrappers identify the same underlying model.
         clean = raw.lower()
         clean = re.sub(r"^(?:bedrock|vertex|models)/", "", clean)
@@ -438,7 +498,7 @@ class PriceBook:
                 params = (None, None, None, None, None, None, estimated)
             else:
                 p = self.price(model_id)
-                tier = LONG_PROMPT_TIERS.get(model_id)
+                tier = LONG_PROMPT_TIERS.get(self._derived_from.get(model_id, model_id))
                 params = (p["in"], p["out"], p["cache_read"], p["cache_write"], p["write1h"], tier, estimated)
             self._fast_cost_cache[key] = params
         return params

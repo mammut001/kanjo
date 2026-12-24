@@ -6,7 +6,7 @@ JSON 契约（见仓库根目录的 `CONTRACT.md`）。设计决策见 `docs/win
 
 已完成：核心层（模型 / 解码 / 格式化 / 时间范围 / 方块图 / 热力条 / 订阅 / 调度 / 设置存储 / CLI 调用 / 本地化）
 + 外壳（托盘图标、弹出面板、底栏）+ 全部页面（总览、项目详情、桶详情、磁盘、设置）+ 悬停卡 / 右键菜单 / 拖动排序
-+ 后台行为（文件监听、兜底定时器、睡眠 / 唤醒 / 节电模式、磁盘预取、定时发布、家庭上报、单实例）
++ 后台行为（文件监听、兜底定时器、睡眠 / 唤醒 / 节电模式、定时发布、家庭上报、单实例）
 + 打包（Velopack 安装包、内置 Python + CLI、自动更新、Windows CI）。
 
 ## 结构
@@ -27,7 +27,7 @@ windows/
 
 本地化文案直接链接 Mac 版的 `ui/Sources/KanjoCore/Resources/{en,zh-Hans,fr}.lproj/Localizable.strings`
 （不复制文件、不复制翻译）；只有必须按平台改写的句子放在 `Core/WindowsL10n.cs`（「Move to Recycle Bin」
-「Show in Explorer」「iCloud sync is Mac only」等，含中英法三语）。示例数据链接 `ui/fixtures/sample.json`。
+「Show in Explorer」、iCloud 登录和账户确认的几句等）。示例数据链接 `ui/fixtures/sample.json`。
 Swift → C# 的测试逐一对照与跳过说明见 [`tests/PORTING.md`](tests/PORTING.md)。
 
 ## 构建与测试
@@ -73,7 +73,7 @@ $HOME/.dotnet/dotnet run --project windows/src/Kanjo.App -- --window --route pro
 | `--snapshot <out.png>` | 离屏渲染面板到 PNG 后退出 0 |
 | `--snapshot-scale <n>` | 截图倍率（默认 2） |
 | `--snapshot-appearance light\|dark` | 截图外观 |
-| `--snapshot-update idle\|up-to-date\|downloading\|ready\|not-installed` | 截图时注入假的更新状态（画横幅 / Updates 卡片） |
+| `--snapshot-update idle\|up-to-date\|available\|downloading\|ready\|not-installed` | 截图时注入假的更新状态（画横幅 / Updates 卡片） |
 | `--share-image <out.png>` | 离屏渲染当前范围的用量分享图（始终深色、2 倍）后退出 0 |
 | `--share-range <raw>` | 分享图的时间范围（默认跟设置里的 timeRange，缺省 `all`） |
 
@@ -149,8 +149,9 @@ $HOME/.dotnet/dotnet run --project windows/src/Kanjo.App -- \
   和订阅行的三个按钮都是右对齐的独立一行。
 - 总览 header 的范围胶囊是**横向可滚动的单行**（不画滚动条，右缘有渐隐提示还有更多），
   7 个胶囊永远不折行、不切词；"Total cost" 标签独占一行。
-- 设置页照 Windows 11「设置」的版式：分组标题（BodyStrong）在上，下面一卡一项（左边标题 + 一行说明，
-  右边右对齐的控件，最小宽 200）。面板只有 360px，放不下「标题 + 200px 控件」时控件落到下一行（和 Win11 窄窗一致）。
+- 设置页照 Mac 版：固定页头 + General / Subscriptions / Sync / Data 四个分页，分组里一行一项（左边标题，
+  右边右对齐的控件，说明在下面通栏）。订阅行、额度重置时间、高级 CLI 选项默认收起。下拉在标题旁边时可以收窄到
+  150，标题长到还放不下时控件才落到下一行。
 
 ### 字号（`Type`）
 
@@ -176,8 +177,8 @@ Body 14 / Caption 12。Windows 上用 Segoe UI Variable（回退 Segoe UI）。
 - **不用 alpha 叠在灰底上**：旧版用 `Foreground × 0.26` 叠出「次要色」，实际只有 1.9:1 —— 这就是
   用户报的「禁用按钮和占位符几乎看不见」。现在全部是实色，禁用控件也不再套 Fluent 模板的
   `#CCCCCC` 底（那配灰字只有 2.7:1），而是自绘一个 3:1 以上的静态禁用外观。
-- agent 色保持不变（它们要跨 Mac / iOS / Windows 识别）；马赛克色块上的文字按块亮度选白或近黑，
-  必要时把色块朝反方向微调最多 4%，保证 ≥ 4.5:1（`Palette.TileInk`）。
+- agent 色保持不变（它们要跨 Mac / iOS / Windows 识别）；马赛克色块用 agent 原色，上面的文字和 Mac
+  一样是带细阴影的白字（浅色 agent 上的对比度因此低于 4.5:1）。
 
 ## 滚动与动效
 
@@ -189,9 +190,9 @@ Body 14 / Caption 12。Windows 上用 Segoe UI Variable（回退 Segoe UI）。
   - 在隧道路由里按 `WheelPolicy` 决定滚轮归谁：指针停在收起的 ComboBox / NumericUpDown / 单行 TextBox 上
     时滚页面、绝不改值（Windows 11 设置页的行为）；展开的下拉列表自己滚；嵌套滚动区到边界后链给外层。
 - 触摸板 / 触摸屏开启 `IsScrollInertiaEnabled`，滚动条用 Fluent 的自动隐藏悬浮样式（悬停展开）。
-- 页面切换 ≈150ms 淡入 + 8px 上滑；面板从托盘弹出同样 150ms（`Theme/Motion.cs`）。
+- 和 Mac 一样：换页和面板弹出不做动画，只有顶部 Projects | Agents 切换时内容 150ms 淡入（`Theme/Motion.cs`）。
   系统关掉动画（`UISettings.AnimationsEnabled`）或 `--snapshot` 时一律不做动画。
-  返回总览会恢复上次的滚动位置。
+  换页（包括返回总览）从顶部开始，和 Mac 一样；数据刷新时的原地重画保留滚动位置。
 
 ## 设置与数据位置
 
@@ -202,6 +203,70 @@ Body 14 / Caption 12。Windows 上用 Segoe UI Variable（回退 Segoe UI）。
   `CredRead` / `CredWrite` / `CredDelete`）。非 Windows 开发运行退回内存实现，绝不碰真实凭据。
 - CLI 目录：内置 `<appdir>\cli` → 仓库 `cli/`（仅 Debug）→ `%LOCALAPPDATA%\KanjoFamily\cli`。
 - Python：内置 `<appdir>\python\python.exe` → `py -3` → PATH 上的 `python`。
+- iCloud 登录令牌：`%LOCALAPPDATA%\kanjo\cloudkit-web-auth-token`（DPAPI 加密，只有当前 Windows 账户解得开；
+  退出登录时删掉）。
+- CloudKit API token（可选文件，见下一节）：`%APPDATA%\Kanjo\cloudkit-api-token`。
+
+## iCloud 同步（手机快照）
+
+> **这条链路从没对 Apple 的服务器跑过。** 测试全部用假的 HTTP 回复，也没有用真账号登录过；有几处请求 / 回复
+> 字段 Apple 现行文档没写明，是照第三方实测写的（见下面「没确认的地方」）。
+
+和 Mac 一样：开了同步之后，每次刷新成功就把手机快照（`export --mobile --gzip [--hide-project-names]
+--reuse-within 300`）传到用户自己的 iCloud 私有数据库（容器 `iCloud.com.lanshuagent.kanjo`，默认分区，记录类型
+`Snapshot`，记录名是设备 ID 和 `latest`）。走 CloudKit Web Services；iPhone 端按最新时间取记录，不用改。
+Web Services 写不了 iCloud 键值存储（KVS），所以 Mac 的那条备用通道 Windows 没有。
+
+**API token。** 要开发团队在 CloudKit Console 里给这个容器的 Production 环境建一个 API token
+（CloudKit Database → Settings → Tokens & Keys → New API Token）。**Sign in Callback** 选 **URL Redirect**，填：
+
+```
+cloudkit-icloud.com.lanshuagent.kanjo://cloudkit-sign-in
+```
+
+**Allowed Origins** 不要限定域名（不选 “Only the following domain(s)”）：这个客户端不发 `Origin` 头，
+限定域名后请求会怎样没有任何来源说明。
+
+Apple 现行文档里这一栏写的是 “URL Redirect and http://”，没说接不接受自定义 scheme。**发版前先在 Console 里
+确认这个地址能保存**；不接受的话 Windows 版登录走不通，要另想办法（例如自己控制的 https 中转页，把查询串转给
+上面的地址——令牌会经过那个页面，不能记日志）。
+
+App 从环境变量 `KANJO_CLOUDKIT_API_TOKEN` 读它，其次读 `%APPDATA%\Kanjo\cloudkit-api-token`，代码库里没有。
+两处都没有时设置里只写一句缺什么，不给开关和登录按钮，什么都不发。安装包目前**不带** token。
+
+**登录。** 设置 → Sync → iCloud →「登录 iCloud」：
+
+1. 点了这个按钮才会注册 `HKCU\Software\Classes\cloudkit-icloud.com.lanshuagent.kanjo`，然后用系统浏览器打开
+   Apple 的登录页。密码只输在 Apple 的页面上。
+2. Apple 跳回上面那个地址，Windows 拉起第二个 `Kanjo.exe --cloudkit-callback "<地址>"`；它只把地址经单实例的
+   命名管道交给正在运行的实例，然后退出。
+3. 运行中的实例**只在用户自己发起的登录还没过期（10 分钟）时**认这个回调，用一次就作废；其它时候一律忽略。
+   开发预览（`--window`）没有单实例管道，收不到回调。
+4. 设置里显示账户识别码，用户和 iPhone 上显示的对一下、点确认，**确认之前不导出、不上传**。每次重新登录都要
+   再确认。
+
+回调地址里没有能对应到「这一次登录」的东西，所以在那 10 分钟里，网页或别的程序理论上可以抢先塞一个别人账户
+的令牌；挡住它的是第 4 步——识别码和 iPhone 上的不一样就不要确认。另外，账户确认之前如果又来一个令牌不一样的
+回调（多半是用户自己那个随后才到），Kanjo 退出登录、让用户重新登录。用户没在 Apple 页面上登完时没有第二个
+回调，只能靠核对识别码。
+
+**状态。** 和 Mac 一样的开关、「隐藏项目名」、状态行、账户识别码和说明；15 分钟节流、按内容去重。没登录或登录
+过期显示「等待 iCloud」，配额满显示 Mac 的配额提示，被限流就等过了服务器给的时间（没给就 5 分钟），由之后的
+那次刷新再传。
+
+**没确认的地方**（第一次用真账号时逐项核对）：
+
+- Console 是否接受上面的回调地址（只接受 https 或 `cloudkit-<容器>://` 是第三方说法）。
+- 回调里令牌的参数名（文档写 `ckWebAuthToken`，也认 `ckSession`）。
+- 每次请求换发的新令牌放在哪里。Web Services 文档没写；照 Apple 的 CloudKit JS（`cloudkit.js`）读响应头
+  `X-Apple-CloudKit-Web-Auth-Token`，没有再读 `X-Apple-CloudKit-Session`（两个都没有时才看正文，这一步没有
+  来源）。读错了的表现是第一个请求成功、第二个就变成没登录。
+- `users/caller` 的回复、`TIMESTAMP` 字段、资产上传的 Content-Type（发的是 `application/octet-stream`；被拒就
+  试试不发，CloudKit JS 自己不设）、`retryAfter` 的单位（当秒用，最多等一小时）。
+- Web Services 返回的 `userRecordName` 算出来的识别码是否和 iPhone 上的一致。
+- 网页端写的记录 iPhone 能不能读到；Production 环境里要先部署好 `Snapshot` 类型和
+  `deviceName` / `generatedAt` / `schemaVersion` / `payload` 四个字段。
+- 令牌寿命：文档说默认 30 分钟、登录时勾「保持登录」是 2 周；换发会不会续期不知道。过期后要重新登录并确认。
 
 ## Windows 与 Mac 的差异（有意为之）
 
@@ -209,14 +274,15 @@ Body 14 / Caption 12。Windows 上用 Segoe UI Variable（回退 Segoe UI）。
   `Core/WindowsL10n.cs`，其余全部复用 Mac 的字符串表。
 - **右键菜单是「Show in Explorer」**（Mac 是 Finder），终端优先 Windows Terminal（`wt -d <path>`），
   没有就用 `powershell -NoExit -Command Set-Location`。
-- **iCloud sync 一节只显示标题 + 「Mac only」说明**，没有开关（Windows 版不做手机快照上传）。
-- **外观是 Windows 专有设置，默认深色。** 设置页 Language 下面的 Appearance 卡可选 Dark（默认）/
-  Light / System（跟随 Windows）。值存在同一个 `settings.json` 的 `appearance` 键（缺省 = Dark），
-  改了立即生效：切 `Application.RequestedThemeVariant`（System → `ThemeVariant.Default`），
-  同时重新解析代码里取色的所有画笔与 token（`Theme/Appearance.cs`）。Mac 版没有这个设置，
-  仍按系统外观走；`--snapshot-appearance light|dark` 依然可以显式截两种主题。
-- **CLI 命令不走 shell**：直接起 `python` 子进程（Mac 走 `/bin/zsh -l -c`），所以设置里的
-  「Runs as a subprocess…」文案不同。
+- **iCloud sync 要自己登录**：Mac 用系统里的 iCloud 账户，Windows 经浏览器登录、确认账户识别码之后才上传，
+  多了「登录 / 退出」按钮（见上一节）。没配 API token 的版本这一节只有一句说明。
+- **默认 CLI 命令不走 shell**：直接起内置的 `python` 子进程（Mac 走 `/bin/zsh -l -c`），所以设置里的
+  「Runs as a subprocess…」文案不同。改过设置里的 Command 就经 `cmd.exe /d /s /v:off /c` 执行，
+  其它子命令和 Mac 一样把最后一个 `export` 换掉（`Core/CustomCliCommand.cs`）。命令框只在回车或失焦时保存。
+  0.6.22 及以前只保存、从不执行这个值，所以升级后第一次启动会把它挪到 `settings.json` 的
+  `cliCommandBeforeUpgrade`；要用的话在设置里重新填一次。
+- **托盘图标旁边放不下文字**（系统限制）：Mac 菜单栏上的金额 / Token 数写在托盘悬停提示里，
+  Token 模式的图标带「T」角标；设置页这几项的文案也说的是悬停提示。
 - **强调色按钮跟随窗口激活状态**：SwiftUI 的 `.borderedProminent` 只在活动窗口里是蓝的；
   面板弹出时是活动窗口（蓝色），失焦 / 收起后变灰白。截图（`--snapshot`）和 Mac 的参考图一样按非活动窗口渲染。
 - Mac 的「Install Command Line Tools」提示不适用：Windows 版内置 Python。
@@ -230,12 +296,12 @@ Body 14 / Caption 12。Windows 上用 Segoe UI Variable（回退 Segoe UI）。
 | 行为 | Windows 实现 | 对应 Mac |
 |---|---|---|
 | 日志监听 | `FileSystemWatcher`（递归，200ms 合并事件），目录来自 `kanjo paths --json` | FSEvents `LogWatcher`，同一份 `paths --json` |
-| 防抖 / 最小间隔 / 合并 | `RefreshScheduler`（60s 防抖、上不晚于首事件 180s、两次刷新区间 ≥120s、刷新中合并） | `KanjoCore.RefreshScheduler` |
+| 防抖 / 最小间隔 / 合并 | `RefreshScheduler`（首个事件后 5s、距上次刷新至少「Background refresh」间隔 30s / 1 / 5 / 10 分钟，默认 1 分钟；刷新中合并；整机 CPU 繁忙时推迟） | `KanjoCore.RefreshScheduler` |
+| 系统时区改变 | `SystemEvents.TimeChanged` + 30 秒轮询 → `TimeZoneInfo.ClearCachedData()`，面板和托盘重画 | 系统自动跟随 |
 | 兜底定时器 | 「Fallback refresh interval」设置，0 = 关；改设置立即重排 | `Timer.scheduledTimer` + `restartTimer()` |
 | 睡眠 / 唤醒 | `SystemEvents.PowerModeChanged` → `Suspend()` / `Resume()` | `NSWorkspace.willSleep/didWake` |
 | 节电模式 | `GetSystemPowerStatus` 的 `SystemStatusFlag`，30 秒轮询一次（Windows 没有对应事件） | `.NSProcessInfoPowerStateDidChange` |
-| 面板打开 | 超过 120 秒没刷就后台刷一次（托盘点开 / 第二次启动激活都算） | `MenuPanelView.onAppear` → `onPanelOpened()` |
-| 磁盘预取 | 第一次在用量刷新后 15 秒，之后立即；有新刷新会取消未触发的预取；只缺报告 / 过期时才跑 | `DiskStore.schedulePrefetch(delay:)` |
+| 面板打开 | 只有显示的还是启动缓存里的旧报告（或从没刷成过）才刷一次（托盘点开 / 第二次启动激活都算） | `MenuPanelView.onAppear` → `onPanelOpened()` |
 | 发布到网站 | 每次用量刷新后按频率 / 退避判断，跑 `publish-usage --repo … [--file …] [--branch …]`（120s 超时） | `PublishStore` |
 | 家庭上报 | 同上条件（15 分钟间隔、失败退避 30 分钟），跑 `report-family --url … [--member-label …]`（45s 超时） | `FamilyReportStore` |
 | 单实例 | 命名 Mutex + 命名管道：第二次启动发 `Activate` 让已运行实例弹面板，然后退出 0 | macOS 由系统激活已有实例 |
@@ -247,7 +313,8 @@ Body 14 / Caption 12。Windows 上用 Segoe UI Variable（回退 Segoe UI）。
 Windows 上返回 `%USERPROFILE%` / `%APPDATA%` / `%LOCALAPPDATA%` 下的真实位置），所以不需要另外维护一份路径表。
 不存在的目录直接跳过；一个都不剩就没有监听器，下一次刷新会再试一次（和 Mac 一样）。
 
-**磁盘缓存：** `%LOCALAPPDATA%\Kanjo\disk-report.json`，预取 / 手动刷新成功后写入；启动时先读缓存再决定要不要扫描。
+**磁盘缓存：** `%LOCALAPPDATA%\Kanjo\disk-report.json`，扫描成功后写入；启动时先读缓存。后台不扫磁盘：
+只在打开磁盘页（缺报告或过期）或用户要求时扫（和 Mac 一样）。
 `--disk-data` 时不读也不写缓存（演示数据不该污染真实缓存）。
 
 **状态文字（设置页）：** 发布 / 家庭上报的文案和 Mac 一字不差，包括「未联网」（`KANJO_NO_NETWORK=1` 或
@@ -347,22 +414,19 @@ Avalonia 的原生库必须和 exe 并排；**不做 trimming**，Avalonia 依�
 
 - `UpdateManager` 用 `GithubSource("https://github.com/mammut001/kanjo")`，检查当前 `<rid>` 通道的
   `RELEASES-<rid>`；启动 30 秒后检查一次，之后每 6 小时一次（`Core/UpdatePolicy.cs`）。
-- 有新版就在后台**下载**；装的时候是「下次启动」：Velopack 的 `SetAutoApplyOnStartup` 在下次启动时
-  换掉文件再拉起新版本。**不会**自己重启。
-- **用户看得见的三处提示**（都是同一个 `UpdateCoordinator`，见下）：
-  1. **面板顶部横幅**（总览 / 项目 / 设置等所有页面）：下载中显示「Downloading Kanjo X.Y.Z… NN%」+ 进度条；
-     下载完变成「Kanjo X.Y.Z is ready」+ 强调色的 **Restart to update** 按钮。右上角 ✕ 关掉后本次运行
-     不再出现（下次启动如果更新还在，横幅照常回来）。
-  2. **设置 → Updates 卡片**（Appearance 下面）：当前版本、上次检查时间、一个按状态变的按钮
-     （Check for updates / Checking… / Downloading… / **Restart to update**），失败时显示一句短消息并可重试。
-  3. 托盘右键菜单里的 **Restart to update**（只在下载完之后出现）。
+- 和 Mac（Sparkle）一样，发现新版**只提示，不自己下载**；用户点 **Update** 后才下载、安装并重启。
+  Velopack 的「下次启动自动应用」关着。设置里的「Automatically check for updates」只管定时检查。
+- **用户看得见的提示**（都是同一个 `UpdateCoordinator`，见下）：
+  1. **面板顶部横幅**（总览 / 项目 / 设置等所有页面）：「Kanjo X.Y.Z is available」+ **Update** 按钮和发布说明链接；
+     下载中显示进度条。右上角 ✕ 关掉后本次运行不再出现这个版本。
+  2. **设置 → General → Updates**：版本号、自动检查开关、检查按钮、上次检查时间、发布说明链接。
+  3. 托盘右键菜单里的 **Restart to update**（只在下载好但还没装上时出现）。
 - 状态机在 `Core/UpdateCoordinator.cs`（纯逻辑、有单测，用 `IUpdateManager` 假实现驱动）：
-  Idle → Checking → UpToDate / Downloading(progress) → Ready(version) / Failed。并发的检查（定时器 +
+  Idle → Checking → UpToDate / Available → Downloading(progress) → Ready(version) / Failed。并发的检查（定时器 +
   用户点按钮）只会跑一次；状态通知都切到 UI 线程，和 `AppServices.Changed` 一样的规则。
-- 不是 Velopack 装的（开发运行、解压出来的文件夹、便携版、`--snapshot`）：设置卡片显示版本号和
-  「Updates are only available in the installed version」，按钮禁用，**绝不联网**；
-  这些模式下 Velopack 的自动应用也关着。
-- 截图：`--snapshot-update idle|up-to-date|downloading|ready|not-installed` 注入假的更新状态
+- 不是 Velopack 装的（开发运行、解压出来的文件夹、便携版、`--snapshot`）：设置里不显示 Updates 一节
+  （Mac 的更新器不可用时同样不显示），**绝不联网**。
+- 截图：`--snapshot-update idle|up-to-date|available|downloading|ready|not-installed` 注入假的更新状态
   （只有 `--snapshot` 才有这条路），所以 `windows/scripts/snapshots.sh` 里能出横幅和 Updates 卡片的
   明 / 暗两套图。
 
@@ -376,7 +440,9 @@ Velopack 会删掉程序目录 `%LOCALAPPDATA%\KanjoApp`、开始菜单快捷方
 - `%LOCALAPPDATA%\kanjo`（CLI 的账本 / 缓存）
 - Windows 凭据管理器里的 `KanjoFamilyReport`（和 CLI 共用；要清就 `python -m kanjo family-token clear`）
 
-和 Mac 的 zap 规则一致：卸载不删数据，想彻底清干净得手动删上面两个目录。
+和 Mac 的 zap 规则一致：卸载不删数据，想彻底清干净得手动删上面两个目录。iCloud 登录令牌在
+`%LOCALAPPDATA%\kanjo` 里，也会留下；不想留就在卸载前到设置里退出登录。卸载钩子会删掉登录时注册的
+`HKCU\Software\Classes\cloudkit-icloud.com.lanshuagent.kanjo`。
 
 **开机自启：** Mac 版没有开机自启（`ui/` 里没有 Login Item 注册），所以 Windows 版默认也不注册
 `HKCU\...\Run\Kanjo`。卸载钩子仍然会把这个键清掉（`Core/WindowsStartup.RemoveRunEntry`），

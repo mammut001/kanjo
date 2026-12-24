@@ -17,6 +17,8 @@ import os
 import re
 from typing import Dict, List, Optional, Set, Tuple
 
+from .. import winsupport
+from . import claude_side
 from .base import Message, ParseError, Session, env_dirs, paths_from_args, parse_iso, short_title, unique
 
 AGENT = "claude"
@@ -104,15 +106,16 @@ def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]
                 continue
             parent = os.path.basename(os.path.dirname(sub_dir))
             nested = []
-            for dirpath, dirnames, filenames in os.walk(sub_dir):
+            walk_root = winsupport.extended_path(sub_dir) if os.name == "nt" else sub_dir
+            for dirpath, dirnames, filenames in os.walk(walk_root):
                 dirnames.sort()
-                if dirpath == sub_dir:
+                if dirpath == walk_root:
                     continue
+                inside = os.path.relpath(dirpath, walk_root)
                 for name in filenames:
                     if name.startswith("agent-") and name.endswith(".jsonl"):
-                        full = os.path.join(dirpath, name)
-                        if os.path.isfile(full):
-                            nested.append(full)
+                        if os.path.isfile(os.path.join(dirpath, name)):
+                            nested.append(os.path.join(sub_dir, inside, name))
             for path in sorted(nested):
                 norm = os.path.normpath(path)
                 if norm not in seen:
@@ -160,12 +163,26 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
     via: Dict[str, Optional[str]] = {}
     req_events: Dict[str, List[Tuple[float, Optional[str], object, str]]] = {}
     good = bad = 0
+    snapshots = []
+    stamped = b""
     try:
         handle = open(path, "rb")
     except OSError as exc:
         raise ParseError(str(exc))
     with handle:
         for raw in handle:
+            if subagent_of is None:
+                # Cheap tests only: the time is parsed when a snapshot needs it.
+                if raw.startswith(b'{"type":"cost-state"'):
+                    m_line = _TS.search(stamped)
+                    latest = parse_iso(m_line.group(1).decode("ascii", "replace")) if m_line else None
+                    snapshot = claude_side.read_snapshot(raw, latest)
+                    if snapshot is not None:
+                        snapshots.append(snapshot)
+                        good += 1
+                        continue
+                elif b'"timestamp"' in raw:
+                    stamped = raw
             if session.origin_ts is None:
                 m_ts = _TS.search(raw[:4096])
                 if m_ts:
@@ -258,10 +275,13 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
             mid = msg.get("id") or obj.get("uuid")
             details = usage.get("output_tokens_details") or {}
             cache = usage.get("cache_creation") or {}
+            model = msg.get("model") or "unknown"
+            if usage.get("speed") == "fast" and str(model).startswith("claude-"):
+                model = "%s-fast" % model
             try:
                 m = Message(
                     ts=ts,
-                    model=msg.get("model") or "unknown",
+                    model=model,
                     input=int(usage.get("input_tokens") or 0),
                     output=int(usage.get("output_tokens") or 0),
                     cache_read=int(usage.get("cache_read_input_tokens") or 0),
@@ -320,6 +340,10 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
                     m.gen_s = gen_s
                     m.ttft_s = ttft_s
     session.messages = [messages[k] for k in order]
+    if snapshots:
+        session.messages += claude_side.side_messages(
+            path, snapshots, session.messages, session.origin_ts,
+            lambda sub: parse_file(sub, stem).messages)
     session.tool_paths = [unique(sorted(tools[t])) for t in tool_order if tools[t]]
     if branches:
         session.branch = max(branches.items(), key=lambda kv: kv[1])[0]

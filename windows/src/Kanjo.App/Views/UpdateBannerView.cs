@@ -10,10 +10,11 @@ namespace Kanjo.App.Views;
 /// 面板顶部的更新横幅（Fluent InfoBar 的版式）：左边一条强调色竖条 + 状态图标，
 /// 中间标题 / 说明 / 进度条 / 按钮，右上角 ✕ 关掉。
 ///
-/// 只在两种状态下出现（规则在 <see cref="UpdateBanner"/> 里，有单测）：
+/// 出现的时机和内容（规则在 <see cref="UpdateBanner"/> 里，有单测）：
 /// <list type="bullet">
-/// <item>已下载：`Kanjo 0.5.3 is ready` + 「Restart to update」（强调色主按钮）；</item>
-/// <item>下载中：`Downloading Kanjo 0.5.3… 42%` + 一条不会动的进度条（截图可复现）。</item>
+/// <item>发现新版本：`Kanjo 0.5.3 is available` + 「Update」+ 发布说明链接（Mac 面板里的提醒行）；</item>
+/// <item>下载中：`Downloading Kanjo 0.5.3… 42%` + 一条不会动的进度条（截图可复现）；</item>
+/// <item>已下载没装上：`Kanjo 0.5.3 is ready` + 「Restart to update」；安装失败：原因 + 「Update」重试。</item>
 /// </list>
 /// 底色用卡片色（不是淡琥珀）：这是通知，不是警告；深色 / 浅色下都和周围的卡片同一层。
 /// </summary>
@@ -40,13 +41,14 @@ public static class UpdateBannerView
             body.Children.Add(ProgressLine(status.Progress));
         }
 
-        var action = ready
-            ? Ui.AccentButton(WindowsL10n.Tr("update.restart_to_install"), onRestart, size: Type.CaptionSize)
-            : null;
-        if (action is not null)
+        if (ActionButton(updates, onRestart, Type.CaptionSize) is { } action)
         {
             action.Margin = new Thickness(0, 4, 0, 0);
             body.Children.Add(action);
+        }
+        if (ReleaseNotesLink(status) is { } notes)
+        {
+            body.Children.Add(notes);
         }
 
         var glyph = ready
@@ -98,6 +100,26 @@ public static class UpdateBannerView
             HorizontalAlignment = HorizontalAlignment.Stretch,
             ClipToBounds = true,
         };
+    }
+
+    /// <summary>「Update」或「Restart to update」按钮（横幅和设置页共用）；没有可做的事时为 null。</summary>
+    public static Control? ActionButton(UpdateService updates, Action onRestart, double size = Type.BodySize)
+    {
+        var status = updates.Status;
+        if (UpdateBanner.ActionLabel(status) is not { } label) return null;
+        var restart = status.State == UpdateState.Ready;
+        var button = Ui.AccentButton(label, restart ? onRestart : () => _ = updates.InstallAsync(), size: size);
+        if (!restart) ToolTip.SetTip(button, WindowsL10n.Tr("menu.update.help"));
+        return button;
+    }
+
+    /// <summary>「查看发布说明」：打开那个版本的 GitHub release 页。</summary>
+    public static Control? ReleaseNotesLink(UpdateStatus status)
+    {
+        if (UpdateBanner.ReleaseNotesUrl(status) is not { } url) return null;
+        var link = Ui.SmallLink(WindowsL10n.Tr("update.release_notes"), () => ProjectActions.OpenUrl(url));
+        link.HorizontalAlignment = HorizontalAlignment.Left;
+        return link;
     }
 
     /// <summary>

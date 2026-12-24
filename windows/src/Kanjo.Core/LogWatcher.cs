@@ -131,14 +131,8 @@ internal sealed class FileSystemLogWatcher : ILogWatcher
         lock (_lock)
         {
             if (_disposed) return;
-            if (_coalesceTimer is null)
-            {
-                _coalesceTimer = new Timer(_ => Flush(), null, _coalesce, Timeout.InfiniteTimeSpan);
-            }
-            else
-            {
-                _coalesceTimer.Change(_coalesce, Timeout.InfiniteTimeSpan);
-            }
+            // 窗口从第一个事件起算，不随后续事件顺延：日志持续写入时也一定会上报。
+            _coalesceTimer ??= new Timer(_ => Flush(), null, _coalesce, Timeout.InfiniteTimeSpan);
         }
     }
 

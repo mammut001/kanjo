@@ -226,7 +226,53 @@ public sealed class NewLanguagesTests : KanjoTestCase
         Assert.StartsWith("10月12日", HeatStrip.WeekLabel(new DateTimeOffset(2026, 10, 12, 0, 0, 0, TimeSpan.Zero), TimeZoneInfo.Utc));
     }
 
+    // Swift 的同月结束日用模板 "d"：中文、日文带「日」，其它语言只有数字。
+    [Theory]
+    [InlineData("zh-Hans", "10月12日–18日")]
+    [InlineData("ja", "10月12日–18日")]
+    [InlineData("en", "Oct 12–18")]
+    [InlineData("de", "12. Okt.–18")]
+    public void TestHeatStripWeekLabelSameMonthEndDay(string language, string expected)
+    {
+        SetLanguage(language);
+        Assert.Equal(expected,
+            HeatStrip.WeekLabel(new DateTimeOffset(2026, 10, 12, 0, 0, 0, TimeSpan.Zero), TimeZoneInfo.Utc));
+    }
+
     // MARK: - Relative time
+
+    [Theory]
+    [InlineData("en", "1 week ago", "3 weeks ago", "in 2 weeks")]
+    [InlineData("zh-Hans", "1 周前", "3 周前", "2 周后")]
+    [InlineData("ja", "1週間前", "3週間前", "2週間後")]
+    [InlineData("de", "vor 1 Woche", "vor 3 Wochen", "in 2 Wochen")]
+    [InlineData("es", "hace 1 semana", "hace 3 semanas", "en 2 semanas")]
+    [InlineData("hi", "1 सप्ताह पहले", "3 सप्ताह पहले", "2 सप्ताह में")]
+    [InlineData("fr", "il y a 1 semaine", "il y a 3 semaines", "dans 2 semaines")]
+    public void TestRelativeTextUsesWeeks(string language, string oneAgo, string threeAgo, string inTwo)
+    {
+        var now = new DateTimeOffset(2026, 10, 31, 12, 0, 0, TimeSpan.Zero);
+        Assert.Equal(oneAgo, FamilyReportStatus.RelativeText(now.AddDays(-7), now, language));
+        Assert.Equal(threeAgo, FamilyReportStatus.RelativeText(now.AddDays(-21), now, language));
+        Assert.Equal(inTwo, FamilyReportStatus.RelativeText(now.AddDays(14), now, language));
+    }
+
+    [Fact]
+    public void TestRelativeTextWeekBoundaries()
+    {
+        var now = new DateTimeOffset(2026, 10, 31, 12, 0, 0, TimeSpan.Zero);
+        Assert.Equal("6 days ago", FamilyReportStatus.RelativeText(now.AddDays(-6), now, "en"));
+        Assert.Equal("4 weeks ago", FamilyReportStatus.RelativeText(now.AddDays(-29), now, "en"));
+        Assert.Equal("1 month ago", FamilyReportStatus.RelativeText(now.AddDays(-30), now, "en"));
+    }
+
+    [Fact]
+    public void TestRelativeTextFrenchMonthHasNoPluralS()
+    {
+        var now = new DateTimeOffset(2026, 10, 31, 12, 0, 0, TimeSpan.Zero);
+        Assert.Equal("il y a 2 mois", FamilyReportStatus.RelativeText(now.AddDays(-61), now, "fr"));
+        Assert.Equal("il y a 3 jours", FamilyReportStatus.RelativeText(now.AddDays(-3), now, "fr"));
+    }
 
     [Fact]
     public void TestRelativeTextNewLanguages()
@@ -367,8 +413,9 @@ public sealed class NewLanguagesTests : KanjoTestCase
     {
         Assert.Equal("アップデート", WindowsL10n.TrL("ja", "update.section"));
         Assert.Equal("Actualizaciones", WindowsL10n.TrL("es", "update.section"));
-        Assert.Equal("Erscheinungsbild", WindowsL10n.TrL("de", "settings.section.appearance"));
-        Assert.Equal("दिखावट", WindowsL10n.TrL("hi", "settings.section.appearance"));
+        // 外观一行改用 Mac 共享的键（不再有 Windows 覆盖），新语言同样有译文。
+        Assert.Equal("Erscheinungsbild", WindowsL10n.TrL("de", "settings.appearance"));
+        Assert.Equal("दिखावट", WindowsL10n.TrL("hi", "settings.appearance"));
         // %% stays a literal percent sign; German keeps its space before %.
         Assert.Equal("Kanjo 0.6.21 wird heruntergeladen… 42 %",
             WindowsL10n.TrL("de", "update.downloading", "0.6.21", 42));

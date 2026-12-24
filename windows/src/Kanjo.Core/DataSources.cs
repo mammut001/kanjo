@@ -32,6 +32,10 @@ public interface IDiskSource
     DiskReport Load();
 
     CleanResult Clean(IReadOnlyList<string> ids, string? olderThan, bool confirmed, IReadOnlyList<string>? onlyPaths = null);
+
+    /// <summary>`disk clean --merged-worktrees`：分支已合并、没有改动、空闲的 worktree（检查在 CLI 里）。</summary>
+    CleanResult CleanMergedWorktrees(bool confirmed, IReadOnlyList<string>? onlyPaths = null) =>
+        throw DataSourceError.LaunchFailed("This disk source cannot clean worktrees.");
 }
 
 public interface ICancellableDiskSource : IDiskSource
@@ -50,6 +54,9 @@ public sealed class CliDiskSource(CliRunner runner) : ICancellableDiskSource
 
     public CleanResult Clean(IReadOnlyList<string> ids, string? olderThan, bool confirmed, IReadOnlyList<string>? onlyPaths = null) =>
         runner.DiskClean(ids, olderThan, confirmed, onlyPaths);
+
+    public CleanResult CleanMergedWorktrees(bool confirmed, IReadOnlyList<string>? onlyPaths = null) =>
+        runner.DiskClean([], null, confirmed, onlyPaths, mergedWorktrees: true);
 }
 
 /// <summary>`--disk-data` 指定的 JSON 文件。清理不会在这里动磁盘：没有 CLI 可调用，直接拒绝。</summary>
@@ -74,8 +81,13 @@ public sealed class FileDiskSource(string path) : IDiskSource
     }
 
     public CleanResult Clean(IReadOnlyList<string> ids, string? olderThan, bool confirmed, IReadOnlyList<string>? onlyPaths = null) =>
-        throw DataSourceError.LaunchFailed(
-            "Disk cleanup only runs through the kanjo CLI (disk clean). This report was loaded from a JSON file, so nothing was moved.");
+        throw RefuseClean();
+
+    public CleanResult CleanMergedWorktrees(bool confirmed, IReadOnlyList<string>? onlyPaths = null) =>
+        throw RefuseClean();
+
+    private static DataSourceError RefuseClean() => DataSourceError.LaunchFailed(
+        "Disk cleanup only runs through the kanjo CLI (disk clean). This report was loaded from a JSON file, so nothing was moved.");
 }
 
 /// <summary>磁盘报告缓存：读写失败都忽略，CLI 仍是报告的来源。目录可注入供测试隔离。</summary>
@@ -167,6 +179,8 @@ public static class DiskJson
                     foreach (var b in e.Blocked) w.WriteStringValue(b);
                     w.WriteEndArray();
                     if (e.Note is { } note) w.WriteString("note", note);
+                    if (e.Merged is { } merged) w.WriteBoolean("merged", merged);
+                    if (e.MergedInto is { } into) w.WriteString("merged_into", into);
                     w.WriteEndObject();
                 }
                 w.WriteEndArray();

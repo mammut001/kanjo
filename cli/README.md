@@ -189,6 +189,16 @@ Sources, per agent (the first one found wins):
    For Claude, `kanjo` checks: 1) live OAuth API using the macOS Keychain token; 2) Claude Desktop's local Chromium HTTP cache (`~/Library/Application Support/Claude/Cache/Cache_Data`, configurable via `KANJO_CLAUDE_CACHE_DIR`); 3) `~/.claude.json` `cachedUsageUtilization` (only if the window has not ended).
 3. **Kanjo's own cache** (`"source": "cache"`):
    when a provider is not contacted during this run (network disabled, credentials missing, the endpoint failed, or the 5-minute TTL is still valid), the window is read back from `~/.local/share/kanjo/quota_cache.json`, the file the direct fetch writes.
+4. **Claude Desktop plan history** (Claude on Windows only, `"source": "desktop"`):
+   the desktop app signs in on its own, so there may be no `~/.claude/.credentials.json`
+   to fetch with. `kanjo` then reads the app's `plan-usage-history.json`
+   (`%LOCALAPPDATA%\Claude-Data\<package>\`, or the `Claude` folder of older
+   installs; `KANJO_CLAUDE_USAGE_HISTORY` names another file). It records
+   percentages but no reset times, so the entry has `weekly_resets_at: null` and
+   `observed_at`. With a manual or cached entry, the percentages are filled into it
+   instead: set `quota_windows.claude.weekly_reset` to get the countdown back.
+   Signing in to the Claude Code CLI (`claude`, then `/login`) gives live numbers
+   with reset times.
 
 A weekly reset time that is already past moves forward by whole windows to the next
 reset. A 5-hour reset time that is already past becomes `null`, because the next 5-hour

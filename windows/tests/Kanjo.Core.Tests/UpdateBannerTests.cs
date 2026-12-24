@@ -20,15 +20,22 @@ public sealed class UpdateBannerTests : KanjoTestCase
     private static UpdateStatus Downloading(int progress = 42, string version = "0.5.3") =>
         new(UpdateState.Downloading, version, progress) { CurrentVersion = "0.5.2" };
 
+    private static UpdateStatus Available(string version = "0.5.3") =>
+        new(UpdateState.Available, version) { CurrentVersion = "0.5.2" };
+
     // MARK: - 显示规则
 
     [Fact]
-    public void TestBannerShowsOnlyForReadyAndDownloading()
+    public void TestBannerShowsOnlyWhenThereIsSomethingToDo()
     {
         Assert.True(UpdateBanner.ShouldShow(Ready(), null));
         Assert.True(UpdateBanner.ShouldShow(Downloading(), null));
+        // 发现了新版本（Mac 面板里的提醒行），以及接受后安装失败（可以重试）。
+        Assert.True(UpdateBanner.ShouldShow(Available(), null));
+        Assert.True(UpdateBanner.ShouldShow(
+            new UpdateStatus(UpdateState.Failed, "0.5.3", Error: "offline"), null));
 
-        // 已是最新 / 还没检查 / 失败 / 非安装版：一律不打扰。
+        // 已是最新 / 还没检查 / 检查失败 / 非安装版：一律不打扰。
         Assert.False(UpdateBanner.ShouldShow(new UpdateStatus(UpdateState.UpToDate), null));
         Assert.False(UpdateBanner.ShouldShow(new UpdateStatus(UpdateState.Idle), null));
         Assert.False(UpdateBanner.ShouldShow(new UpdateStatus(UpdateState.Checking), null));
@@ -65,35 +72,54 @@ public sealed class UpdateBannerTests : KanjoTestCase
         Assert.False(UpdateBanner.ShowsProgress(Ready()));
     }
 
-    /// <summary>设置页按钮的四种状态：检查 / 已是最新 / 下载中 / 已下载。</summary>
+    /// <summary>设置页检查按钮的启用态、状态说明和「Update / Restart to update」按钮。</summary>
     [Fact]
-    public void TestSettingsButtonStates()
+    public void TestSettingsUpdateStates()
     {
         var idle = new UpdateStatus(UpdateState.Idle);
-        Assert.Equal("Check for updates", UpdateStatusText.Button(idle, "en"));
-        Assert.True(UpdateStatusText.ButtonEnabled(idle));
-        Assert.False(UpdateStatusText.ButtonIsPrimary(idle));
+        Assert.True(UpdateStatusText.CheckEnabled(idle));
+        Assert.Null(UpdateBanner.ActionLabel(idle, "en"));
 
-        var checking = new UpdateStatus(UpdateState.Checking);
-        Assert.Equal("Checking for updates…", UpdateStatusText.Button(checking, "en"));
-        Assert.False(UpdateStatusText.ButtonEnabled(checking));
+        Assert.False(UpdateStatusText.CheckEnabled(new UpdateStatus(UpdateState.Checking)));
 
         var upToDate = new UpdateStatus(UpdateState.UpToDate);
         Assert.Equal("You're up to date", UpdateStatusText.Description(upToDate, "en"));
-        Assert.True(UpdateStatusText.ButtonEnabled(upToDate));
+        Assert.True(UpdateStatusText.CheckEnabled(upToDate));
 
-        Assert.Equal("Downloading…", UpdateStatusText.Button(Downloading(), "en"));
-        Assert.False(UpdateStatusText.ButtonEnabled(Downloading()));
+        Assert.False(UpdateStatusText.CheckEnabled(Downloading()));
+        Assert.Null(UpdateBanner.ActionLabel(Downloading(), "en"));
 
-        // 已下载：按钮变成强调色的「Restart to update」。
-        Assert.Equal("Restart to update", UpdateStatusText.Button(Ready(), "en"));
-        Assert.True(UpdateStatusText.ButtonEnabled(Ready()));
-        Assert.True(UpdateStatusText.ButtonIsPrimary(Ready()));
+        Assert.Equal("Update", UpdateBanner.ActionLabel(Available(), "en"));
+        Assert.Equal("Restart to update", UpdateBanner.ActionLabel(Ready(), "en"));
 
         var failed = new UpdateStatus(UpdateState.Failed, Error: "No such host is known.");
         Assert.Equal("Couldn't check for updates", UpdateStatusText.Description(failed, "en"));
         Assert.Equal("No such host is known.", UpdateStatusText.Detail(failed, "en"));
-        Assert.True(UpdateStatusText.ButtonEnabled(failed));
+        Assert.True(UpdateStatusText.CheckEnabled(failed));
+    }
+
+    /// <summary>Mac 的版本号带构建号（major*10000 + minor*100 + patch）。</summary>
+    [Fact]
+    public void TestVersionStringCarriesTheBuildNumber()
+    {
+        Assert.Equal("0.5.2 (502)", UpdateStatusText.VersionString("0.5.2"));
+        Assert.Equal("1.2.3 (10203)", UpdateStatusText.VersionString("1.2.3"));
+        Assert.Equal("weird", UpdateStatusText.VersionString("weird"));
+        Assert.Equal("—", UpdateStatusText.VersionString(""));
+    }
+
+    /// <summary>「上次检查」的五种写法（Mac 的 <c>lastCheckDescription</c>）。</summary>
+    [Fact]
+    public void TestLastCheckDescription()
+    {
+        var now = new DateTimeOffset(2026, 12, 19, 12, 0, 0, TimeSpan.Zero);
+        string Of(DateTimeOffset? at) => UpdateStatusText.LastCheckDescription(at, now, "en", TimeZoneInfo.Utc);
+
+        Assert.Equal(L10n.TrL("en", "updates.never_checked"), Of(null));
+        Assert.Equal(L10n.TrL("en", "updates.just_now"), Of(now.AddSeconds(-30)));
+        Assert.Equal(L10n.TrL("en", "updates.minutes_ago", 5), Of(now.AddMinutes(-5)));
+        Assert.Equal(L10n.TrL("en", "updates.hours_ago", 3), Of(now.AddHours(-3)));
+        Assert.Contains("2026", Of(now.AddDays(-2)), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -168,17 +194,17 @@ public sealed class UpdateBannerTests : KanjoTestCase
     }
 
     [Fact]
-    public void TestSettingsShowsUpdateCardInEachState()
+    public void TestSettingsShowsUpdateSectionInEachState()
     {
         OnUi(() =>
         {
-            foreach (var (status, expectedButton, expectedVersion) in new[]
+            foreach (var (status, expected) in new[]
                      {
-                         (Ready(), "Restart to update", "0.5.3"),
-                         (Downloading(), "Downloading…", "0.5.2"),
+                         (Ready(), "Restart to update"),
+                         (Available(), "Update"),
+                         (Downloading(), "Downloading Kanjo 0.5.3… 42%"),
                          (new UpdateStatus(UpdateState.UpToDate) { CurrentVersion = "0.5.2" },
-                             "Check for updates", "0.5.2"),
-                         (UpdateStatus.NotInstalled("0.5.2"), "Check for updates", "0.5.2"),
+                             "You're up to date"),
                      })
             {
                 var services = NewServices();
@@ -188,13 +214,12 @@ public sealed class UpdateBannerTests : KanjoTestCase
                 try
                 {
                     var texts = page.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
-                    Assert.Contains("Updates", texts);
-                    Assert.Contains("Current version", texts);
-                    Assert.Contains(expectedButton, texts);
-                    // 版本号那一格：当前版本永远显示。
-                    Assert.Contains("0.5.2", texts);
-                    // 已下载时卡片里还有新版本号（0.5.3），下载中也有。
-                    Assert.Contains(texts, t => t is not null && t.Contains(expectedVersion, StringComparison.Ordinal));
+                    Assert.Contains(Ui.SectionTitleText("Updates"), texts);
+                    Assert.Contains("Kanjo 0.5.2 (502)", texts);
+                    Assert.Contains("Automatically check for updates", texts);
+                    Assert.Contains("Check for Updates…", texts);
+                    Assert.Contains(expected, texts);
+                    Assert.Contains(texts, t => t is not null && t.StartsWith("Last check:", StringComparison.Ordinal));
                 }
                 finally
                 {
@@ -204,8 +229,9 @@ public sealed class UpdateBannerTests : KanjoTestCase
         });
     }
 
+    /// <summary>Mac 只在打包版里显示这一节；Windows 对应安装版。</summary>
     [Fact]
-    public void TestNotInstalledCardExplainsWhy()
+    public void TestNotInstalledHidesTheUpdateSection()
     {
         OnUi(() =>
         {
@@ -216,13 +242,9 @@ public sealed class UpdateBannerTests : KanjoTestCase
             try
             {
                 var texts = page.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
-                Assert.Contains("Updates are only available in the installed version", texts);
-                // 这句只出现一次（说明行不重复）。
-                Assert.Single(texts, t => t == "Updates are only available in the installed version");
-
-                // 按钮是禁用外观（静态 Border + 禁用色文字），不是可点的 Button。
-                Assert.DoesNotContain(page.GetVisualDescendants().OfType<Button>(),
-                    b => (b.Content as string) == "Check for updates");
+                Assert.Contains(Ui.SectionTitleText("General"), texts);
+                Assert.DoesNotContain(Ui.SectionTitleText("Updates"), texts);
+                Assert.DoesNotContain("Check for Updates…", texts);
             }
             finally
             {

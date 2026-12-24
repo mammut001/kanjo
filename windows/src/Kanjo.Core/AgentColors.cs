@@ -174,6 +174,27 @@ public sealed record Reconciliation
         Tokens = new Line(r.Totals.Tokens.Total, pTok + u.Tokens.Total + e.Tokens.Total, 0);
         Sessions = new Line(r.Totals.Sessions, pSess + u.Sessions + e.Sessions, 0);
     }
+
+    /// <summary>三行对账明细（费用 / token / 会话）；对不上的那行末尾带差值。和 Mac 同一套文案。</summary>
+    public IReadOnlyList<(string Text, bool Ok)> Describe(string currency)
+    {
+        string Diff(Line line, string value) => line.Ok ? "" : L10n.TrL(null, "reconcile.diff", value);
+        static string Whole(double value) =>
+            ((long)value).ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        var signedCost = (Cost.Diff > 0 ? "+" : "") + Fmt.Money(Cost.Diff, currency);
+        return
+        [
+            (L10n.TrL(null, "reconcile.cost_line", Fmt.Money(Cost.Reported, currency),
+                Fmt.Money(ProjectsCost, currency), Fmt.Money(UnattributedCost, currency),
+                Fmt.Money(ExcludedCost, currency), Fmt.Money(Cost.Summed, currency)) + Diff(Cost, signedCost),
+                Cost.Ok),
+            (L10n.TrL(null, "reconcile.tokens_line", Fmt.Tokens((long)Tokens.Reported),
+                Fmt.Tokens((long)Tokens.Summed)) + Diff(Tokens, Whole(Tokens.Diff)), Tokens.Ok),
+            (L10n.TrL(null, "reconcile.sessions_line", Whole(Sessions.Reported), Whole(Sessions.Summed))
+                + Diff(Sessions, Whole(Sessions.Diff)), Sessions.Ok),
+        ];
+    }
 }
 
 /// <summary>attribution 取值的解释（CONTRACT.md 第 5 节），用作 tooltip。</summary>

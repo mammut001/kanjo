@@ -85,8 +85,18 @@ public sealed class SettingsConfigTests : KanjoTestCase
         return sh;
     }
 
-    private static int ConfigCallCount(string log) =>
-        File.Exists(log) ? File.ReadAllLines(log).Count(l => l.Trim().Length > 0) : 0;
+    private static int ConfigCallCount(string log)
+    {
+        try
+        {
+            return File.Exists(log) ? File.ReadAllLines(log).Count(l => l.Trim().Length > 0) : 0;
+        }
+        catch (IOException)
+        {
+            // 假 CLI 还开着日志在写：当作还没写完，调用方的轮询会再读一次。
+            return 0;
+        }
+    }
 
     [Fact]
     public void TestQuotaResetPickerDoesNotWriteUntilApply()
@@ -94,9 +104,11 @@ public sealed class SettingsConfigTests : KanjoTestCase
         OnUi(() =>
         {
             var (services, log) = NewCliServices();
-            var page = new SettingsPage(services, null, null, snapshot: false, onBack: () => { });
+            var page = new SettingsPage(services, SettingsTab.Subscriptions.Anchor(), null, snapshot: false,
+                onBack: () => { });
             var window = TestWindows.Show(page, Metrics.PanelWidth, Metrics.PanelHeight);
             Dispatcher.UIThread.RunJobs();
+            TestWindows.OpenQuotaSettings(page, window);
 
             var row = page.GetVisualDescendants().OfType<QuotaResetRow>().First();
             var weekdayPicker = row.GetVisualDescendants().OfType<ComboBox>().First();
@@ -128,9 +140,11 @@ public sealed class SettingsConfigTests : KanjoTestCase
         OnUi(() =>
         {
             var (services, log) = NewCliServices(failConfig: true);
-            var panel = new PanelView(services, AppRoute.Settings);
+            var panel = new PanelView(services,
+                AppRoute.Settings with { Anchor = SettingsTab.Subscriptions.Anchor() });
             var window = TestWindows.Show(panel, Metrics.PanelWidth, Metrics.PanelHeight);
             Dispatcher.UIThread.RunJobs();
+            TestWindows.OpenQuotaSettings(panel, window);
 
             var row = panel.GetVisualDescendants().OfType<QuotaResetRow>().First();
             var apply = row.GetVisualDescendants().OfType<Button>()
@@ -162,7 +176,9 @@ public sealed class SettingsConfigTests : KanjoTestCase
             var (services, _) = NewCliServices(failConfig: true);
             var agent = services.Report!.Subscriptions!.Keys.First();
             services.RecordConfigWriteError(ConfigWriteKind.Subscription, agent, "boom");
-            var page = new SettingsPage(services, null, null, snapshot: false, onBack: () => { });
+            // 错误写在展开的行里（Mac 同样），订阅行默认收起：按路由打开这一行。
+            var page = new SettingsPage(services, SubscriptionSettingsRoute.Anchor(agent), null, snapshot: false,
+                onBack: () => { });
             var window = TestWindows.Show(page, Metrics.PanelWidth, Metrics.PanelHeight);
             Dispatcher.UIThread.RunJobs();
 

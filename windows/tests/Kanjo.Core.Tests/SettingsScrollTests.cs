@@ -75,10 +75,11 @@ public sealed class SettingsScrollTests : KanjoTestCase
     {
         OnUi(() =>
         {
-            var page = new SettingsPage(NewServices(), null, null, snapshot: false, onBack: () => { });
-            var window = Show(page);
-            Assert.True(page.Extent.Height > page.Viewport.Height,
-                $"settings extent={page.Extent.Height} viewport={page.Viewport.Height}");
+            var page = new SettingsPage(NewServices(), SettingsTab.Data.Anchor(), null, snapshot: false,
+                onBack: () => { });
+            var window = Show(page, 400);
+            Assert.True(page.Scroller.Extent.Height > page.Scroller.Viewport.Height,
+                $"settings extent={page.Scroller.Extent.Height} viewport={page.Scroller.Viewport.Height}");
             window.Close();
         });
     }
@@ -92,12 +93,15 @@ public sealed class SettingsScrollTests : KanjoTestCase
         OnUi(() =>
         {
             var services = NewServices();
-            var page = new SettingsPage(services, null, null, snapshot: false, onBack: () => { });
-            var window = Show(page);
+            services.Settings.Set(SettingsKeys.SourceKind, "file");
+            var page = new SettingsPage(services, SettingsTab.Data.Anchor(), null, snapshot: false,
+                onBack: () => { });
+            var window = Show(page, 360);
+            var scroller = page.Scroller;
 
             var controls = page.GetVisualDescendants().OfType<Control>().ToList();
-            var combo = controls.OfType<ComboBox>().First();   // Language 的「System」
-            var box = controls.OfType<TextBox>().First();      // Command
+            var combo = controls.OfType<ComboBox>().First();   // Background refresh
+            var box = controls.OfType<TextBox>().First();      // JSON file
 
             var comboIndexBefore = combo.SelectedIndex;
             var commandBefore = box.Text;
@@ -105,18 +109,18 @@ public sealed class SettingsScrollTests : KanjoTestCase
 
             void WheelAndAssert(Control target, string name)
             {
-                page.ScrollTo(0);
+                scroller.ScrollTo(0);
                 Dispatcher.UIThread.RunJobs();
 
                 // 1) 策略层：指针停在这个控件上时，滚轮必须归页面（不是控件自己消费）。
-                Assert.False(WheelPolicy.ControlConsumes(target, page, new Vector(0, -3)),
+                Assert.False(WheelPolicy.ControlConsumes(target, scroller, new Vector(0, -3)),
                     $"{name}: WheelPolicy says the control consumes the wheel");
 
                 // 2) 行为层：把真实的 PointerWheelChanged 从控件上派发出去，
                 //    走完整的隧道 / 冒泡链（ScrollPage 的隧道处理器会把页面滚起来）。
                 //    headless 下 window.MouseWheel 依赖 hit test（未启用渲染时返回 null），
                 //    所以直接构造事件派发，测的仍是同一条 handler 链。
-                var before = page.VerticalOffset;
+                var before = scroller.VerticalOffset;
                 var args = new PointerWheelEventArgs(
                     target,
                     pointer: null!,
@@ -133,8 +137,8 @@ public sealed class SettingsScrollTests : KanjoTestCase
                 Dispatcher.UIThread.RunJobs();
 
                 Assert.True(args.Handled, $"{name}: wheel event was not handled (page should take it)");
-                Assert.True(page.VerticalOffset > before,
-                    $"{name}: page did not scroll ({before} -> {page.VerticalOffset})");
+                Assert.True(scroller.VerticalOffset > before,
+                    $"{name}: page did not scroll ({before} -> {scroller.VerticalOffset})");
             }
 
             WheelAndAssert(combo, "ComboBox");
@@ -245,8 +249,10 @@ public sealed class SettingsScrollTests : KanjoTestCase
             var services = NewServices();
             var budget = BuildBudget();
 
+            // 订阅分页是最重的一页。
+            var anchor = SettingsTab.Subscriptions.Anchor();
             // 预热：第一次构建要付 JIT / ControlTheme / 字体度量的一次性成本，不算。
-            _ = new SettingsPage(services, null, null, snapshot: false, onBack: () => { });
+            _ = new SettingsPage(services, anchor, null, snapshot: false, onBack: () => { });
             Dispatcher.UIThread.RunJobs();
 
             const int runs = 5;
@@ -254,7 +260,7 @@ public sealed class SettingsScrollTests : KanjoTestCase
             for (var i = 0; i < runs; i++)
             {
                 var sw = System.Diagnostics.Stopwatch.StartNew();
-                var page = new SettingsPage(services, null, null, snapshot: false, onBack: () => { });
+                var page = new SettingsPage(services, anchor, null, snapshot: false, onBack: () => { });
                 sw.Stop();
                 Assert.NotNull(page);
                 best = Math.Min(best, sw.ElapsedMilliseconds);

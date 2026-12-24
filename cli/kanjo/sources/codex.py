@@ -13,6 +13,11 @@ Forked and sub-agent rollouts replay their parent's history, including old
 ``token_count`` events. Each event carries the thread's cumulative
 ``total_token_usage``, so ``(total, last)`` identifies a response globally and
 replays are dropped by the export's global de-duplication.
+
+Service tiers: ``event_msg/thread_settings_applied`` sets the tier for the
+thread's later ``token_count`` events, and a ``token_count`` payload may carry
+its own ``service_tier``, which wins for that request. Fast and Ultrafast
+requests are listed as ``<model>-fast`` / ``<model>-ultrafast``.
 """
 
 from __future__ import annotations
@@ -32,7 +37,7 @@ CMD_KEYS = {"cmd", "command"}
 _PATCH_FILE = re.compile(r"^\*\*\* (?:Add|Update|Delete) File: (.+?)\s*$|^\*\*\* Move to: (.+?)\s*$", re.M)
 _MARKERS = (
     b'"token_count"', b'"function_call"', b'"custom_tool_call"', b'"local_shell_call"',
-    b'"turn_context"', b'"session_meta"', b'"user_message"',
+    b'"turn_context"', b'"session_meta"', b'"user_message"', b'"thread_settings_applied"',
     b'"role": "user"', b'"role":"user"', b'"instructions"', b'"instruction"',
 )
 _FAST_HEADER = re.compile(
@@ -78,6 +83,18 @@ def _usage_key(info) -> Optional[str]:
     if not isinstance(last, dict):
         return None
     return "codex:" + _USAGE_ENCODER.encode([total, last])
+
+
+def _tier_suffix(tier) -> str:
+    """Model-name suffix for a service tier; default, standard or missing tiers have none."""
+    if not isinstance(tier, str):
+        return ""
+    value = tier.strip().lower()
+    if value in ("priority", "fast"):
+        return "-fast"
+    if value == "ultrafast":
+        return "-ultrafast"
+    return ""
 
 
 def _tool_paths(payload, cwd) -> List[str]:
@@ -135,6 +152,7 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
     cwd = None
     model = "unknown"
     branch = None
+    thread_tier = None  # service_tier from the latest applicable thread_settings_applied
     perf_trigger: Optional[int] = None
     perf_first: Optional[int] = None
     good = bad = 0
@@ -237,6 +255,19 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
                     if ts is not None:
                         perf_trigger = int(round(ts * 1000))
                         perf_first = None
+                elif ptype == "thread_settings_applied":
+                    # A fork or sub-agent replays its parent's settings: keep only
+                    # the events that name this thread, or, without a thread id,
+                    # the events of a root session.
+                    thread_id = payload.get("thread_id")
+                    forked = bool(subagent_of) or bool(session.subagent_of)
+                    if thread_id is not None and thread_id != "":
+                        applies = thread_id == session.id
+                    else:
+                        applies = not forked
+                    if applies:
+                        settings = payload.get("thread_settings")
+                        thread_tier = settings.get("service_tier") if isinstance(settings, dict) else None
                 elif ptype == "item_completed":
                     item = payload.get("item")
                     if isinstance(item, dict) and item.get("type") in ("Reasoning", "AgentMessage"):
@@ -265,8 +296,14 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
                             ttft_s = round((perf_first - perf_trigger) / 1000.0, 3)
                     elif perf_trigger is not None and end_ms > perf_trigger:
                         gen_s = round((end_ms - perf_trigger) / 1000.0, 3)
+                    # A request's own service_tier wins over the thread setting.
+                    request_tier = payload.get("service_tier")
+                    if request_tier is None:
+                        request_tier = thread_tier
+                    suffix = _tier_suffix(request_tier)
+                    request_model = model + suffix if suffix and model != "unknown" else model
                     session.messages.append(Message(
-                        ts=ts, model=model, input=max(inp - cached, 0), output=out,
+                        ts=ts, model=request_model, input=max(inp - cached, 0), output=out,
                         cache_read=min(cached, inp) if inp else cached,
                         thinking=min(reasoning, out) if out else reasoning,
                         cwd=cwd, branch=branch, key=_usage_key(info),
