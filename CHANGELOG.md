@@ -14,6 +14,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Windows: **Open Kanjo at login** in Settings → General, as on the Mac. It is off by default. When on, it writes `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\Kanjo` pointing at Velopack's `Update.exe --processStart Kanjo.exe` in the install root, so it keeps working after updates. If Task Manager's Startup tab disables Kanjo, the switch shows off. The row only appears in an installed build; uninstalling removes the entry.
 - Claude Code, Codex CLI and Copilot CLI sessions are now found when their data directory is moved with `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `COPILOT_HOME`. Kanjo reads the moved folder and the default one, so older history is kept, and a session present in both is counted once. `KANJO_*_DIR` overrides still win.
 
+### Changed
+
+- Windows: a cold `kanjo export` that matches project folders against many worktree and remote-hint paths is faster: Windows path comparisons are now cached instead of being recomputed for every table entry on every lookup (about 25% less time on a synthetic dataset of 4,700 session logs; the output is unchanged).
+
 ### Fixed
 
 - Windows: pinned and hidden projects are matched without regard to letter case, so they survive the change in how folder projects are spelled.

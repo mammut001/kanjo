@@ -18,6 +18,7 @@ The registered worktree list read from ``.git/worktrees`` is what
 
 from __future__ import annotations
 
+import functools
 import ntpath
 import os
 import posixpath
@@ -65,10 +66,22 @@ def _is_win_path(p: str) -> bool:
     return bool(_WINDOWS_ABS_PATH.match(p or ""))
 
 
+@functools.lru_cache(maxsize=65536)
 def _win_key(p: str) -> str:
     """Comparison key for a Windows path: separators unified, case folded, and the
-    ``\\\\?\\`` / ``\\\\localhost\\C$`` / SUBST spellings of one location folded together."""
+    ``\\\\?\\`` / ``\\\\localhost\\C$`` / SUBST spellings of one location folded together.
+
+    Cached because prefix lookups on Windows call it for every entry of a table on every
+    uncached lookup."""
     return ntpath.normcase(winsupport.canonical_windows_path(p.replace("/", "\\")))
+
+
+@functools.lru_cache(maxsize=65536)
+def _fold_table_key(key) -> Optional[str]:
+    """Folded whole-component prefix of a Windows table key, ``None`` for other keys."""
+    if isinstance(key, str) and _is_win_path(key):
+        return _win_key(key).rstrip("\\") + "\\"
+    return None
 
 
 def _canon_win(p: str) -> str:
@@ -891,8 +904,9 @@ class Resolver:
             # the folded spelling, but hand back the key as it was stored.
             folded = {}
             for key, value in table.items():
-                if isinstance(key, str) and _is_win_path(key):
-                    folded.setdefault(_win_key(key).rstrip("\\") + "\\", (key, value))
+                fold = _fold_table_key(key)
+                if fold is not None:
+                    folded.setdefault(fold, (key, value))
             if folded:
                 current = _win_key(path)
                 idx = len(current)
