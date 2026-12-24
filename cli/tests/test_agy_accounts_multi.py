@@ -402,14 +402,14 @@ class AgyAccountsMultiTest(unittest.TestCase):
 
                 # 1. Current account is unknown -> never record
                 with mock.patch("kanjo.antigravity_accounts.get_account_index", return_value=FakeAccountIndex(current=None)):
-                    with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen_factory(make_summary(t0, 10.0, 20.0, 5.0))):
+                    with mock.patch.object(quota_fetch, "_open_localhost", side_effect=fake_urlopen_factory(make_summary(t0, 10.0, 20.0, 5.0))):
                         res = quota_fetch.fetch_antigravity_quota(now=t0)
                 self.assertIsNotNone(res)
                 self.assertFalse(os.path.exists(quota_file))
 
                 # 2. Current account is alex@example.com -> recorded under alex
                 with mock.patch("kanjo.antigravity_accounts.get_account_index", return_value=FakeAccountIndex(current="Alex@example.com")):
-                    with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen_factory(make_summary(t0, 10.0, 26.0, 15.0))):
+                    with mock.patch.object(quota_fetch, "_open_localhost", side_effect=fake_urlopen_factory(make_summary(t0, 10.0, 26.0, 15.0))):
                         res_alex = quota_fetch.fetch_antigravity_quota(now=t0)
                 self.assertIsNotNone(res_alex)
                 self.assertTrue(os.path.exists(quota_file))
@@ -431,7 +431,7 @@ class AgyAccountsMultiTest(unittest.TestCase):
 
                 # 4. Update bob again -> keeps one latest reading per email
                 with mock.patch("kanjo.antigravity_accounts.get_account_index", return_value=FakeAccountIndex(current="bob@example.com")):
-                    with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen_factory(make_summary(t1 + 60, 42.0, 60.0, 14.0))):
+                    with mock.patch.object(quota_fetch, "_open_localhost", side_effect=fake_urlopen_factory(make_summary(t1 + 60, 42.0, 60.0, 14.0))):
                         quota_fetch.fetch_antigravity_quota(now=t1 + 60)
 
         with open(quota_file, "r", encoding="utf-8") as f:

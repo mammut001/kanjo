@@ -27,6 +27,16 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Windows: when `settings.json` could not be read for a moment (another program had it open), Kanjo no longer saves over it with only the changed setting and wiping the rest; it retries, and merges your change into the file once it can be read again.
 - Windows: a setting change is no longer silently dropped when another program briefly holds `settings.json` open; Kanjo retries the save briefly and writes the change on the next successful save.
 - Windows: the panel opens in the corner next to the taskbar when the taskbar is at the top (top-right) or on the left (bottom-left), instead of always bottom-right.
+- Windows: Copilot quota no longer fails on every refresh; its token is read from `%LOCALAPPDATA%\github-copilot`.
+- Windows: an Antigravity port lookup whose `netstat` output is not UTF-8 (for example GBK) no longer aborts the fetch, so the `agy` CLI fallback is reached.
+- Antigravity language-server requests to 127.0.0.1 no longer go through `HTTP_PROXY`/`HTTPS_PROXY` or the system proxy. Cross-platform: this applies on macOS too, because the local CSRF-protected call should never leave the machine.
+- Antigravity quota read from the `agy` CLI is now saved to the per-account store, and each reading is saved once (before, the CLI reading was never saved and the language-server reading was saved on that path only).
+- Windows: the quota cache write retries briefly when another program holds the file open, instead of silently losing that update.
+- Config and credential files saved with a UTF-8 byte-order mark are read again: Claude `.credentials.json`, `~/.claude.json`, Codex `auth.json` and the balances config. Cross-platform, so this applies on macOS too.
+- A Claude Desktop cache entry with a reset date beyond year 9999 no longer stops the `~/.claude.json` fallback; the entry is skipped. Cross-platform.
+- A malformed quota cache (for example `providers` stored as a list) no longer makes plan detection raise; the plan is treated as unknown.
+- Windows: `agy` installed as a `.cmd` or `.bat` shim is now found, in its install folder or on PATH. The shim runs with the same fixed arguments, never through a shell.
+- Windows: the `netstat` and `zstd` helper processes no longer open a console window, matching the `agy` and `gh` calls.
 
 ## [0.6.24] - 2026-12-23
 

@@ -292,7 +292,7 @@ def _finish(plan, label, price, anchor, cycle_source, extra, source, now, tz_nam
 
 def _load(path: str):
     try:
-        with open(path, "r", encoding="utf-8") as handle:
+        with open(path, "r", encoding="utf-8-sig") as handle:  # tolerates a UTF-8 BOM
             data = json.load(handle)
         return data if isinstance(data, dict) else None
     except (OSError, ValueError):

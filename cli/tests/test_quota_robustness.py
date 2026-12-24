@@ -207,10 +207,10 @@ class QuotaRobustnessTest(unittest.TestCase):
     def test_antigravity_csrf_is_not_forwarded_on_redirect(self):
         import urllib.request
         requests = []
-        def fail(req, **kwargs):
+        def fail(req, *args, **kwargs):
             requests.append(req)
             raise OSError('wrong process')
-        with mock.patch.dict('os.environ', {'KANJO_NO_NETWORK': '0'}), mock.patch.object(quota_fetch, '_find_antigravity_processes', return_value=[{'pid': 0, 'port': 1234, 'csrf_token': 'fake-secret'}]), mock.patch('urllib.request.urlopen', side_effect=fail):
+        with mock.patch.dict('os.environ', {'KANJO_NO_NETWORK': '0'}), mock.patch.object(quota_fetch, '_find_antigravity_processes', return_value=[{'pid': 0, 'port': 1234, 'csrf_token': 'fake-secret'}]), mock.patch.object(quota_fetch, '_open_localhost', side_effect=fail):
             self.assertIsNone(quota_fetch.fetch_antigravity_quota(100))
         self.assertTrue(requests)
         redirected = urllib.request.HTTPRedirectHandler().redirect_request(requests[0], None, 302, 'Found', {}, 'http://example.com/')
