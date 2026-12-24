@@ -143,7 +143,7 @@ struct OverviewView: View {
                         SubscriptionValueSection(report: report)
                             .padding(16)
                     }
-                    .background(Color(uiColor: .systemGroupedBackground))
+                    .background(ReceiptPalette.desk)
                     .navigationTitle(L10n.tr("overview.section.subscription_value"))
                     .navigationBarTitleDisplayMode(.inline)
                 } label: {
@@ -646,6 +646,7 @@ struct AllProjectsView: View {
             $0.project.name.localizedStandardContains(search)
         }
         List(visible) { item in
+            Group {
             let name = item.project.name
             NavigationLink {
                 ProjectDetailView(project: item.project, report: report, range: range)
@@ -664,7 +665,11 @@ struct AllProjectsView: View {
                     hiddenRaw = ProjectPrefs.serialize(hiddenSet.union([name]))
                 }
             }
+            }
+            .listRowBackground(ReceiptPalette.paper)
         }
+        .scrollContentBackground(.hidden)
+        .background(ReceiptPalette.desk)
         .overlay {
             if visible.isEmpty {
                 ContentUnavailableView.search(text: search)
@@ -806,7 +811,7 @@ struct BucketDetailView: View {
             .padding(.top, 12)
             .padding(.bottom, 24)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(ReceiptPalette.desk)
         .navigationTitle(kind == .unattributed ? L10n.tr("overview.unattributed") : L10n.tr("overview.excluded"))
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -815,7 +820,7 @@ struct BucketDetailView: View {
         VStack(alignment: .leading, spacing: 10) {
             RangeSegmentedPicker(selection: $range, report: report)
             Text(todayUnknown ? "—" : Fmt.money(bucket.cost, currency: currency))
-                .font(.system(size: 46, weight: .semibold, design: .rounded))
+                .font(.system(size: 46, weight: .semibold, design: .monospaced))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.55)
@@ -865,7 +870,7 @@ struct SharePreviewView: View {
                     .padding(16)
                     .accessibilityIdentifier("share.preview")
             }
-            .background(Color(uiColor: .systemGroupedBackground))
+            .background(ReceiptPalette.desk)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -935,7 +940,7 @@ struct ShareCardView: View {
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 2) {
                 Text(Fmt.money(summary.totals.cost, currency: summary.currency))
-                    .font(.system(size: 24, weight: .semibold, design: .rounded))
+                    .font(.system(size: 24, weight: .semibold, design: .monospaced))
                     .monospacedDigit()
                 Text(L10n.tr("share.tokens_sessions", Fmt.tokens(summary.totals.tokens), summary.totals.sessions))
                     .font(.system(size: 11))

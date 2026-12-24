@@ -36,7 +36,7 @@ struct ProjectDetailView: View {
             .padding(.top, 12)
             .padding(.bottom, 24)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(ReceiptPalette.desk)
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -51,7 +51,7 @@ struct ProjectDetailView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Text(todayUnknown ? "—" : Fmt.money(result.cost, currency: currency))
-                            .font(.system(size: 46, weight: .semibold, design: .rounded))
+                            .font(.system(size: 46, weight: .semibold, design: .monospaced))
                             .monospacedDigit()
                             .lineLimit(1)
                             .minimumScaleFactor(0.55)
@@ -139,7 +139,7 @@ struct ProjectDetailView: View {
                 } else {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(Fmt.tokens(result.tokens))
-                            .font(.system(size: 15, weight: .medium, design: .rounded).monospacedDigit())
+                            .font(.system(size: 15, weight: .medium, design: .monospaced).monospacedDigit())
                         Text(L10n.tr("project.breakdown_all_only"))
                             .font(.caption2)
                             .foregroundStyle(.secondary)
@@ -193,7 +193,7 @@ struct ProjectDetailView: View {
                     .lineLimit(1)
             }
             Text(Fmt.tokens(value))
-                .font(.system(size: 14, weight: .medium, design: .rounded).monospacedDigit())
+                .font(.system(size: 14, weight: .medium, design: .monospaced).monospacedDigit())
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
         }

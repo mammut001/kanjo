@@ -70,7 +70,7 @@ struct UsageQuotasView: View {
             .padding(.top, 12)
             .padding(.bottom, 24)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(ReceiptPalette.desk)
     }
 
     private var syncSummaryText: String {
@@ -124,7 +124,7 @@ struct UsageQuotasView: View {
                             .lineLimit(1)
                         Spacer(minLength: 8)
                         Text(Fmt.balance(item.balance, currency: item.currency))
-                            .font(.system(.subheadline, design: .rounded).weight(.semibold))
+                            .font(.system(.subheadline, design: .monospaced).weight(.semibold))
                             .monospacedDigit()
                             .lineLimit(1)
                     }
@@ -178,8 +178,9 @@ private struct QuotaAgentCardView: View {
                 }
             }
         }
-        .padding(16)
-        .kanjoCard()
+        .padding(.horizontal, 16)
+        .padding(.vertical, 20)
+        .background(ReceiptPalette.paper, in: TornPaper())
     }
 
     /// Antigravity 有两个独立额度池（Gemini / 第三方模型），中间用分隔线隔开。
@@ -218,7 +219,7 @@ private struct QuotaWindowLineView: View {
                             Spacer(minLength: 8)
                         }
                         Text(row.remainingPercent.map(QuotaStyle.remainingText) ?? "—")
-                            .font(.system(.body, design: .rounded).weight(.semibold))
+                            .font(.system(.body, design: .monospaced).weight(.semibold))
                             .foregroundStyle(row.isEnded ? Color.secondary : QuotaStyle.percentColor(row.level))
                             .monospacedDigit()
                             .fixedSize(horizontal: false, vertical: true)
@@ -242,7 +243,7 @@ private struct QuotaWindowLineView: View {
                     }
                     Spacer(minLength: 8)
                     Text(row.remainingPercent.map(QuotaStyle.remainingText) ?? "—")
-                        .font(.system(.body, design: .rounded).weight(.semibold))
+                        .font(.system(.body, design: .monospaced).weight(.semibold))
                         .foregroundStyle(row.isEnded ? Color.secondary : QuotaStyle.percentColor(row.level))
                         .monospacedDigit()
                         .lineLimit(1)

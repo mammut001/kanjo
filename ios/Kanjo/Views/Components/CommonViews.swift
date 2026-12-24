@@ -89,6 +89,13 @@ extension EnvironmentValues {
     }
 }
 
+extension View {
+    /// 整个 App 的小票样式：纸卡片 + 等宽字体。
+    func receiptSkin() -> some View {
+        environment(\.receiptStyle, true).fontDesign(.monospaced)
+    }
+}
+
 /// 上下撕口是锯齿的纸条。
 struct TornPaper: Shape {
     var tooth: CGFloat = 6

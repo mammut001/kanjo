@@ -40,6 +40,7 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
+                Group {
                 proSection
                 if let report = loadedReport {
                     widgetsSection(report: report)
@@ -48,7 +49,11 @@ struct SettingsView: View {
                 languageSection
                 projectsSection
                 aboutSection
+                }
+                .listRowBackground(ReceiptPalette.paper)
             }
+            .scrollContentBackground(.hidden)
+            .background(ReceiptPalette.desk)
             .listStyle(.insetGrouped)
             .navigationTitle(L10n.tr("settings.title"))
             .navigationBarTitleDisplayMode(.inline)

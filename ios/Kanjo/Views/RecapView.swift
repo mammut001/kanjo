@@ -12,7 +12,7 @@ struct RecapView: View {
         case custom
     }
 
-    @AppStorage("ios.recap.style", store: AppDefaults.store) private var styleRaw = RecapStyle.dark.rawValue
+    @AppStorage("ios.recap.style", store: AppDefaults.store) private var styleRaw = RecapStyle.receipt.rawValue
     @AppStorage("ios.recap.mask", store: AppDefaults.store) private var maskNames = false
     /// nil = 还没改过勾选，默认沿用总览里隐藏的项目。
     @AppStorage("ios.recap.excluded", store: AppDefaults.store) private var excludedRaw: String?
@@ -23,7 +23,7 @@ struct RecapView: View {
     @State private var customTo = Date()
     @State private var shareItem: ShareItem?
 
-    private var style: RecapStyle { RecapStyle(rawValue: styleRaw) ?? .dark }
+    private var style: RecapStyle { RecapStyle(rawValue: styleRaw) ?? .receipt }
 
     private var excluded: Set<String> { ProjectPrefs.parse(excludedRaw ?? hiddenRaw) }
 
@@ -57,6 +57,7 @@ struct RecapView: View {
         let entries = YearRecap.entries(report: report, from: range.from, to: range.to)
         let card = card(recap, from: range.from, to: range.to)
         List {
+            Group {
             Section {
                 if recap.tokens > 0 || recap.cost > 0 {
                     card
@@ -111,7 +112,11 @@ struct RecapView: View {
                     Text(L10n.tr("ios.recap.projects_footer"))
                 }
             }
+            }
+            .listRowBackground(ReceiptPalette.paper)
         }
+        .scrollContentBackground(.hidden)
+        .background(ReceiptPalette.desk)
         .navigationTitle(L10n.tr("ios.recap.title"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
