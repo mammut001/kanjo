@@ -11,8 +11,9 @@ import shutil
 import sqlite3
 import sys
 import tempfile
+import time
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, tzinfo
 from functools import lru_cache
 from typing import Dict, Iterable, List, Optional
 
@@ -278,7 +279,10 @@ def offset_timezone_name() -> str:
 
 
 def fixed_offset_tz(name: Optional[str]):
-    """A fixed-offset tzinfo for an ``Etc/GMT±N`` name, without the tz database."""
+    """A fixed-offset tzinfo for ``UTC`` or an ``Etc/GMT±N`` name, without the tz database.
+
+    Any other name returns None: the machine's current offset is not that zone's offset.
+    """
     if is_utc_zone_name(name):
         return timezone.utc
     if name:
@@ -288,15 +292,48 @@ def fixed_offset_tz(name: Optional[str]):
             if m.group(1) == "+":
                 hours = -hours  # Etc/GMT+5 is UTC-5
             return timezone(timedelta(hours=hours))
-    local = datetime.now().astimezone().utcoffset() or timedelta(0)
-    return timezone(local)
+    return None
+
+
+def _os_offset(ts: float) -> timedelta:
+    """The OS local UTC offset at the instant ``ts`` (DST-aware, no tz database needed)."""
+    try:
+        return timedelta(seconds=time.localtime(ts).tm_gmtoff or 0)
+    except (OverflowError, OSError, ValueError, TypeError):
+        return datetime.now().astimezone().utcoffset() or timedelta(0)
+
+
+class _MachineZone(tzinfo):
+    """The machine's own zone, read from the OS per instant so DST follows the calendar.
+
+    Only used when the tz database is missing. A wall-clock time's offset is taken at the
+    instant it implies, checked twice: exact except in the hour around a transition.
+    """
+
+    def utcoffset(self, dt):
+        if dt is None:
+            return None
+        guess = dt.replace(tzinfo=timezone.utc).timestamp()
+        first = _os_offset(guess)
+        return _os_offset(guess - first.total_seconds())
+
+    def dst(self, dt):
+        return None
+
+    def tzname(self, dt):
+        return None
+
+    def fromutc(self, dt):
+        ts = dt.replace(tzinfo=timezone.utc).timestamp()
+        return (dt.replace(tzinfo=None) + _os_offset(ts)).replace(tzinfo=self)
 
 
 def local_zone(name: Optional[str] = None):
     """tzinfo for ``name`` (default: the local zone).
 
-    Falls back to a fixed UTC offset when the IANA database is unavailable, which
-    can happen without the ``tzdata`` package or for an unknown zone.
+    Without the IANA database (for example Windows without the ``tzdata`` package):
+    ``UTC`` and ``Etc/GMT±N`` stay exact; the machine's own zone follows the OS clock per
+    instant; any other zone is UTC with a warning, never the machine's current offset.
     """
     zone_name = name or local_timezone_name()
     if is_utc_zone_name(zone_name):
@@ -306,8 +343,13 @@ def local_zone(name: Optional[str] = None):
         from zoneinfo import ZoneInfo
         return ZoneInfo(zone_name)
     except Exception:
+        fixed = fixed_offset_tz(zone_name)
+        if fixed is not None:
+            return fixed
+        if zone_name == local_timezone_name():
+            return _MachineZone()
         _warn_fixed_offset()
-        return fixed_offset_tz(zone_name)
+        return timezone.utc
 
 
 def _is_cjk(ch: str) -> bool:
