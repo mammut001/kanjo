@@ -11,6 +11,9 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Antigravity accounts can now be switched directly from the **Agents** detail card.
 - The confirmation for running `agy` sessions now appears inside the card instead of a separate dialog, so it can no longer hide behind the panel.
 - After switching the Antigravity account, Kanjo now shows the new account as current right away (before, it kept showing the old one although the switch had worked).
+- `kanjo disk clean` no longer follows Windows junctions: files behind a junction are neither measured, walked nor moved, so a junction's target outside the cleaned folder is never touched.
+- When a `kanjo disk clean` move of a whole folder fails part-way (for example a file in use), the result now lists the items that actually left and their bytes, instead of reporting nothing moved.
+- `kanjo disk clean` now refuses the profile and drive roots when they are given under another spelling (an 8.3 short name or a junction), not only by their exact path.
 
 ## [0.6.24] - 2026-12-23
 
