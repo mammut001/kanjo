@@ -83,31 +83,31 @@ def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]
         # Look for segment directories under root/<encoded-dir>/<session-uuid>/segments
         # or root/<session-uuid>/segments
         candidates = (
-            glob.glob(os.path.join(root, "*", "*", "segments"))
-            + glob.glob(os.path.join(root, "*", "segments"))
+            glob.glob(os.path.join(glob.escape(root), "*", "*", "segments"))
+            + glob.glob(os.path.join(glob.escape(root), "*", "segments"))
         )
         if not candidates:
             candidates = [
-                p for p in glob.glob(os.path.join(root, "**", "segments"), recursive=True)
+                p for p in glob.glob(os.path.join(glob.escape(root), "**", "segments"), recursive=True)
                 if os.path.isdir(p)
             ]
 
         for seg_dir in sorted(candidates):
             session_dir = os.path.dirname(seg_dir)
             real = os.path.realpath(session_dir)
-            if real not in seen and glob.glob(os.path.join(seg_dir, "*.jsonl")):
+            if real not in seen and glob.glob(os.path.join(glob.escape(seg_dir), "*.jsonl")):
                 seen.add(real)
                 found.append((session_dir, None))
 
         # Direct session dir support (e.g. root has segments/*.jsonl or is itself a session dir)
         if not found:
             direct_segs = os.path.join(root, "segments")
-            if os.path.isdir(direct_segs) and glob.glob(os.path.join(direct_segs, "*.jsonl")):
+            if os.path.isdir(direct_segs) and glob.glob(os.path.join(glob.escape(direct_segs), "*.jsonl")):
                 real = os.path.realpath(root)
                 if real not in seen:
                     seen.add(real)
                     found.append((root, None))
-            elif glob.glob(os.path.join(root, "*.jsonl")):
+            elif glob.glob(os.path.join(glob.escape(root), "*.jsonl")):
                 real = os.path.realpath(root)
                 if real not in seen:
                     seen.add(real)
@@ -138,9 +138,9 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
 
     seg_dir = os.path.join(session_dir, "segments")
     if os.path.isdir(seg_dir):
-        segment_files = sorted(glob.glob(os.path.join(seg_dir, "*.jsonl")))
+        segment_files = sorted(glob.glob(os.path.join(glob.escape(seg_dir), "*.jsonl")))
     elif os.path.isdir(session_dir):
-        segment_files = sorted(glob.glob(os.path.join(session_dir, "*.jsonl")))
+        segment_files = sorted(glob.glob(os.path.join(glob.escape(session_dir), "*.jsonl")))
     else:
         segment_files = []
 

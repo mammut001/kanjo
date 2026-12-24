@@ -60,11 +60,11 @@ def discover(dirs: Optional[List[str]] = None, agent: str = "qodercli") -> List[
         if not os.path.isdir(root):
             continue
         candidates = (
-            glob.glob(os.path.join(root, "*", "*.jsonl"))
-            + glob.glob(os.path.join(root, "*", "*", "subagents", "*.jsonl"))
+            glob.glob(os.path.join(glob.escape(root), "*", "*.jsonl"))
+            + glob.glob(os.path.join(glob.escape(root), "*", "*", "subagents", "*.jsonl"))
         )
         if not candidates:
-            candidates = glob.glob(os.path.join(root, "**", "*.jsonl"), recursive=True)
+            candidates = glob.glob(os.path.join(glob.escape(root), "**", "*.jsonl"), recursive=True)
 
         for path in sorted(candidates):
             # Exclude legacy desktop transcript mirrors
