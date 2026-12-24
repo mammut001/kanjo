@@ -167,6 +167,9 @@ public sealed class SingleInstanceCoordinator : IDisposable
 /// </summary>
 public sealed class NamedPipeSingleInstanceTransport : ISingleInstanceTransport
 {
+    /// <summary>一个连接从连上到收完一行的最长时间。超过就断开，继续等下一个连接。</summary>
+    public static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(1);
+
     private Mutex? _mutex;
     private bool _ownsMutex;
     private CancellationTokenSource? _cts;
@@ -214,13 +217,26 @@ public sealed class NamedPipeSingleInstanceTransport : ISingleInstanceTransport
                         PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
                     await server.WaitForConnectionAsync(token).ConfigureAwait(false);
                     using var reader = new StreamReader(server, Encoding.UTF8, false, 256, leaveOpen: true);
-                    var line = await ReadLineAsync(reader, token).ConfigureAwait(false);
+                    // 对端连上了却不把这一行发完：超时就丢掉这个连接，别让它一直占着唯一的管道实例。
+                    string? line;
+                    using (var readCts = CancellationTokenSource.CreateLinkedTokenSource(token))
+                    {
+                        readCts.CancelAfter(ReadTimeout);
+                        try
+                        {
+                            line = await ReadLineAsync(reader, readCts.Token).ConfigureAwait(false);
+                        }
+                        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+                        {
+                            line = null;
+                        }
+                    }
                     if (line is not null && SingleInstanceMessage.Parse(line) is { } message)
                     {
                         onMessage(message);
                     }
                 }
-                catch (OperationCanceledException)
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
                 {
                     return;
                 }

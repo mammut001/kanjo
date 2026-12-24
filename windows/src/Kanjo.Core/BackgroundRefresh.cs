@@ -83,6 +83,33 @@ public sealed class ThreadPoolBackgroundScheduler : IBackgroundScheduler
 }
 
 /// <summary>
+/// 调度用的时间：从单调时钟推出来，不随墙上时钟变化（NTP 校时、手动改时间、时区）。
+/// <see cref="Environment.TickCount64"/>（GetTickCount64）在 Windows 上睡眠期间也继续走，
+/// 所以睡过去的时间唤醒后仍算作已经过去（刷新该到点了就补刷）。
+/// 墙上时间只在构造时取一次当起点，之后只用单调读数往前加。
+/// </summary>
+public sealed class MonotonicClock
+{
+    private readonly Func<long> _ticksMs;
+    private readonly long _originTicks;
+    private readonly DateTimeOffset _origin;
+
+    /// <summary>进程共享的时钟（运行时用）。</summary>
+    public static MonotonicClock System { get; } = new();
+
+    /// <param name="ticksMs">毫秒单调读数；测试注入假值。默认 <see cref="Environment.TickCount64"/>。</param>
+    /// <param name="origin">起点对应的墙上时间；默认现在。</param>
+    public MonotonicClock(Func<long>? ticksMs = null, DateTimeOffset? origin = null)
+    {
+        _ticksMs = ticksMs ?? (() => Environment.TickCount64);
+        _origin = origin ?? DateTimeOffset.UtcNow;
+        _originTicks = _ticksMs();
+    }
+
+    public DateTimeOffset Now => _origin.AddMilliseconds(_ticksMs() - _originTicks);
+}
+
+/// <summary>
 /// 后台刷新的编排（Mac <c>ReportStore</c> 里 scheduler / timer / watcher / 电源事件那部分）：
 /// <list type="bullet">
 /// <item>文件变化 → <see cref="RefreshScheduler.OnFileEvent"/> → 按后台刷新间隔要求后台刷新；</item>
@@ -115,7 +142,8 @@ public sealed class RefreshEngine : IDisposable
         int fallbackMinutes = RefreshScheduler.DefaultFallbackMinutes, TimeSpan? backgroundInterval = null)
     {
         _timers = timers ?? ThreadPoolBackgroundScheduler.Shared;
-        _clock = clock ?? (() => DateTimeOffset.UtcNow);
+        // 默认用单调时钟：墙上时间被往回调时，间隔不能跟着变长或变短。
+        _clock = clock ?? (() => MonotonicClock.System.Now);
         _scheduler = new RefreshScheduler(fallbackMinutes, backgroundInterval: backgroundInterval);
     }
 
