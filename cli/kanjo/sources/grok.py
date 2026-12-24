@@ -175,7 +175,7 @@ def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]
             continue
         session_dirs = set()
         for name in ("usage.json", "updates.jsonl"):
-            for pattern in (os.path.join(root, "*", "*", name), os.path.join(root, "*", name)):
+            for pattern in (os.path.join(glob.escape(root), "*", "*", name), os.path.join(glob.escape(root), "*", name)):
                 session_dirs.update(os.path.dirname(p) for p in glob.glob(pattern))
         for session_dir in sorted(session_dirs):
             path = _session_file(session_dir)

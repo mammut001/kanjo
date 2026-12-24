@@ -71,7 +71,7 @@ def _openclaw_agent_dbs(root: str) -> List[str]:
             continue
 
     # Also check any .db or .sqlite files directly under root
-    for f in glob.glob(os.path.join(root, "*.db")) + glob.glob(os.path.join(root, "*.sqlite")):
+    for f in glob.glob(os.path.join(glob.escape(root), "*.db")) + glob.glob(os.path.join(glob.escape(root), "*.sqlite")):
         real = os.path.realpath(f)
         if real in seen or not os.path.isfile(real):
             continue
@@ -100,8 +100,8 @@ def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]
 
         # 1. JSONL files
         jsonl_candidates = (
-            glob.glob(os.path.join(root, "agents", "*", "sessions", "*.jsonl"))
-            + glob.glob(os.path.join(root, "**", "*.jsonl"), recursive=True)
+            glob.glob(os.path.join(glob.escape(root), "agents", "*", "sessions", "*.jsonl"))
+            + glob.glob(os.path.join(glob.escape(root), "**", "*.jsonl"), recursive=True)
         )
         for path in sorted(jsonl_candidates):
             if path.endswith(".trajectory.jsonl"):

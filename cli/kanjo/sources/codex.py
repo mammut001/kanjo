@@ -63,8 +63,8 @@ def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]
     for root in dirs if dirs is not None else roots():
         if not os.path.isdir(root):
             continue
-        paths = sorted(glob.glob(os.path.join(root, "**", "rollout-*.jsonl"), recursive=True))
-        for zst in sorted(glob.glob(os.path.join(root, "**", "rollout-*.jsonl.zst"), recursive=True)):
+        paths = sorted(glob.glob(os.path.join(glob.escape(root), "**", "rollout-*.jsonl"), recursive=True))
+        for zst in sorted(glob.glob(os.path.join(glob.escape(root), "**", "rollout-*.jsonl.zst"), recursive=True)):
             # Same session as its plain copy: keep only the plain file.
             if os.path.isfile(zst[:-len(".zst")]):
                 continue

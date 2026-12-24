@@ -847,8 +847,19 @@ def sqlite_uri_path(path: str) -> str:
     characters in either path must be escaped so SQLite opens the intended file.
     """
     from urllib.parse import quote
+    if path.startswith("\\\\?\\"):
+        # Extended-length spelling: \\?\C:\dir or \\?\UNC\server\share\dir. The
+        # prefix is not part of the file name, so strip it before building the URI.
+        rest = path[4:]
+        path = "\\\\" + rest[4:] if rest[:4].upper() == "UNC\\" else rest
     if winsupport.is_windows_path(path):
-        return "/" + quote(path.replace("\\", "/"), safe="/:")
+        posix = path.replace("\\", "/")
+        if posix.startswith("//"):
+            # UNC: file:////server/share/dir. SQLite only accepts an empty or
+            # "localhost" authority, so the server name stays in the path part,
+            # which then needs four slashes after "file:".
+            return "//" + quote(posix, safe="/:")
+        return "/" + quote(posix, safe="/:")
     if path.startswith("/"):
         # A POSIX path stays POSIX even on a Windows host (logs from another machine).
         return quote(posixpath.normpath(path), safe="/")

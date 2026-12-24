@@ -37,7 +37,7 @@ def _parse_yaml_simple(path: str) -> Dict[str, str]:
     """Parse flat key-value pairs from workspace.yaml without external YAML library."""
     data: Dict[str, str] = {}
     try:
-        with open(path, "r", encoding="utf-8", errors="replace") as f:
+        with open(path, "r", encoding="utf-8-sig", errors="replace") as f:
             for line in f:
                 if ":" in line:
                     k, v = line.split(":", 1)
@@ -66,7 +66,7 @@ def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]
 
         has_state = False
         if state_dir and os.path.isdir(state_dir):
-            for path in sorted(glob.glob(os.path.join(state_dir, "*", "events.jsonl"))):
+            for path in sorted(glob.glob(os.path.join(glob.escape(state_dir), "*", "events.jsonl"))):
                 real = os.path.realpath(path)
                 if real not in seen:
                     seen.add(real)
@@ -128,7 +128,7 @@ def _parse_events_file(path: str, subagent_of: Optional[str] = None) -> Session:
     # Read events.jsonl
     events: List[dict] = []
     try:
-        with open(path, "r", encoding="utf-8", errors="replace") as f:
+        with open(path, "r", encoding="utf-8-sig", errors="replace") as f:
             for line in f:
                 stripped = line.strip()
                 if stripped:

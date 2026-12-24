@@ -90,18 +90,18 @@ def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]
     for root in dirs if dirs is not None else roots():
         if not os.path.isdir(root):
             continue
-        for path in sorted(glob.glob(os.path.join(root, "*", "*.jsonl"))):
+        for path in sorted(glob.glob(os.path.join(glob.escape(root), "*", "*.jsonl"))):
             norm = os.path.normpath(path)
             if norm not in seen:
                 seen.add(norm)
                 found.append((path, None))
-        for path in sorted(glob.glob(os.path.join(root, "*", "*", "subagents", "*.jsonl"))):
+        for path in sorted(glob.glob(os.path.join(glob.escape(root), "*", "*", "subagents", "*.jsonl"))):
             norm = os.path.normpath(path)
             if norm not in seen:
                 seen.add(norm)
                 parent = os.path.basename(os.path.dirname(os.path.dirname(path)))
                 found.append((path, parent))
-        for sub_dir in sorted(glob.glob(os.path.join(root, "*", "*", "subagents"))):
+        for sub_dir in sorted(glob.glob(os.path.join(glob.escape(root), "*", "*", "subagents"))):
             if not os.path.isdir(sub_dir):
                 continue
             parent = os.path.basename(os.path.dirname(sub_dir))

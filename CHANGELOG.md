@@ -27,6 +27,12 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Windows: when `settings.json` could not be read for a moment (another program had it open), Kanjo no longer saves over it with only the changed setting and wiping the rest; it retries, and merges your change into the file once it can be read again.
 - Windows: a setting change is no longer silently dropped when another program briefly holds `settings.json` open; Kanjo retries the save briefly and writes the change on the next successful save.
 - Windows: the panel opens in the corner next to the taskbar when the taskbar is at the top (top-right) or on the left (bottom-left), instead of always bottom-right.
+- Windows: OpenCode sessions run inside MiniMax or Mavis are now excluded when their directory uses backslashes (`C:\Users\...\.minimax\...`); before, they were counted twice.
+- Pi sessions whose file starts with a UTF-8 byte-order mark keep their session id and working directory, instead of falling back to the file name.
+- Pi sessions with a multi-byte character cut off at the end of the file (an interrupted write) are no longer dropped; the complete lines are still counted.
+- Copilot CLI sessions whose `workspace.yaml` or `events.jsonl` starts with a byte-order mark keep their working directory, branch and first-message title.
+- Session folders whose path contains `[` or `]` (for example `C:\Users\me\data [old]`) are now scanned by every reader; before, they were silently skipped.
+- Windows: SQLite databases given as `\\?\C:\...`, `\\?\UNC\server\share\...` or `\\server\share\...` are opened directly through a correct URI, instead of falling back to a temporary copy.
 
 ## [0.6.24] - 2026-12-23
 
