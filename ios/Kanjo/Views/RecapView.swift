@@ -112,6 +112,8 @@ struct RecapView: View {
                     Text(L10n.tr("ios.recap.projects_footer"))
                 }
             }
+                RepositoryLink()
+                    .frame(maxWidth: .infinity)
             }
             .listRowBackground(ReceiptPalette.paper)
         }

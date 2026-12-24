@@ -254,11 +254,9 @@ struct OverviewView: View {
             }
             .frame(height: 30)
             .opacity(0.75)
-            Text(verbatim: "github.com/mammut001/kanjo")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+            .accessibilityHidden(true)
+            RepositoryLink()
         }
-        .accessibilityHidden(true)
     }
 
     /// 二级入口卡片：Agents。
@@ -851,6 +849,20 @@ struct BucketDetailView: View {
 struct ShareItem: Identifiable {
     let id = UUID()
     let image: UIImage
+}
+
+/// 可点的仓库链接。
+struct RepositoryLink: View {
+    var body: some View {
+        Link(destination: URL(string: "https://github.com/mammut001/kanjo")!) {
+            Text(verbatim: "github.com/mammut001/kanjo")
+                .font(.caption)
+                .underline()
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("repository.link")
+    }
 }
 
 /// 分享前先看一眼图片；点右上角才弹系统分享面板。
