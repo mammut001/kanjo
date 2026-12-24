@@ -24,6 +24,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 |---|---|---|---|---|
 | Python (embeddable package) | 3.12.8 | Windows (`python\`) | PSF License Agreement (Python Software Foundation License Version 2) | <https://github.com/python/cpython/blob/main/LICENSE> |
 | tzdata (Python package) | 2025.2 | Windows (`python\Lib\site-packages\tzdata`) | Apache License 2.0 (package). The embedded IANA tz database data: see upstream | <https://github.com/python/tzdata>, <https://www.iana.org/time-zones> |
+| zstandard (Python package, bundled once #236 is merged) | 0.26.0 | Windows (`python\Lib\site-packages\zstandard`) | BSD 3-Clause; includes the Zstandard library (BSD) | <https://github.com/indygreg/python-zstandard> |
 | Velopack (runtime library) | 1.2.158 | Windows (`Velopack.dll`, updater) | MIT | <https://github.com/velopack/velopack> |
 | Avalonia (Avalonia, Avalonia.Desktop, Avalonia.Themes.Fluent, Avalonia.Skia) | 11.3.6 | Windows | MIT. Transitive native dependencies (e.g. SkiaSharp): see upstream | <https://github.com/AvaloniaUI/Avalonia> |
 | Inter (via Avalonia.Fonts.Inter) | 11.3.6 package | Windows | SIL Open Font License 1.1 | <https://github.com/rsms/inter> |
