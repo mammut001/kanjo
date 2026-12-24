@@ -6,7 +6,8 @@ import json
 import os
 import unittest
 
-from tests.parity_dump_support import build_parity_dump
+from tests.parity_dump_support import PARITY_SCENARIOS, build_parity_dump
+from tests.support import has_tz_database
 
 
 def load_sample_fixture() -> dict:
@@ -17,6 +18,10 @@ def load_sample_fixture() -> dict:
 
 
 class ParityDumpTests(unittest.TestCase):
+    # The golden was made with DST-aware zones. Without the IANA database (Windows
+    # without the tzdata package) the CLI uses a fixed offset, so the dump cannot match.
+    @unittest.skipUnless(has_tz_database(*sorted({zone for zone, _ in PARITY_SCENARIOS})),
+                         "golden needs the IANA tz database (tzdata package on Windows); not installed here")
     def test_dump(self) -> None:
         doc = load_sample_fixture()
         result = build_parity_dump(doc)

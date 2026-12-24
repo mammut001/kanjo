@@ -326,8 +326,13 @@ class ReportFamilyCommandTest(unittest.TestCase):
         return code, out.getvalue(), err.getvalue()
 
     def test_refuse_when_token_unset(self):
-        # KANJO_FAMILY_TOKEN is unset
-        code, out, _ = self._run_cli("report-family", "--url", "http://127.0.0.1:8788")
+        # KANJO_FAMILY_TOKEN is unset. On Windows the command also consults the
+        # Credential Manager entry "KanjoFamilyReport"; that store is mocked to
+        # empty so the test can never read a real credential or reach the network.
+        with mock.patch.dict(os.environ), \
+             mock.patch("kanjo.winsupport.cred_read", return_value=None):
+            os.environ.pop("KANJO_FAMILY_TOKEN", None)
+            code, out, _ = self._run_cli("report-family", "--url", "http://127.0.0.1:8788")
         self.assertEqual(code, 1)
         res = json.loads(out.strip())
         self.assertEqual(res["status"], "error")
@@ -604,14 +609,12 @@ class TestFamilyReportScope(unittest.TestCase):
         self.assertIn("claude", agents)
 
     def test_filtering_by_since_boundary_condition(self):
-        from kanjo.sources.base import Message, Session, local_timezone_name
+        from kanjo.sources.base import Message, Session, local_zone
         from kanjo.config import Config
-        from datetime import datetime, timezone
-        try:
-            from zoneinfo import ZoneInfo
-            tz = ZoneInfo(local_timezone_name())
-        except Exception:
-            tz = timezone.utc
+        from datetime import datetime
+        # The same resolver the export uses for ``since``, so both agree even
+        # when the IANA database is missing (fixed offset fallback).
+        tz = local_zone()
 
         # Let since date be 2026-11-09 (midnight in local timezone)
         dt = datetime(2026, 11, 9, 0, 0, 0, tzinfo=tz)

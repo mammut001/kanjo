@@ -12,6 +12,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The confirmation for running `agy` sessions now appears inside the card instead of a separate dialog, so it can no longer hide behind the panel.
 - After switching the Antigravity account, Kanjo now shows the new account as current right away (before, it kept showing the old one although the switch had worked).
 
+### Fixed
+
+- Windows without the `tzdata` package: `TZ=UTC` or `GMT` is no longer read as the machine's own offset.
+
 ## [0.6.24] - 2026-12-23
 
 ### Fixed

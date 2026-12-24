@@ -183,10 +183,27 @@ def local_day(ts: float) -> str:
     return datetime.fromtimestamp(ts).strftime("%Y-%m-%d")
 
 
+# Zones whose offset is always zero. They need no tz database, so they are valid
+# even where ``zoneinfo`` cannot load anything (Windows without the tzdata package).
+_UTC_ZONE_BASENAMES = frozenset({"UTC", "UCT", "Universal", "Zulu", "GMT", "GMT0", "GMT+0", "GMT-0", "Greenwich"})
+
+
+def is_utc_zone_name(name: Optional[str]) -> bool:
+    """True for a zone name that is UTC (``UTC``, ``Etc/UTC``, ``GMT``, ...)."""
+    if not name:
+        return False
+    base_name = name.strip()
+    if base_name.startswith("Etc/"):
+        base_name = base_name[len("Etc/"):]
+    return base_name in _UTC_ZONE_BASENAMES
+
+
 def local_timezone_name() -> str:
     """Resolve the local IANA zone, falling back to the current UTC offset."""
     tz = os.environ.get("TZ", "").lstrip(":")
     if tz and "/" in tz and not tz.startswith("/"):
+        return tz
+    if tz and is_utc_zone_name(tz):
         return tz
     if winsupport.is_windows():
         if not os.environ.get("TZ"):
@@ -262,6 +279,8 @@ def offset_timezone_name() -> str:
 
 def fixed_offset_tz(name: Optional[str]):
     """A fixed-offset tzinfo for an ``Etc/GMT±N`` name, without the tz database."""
+    if is_utc_zone_name(name):
+        return timezone.utc
     if name:
         m = re.match(r"^Etc/GMT([+-])(\d{1,2})$", name.strip())
         if m:
@@ -280,6 +299,9 @@ def local_zone(name: Optional[str] = None):
     can happen without the ``tzdata`` package or for an unknown zone.
     """
     zone_name = name or local_timezone_name()
+    if is_utc_zone_name(zone_name):
+        # Exact without the database: no fallback, so no warning.
+        return timezone.utc
     try:
         from zoneinfo import ZoneInfo
         return ZoneInfo(zone_name)

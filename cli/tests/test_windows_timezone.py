@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 from datetime import datetime
 
 from kanjo.sources import base
+from tests.support import has_tz_database
 
 
 class WindowsTimezoneTests(unittest.TestCase):
@@ -26,7 +27,7 @@ class WindowsTimezoneTests(unittest.TestCase):
                                          QueryValueEx=mock.Mock(return_value=(name, 1)))
         return registry
 
-    def test_registry_maps_zone_and_preserves_dst(self):
+    def test_registry_maps_zone(self):
         registry = self.registry("Eastern Standard Time")
         with mock.patch.dict(os.environ, {}, clear=True), mock.patch.dict(sys.modules, {"winreg": registry}):
             name = base.local_timezone_name()
@@ -34,6 +35,14 @@ class WindowsTimezoneTests(unittest.TestCase):
         registry.OpenKey.assert_called_once_with(registry.HKEY_LOCAL_MACHINE,
             r"SYSTEM\CurrentControlSet\Control\TimeZoneInformation")
         registry.QueryValueEx.assert_called_once_with(mock.ANY, "TimeZoneKeyName")
+
+    @unittest.skipUnless(has_tz_database("America/New_York"),
+                         "needs the IANA tz database (tzdata package on Windows); not installed here")
+    def test_registry_zone_preserves_dst(self):
+        registry = self.registry("Eastern Standard Time")
+        with mock.patch.dict(os.environ, {}, clear=True), mock.patch.dict(sys.modules, {"winreg": registry}):
+            name = base.local_timezone_name()
+        self.assertEqual(name, "America/New_York")
         self.assertNotEqual(datetime(2024, 1, 1, tzinfo=ZoneInfo(name)).utcoffset(),
                             datetime(2024, 7, 1, tzinfo=ZoneInfo(name)).utcoffset())
 
