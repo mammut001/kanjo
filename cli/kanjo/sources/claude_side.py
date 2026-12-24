@@ -89,10 +89,9 @@ def _sum(usage: Usage) -> int:
     return sum(sum(values[:_CW1]) for values in usage.values())
 
 
-def _sibling_baseline(path: str, first: Snapshot) -> Optional[Snapshot]:
-    """The snapshot another log of the same process ended on, when ``path``
-    continues it: its totals are already counted there."""
-    best: Optional[Snapshot] = None
+def _sibling_snapshots(path: str) -> List[Tuple[str, Snapshot]]:
+    """The snapshots near the end of the other logs beside ``path``, with their file names."""
+    found: List[Tuple[str, Snapshot]] = []
     folder = os.path.dirname(path)
     for other in glob.glob(os.path.join(glob.escape(folder), "*.jsonl")):
         if os.path.basename(other) == os.path.basename(path):
@@ -107,16 +106,26 @@ def _sibling_baseline(path: str, first: Snapshot) -> Optional[Snapshot]:
         for raw in lines:
             if b'"cost-state"' not in raw:
                 continue
-            found = read_snapshot(raw, 0.0)
-            if found is None or abs(found.start - first.start) > 0.001 or not _not_above(found.usage, first.usage):
-                continue
-            # Two identical copies must not erase each other: only one side yields.
-            if _sum(found.usage) == _sum(first.usage) and os.path.basename(other) > os.path.basename(path):
-                continue
-            if best is None or _sum(found.usage) > _sum(best.usage):
-                best = found
-    return best
+            snapshot = read_snapshot(raw, 0.0)
+            if snapshot is not None:
+                found.append((os.path.basename(other), snapshot))
+    return found
 
+
+def _sibling_baseline(path: str, snapshot: Snapshot,
+                      siblings: List[Tuple[str, Snapshot]]) -> Optional[Snapshot]:
+    """The furthest total another log of the same process reached without passing
+    ``snapshot``: that much is already counted there."""
+    best: Optional[Snapshot] = None
+    for name, found in siblings:
+        if abs(found.start - snapshot.start) > 0.001 or not _not_above(found.usage, snapshot.usage):
+            continue
+        # Two identical copies must not erase each other: only one side yields.
+        if _sum(found.usage) == _sum(snapshot.usage) and name > os.path.basename(path):
+            continue
+        if best is None or _sum(found.usage) > _sum(best.usage):
+            best = found
+    return best
 
 def _sub_agent_logs(path: str) -> List[str]:
     folder = os.path.join(os.path.splitext(path)[0], "subagents")
@@ -167,7 +176,8 @@ def side_messages(path: str, snapshots: List[Snapshot], messages: List[Message],
     out: List[Message] = []
     previous: Optional[Snapshot] = None
     first = snapshots[0]
-    baseline = _sibling_baseline(path, first)
+    siblings = _sibling_snapshots(path)
+    baseline = _sibling_baseline(path, first, siblings)
     if baseline is not None:
         # The sibling's time is unknown from its tail; count only messages of this file's run.
         # The window below excludes its start; a message on the first line is in it.
@@ -178,6 +188,11 @@ def side_messages(path: str, snapshots: List[Snapshot], messages: List[Message],
         snapshots = snapshots[1:]
 
     for snapshot in snapshots:
+        # A forked session's process may have gone on in the other log meanwhile.
+        other = _sibling_baseline(path, snapshot, siblings)
+        if (other is not None and previous is not None and _sum(other.usage) > _sum(previous.usage)
+                and _not_above(previous.usage, other.usage)):
+            previous = Snapshot(previous.at, previous.start, other.usage)
         restarted = previous is None or not _not_above(previous.usage, snapshot.usage)
         base: Usage = {} if restarted else previous.usage
         since = snapshot.start - _START_SLACK if restarted else previous.at
