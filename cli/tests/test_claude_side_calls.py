@@ -261,5 +261,29 @@ class ClaudeSideCallsTest(unittest.TestCase):
         self.assertEqual(tokens(side(s)), [(SONNET, 20, 2, 0, 0, 0)])
 
 
+class ForkedProcessTest(unittest.TestCase):
+    def test_a_fork_does_not_count_what_its_parent_log_already_has(self):
+        def reply(mid, second, tokens):
+            return {"type": "assistant", "timestamp": "2026-12-01T10:%02d:%02dZ" % divmod(second, 60),
+                    "message": {"id": mid, "model": "claude-opus-5-5", "content": [],
+                                "usage": {"input_tokens": tokens, "output_tokens": 0}}}
+
+        def state(tokens):
+            return {"type": "cost-state", "startTime": 1796119190000,
+                    "modelUsage": {"claude-opus-5-5": {"inputTokens": tokens}}}
+
+        shared = [reply("m1", 1, 100), state(150)]
+        files = {"a-parent": shared + [reply("m2", 120, 200), state(380)],
+                 "b-fork": shared + [reply("m3", 180, 50), state(450)]}
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, lines in files.items():
+                with open(os.path.join(tmp, name + ".jsonl"), "w", encoding="utf-8") as handle:
+                    handle.write("".join(json.dumps(line, separators=(",", ":")) + "\n" for line in lines))
+            counted = {}
+            for name in files:
+                for m in claude.parse_file(os.path.join(tmp, name + ".jsonl")).messages:
+                    counted[m.key] = m.input
+        self.assertEqual(sum(counted.values()), 450)
+
 if __name__ == "__main__":
     unittest.main()
