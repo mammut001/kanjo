@@ -63,13 +63,15 @@ public sealed class Clickable : Border
         };
         PointerPressed += (_, e) =>
         {
-            if (!IsEnabled) return;
+            // 和 SwiftUI 的 Button 一样只认主键：右键 / 中键不按下、不触发。
+            if (!IsEnabled || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
             _pressed = true;
             UpdateBackground();
             e.Handled = true;
         };
         PointerReleased += (_, e) =>
         {
+            if (e.InitialPressMouseButton != MouseButton.Left) return;
             var wasPressed = _pressed;
             _pressed = false;
             UpdateBackground();
@@ -85,10 +87,16 @@ public sealed class Clickable : Border
         };
     }
 
+    /// <summary>悬停 / 按下的填充。不设就用行的中性色；底色本身是分组灰时（底栏）要换成半透明的。</summary>
+    public IBrush? HoverBrush { get; init; }
+    public IBrush? PressedBrush { get; init; }
+
     private void UpdateBackground()
     {
         if (!_hoverFill) return;
-        Background = _pressed ? Palette.RowPressed : _hovered ? Palette.RowHover : Brushes.Transparent;
+        Background = _pressed ? PressedBrush ?? Palette.RowPressed
+            : _hovered ? HoverBrush ?? Palette.RowHover
+            : Brushes.Transparent;
     }
 
     /// <summary>文字链接（强调色 + 手型光标）。</summary>

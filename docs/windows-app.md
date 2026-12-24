@@ -44,7 +44,10 @@
 | 文件/文件夹选择框 | Windows 原生选择框 |
 | `--snapshot` 离屏截图、`--route`、`--data`、`--window` | 全部保留，参数名不变，用于测试和截图 |
 
-**iCloud 同步到 iPhone**：Windows 没有可用的 iCloud 接口，这一项是唯一做不了的；设置里这一节显示「仅 Mac 可用」。
+**iCloud 同步到 iPhone**：走 CloudKit Web Services（Apple 的网页接口），把同一份手机快照传到同一个私有数据库，
+iPhone 端不用改。用户经浏览器登录 Apple、核对账户识别码之后才上传。需要开发团队在 CloudKit Console 建一个
+API token；没配 token 时设置里这一节只说明缺什么，什么都不发。**这条链路从没对 Apple 的服务器跑过**
+（只对着假服务器测过），细节和没确认的地方见 `windows/README.md` 的「iCloud 同步」。
 
 ## 4. CLI 要补的 Windows 支持
 
@@ -70,5 +73,4 @@
 
 ## 不做
 
-- 不做 iCloud / iPhone 同步（见上）。
 - 暂不做代码签名证书（首次运行 Windows 可能提示「未知发布者」），等有证书再加。

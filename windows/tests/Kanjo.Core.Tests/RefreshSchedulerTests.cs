@@ -19,22 +19,71 @@ public sealed class RefreshSchedulerTests : KanjoTestCase
     }
 
     [Fact]
-    public void TestDebounce60SecondsAfterEvent()
+    public void TestFileEventWaitsFiveSeconds()
     {
         var t0 = At(1000);
         var scheduler = new RefreshScheduler(lastRefreshTime: At(0));
         var action = scheduler.OnFileEvent(t0);
         Assert.Equal(RefreshActionKind.ScheduleRefresh, action.Kind);
-        Assert.Equal(TimeSpan.FromSeconds(60), action.Delay);
+        Assert.Equal(TimeSpan.FromSeconds(5), action.Delay);
     }
 
     [Fact]
-    public void TestMinimumInterval120SecondsBetweenRefreshes()
+    public void TestBackgroundIntervalBetweenRefreshes()
     {
         var scheduler = new RefreshScheduler(lastRefreshTime: At(1000));
-        // 事件发生在上次刷新后 30s。防抖是 +60（1090），但最小间隔是 +120（1120）→ 延迟 90s。
+        // 事件发生在上次刷新后 30s。默认后台间隔 60s → 1060 才能刷，延迟 30s。
         var action = scheduler.OnFileEvent(At(1030));
-        Assert.Equal(90, (int)action.Delay.TotalSeconds);
+        Assert.Equal(30, (int)action.Delay.TotalSeconds);
+        // 后续事件不把已经排好的刷新往后推。
+        Assert.Equal(RefreshActionKind.None, scheduler.OnFileEvent(At(1040)).Kind);
+
+        var slow = new RefreshScheduler(lastRefreshTime: At(1000), backgroundInterval: TimeSpan.FromSeconds(600));
+        Assert.Equal(570, (int)slow.OnFileEvent(At(1030)).Delay.TotalSeconds);
+    }
+
+    [Fact]
+    public void TestIntervalChangeReschedulesArmedRefresh()
+    {
+        var scheduler = new RefreshScheduler(lastRefreshTime: At(1000));
+        Assert.Equal(RefreshActionKind.None,
+            scheduler.OnBackgroundIntervalChanged(TimeSpan.FromSeconds(300), At(1010)).Kind);
+        Assert.Equal(270, (int)scheduler.OnFileEvent(At(1030)).Delay.TotalSeconds);
+
+        var action = scheduler.OnBackgroundIntervalChanged(TimeSpan.FromSeconds(30), At(1040));
+        Assert.Equal(RefreshActionKind.ScheduleRefresh, action.Kind);
+        Assert.Equal(TimeSpan.Zero, action.Delay);
+    }
+
+    [Fact]
+    public void TestSystemBusyDefersUntilIdle()
+    {
+        var scheduler = new RefreshScheduler(lastRefreshTime: At(0));
+        Assert.Equal(RefreshActionKind.None, scheduler.OnSystemBusyChanged(true, At(100)).Kind);
+        Assert.Equal(RefreshActionKind.None, scheduler.OnFileEvent(At(200)).Kind);
+        Assert.Equal(RefreshActionKind.None, scheduler.OnFallbackTimerFired(At(5000)).Kind);
+        Assert.True(scheduler.PendingWakeRefresh);
+        Assert.Equal(RefreshActionKind.RefreshNow, scheduler.OnSystemBusyChanged(false, At(5060)).Kind);
+    }
+
+    [Fact]
+    public void TestBackgroundIntervalChoices()
+    {
+        Assert.Equal([30, 60, 300, 600], BackgroundRefreshInterval.Choices);
+        Assert.Equal(60, BackgroundRefreshInterval.Resolve(45));
+        Assert.Equal(300, BackgroundRefreshInterval.Resolve(300));
+        var settings = AppSettings.InMemory();
+        Assert.Equal(TimeSpan.FromSeconds(60), BackgroundRefreshInterval.From(settings));
+        settings.Set(SettingsKeys.BackgroundRefreshSeconds, 30);
+        Assert.Equal(TimeSpan.FromSeconds(30), BackgroundRefreshInterval.From(settings));
+    }
+
+    [Fact]
+    public void TestBusyCpuThreshold()
+    {
+        Assert.True(SystemBusy.IsBusy(idleDelta: 5, totalDelta: 100));
+        Assert.False(SystemBusy.IsBusy(idleDelta: 50, totalDelta: 100));
+        Assert.False(SystemBusy.IsBusy(idleDelta: 0, totalDelta: 0));
     }
 
     [Fact]
@@ -47,24 +96,24 @@ public sealed class RefreshSchedulerTests : KanjoTestCase
         Assert.True(scheduler.HasPendingEventWhileRefreshing);
         Assert.Equal(RefreshActionKind.None, scheduler.OnFileEvent(At(1010)).Kind);
 
-        // 合并后的后续刷新要同时满足：从 t2 防抖（1070）与从 t3 的最小间隔（1135）→ 1135，延迟 120s。
+        // 合并后的后续刷新从这次完成（1015）起再等一个后台间隔。
         var finishAction = scheduler.OnRefreshFinished(At(1015));
-        Assert.Equal(120, (int)finishAction.Delay.TotalSeconds);
+        Assert.Equal(60, (int)finishAction.Delay.TotalSeconds);
         Assert.False(scheduler.HasPendingEventWhileRefreshing);
     }
 
     [Fact]
     public void TestShouldRefreshOnOpen()
     {
-        var t0 = At(1000);
-
-        Assert.True(new RefreshScheduler(lastRefreshTime: null).ShouldRefreshOnOpen(t0));
-        Assert.False(new RefreshScheduler(lastRefreshTime: At(950)).ShouldRefreshOnOpen(t0));
-        Assert.True(new RefreshScheduler(lastRefreshTime: At(870)).ShouldRefreshOnOpen(t0));
+        // Mac 的规则：打开面板只在显示启动缓存旧报告时刷新；从没刷成过也刷。
+        Assert.True(new RefreshScheduler(lastRefreshTime: null).ShouldRefreshOnOpen());
+        Assert.False(new RefreshScheduler(lastRefreshTime: At(950)).ShouldRefreshOnOpen());
+        Assert.False(new RefreshScheduler(lastRefreshTime: At(0)).ShouldRefreshOnOpen());
+        Assert.True(new RefreshScheduler(lastRefreshTime: At(950)).ShouldRefreshOnOpen(isStaleReport: true));
 
         var refreshing = new RefreshScheduler(lastRefreshTime: At(500));
-        refreshing.OnRefreshStarted(t0);
-        Assert.False(refreshing.ShouldRefreshOnOpen(t0));
+        refreshing.OnRefreshStarted(At(1000));
+        Assert.False(refreshing.ShouldRefreshOnOpen(isStaleReport: true));
     }
 
     [Fact]
@@ -171,7 +220,7 @@ public sealed class RefreshSchedulerTests : KanjoTestCase
     }
 
     [Fact]
-    public void TestDebounceStarvationMaxWait()
+    public void TestContinuousEventsRefreshOncePerInterval()
     {
         var scheduler = new RefreshScheduler(lastRefreshTime: null);
         var t0 = At(1000);
@@ -204,17 +253,17 @@ public sealed class RefreshSchedulerTests : KanjoTestCase
             }
         }
 
-        // 首次事件后 180s 内至少刷新一次
+        // 第一个事件 5s 后就刷一次
         Assert.NotEmpty(refreshStartTimes);
-        Assert.True(refreshStartTimes[0] - t0 <= TimeSpan.FromSeconds(180));
+        Assert.Equal(TimeSpan.FromSeconds(5), refreshStartTimes[0] - t0);
 
-        // 最多约每 3 分钟刷新一次（>= 120s 最小间隔，<= 190s 因 5s 步长）
-        Assert.True(refreshStartTimes.Count >= 3);
+        // 之后约每个后台间隔一次（>= 60s，<= 70s 因 5s 步长）
+        Assert.True(refreshStartTimes.Count >= 8);
         for (var i = 1; i < refreshStartTimes.Count; i++)
         {
             var interval = refreshStartTimes[i] - refreshStartTimes[i - 1];
-            Assert.True(interval >= TimeSpan.FromSeconds(120));
-            Assert.True(interval <= TimeSpan.FromSeconds(190));
+            Assert.True(interval >= TimeSpan.FromSeconds(60));
+            Assert.True(interval <= TimeSpan.FromSeconds(70));
         }
     }
 
@@ -234,8 +283,8 @@ public sealed class RefreshSchedulerTests : KanjoTestCase
         // 1. 替换旧定时器后，即使旧回调因并发竞态晚到，也不能触发刷新或清空新定时器。
         watchers.RaiseFileEvent();
         var first = timers.LastPending!;
-        now = now.AddSeconds(10);
-        watchers.RaiseFileEvent();
+        now = now.AddSeconds(1);
+        engine.SetBackgroundInterval(TimeSpan.FromSeconds(30));
         var second = timers.LastPending!;
         Assert.NotSame(first, second);
 
@@ -252,6 +301,8 @@ public sealed class RefreshSchedulerTests : KanjoTestCase
         power.RaiseResume();
         Assert.Equal([RefreshTrigger.Background], refreshes);
         refreshes.Clear();
+        engine.BeginRefresh();
+        engine.EndRefresh();
 
         now = now.AddSeconds(5);
         watchers.RaiseFileEvent();

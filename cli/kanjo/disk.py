@@ -18,7 +18,7 @@ import shutil
 import stat
 import subprocess
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime, timezone
 from typing import Dict, List, Optional, Tuple
 
@@ -122,12 +122,12 @@ def use_recycle_bin(explicit_trash_dir: Optional[str] = None) -> bool:
 
 
 def _default_scratch() -> str:
-    """Claude Code's scratch dir: ``/tmp/claude-<uid>``, or ``%TEMP%\\claude-<uid>``."""
-    uid = os.getuid() if hasattr(os, "getuid") else 0
+    """Claude Code's scratch dir: ``/tmp/claude-<uid>``, or ``%TEMP%\\claude`` (no uid on Windows)."""
     if winsupport.is_windows():
         base = winsupport.temp_dirs()
-        return winsupport.join(base[0], "claude-%s" % uid) if base else winsupport.join(
-            winsupport.local_app_data() or os.path.expanduser("~"), "Temp", "claude-%s" % uid)
+        return winsupport.join(base[0], "claude") if base else winsupport.join(
+            winsupport.local_app_data() or os.path.expanduser("~"), "Temp", "claude")
+    uid = os.getuid() if hasattr(os, "getuid") else 0
     return "/tmp/claude-%s" % uid
 
 
@@ -1006,6 +1006,11 @@ def _collect(roots: dict, now: float, imported: Dict[str, set],
             add(agent, take_id(f"{agent}:sessions"), "sessions", cand,
                 note=f"{LABELS[agent]} renderer logs.")
 
+    if winsupport.is_windows():
+        # The in-use probe renames a folder, which NTFS refuses while this scan's own threads
+        # or git processes are still inside it: let every one of them finish first.
+        wait([future for *_, counts, git_checks, _shallow, parts, _deletable, cached in pending
+              if cached is None for future in (counts, *git_checks, *parts) if future is not None])
     # Resolve in discovery order so scheduling never changes ids or JSON ordering.
     cwds: List[Optional[List[str]]] = []
     for agent, eid, kind, path, blocked, note, counts, git_checks, shallow, parts, deletable, cached_e in pending:
@@ -1720,9 +1725,12 @@ def _lsof_bin() -> Optional[str]:
 
 
 def _path_in_use(path: str, paths: Optional[List[str]]) -> Optional[bool]:
-    """True when a process cwd or open file is under ``path``; ``None`` if unknown (POSIX lsof)."""
+    """True when a process cwd or open file is under ``path``; ``None`` if unknown (POSIX lsof).
+
+    Windows has no lsof (``paths`` is ``None`` there), so the filesystem is asked instead.
+    """
     if winsupport.is_windows():
-        return False
+        return winsupport.folder_in_use(path)
     if not _lsof_bin():
         return None
     if paths is None:
@@ -1853,6 +1861,11 @@ def _clean_worktree(entry: dict, days: Optional[int], now: float, do_it: bool):
     path = entry["path"]
     if not os.path.exists(path):
         return [], 0, "not_found", None
+    # Git for Windows reports success on a junction, but only deletes its own record of the
+    # worktree: the junction and every file stay behind and stop being a repository.
+    if winsupport.is_windows() and (os.path.islink(path)
+                                    or getattr(os.path, "isjunction", lambda _p: False)(path)):
+        return [], 0, "refused", None
     if days is not None and _has_newer_file(path, now, days):
         return [], 0, "newer_than_cutoff", None
     # Recheck immediately before removal; the report's cached status can be stale.
@@ -1863,14 +1876,22 @@ def _clean_worktree(entry: dict, days: Optional[int], now: float, do_it: bool):
     _ref, target = _default_ref(path)
     if not head or not target or _is_merged(path, head.strip(), target) is not True:
         return [], 0, "not_merged", None
+    # The report is a moment old, and Windows would delete the files out from under a
+    # process before failing on the folder it still holds.
+    if winsupport.is_windows() and winsupport.folder_in_use(path):
+        return [], 0, "active", None
     if not do_it:
         return [path], entry["bytes"], None, None
     main = _main_repo(path)
     if not main:
         return [], 0, "not_a_worktree", None
+    # Without long paths Git for Windows stops at the first path over 260 characters,
+    # leaving a half-deleted worktree (dependency folders reach that easily).
+    long_paths = ["-c", "core.longpaths=true"] if winsupport.is_windows() else []
     try:
         subprocess.run(
-            ["git", "-c", "core.hooksPath=" + _no_hooks(), "-C", main, "worktree", "remove", path],
+            ["git", "-c", "core.hooksPath=" + _no_hooks()] + long_paths
+            + ["-C", main, "worktree", "remove", path],
             check=True, capture_output=True, text=True, encoding="utf-8", timeout=120, env=_git_env(),
         )
     except subprocess.CalledProcessError as exc:

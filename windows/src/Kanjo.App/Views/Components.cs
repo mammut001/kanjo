@@ -1,9 +1,13 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
+using Avalonia.Media.Transformation;
 using Kanjo.Core;
 
 namespace Kanjo.App.Views;
@@ -15,50 +19,54 @@ public interface ISnapshotPage
 }
 
 /// <summary>
-/// 范围选择器（Fluent 胶囊）：All · Today · 7d · 30d · Last week · Since reset · Cycle。
-/// 选中项是强调色填充 + 强调色上的文字；不可用的范围是禁用色文字、不可点。
+/// 数据 / 设置变了但路由没变时，能在原实例里重画的页面。展开的分区、排序、选中项和
+/// 滚动位置都留在实例上（对应 Mac 的 <c>@State</c>：刷新保留，导航离开才清掉）。
+/// </summary>
+public interface IRefreshablePage
+{
+    /// <summary>用当前数据原地重画；返回 false 表示这个实例已经代表不了当前数据，面板要换一页。</summary>
+    bool TryRefresh();
+}
+
+/// <summary>
+/// 范围选择器（Mac <c>RangePicker</c>）：All · Today · 7d · 30d · Last week · Since reset · Cycle。
+/// 紧凑的小胶囊：9.5pt，外圈前景色 6%，选中项一层 13% + 半粗正文色，没有描边和强调色；
+/// 不可用的范围是禁用色文字、不可点。
 ///
-/// 单行、不折行。宽度够时把多余空间均匀分给每个胶囊的左右内边距，
-/// 并留出几 pt，避免布局取整后最后一个胶囊被右缘淡出裁掉。
-/// 某种语言放不下时横向滚动（滚动条隐藏），并把选中项滚进视口。
+/// 和 Mac 的 <c>fixedSize</c> 一样按内容收窄、整条靠右。某种语言放不下时横向滚动
+/// （滚动条隐藏），并把选中项滚进视口。
 /// </summary>
 public sealed class RangePicker : Border
 {
-    private const double MinChipPad = 4;
-    private const double MaxChipPad = 12;
+    private const double ChipFontSize = 9.5;
+    private const double TrackAlpha = 0.06;
 
-    /// <summary>右缘留白。再小的话，每个胶囊取整多出来的 1px 会把最后一个词推出视口。</summary>
-    private const double FitSpare = 6;
-
-    private readonly List<Border> _chips = [];
     private readonly ScrollViewer _scroller;
     private Border? _selected;
     private bool _scrolledToSelected;
-    private double _chipPad = MinChipPad;
 
     public RangePicker(string rangeRaw, TimeRange effective, bool resetAvailable, bool cycleAvailable,
         Action<string> onChange)
     {
-        Padding = new Thickness(3);
-        CornerRadius = new CornerRadius(10);
-        Background = Palette.GroupFill;
-        BorderBrush = Palette.CardBorder;
-        BorderThickness = new Thickness(1);
-        HorizontalAlignment = HorizontalAlignment.Stretch;
+        Padding = new Thickness(1.5);
+        CornerRadius = new CornerRadius(11);
+        Background = Palette.Tint(TrackAlpha);
+        HorizontalAlignment = HorizontalAlignment.Right;
         VerticalAlignment = VerticalAlignment.Center;
 
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         foreach (var range in TimeRanges.All)
         {
             var selected = range == effective;
-            var label = Ui.Text(range.ShortLabel(), 11, selected ? FontWeight.SemiBold : FontWeight.Normal,
-                selected ? Palette.ContrastOn(Palette.Accent) : Palette.Secondary, maxLines: 1);
+            var label = Ui.Text(range.ShortLabel(), ChipFontSize,
+                selected ? FontWeight.SemiBold : FontWeight.Normal,
+                selected ? Palette.Foreground : Palette.Secondary, maxLines: 1);
             label.TextWrapping = TextWrapping.NoWrap;
             var chip = new Border
             {
-                CornerRadius = new CornerRadius(7),
-                Padding = new Thickness(MinChipPad, 4, MinChipPad, 4),
-                Background = selected ? Palette.Accent : Brushes.Transparent,
+                CornerRadius = new CornerRadius(9),
+                Padding = new Thickness(4, 2.5),
+                Background = selected ? Palette.Tint(0.13) : Brushes.Transparent,
                 Child = label,
                 VerticalAlignment = VerticalAlignment.Center,
             };
@@ -72,7 +80,10 @@ public sealed class RangePicker : Border
             else
             {
                 ToolTip.SetTip(chip, range.LongLabel());
-                chip.PointerReleased += (_, _) => onChange(range.RawValue());
+                chip.PointerReleased += (_, e) =>
+                {
+                    if (PointerClick.Released(chip, e)) onChange(range.RawValue());
+                };
                 chip.PointerEntered += (_, _) =>
                 {
                     if (!selected) chip.Background = Palette.RowHover;
@@ -83,7 +94,6 @@ public sealed class RangePicker : Border
                 };
             }
             if (selected) _selected = chip;
-            _chips.Add(chip);
             row.Children.Add(chip);
         }
 
@@ -106,8 +116,8 @@ public sealed class RangePicker : Border
         };
 
         // 视口右缘的淡出：内容还有没滚出来的部分时，最后一个胶囊是「渐隐」而不是
-        // 「被切掉半个词」。起止色都取当前 GroupFill，深色模式也不会露出一条浅色。
-        var fill = Palette.GroupFillColor;
+        // 「被切掉半个词」。起止色取胶囊底混在页面底色上的颜色，深色模式也不会露出一条浅色。
+        var fill = Palette.Blend(Palette.ForegroundColor, Palette.BackgroundColor, TrackAlpha);
         var fade = new Border
         {
             Width = 18,
@@ -143,73 +153,10 @@ public sealed class RangePicker : Border
         _scroller.SizeChanged += (_, _) => ScrollSelectedIntoView();
 
         Child = new Panel { Children = { _scroller, fade } };
-        MinHeight = 34;
     }
 
     /// <summary>测试 / 调试用：胶囊那一行的横向滚动条（内容放不下时可滚到最后一个）。</summary>
     public ScrollViewer? PillsScroller => _scroller;
-
-    /// <summary>
-    /// 把多余宽度均匀加进每个胶囊的左右内边距（有上限），并留出 <see cref="FitSpare"/>。
-    /// 文字测量值会比排版后的胶囊窄（每个胶囊布局取整最多多 1px），所以用实际 DesiredSize
-    /// 再往下收，直到整行放进视口。最小内边距仍放不下时保持最小值，交给滚动。
-    /// </summary>
-    protected override Size MeasureOverride(Size availableSize)
-    {
-        var chrome = Padding.Left + Padding.Right + BorderThickness.Left + BorderThickness.Right;
-        var inner = double.IsFinite(availableSize.Width)
-            ? Math.Max(0, availableSize.Width - chrome)
-            : double.PositiveInfinity;
-        ApplyChipPad(inner);
-        return base.MeasureOverride(availableSize);
-    }
-
-    private void ApplyChipPad(double inner)
-    {
-        var pad = ChoosePad(inner);
-        if (Math.Abs(pad - _chipPad) < 0.05) return;
-        _chipPad = pad;
-        var next = new Thickness(pad, 4, pad, 4);
-        foreach (var chip in _chips) chip.Padding = next;
-    }
-
-    private double ChoosePad(double inner)
-    {
-        if (!double.IsFinite(inner) || inner <= 0 || _chips.Count == 0) return MaxChipPad;
-
-        double text = 0;
-        foreach (var chip in _chips)
-        {
-            if (chip.Child is not TextBlock tb) continue;
-            text += Type.MeasureWidth(tb.Text ?? "", tb.FontSize, tb.FontWeight);
-        }
-
-        var raw = (inner - FitSpare - text) / (2 * _chips.Count);
-        var tenths = (int)Math.Floor(Math.Clamp(raw, MinChipPad, MaxChipPad) * 10);
-        var minTenths = (int)Math.Round(MinChipPad * 10);
-        var limit = inner - FitSpare;
-        for (var i = 0; i < 40; i++)
-        {
-            var pad = tenths / 10.0;
-            if (MeasureRow(pad) <= limit + 0.25) return pad;
-            if (tenths <= minTenths) return MinChipPad;
-            tenths--;
-        }
-        return MinChipPad;
-    }
-
-    private double MeasureRow(double pad)
-    {
-        var thickness = new Thickness(pad, 4, pad, 4);
-        double width = 0;
-        foreach (var chip in _chips)
-        {
-            chip.Padding = thickness;
-            chip.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-            width += chip.DesiredSize.Width;
-        }
-        return width;
-    }
 
     /// <summary>只自动滚一次，避免和用户之后的滚动抢位置。</summary>
     private void ScrollSelectedIntoView()
@@ -238,15 +185,21 @@ public sealed class RangePicker : Border
 }
 
 /// <summary>范围说明行：caption 字号、次要色、可折行。</summary>
-public sealed class RangeCaptionLine : StackPanel
+public sealed class RangeCaptionLine : Grid
 {
     public RangeCaptionLine(RangeCaptionResult caption)
     {
-        Orientation = Orientation.Horizontal;
-        Spacing = 4;
+        // 「图标 | 文字」两列：文字那列有确定的宽度才能折行（横向 StackPanel 给的是无限宽）。
+        ColumnDefinitions = new ColumnDefinitions("Auto,*");
+        ColumnSpacing = 4;
         VerticalAlignment = VerticalAlignment.Center;
-        Children.Add(Icons.Calendar(10, Palette.Secondary));
-        Children.Add(Ui.Text(caption.Text, 12, null, Palette.Secondary, wrap: true));
+        var icon = Icons.Calendar(10, Palette.Secondary);
+        icon.VerticalAlignment = VerticalAlignment.Top;
+        icon.Margin = new Thickness(0, 2, 0, 0);
+        Children.Add(icon);
+        var text = Ui.Text(caption.Text, 10.5, null, Palette.Secondary, wrap: true);
+        Grid.SetColumn(text, 1);
+        Children.Add(text);
         if (!string.IsNullOrEmpty(caption.Help)) ToolTip.SetTip(this, caption.Help);
     }
 }
@@ -286,16 +239,14 @@ public sealed class HeatStripView : StackPanel
         {
             var cell = Cell(weeks[i], HeatStrip.Level(weeks[i].Cost, peak), cellWidth, cellHeight, radius,
                 currency, labels);
-            if (idPrefix is not null)
-            {
-                var week = weeks[i];
-                var copy = labels;
-                HoverLayer.Attach(cell, $"{idPrefix}:{i}",
-                    () => HoverCards.AgentRows(HeatStrip.WeekLabel(week.Start), null, week.Cost, week.Tokens,
-                        currency, HoverCardRowBuilder.AgentRows(week.RankedWithTokens.Select(t =>
-                            (t.Agent, copy.GetValueOrDefault(t.Agent) ?? AgentColors.Label(t.Agent), t.Cost,
-                                t.Tokens)))));
-            }
+            // 每一格都有悬停卡（和 Mac 一样），不再另挂 tooltip。
+            var week = weeks[i];
+            var copy = labels;
+            HoverLayer.Attach(cell, $"{idPrefix ?? "heat"}:{i}",
+                () => HoverCards.AgentRows(HeatStrip.WeekLabel(week.Start), null, week.Cost, week.Tokens,
+                    currency, HoverCardRowBuilder.AgentRows(week.RankedWithTokens.Select(t =>
+                        (t.Agent, copy.GetValueOrDefault(t.Agent) ?? AgentColors.Label(t.Agent), t.Cost,
+                            t.Tokens)))));
             Children.Add(cell);
         }
     }
@@ -315,7 +266,7 @@ public sealed class HeatStripView : StackPanel
             Opacities[Math.Clamp(level, 0, Opacities.Length - 1)],
             width, height, radius);
 
-        ToolTip.SetTip(shape, TooltipBuilder.WeekTooltip(
+        AutomationProperties.SetHelpText(shape, TooltipBuilder.WeekTooltip(
             HeatStrip.WeekLabel(week.Start), week.Cost, week.Tokens, week.ByAgent, week.ByAgentTokens,
             labels, currency));
         return shape;
@@ -417,9 +368,26 @@ public sealed class MiddleTruncatedText : Control
 
     public FontWeight FontWeight { get; }
 
+    /// <summary>完整文字（画出来的可能中间省略了）。</summary>
+    public string Text => _text;
+
     public TextDecorationCollection? TextDecorations { get; set; }
 
-    private double LineHeight => Math.Round(_size * 1.2, 1);
+    /// <summary>
+    /// 同一行里还有界面字体的文字时打开：行高按 <see cref="Ui.Text"/> 的算法，
+    /// 基线对到同字号界面字体的基线上（等宽字体自己的基线偏高）。
+    /// </summary>
+    public bool UiBaseline { get; init; }
+
+    private double LineHeight => Math.Round(_size * (UiBaseline ? 1.35 : 1.2), 1);
+
+    /// <summary>画字时的竖直偏移。</summary>
+    private double TextTop(TextLayout layout)
+    {
+        if (!UiBaseline) return Math.Max((Bounds.Height - layout.Height) / 2, 0);
+        var reference = new TextLayout("0", new Typeface(Type.Font), _size, _foreground, lineHeight: LineHeight);
+        return (Bounds.Height - LineHeight) / 2 + reference.TextLines[0].Baseline - layout.TextLines[0].Baseline;
+    }
 
     protected override Size MeasureOverride(Size availableSize)
     {
@@ -445,9 +413,8 @@ public sealed class MiddleTruncatedText : Control
         var layout = new TextLayout(_fitted,
             new Typeface(_family, FontStyle.Normal, FontWeight), _size, _foreground,
             TextAlignment.Left, TextWrapping.NoWrap, TextTrimming.None,
-            maxWidth: double.PositiveInfinity, maxHeight: LineHeight);
-        using (context.PushTransform(Matrix.CreateTranslation(0,
-                   Math.Max((Bounds.Height - layout.Height) / 2, 0))))
+            maxWidth: double.PositiveInfinity, maxHeight: UiBaseline ? double.PositiveInfinity : LineHeight);
+        using (context.PushTransform(Matrix.CreateTranslation(0, TextTop(layout))))
         {
             layout.Draw(context, new Point(0, 0));
             if (TextDecorations is { Count: > 0 })
@@ -490,13 +457,149 @@ public sealed class MiddleTruncatedText : Control
 }
 
 /// <summary>
+/// 一行左对齐的内容（Mac 的 HStack + lineLimit(1)）：<c>flexible</c> 那个子控件在放不下时缩短
+/// （尾部 / 中部省略），其它子控件保持原宽。横向 StackPanel 量子控件时给无限宽，省略号永远不会出现。
+/// </summary>
+public sealed class ShrinkRow : Panel
+{
+    private readonly double _spacing;
+    private readonly Control _flexible;
+
+    /// <param name="children">按显示顺序排列，里面要包含 <paramref name="flexible"/>。</param>
+    public ShrinkRow(double spacing, Control flexible, IEnumerable<Control> children)
+    {
+        _spacing = spacing;
+        _flexible = flexible;
+        Children.AddRange(children);
+    }
+
+    private double OthersWidth()
+    {
+        var width = 0.0;
+        var count = 0;
+        foreach (var child in Children)
+        {
+            if (!child.IsVisible) continue;
+            // 空面板（没有色点时）不占间距。
+            if (!ReferenceEquals(child, _flexible) && child.DesiredSize.Width <= 0) continue;
+            count++;
+            if (!ReferenceEquals(child, _flexible)) width += child.DesiredSize.Width;
+        }
+        return width + _spacing * Math.Max(count - 1, 0);
+    }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        var height = 0.0;
+        foreach (var child in Children)
+        {
+            if (ReferenceEquals(child, _flexible)) continue;
+            child.Measure(new Size(double.PositiveInfinity, availableSize.Height));
+            height = Math.Max(height, child.DesiredSize.Height);
+        }
+        var others = OthersWidth();
+        var room = double.IsFinite(availableSize.Width)
+            ? Math.Max(availableSize.Width - others, 0)
+            : double.PositiveInfinity;
+        _flexible.Measure(new Size(room, availableSize.Height));
+        height = Math.Max(height, _flexible.DesiredSize.Height);
+        var total = others + _flexible.DesiredSize.Width;
+        return new Size(double.IsFinite(availableSize.Width) ? Math.Min(total, availableSize.Width) : total,
+            height);
+    }
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        var room = Math.Max(finalSize.Width - OthersWidth(), 0);
+        var x = 0.0;
+        foreach (var child in Children)
+        {
+            if (!child.IsVisible) continue;
+            var flexible = ReferenceEquals(child, _flexible);
+            if (!flexible && child.DesiredSize.Width <= 0) continue;
+            var width = flexible ? Math.Min(child.DesiredSize.Width, room) : child.DesiredSize.Width;
+            child.Arrange(new Rect(x, 0, width, finalSize.Height));
+            x += width + _spacing;
+        }
+        return finalSize;
+    }
+}
+
+/// <summary>
+/// 整行按钮的手感（Mac 的 <c>RowButtonStyle</c>）：悬停放大到 1.01，按下缩到 0.98。
+/// </summary>
+public static class RowScale
+{
+    public const double Hover = 1.01;
+    public const double Pressed = 0.98;
+
+    /// <param name="includeHandled">
+    /// 控件自己把按下 / 松开标成已处理时（<see cref="Clickable"/>）要设 true；
+    /// 行里还套着别的按钮时设 false，点那些按钮不让整行缩。
+    /// </param>
+    /// <param name="changed">状态变了（悬停、按下）时再通知一次，给行自己换底色和阴影。</param>
+    /// <param name="highlighted">外部强制高亮（钉住详情卡的行）：没有悬停时也保持放大。</param>
+    public static void Attach(Control target, bool includeHandled, Action<bool, bool>? changed = null,
+        bool highlighted = false)
+    {
+        var hovered = false;
+        var pressed = false;
+        target.RenderTransform = TransformOperations.Parse(highlighted ? "scale(1.01)" : "scale(1)");
+        if (!Motion.Snapshot)
+        {
+            target.Transitions ??= new Avalonia.Animation.Transitions();
+            target.Transitions.Add(new Avalonia.Animation.TransformOperationsTransition
+            {
+                Property = Visual.RenderTransformProperty,
+                Duration = TimeSpan.FromMilliseconds(100),
+                Easing = new Avalonia.Animation.Easings.CubicEaseOut(),
+            });
+        }
+
+        void Update()
+        {
+            target.RenderTransform = TransformOperations.Parse(
+                pressed ? "scale(0.98)" : hovered || highlighted ? "scale(1.01)" : "scale(1)");
+            changed?.Invoke(hovered, pressed);
+        }
+
+        target.PointerEntered += (_, _) =>
+        {
+            hovered = true;
+            Update();
+        };
+        target.PointerExited += (_, _) =>
+        {
+            hovered = false;
+            pressed = false;
+            Update();
+        };
+        target.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
+        {
+            if (!e.GetCurrentPoint(target).Properties.IsLeftButtonPressed) return;
+            pressed = true;
+            Update();
+        }, RoutingStrategies.Bubble, includeHandled);
+        target.AddHandler(InputElement.PointerReleasedEvent, (_, _) =>
+        {
+            if (!pressed) return;
+            pressed = false;
+            Update();
+        }, RoutingStrategies.Bubble, includeHandled);
+    }
+}
+
+/// <summary>
 /// 总览的马赛克：每个项目一块，面积 = 花费，颜色 = 主力 agent（全饱和）。
 /// 布局与合并逻辑在 <see cref="MosaicLayout"/>（Core），这里只负责画。
 /// </summary>
 public sealed class MosaicView : Panel
 {
+    /// <summary>悬停项目块时盖的白色蒙层（Mac MosaicWash）。</summary>
+    public const double HoverWashOpacity = 0.18;
+
     public MosaicView(IReadOnlyList<Project> projects, double width, string currency = "USD",
-        IReadOnlyDictionary<string, string>? agentLabels = null)
+        IReadOnlyDictionary<string, string>? agentLabels = null, Action<Project>? onSelect = null)
     {
         Width = width;
         Height = MosaicLayout.DefaultHeight;
@@ -504,54 +607,79 @@ public sealed class MosaicView : Panel
         _ = agentLabels;
 
         var tiles = MosaicLayout.Build(projects, width);
-        for (var i = 0; i < tiles.Count; i++)
+        // 悬停卡按花费名次编号（和 Mac 一样）。
+        var ranked = tiles.OrderByDescending(t => t.Cost).Select(t => t.Id).ToList();
+        foreach (var tile in tiles)
         {
-            Children.Add(TileView(tiles[i], currency, i));
+            Children.Add(TileView(tile, currency, ranked.IndexOf(tile.Id), onSelect));
         }
     }
 
-    private static Control TileView(MosaicLayout.Tile tile, string currency, int index)
+    private static Control TileView(MosaicLayout.Tile tile, string currency, int rank, Action<Project>? onSelect)
     {
-        var baseColor = tile.AgentKey is { } agent
+        // 色块用 agent 的全饱和色；合并块是中性灰。
+        var color = tile.AgentKey is { } agent
             ? Palette.AgentColor(agent)
             : ((ISolidColorBrush)Palette.Neutral).Color;
-        // 标签文字与色块一起决定：必要时把色块朝反方向微调一两个百分点，保证文字 ≥ 4.5:1。
-        var ink = Palette.TileInk(baseColor, out var color);
+
+        var layers = new Panel();
+        Border? wash = null;
+        if (tile.Project is not null)
+        {
+            wash = new Border { Background = Brushes.White, Opacity = 0, IsHitTestVisible = false };
+            if (!Motion.Snapshot)
+            {
+                wash.Transitions = new Avalonia.Animation.Transitions
+                {
+                    new Avalonia.Animation.DoubleTransition
+                    {
+                        Property = OpacityProperty,
+                        Duration = TimeSpan.FromMilliseconds(120),
+                        Easing = new Avalonia.Animation.Easings.CubicEaseOut(),
+                    },
+                };
+            }
+            layers.Children.Add(wash);
+        }
+        if (Label(tile, currency) is { } label) layers.Children.Add(label);
 
         var shape = new Border
         {
-            Width = tile.Rect.Width,
-            Height = tile.Rect.Height,
             CornerRadius = new CornerRadius((double)MosaicLayout.CornerRadius),
             Background = new SolidColorBrush(color),
             ClipToBounds = true,
-            Margin = new Thickness(tile.Rect.X, tile.Rect.Y, 0, 0),
-            HorizontalAlignment = HorizontalAlignment.Left,
-            VerticalAlignment = VerticalAlignment.Top,
+            Child = layers,
         };
 
-        var label = Label(tile, currency, ink);
-        if (label is not null) shape.Child = label;
-
-        ToolTip.SetTip(shape, tile.Tooltip(currency));
-        if (tile.Project is { } project)
+        // 只有项目块可点（打开项目详情）；光标仍是箭头（Windows 只在链接上用手型）。
+        Control view = shape;
+        if (tile.Project is { } project && onSelect is not null)
         {
-            var captured = project;
-            // 色块可点，但光标仍是箭头（Windows 只在链接上用手型）。
-            HoverLayer.Attach(shape, $"overview:tile:{index}",
-                () => HoverCards.AgentRows(captured.Name, null, captured.Cost, captured.Tokens.Total, currency,
-                    HoverCardRowBuilder.AgentRows(captured.ByAgent.Select(a =>
-                        (a.Agent, a.Label, a.Cost, a.Tokens.Total)))));
+            view = new Clickable(shape, () => onSelect(project), radius: MosaicLayout.CornerRadius,
+                hoverFill: false);
         }
-        return shape;
+        view.Width = tile.Rect.Width;
+        view.Height = tile.Rect.Height;
+        view.Margin = new Thickness(tile.Rect.X, tile.Rect.Y, 0, 0);
+        view.HorizontalAlignment = HorizontalAlignment.Left;
+        view.VerticalAlignment = VerticalAlignment.Top;
+        if (wash is not null)
+        {
+            view.PointerEntered += (_, _) => wash.Opacity = HoverWashOpacity;
+            view.PointerExited += (_, _) => wash.Opacity = 0;
+        }
+
+        AutomationProperties.SetHelpText(view, tile.Tooltip(currency));
+        HoverLayer.Attach(view, $"overview:tile:{rank}", () => HoverCards.Mosaic(tile, color, currency));
+        return view;
     }
 
     /// <summary>
     /// 方块左上角的名字和金额。规则（绝不截断、不出现省略号）：
     /// 宽 ≥ 72 且高 ≥ 40：名字 + 金额；宽 ≥ 72 但高 &lt; 40：只画名字；更小：什么都不画。
-    /// 文字颜色按色块亮度逐块选（白或近黑），保证 ≥ 4.5:1 —— 旧的固定 92% 白在小方块上读不出来。
+    /// 和 Mac 一样：11 号半粗名字、10 号金额、92% 白字加一层淡黑阴影。
     /// </summary>
-    private static Control? Label(MosaicLayout.Tile tile, string currency, Color inkColor)
+    private static Control? Label(MosaicLayout.Tile tile, string currency)
     {
         var amount = Fmt.Money(tile.Cost, currency);
         var fit = MosaicLayout.FitLabel(
@@ -560,7 +688,7 @@ public sealed class MosaicView : Panel
             s => Type.MeasureWidth(s, 10, FontWeight.Normal));
         if (fit.Name is null) return null;
 
-        var ink = new SolidColorBrush(inkColor);
+        var ink = new SolidColorBrush(Colors.White, 0.92);
 
         var box = new StackPanel
         {
@@ -569,11 +697,16 @@ public sealed class MosaicView : Panel
             Margin = new Thickness(6, 5, 0, 0),
             HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Top,
+            IsHitTestVisible = false,
+            Effect = new DropShadowEffect
+            {
+                Color = Colors.Black, Opacity = 0.25, BlurRadius = 1, OffsetX = 0, OffsetY = 0.5,
+            },
         };
-        box.Children.Add(Ui.Text(fit.Name, 12, FontWeight.SemiBold, ink));
+        box.Children.Add(Ui.Text(fit.Name, 11, FontWeight.SemiBold, ink));
         if (fit.ShowAmount)
         {
-            box.Children.Add(Ui.Text(amount, 12, FontWeight.Normal, ink));
+            box.Children.Add(Ui.Text(amount, 10, FontWeight.Normal, ink));
         }
         return box;
     }

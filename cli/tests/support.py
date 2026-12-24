@@ -18,6 +18,8 @@ def _under_home(path: str, home: str) -> bool:
 def ensure_test_data_dir():
     """Keep the ledger, cache, config and default tool dirs off the real home."""
     os.environ.setdefault("KANJO_NO_NETWORK", "1")
+    # A developer who opted into agy switching on Windows must not have tests act on it.
+    os.environ.pop("KANJO_AGY_WINDOWS_SWITCH", None)
     current = os.environ.get("KANJO_DATA_DIR", "")
     home = os.path.abspath(os.path.expanduser("~"))
     if current and not _under_home(current, home):

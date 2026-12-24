@@ -670,6 +670,17 @@ class WindowsScratchpadDecoderTest(unittest.TestCase):
         projects = "C:\\Users\\alice\\.claude\\projects\\C--Users-alice-proj\\abc.jsonl"
         self.assertEqual(ScratchpadDecoder.encoded_part(projects), "C--Users-alice-proj")
 
+    def test_windows_scratch_folder_has_no_uid(self):
+        from kanjo.identity import ScratchpadDecoder
+        temp = "C:\\Users\\alice\\AppData\\Local\\Temp"
+        with mock.patch.object(disk.winsupport, "is_windows", return_value=True), \
+                mock.patch.object(disk.winsupport, "temp_dirs", return_value=[temp]):
+            self.assertEqual(disk._default_scratch(), temp + "\\claude")
+        self.assertEqual(ScratchpadDecoder.encoded_part(temp + "\\claude\\C--Users-alice-proj\\s\\f.py"),
+                         "C--Users-alice-proj")
+        # A folder that merely happens to be called claude says nothing about a project.
+        self.assertIsNone(ScratchpadDecoder.encoded_part("C:\\code\\claude\\src\\f.py"))
+
     def test_posix_encoded_part_is_unchanged(self):
         from kanjo.identity import ScratchpadDecoder
         path = "/tmp/claude-501/-Users-alice-Documents-GitHub-FocusApp/abc/scratchpad"

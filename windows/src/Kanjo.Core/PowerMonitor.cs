@@ -22,7 +22,10 @@ public interface IPowerMonitor : IDisposable
 
     event EventHandler<LowPowerModeEventArgs>? LowPowerModeChanged;
 
-    /// <summary>开始监听（Windows 上订阅 SystemEvents，并定期查一次节电模式）。</summary>
+    /// <summary>系统时区换了（<see cref="TimeZoneInfo"/> 的缓存已经清掉），显示时间的地方该重画了。</summary>
+    event EventHandler? TimeZoneChanged;
+
+    /// <summary>开始监听（Windows 上订阅 SystemEvents，并定期查一次节电模式和时区）。</summary>
     void Start();
 
     /// <summary>当前是否处于节电模式；不支持时返回 false。</summary>
@@ -52,6 +55,12 @@ public sealed class NullPowerMonitor : IPowerMonitor
         remove { }
     }
 
+    public event EventHandler? TimeZoneChanged
+    {
+        add { }
+        remove { }
+    }
+
     public void Start()
     {
     }
@@ -60,6 +69,43 @@ public sealed class NullPowerMonitor : IPowerMonitor
 
     public void Dispose()
     {
+    }
+}
+
+/// <summary>
+/// .NET 把 <see cref="TimeZoneInfo.Local"/> 缓存在进程里：系统改了时区，不清缓存就一直显示旧时区，
+/// 要重启才对。Mac 的 <c>TimeZone.current</c> 自己会跟着变，这里补上。
+/// </summary>
+public sealed class LocalTimeZoneTracker
+{
+    private readonly object _lock = new();
+    private readonly Func<string> _read;
+    private string _last;
+
+    public LocalTimeZoneTracker(Func<string>? read = null)
+    {
+        _read = read ?? ReadSystem;
+        _last = _read();
+    }
+
+    /// <summary>重读一次系统时区；和上次不一样返回 true。</summary>
+    public bool Check()
+    {
+        lock (_lock)
+        {
+            var now = _read();
+            if (now == _last) return false;
+            _last = now;
+            return true;
+        }
+    }
+
+    /// <summary>清掉缓存后的本机时区标识（夏令时开关也算进去）。</summary>
+    public static string ReadSystem()
+    {
+        TimeZoneInfo.ClearCachedData();
+        var zone = TimeZoneInfo.Local;
+        return $"{zone.Id}|{zone.BaseUtcOffset}|{zone.SupportsDaylightSavingTime}";
     }
 }
 
@@ -103,6 +149,7 @@ public sealed class WindowsPowerMonitor : IPowerMonitor
 
     private readonly object _lock = new();
     private readonly PowerEventQueue _events = new();
+    private readonly LocalTimeZoneTracker _timeZone = new();
     private System.Threading.Timer? _poll;
     private bool _started;
     private bool _subscribedSystemEvents;
@@ -114,6 +161,8 @@ public sealed class WindowsPowerMonitor : IPowerMonitor
     public event EventHandler? DidResume;
 
     public event EventHandler<LowPowerModeEventArgs>? LowPowerModeChanged;
+
+    public event EventHandler? TimeZoneChanged;
 
     public bool IsLowPowerMode
     {
@@ -133,10 +182,11 @@ public sealed class WindowsPowerMonitor : IPowerMonitor
         {
             Microsoft.Win32.SystemEvents.PowerModeChanged += OnPowerModeChanged;
             subscribed = true;
+            Microsoft.Win32.SystemEvents.TimeChanged += OnTimeChanged;
         }
         catch (Exception)
         {
-            // 没有消息循环 / 权限：只剩节电模式轮询。
+            // 没有消息循环 / 权限：只剩轮询。
         }
 
         var initialLowPower = QueryLowPowerMode();
@@ -195,12 +245,25 @@ public sealed class WindowsPowerMonitor : IPowerMonitor
         }
     }
 
+    private void OnTimeChanged(object? sender, EventArgs e) => _events.Post(CheckTimeZone);
+
+    /// <summary>改时区不一定带来 TimeChanged，所以轮询时也看一次。</summary>
+    private void CheckTimeZone()
+    {
+        lock (_lock)
+        {
+            if (_disposed) return;
+        }
+        if (_timeZone.Check()) TimeZoneChanged?.Invoke(this, EventArgs.Empty);
+    }
+
     private void Poll()
     {
         lock (_lock)
         {
             if (_disposed) return;
         }
+        CheckTimeZone();
         var low = QueryLowPowerMode();
         bool changed;
         lock (_lock)
@@ -253,6 +316,7 @@ public sealed class WindowsPowerMonitor : IPowerMonitor
         try
         {
             Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+            Microsoft.Win32.SystemEvents.TimeChanged -= OnTimeChanged;
         }
         catch (Exception)
         {

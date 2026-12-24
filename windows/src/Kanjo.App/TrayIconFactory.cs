@@ -24,30 +24,36 @@ public static class TrayIconFactory
     private const uint Violet = 0x7A6AD8; // Antigravity CLI
     private const uint ErrorRed = 0xD93B3B;
 
-    private static readonly Dictionary<Core.TrayStatus, WindowIcon> Cache = new();
+    private static readonly Dictionary<(Core.TrayStatus Status, bool Tokens), WindowIcon> Cache = new();
     private static readonly object CacheLock = new();
 
-    /// <summary>正常 / 出错 / 加载中（按状态缓存，避免每次刷新重复解码或泄漏位图）。</summary>
-    public static WindowIcon Create(Core.TrayStatus status)
+    /// <summary>
+    /// 正常 / 出错 / 加载中（按状态缓存，避免每次刷新重复解码或泄漏位图）。
+    /// <paramref name="tokens"/>：菜单栏模式是 Token 时在右下角加一个「T」标记
+    /// （对应 Mac 菜单栏上的 <c>t.circle</c>；托盘图标旁放不下文字，不悬停时只能靠图标区分模式）。
+    /// 出错图标本身占着右下角的红点，两种模式共用。
+    /// </summary>
+    public static WindowIcon Create(Core.TrayStatus status, bool tokens = false)
     {
+        var key = (status, tokens && status != Core.TrayStatus.Error);
         lock (CacheLock)
         {
-            if (Cache.TryGetValue(status, out var cached)) return cached;
+            if (Cache.TryGetValue(key, out var cached)) return cached;
         }
-        var icon = CreateUncached(status);
+        var icon = CreateUncached(status, key.Item2);
         lock (CacheLock)
         {
-            return Cache.TryGetValue(status, out var existing) ? existing : Cache[status] = icon;
+            return Cache.TryGetValue(key, out var existing) ? existing : Cache[key] = icon;
         }
     }
 
-    private static WindowIcon CreateUncached(Core.TrayStatus status)
+    private static WindowIcon CreateUncached(Core.TrayStatus status, bool tokens)
     {
-        // 加载中是灰度版，没有对应的 .ico：直接用代码画。
-        if (status == Core.TrayStatus.Loading)
+        // 加载中是灰度版、Token 模式带标记，都没有对应的 .ico：直接用代码画。
+        if (status == Core.TrayStatus.Loading || tokens)
         {
-            using var loadingBitmap = Render(status);
-            return new WindowIcon(loadingBitmap);
+            using var drawnBitmap = Render(status, tokens);
+            return new WindowIcon(drawnBitmap);
         }
 
         var uri = new Uri(status == Core.TrayStatus.Error
@@ -70,7 +76,7 @@ public static class TrayIconFactory
     }
 
     /// <summary>自绘兜底 / 加载中：深色圆角方块 + 三块马赛克，和 Tray.ico 同一套画法。</summary>
-    public static RenderTargetBitmap Render(Core.TrayStatus status)
+    public static RenderTargetBitmap Render(Core.TrayStatus status, bool tokens = false)
     {
         var bitmap = new RenderTargetBitmap(new PixelSize(Size, Size), new Vector(96, 96));
         using (var ctx = bitmap.CreateDrawingContext())
@@ -100,6 +106,17 @@ public static class TrayIconFactory
                 var cy = Size - 3.5 - radius;
                 ctx.DrawEllipse(background, null, new Point(cx, cy), radius + 1, radius + 1);
                 ctx.DrawEllipse(new SolidColorBrush(FromHex(ErrorRed)), null, new Point(cx, cy), radius, radius);
+            }
+            else if (tokens)
+            {
+                // 右下角白底圆 + 深色「T」（两根横竖条，缩到 16px 仍认得出）。
+                const double radius = 8.5;
+                var center = new Point(Size - radius - 0.5, Size - radius - 0.5);
+                ctx.DrawEllipse(background, null, center, radius + 1, radius + 1);
+                var fill = loading ? Color.FromRgb(0xB8, 0xB8, 0xBC) : Color.FromRgb(0xF5, 0xF5, 0xF7);
+                ctx.DrawEllipse(new SolidColorBrush(fill), null, center, radius, radius);
+                ctx.DrawRectangle(background, null, new Rect(center.X - 4.5, center.Y - 4.5, 9, 2.5));
+                ctx.DrawRectangle(background, null, new Rect(center.X - 1.25, center.Y - 4.5, 2.5, 9.5));
             }
         }
         return bitmap;

@@ -5,19 +5,23 @@ the Recycle Bin (shell32), the per-user directory conventions (``%APPDATA%``,
 ``%LOCALAPPDATA%``, ``%USERPROFILE%``) and the list of agents that have no
 Windows build. All credential, powershell and shell routines safely no-op or
 return None/False on non-Windows, so callers never need to branch themselves.
+The exception is the byte-exact credential helpers, which raise: their callers
+must never mistake "could not look" for "nothing there".
 """
 
 from __future__ import annotations
 
 import ctypes
 from ctypes import wintypes
+from dataclasses import dataclass, field
 import ntpath
 import os
 import posixpath
 import re
+import stat
 import subprocess
 import sys
-from typing import Callable, Iterable, Optional
+from typing import Callable, Iterable, List, Optional
 
 
 # Credential Manager constants (wincred.h)
@@ -475,6 +479,378 @@ def cred_delete(target: str) -> bool:
 
     res = CredDeleteW(target, CRED_TYPE_GENERIC, 0)
     return bool(res)
+
+
+# ---- byte-exact credentials (entries another program also reads) -----------------------
+# cred_read / cred_write above hold Kanjo's own UTF-16 strings. agy stores raw UTF-8
+# bytes, which that decoding corrupts (an odd length loses its last byte). The helpers
+# below keep the blob, UserName and Persist as they are, report "absent" only for
+# ERROR_NOT_FOUND and raise CredentialError for everything else.
+ERROR_INVALID_PARAMETER = 87
+ERROR_NOT_FOUND = 1168
+CRED_MAX_CREDENTIAL_BLOB_SIZE = 5 * 512
+_CREDENTIAL_POINTER = ctypes.POINTER(CREDENTIALW)
+
+
+class CredentialError(RuntimeError):
+    """Credential Manager could not do what was asked. The message never carries a secret."""
+
+    def __init__(self, operation: str, code: int):
+        super().__init__("Credential Manager %s failed (Windows error %d)" % (operation, code))
+        self.code = code
+
+
+@dataclass(frozen=True)
+class Credential:
+    blob: bytes = field(repr=False)
+    user_name: Optional[str]
+    persist: int
+    last_written: Optional[float]  # Unix seconds
+
+
+def _last_error() -> int:
+    """GetLastError of the previous call through a ``use_last_error`` DLL."""
+    get = getattr(ctypes, "get_last_error", None)
+    return get() if get else 0
+
+
+def _cred_api(name: str, argtypes: list, restype=wintypes.BOOL):
+    advapi32 = _get_advapi32()
+    if advapi32 is None:
+        raise CredentialError("access", 0)
+    function = getattr(advapi32, name)
+    function.argtypes = argtypes
+    function.restype = restype
+    return function
+
+
+def cred_read_bytes(target: str) -> Optional[Credential]:
+    """The generic credential ``target``; ``None`` only when it does not exist."""
+    read = _cred_api("CredReadW", [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+                                   ctypes.POINTER(_CREDENTIAL_POINTER)])
+    free = _cred_api("CredFree", [ctypes.c_void_p], None)
+    p_cred = _CREDENTIAL_POINTER()
+    if not read(target, CRED_TYPE_GENERIC, 0, ctypes.byref(p_cred)):
+        code = _last_error()
+        if code == ERROR_NOT_FOUND:
+            return None
+        raise CredentialError("read", code)
+    if not p_cred:
+        raise CredentialError("read", 0)
+    try:
+        cred = p_cred.contents
+        size = cred.CredentialBlobSize
+        blob = ctypes.string_at(cred.CredentialBlob, size) if size and cred.CredentialBlob else b""
+        ticks = (cred.LastWritten.dwHighDateTime << 32) | cred.LastWritten.dwLowDateTime
+        # FILETIME counts 100 ns steps since 1601.
+        written = ticks / 1e7 - 11644473600 if ticks else None
+        return Credential(blob, cred.UserName, cred.Persist, written)
+    finally:
+        free(p_cred)
+
+
+def cred_write_bytes(target: str, blob: bytes, user_name: Optional[str],
+                     persist: int = CRED_PERSIST_LOCAL_MACHINE) -> None:
+    """Create or replace the generic credential ``target`` with exactly ``blob``."""
+    if len(blob) > CRED_MAX_CREDENTIAL_BLOB_SIZE:
+        raise CredentialError("write", ERROR_INVALID_PARAMETER)
+    write = _cred_api("CredWriteW", [_CREDENTIAL_POINTER, wintypes.DWORD])
+    buf = ctypes.create_string_buffer(blob, len(blob))
+    cred = CREDENTIALW()
+    cred.Type = CRED_TYPE_GENERIC
+    cred.TargetName = target
+    cred.CredentialBlobSize = len(blob)
+    cred.CredentialBlob = ctypes.cast(buf, ctypes.c_void_p)
+    cred.Persist = persist
+    cred.UserName = user_name
+    if not write(ctypes.pointer(cred), 0):
+        raise CredentialError("write", _last_error())
+
+
+def cred_delete_strict(target: str) -> bool:
+    """True when ``target`` was deleted, False when it did not exist."""
+    delete = _cred_api("CredDeleteW", [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD])
+    if delete(target, CRED_TYPE_GENERIC, 0):
+        return True
+    code = _last_error()
+    if code == ERROR_NOT_FOUND:
+        return False
+    raise CredentialError("delete", code)
+
+
+def cred_list_targets(prefix: str) -> List[str]:
+    """Target names of the generic credentials that start with ``prefix``."""
+    list_ = _cred_api("CredEnumerateW", [wintypes.LPCWSTR, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD),
+                                         ctypes.POINTER(ctypes.POINTER(_CREDENTIAL_POINTER))])
+    free = _cred_api("CredFree", [ctypes.c_void_p], None)
+    count = wintypes.DWORD()
+    entries = ctypes.POINTER(_CREDENTIAL_POINTER)()
+    if not list_(prefix + "*", 0, ctypes.byref(count), ctypes.byref(entries)):
+        code = _last_error()
+        if code == ERROR_NOT_FOUND:
+            return []
+        raise CredentialError("list", code)
+    if not entries:
+        raise CredentialError("list", 0)
+    try:
+        names = []
+        for i in range(count.value):
+            cred = entries[i].contents
+            name = cred.TargetName or ""
+            if cred.Type == CRED_TYPE_GENERIC and name.lower().startswith(prefix.lower()):
+                names.append(name)
+        return names
+    finally:
+        free(entries)
+
+
+# ---- agy account switching (opt-in) ----------------------------------------------------
+AGY_SWITCH_ENV = "KANJO_AGY_WINDOWS_SWITCH"
+
+
+def agy_switch_enabled() -> bool:
+    """Off unless asked for: where agy keeps its login on Windows is unverified."""
+    return is_windows() and os.environ.get(AGY_SWITCH_ENV) == "1"
+
+
+# ---- processes (kernel32) ----------------------------------------------------------------
+TH32CS_SNAPPROCESS = 0x2
+ERROR_NO_MORE_FILES = 18
+PROCESS_TERMINATE = 0x0001
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+TOKEN_QUERY = 0x0008
+TOKEN_USER_CLASS = 1  # TOKEN_INFORMATION_CLASS TokenUser
+
+
+class PROCESSENTRY32W(ctypes.Structure):
+    _fields_ = [
+        ("dwSize", wintypes.DWORD),
+        ("cntUsage", wintypes.DWORD),
+        ("th32ProcessID", wintypes.DWORD),
+        ("th32DefaultHeapID", ctypes.c_size_t),
+        ("th32ModuleID", wintypes.DWORD),
+        ("cntThreads", wintypes.DWORD),
+        ("th32ParentProcessID", wintypes.DWORD),
+        ("pcPriClassBase", wintypes.LONG),
+        ("dwFlags", wintypes.DWORD),
+        ("szExeFile", wintypes.WCHAR * 260),
+    ]
+
+
+def _get_kernel32():
+    if not is_windows():
+        return None
+    try:
+        return ctypes.WinDLL("kernel32", use_last_error=True)
+    except (AttributeError, OSError):
+        return None
+
+
+def process_ids(image_name: str) -> Optional[List[int]]:
+    """PIDs of the processes running ``image_name``; ``None`` when the list cannot be read."""
+    kernel32 = _get_kernel32()
+    if kernel32 is None:
+        return None
+    try:
+        snapshot_of = kernel32.CreateToolhelp32Snapshot
+        snapshot_of.argtypes = [wintypes.DWORD, wintypes.DWORD]
+        snapshot_of.restype = wintypes.HANDLE
+        first, following = kernel32.Process32FirstW, kernel32.Process32NextW
+        for function in (first, following):
+            function.argtypes = [wintypes.HANDLE, ctypes.POINTER(PROCESSENTRY32W)]
+            function.restype = wintypes.BOOL
+        close = kernel32.CloseHandle
+        close.argtypes = [wintypes.HANDLE]
+
+        snapshot = snapshot_of(TH32CS_SNAPPROCESS, 0)
+        if not snapshot or snapshot == ctypes.c_void_p(-1).value:
+            return None
+        try:
+            entry = PROCESSENTRY32W()
+            entry.dwSize = ctypes.sizeof(entry)
+            if not first(snapshot, ctypes.byref(entry)):
+                return None
+            pids = []
+            while True:
+                if entry.szExeFile.lower() == image_name.lower():
+                    pids.append(int(entry.th32ProcessID))
+                if not following(snapshot, ctypes.byref(entry)):
+                    break
+            # Stopping for any other reason leaves a partial list.
+            return pids if _last_error() == ERROR_NO_MORE_FILES else None
+        finally:
+            close(snapshot)
+    except (AttributeError, OSError, ValueError):
+        return None
+
+
+def process_user(pid: int) -> Optional[bytes]:
+    """The SID of the user running ``pid``; ``None`` when it cannot be read."""
+    kernel32, advapi32 = _get_kernel32(), _get_advapi32()
+    if kernel32 is None or advapi32 is None:
+        return None
+    try:
+        open_process = kernel32.OpenProcess
+        open_process.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        open_process.restype = wintypes.HANDLE
+        close = kernel32.CloseHandle
+        close.argtypes = [wintypes.HANDLE]
+        open_token = advapi32.OpenProcessToken
+        open_token.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
+        open_token.restype = wintypes.BOOL
+        information = advapi32.GetTokenInformation
+        information.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
+                                ctypes.POINTER(wintypes.DWORD)]
+        information.restype = wintypes.BOOL
+        length_of = advapi32.GetLengthSid
+        length_of.argtypes = [ctypes.c_void_p]
+        length_of.restype = wintypes.DWORD
+
+        process = open_process(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not process:
+            return None
+        try:
+            token = wintypes.HANDLE()
+            if not open_token(process, TOKEN_QUERY, ctypes.byref(token)):
+                return None
+            try:
+                # TOKEN_USER: a pointer to the SID, attributes, then the SID (at most 68 bytes).
+                buf = ctypes.create_string_buffer(256)
+                used = wintypes.DWORD()
+                if not information(token, TOKEN_USER_CLASS, buf, len(buf), ctypes.byref(used)):
+                    return None
+                sid = ctypes.c_void_p.from_buffer(buf).value
+                return ctypes.string_at(sid, length_of(sid))
+            finally:
+                close(token)
+        finally:
+            close(process)
+    except (AttributeError, OSError, ValueError):
+        return None
+
+
+def owned_by_another_user(pid: int) -> bool:
+    """True only when the user running ``pid`` can be read and is someone else.
+
+    "Cannot tell" is False: it may be an elevated session of the current user.
+    """
+    theirs, mine = process_user(pid), process_user(os.getpid())
+    return theirs is not None and mine is not None and theirs != mine
+
+
+def terminate_processes(pids: List[int], image_name: str) -> List[int]:
+    """End every process in ``pids`` that still runs ``image_name`` (PIDs are reused).
+
+    All or none: a handle that may end it is opened for each one first. Returns the
+    PIDs that cannot be ended (elevated, or another user's); when there are any,
+    nothing has been ended. Windows has no SIGTERM and a console program cannot be
+    asked to exit from outside, so they end at once, like "End task" in Task Manager.
+    """
+    kernel32 = _get_kernel32()
+    if kernel32 is None:
+        return list(pids)
+    handles = []
+    try:
+        open_process = kernel32.OpenProcess
+        open_process.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        open_process.restype = wintypes.HANDLE
+        image_of = kernel32.QueryFullProcessImageNameW
+        image_of.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+        image_of.restype = wintypes.BOOL
+        terminate = kernel32.TerminateProcess
+        terminate.argtypes = [wintypes.HANDLE, wintypes.UINT]
+        terminate.restype = wintypes.BOOL
+        close = kernel32.CloseHandle
+        close.argtypes = [wintypes.HANDLE]
+
+        blocked = []
+        for pid in pids:
+            handle = open_process(PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+            if not handle:
+                blocked.append(pid)
+                continue
+            size = wintypes.DWORD(32768)
+            buf = ctypes.create_unicode_buffer(size.value)
+            if not image_of(handle, 0, buf, ctypes.byref(size)):
+                blocked.append(pid)
+                close(handle)
+            elif ntpath.basename(buf.value).lower() != image_name.lower():
+                close(handle)  # the PID belongs to another program by now
+            else:
+                handles.append(handle)
+        if blocked:
+            # One that has exited since it was listed is not in the way.
+            running = process_ids(image_name)
+            if running is not None:
+                blocked = [pid for pid in blocked if pid in running]
+        if not blocked:
+            for handle in handles:
+                terminate(handle, 1)
+        return blocked
+    except (AttributeError, OSError, ValueError):
+        return list(pids)
+    finally:
+        for handle in handles:
+            close(handle)
+
+
+# ---- folder in use -------------------------------------------------------------------
+# Windows has no lsof. NTFS refuses to rename a folder while any process has its cwd or
+# an open file anywhere inside, and renaming a folder onto its own name asks exactly that
+# question without changing the name or a timestamp. A running program or a loaded library
+# does not stop that rename, but its file cannot be opened for writing.
+_IMAGE_SUFFIXES = (".exe", ".dll", ".pyd", ".node")
+
+
+def folder_in_use(path: str) -> bool:
+    """True when a process works in or runs from ``path``, or when that cannot be ruled out."""
+    # realpath gives the on-disk spelling (renaming another spelling would change the
+    # letter case) and the target of a junction, whose own name moves however busy that is.
+    real = os.path.realpath(_extended(path))
+    try:
+        os.rename(real, real)
+    except FileNotFoundError as exc:
+        # An unreachable share is "not found" too; only winerror 2 and 3 mean it is gone.
+        return getattr(exc, "winerror", None) not in (None, 2, 3)
+    except OSError:
+        return True
+    return os.name == "nt" and _runs_a_program(real)
+
+
+def _extended(path: str) -> str:
+    """The ``\\\\?\\`` spelling, so a path over 260 characters is not reported as missing."""
+    if os.name != "nt" or path.startswith("\\\\?\\"):
+        return path
+    full = os.path.abspath(path)
+    if full.startswith("\\\\"):
+        return "\\\\?\\UNC\\" + full[2:]
+    return "\\\\?\\" + full
+
+
+def _runs_a_program(root: str) -> bool:
+    """True when a process has a program or library below ``root`` loaded."""
+    folders = [root]
+    while folders:
+        try:
+            with os.scandir(folders.pop()) as entries:
+                for entry in entries:
+                    info = entry.stat(follow_symlinks=False)
+                    # Junctions and links lead elsewhere, possibly back up into this tree.
+                    if info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+                        continue
+                    if stat.S_ISDIR(info.st_mode):
+                        folders.append(entry.path)
+                    elif entry.name.lower().endswith(_IMAGE_SUFFIXES):
+                        try:
+                            os.close(os.open(entry.path, os.O_WRONLY))
+                        except PermissionError:
+                            # A loaded image refuses writers. So does a read-only file,
+                            # which therefore says nothing.
+                            if info.st_mode & stat.S_IWRITE:
+                                return True
+        except OSError:
+            continue
+    return False
 
 
 # ---- Recycle Bin (shell32!SHFileOperationW) ------------------------------------------

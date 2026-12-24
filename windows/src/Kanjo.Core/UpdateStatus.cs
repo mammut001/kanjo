@@ -15,13 +15,19 @@ public enum UpdateState
     /// <summary>问过了，已经是最新版本。</summary>
     UpToDate,
 
-    /// <summary>发现新版本，正在后台下载（<see cref="UpdateStatus.ProgressPercent"/> 是 0–100）。</summary>
+    /// <summary>发现新版本（<see cref="UpdateStatus.Version"/>），还没下载：用户点「Update」才动手（和 Mac 一样不擅自安装）。</summary>
+    Available,
+
+    /// <summary>用户接受了更新，正在下载（<see cref="UpdateStatus.ProgressPercent"/> 是 0–100），下完就装上并重启。</summary>
     Downloading,
 
-    /// <summary>新版本已经下载完成，等用户点「Restart to update」（<see cref="UpdateStatus.Version"/> 是它）。</summary>
+    /// <summary>新版本已经下载完成、还没装上（重启没起来 / 上次进程中途退出），等用户点「Restart to update」。</summary>
     Ready,
 
-    /// <summary>检查 / 下载失败（<see cref="UpdateStatus.Error"/> 是一句短消息，可重试）。</summary>
+    /// <summary>
+    /// 检查 / 下载失败（<see cref="UpdateStatus.Error"/> 是一句短消息，可重试）。
+    /// 带 <see cref="UpdateStatus.Version"/> 表示是用户接受后下载 / 安装那个版本时失败的。
+    /// </summary>
     Failed,
 
     /// <summary>
@@ -85,7 +91,8 @@ public interface IUpdateManager
 
 /// <summary>
 /// 面板顶部更新横幅的显示规则（纯逻辑，方便测试）：
-/// 只有「已下载、等重启」和「正在下载」两种状态出现在面板里，别的时候都不打扰用户。
+/// 「有新版本」（Mac 面板里的「Kanjo X 可用 — 更新」一行）、正在下载、已下载等重启、
+/// 以及用户接受后安装失败，这四种情况出现在面板里，别的时候都不打扰用户。
 /// 关掉（✕）按版本号记：同一进程里不会再冒出来；
 /// 下次启动（状态重新从 Idle 开始）如果更新还在，横幅照常出现。
 /// </summary>
@@ -94,80 +101,127 @@ public static class UpdateBanner
     public static bool ShouldShow(UpdateStatus? status, string? dismissedVersion)
     {
         if (status is null) return false;
-        if (status.State is not (UpdateState.Ready or UpdateState.Downloading)) return false;
+        if (status.State is not (UpdateState.Available or UpdateState.Ready or UpdateState.Downloading
+            or UpdateState.Failed)) return false;
+        // 检查失败没有版本号，不打扰；安装失败带版本号。
         if (status.Version is not { Length: > 0 } version) return false;
         return !string.Equals(version, dismissedVersion, StringComparison.Ordinal);
     }
 
-    /// <summary>标题（只有「已下载」有：`Kanjo 0.5.3 is ready`）。</summary>
+    /// <summary>标题：`Kanjo 0.5.3 is available` / `Kanjo 0.5.3 is ready` / 安装失败；下载中没有标题。</summary>
     public static string? Title(UpdateStatus status, string? language = null) =>
-        status.State == UpdateState.Ready && status.Version is { Length: > 0 } version
-            ? WindowsL10n.TrL(language, "update.ready", version)
-            : null;
+        status.Version is not { Length: > 0 } version
+            ? null
+            : status.State switch
+            {
+                UpdateState.Available => L10n.TrL(language, "menu.update.available", "Kanjo", version),
+                UpdateState.Ready => WindowsL10n.TrL(language, "update.ready", version),
+                UpdateState.Failed => WindowsL10n.TrL(language, "update.install_failed"),
+                _ => null,
+            };
 
-    /// <summary>正文（下载中：`Downloading Kanjo 0.5.3… 42%`）；已下载时为 null（按钮自己说明）。</summary>
+    /// <summary>正文：下载中是进度（`Downloading Kanjo 0.5.3… 42%`），安装失败是原因。</summary>
     public static string? Message(UpdateStatus status, string? language = null) =>
-        status.State == UpdateState.Downloading && status.Version is { Length: > 0 } version
-            ? WindowsL10n.TrL(language, "update.downloading", version, status.Progress)
-            : null;
+        status.Version is not { Length: > 0 } version
+            ? null
+            : status.State switch
+            {
+                UpdateState.Downloading =>
+                    WindowsL10n.TrL(language, "update.downloading", version, status.Progress),
+                UpdateState.Failed => status.Error,
+                _ => null,
+            };
+
+    /// <summary>主按钮：接受更新（Mac 的 `menu.update.action`）或重启装上；下载中没有按钮。</summary>
+    public static string? ActionLabel(UpdateStatus status, string? language = null) =>
+        status.Version is not { Length: > 0 }
+            ? null
+            : status.State switch
+            {
+                UpdateState.Available or UpdateState.Failed => L10n.TrL(language, "menu.update.action"),
+                UpdateState.Ready => WindowsL10n.TrL(language, "update.restart_to_install"),
+                _ => null,
+            };
 
     /// <summary>下载中才画进度条。</summary>
     public static bool ShowsProgress(UpdateStatus status) =>
         status.State == UpdateState.Downloading && status.Version is { Length: > 0 };
+
+    /// <summary>那个版本的发布说明页（还没发现新版本时为 null）。</summary>
+    public static string? ReleaseNotesUrl(UpdateStatus status) =>
+        status.State != UpdateState.NotInstalled && status.Version is { Length: > 0 } version
+            ? UpdatePolicy.ReleaseNotesUrl(version)
+            : null;
 }
 
 /// <summary>
-/// 设置页「Updates」卡片里的文字：状态说明、按钮标题、按钮能不能点。
-/// 和横幅共用同一批 <see cref="WindowsL10n"/> 文案，所以三种语言只有一份翻译。
+/// 设置页「Updates」一节里的文字（版式照 Mac：版本、自动检查开关、检查按钮、状态、上次检查、说明）。
+/// 和横幅共用同一套规则。
 /// </summary>
 public static class UpdateStatusText
 {
-    /// <summary>按钮标题（按状态变）。</summary>
-    public static string Button(UpdateStatus status, string? language = null) => status.State switch
+    /// <summary>
+    /// Mac 的版本行内容 <c>0.5.2 (502)</c>。Windows 没有单独的构建号，按 ui/package.sh 给
+    /// CFBundleVersion 的同一个算法（major*10000 + minor*100 + patch）算出来。
+    /// </summary>
+    public static string VersionString(string version)
     {
-        UpdateState.Ready => WindowsL10n.TrL(language, "update.restart_to_install"),
-        UpdateState.Checking => WindowsL10n.TrL(language, "update.checking"),
-        UpdateState.Downloading => WindowsL10n.TrL(language, "update.downloading_button"),
-        _ => WindowsL10n.TrL(language, "update.check"),
-    };
+        var text = version.Trim();
+        if (text.Length == 0) return "—";
+        var parts = text.Split('.');
+        if (parts.Length != 3 || !int.TryParse(parts[0], out var major) || !int.TryParse(parts[1], out var minor) ||
+            !int.TryParse(parts[2], out var patch))
+        {
+            return text;
+        }
+        var build = (major * 10000 + minor * 100 + patch).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return build == text ? text : $"{text} ({build})";
+    }
 
-    /// <summary>按钮能不能点：检查中 / 下载中 / 非安装版都是禁用态。</summary>
-    public static bool ButtonEnabled(UpdateStatus status) => status.CanCheck && !status.IsBusy;
+    /// <summary>「Check for Updates…」能不能点：检查中 / 下载中 / 非安装版都是禁用态。</summary>
+    public static bool CheckEnabled(UpdateStatus status) => status.CanCheck && !status.IsBusy;
 
-    /// <summary>「已下载、可以重启」时按钮是主按钮（强调色），其它状态是标准按钮。</summary>
-    public static bool ButtonIsPrimary(UpdateStatus status) => status.State == UpdateState.Ready;
-
-    /// <summary>标题下面那一行状态说明。</summary>
+    /// <summary>检查按钮下面那一行状态；没有可说的返回空串。</summary>
     public static string Description(UpdateStatus status, string? language = null) => status.State switch
     {
         UpdateState.Checking => WindowsL10n.TrL(language, "update.checking"),
         UpdateState.UpToDate => WindowsL10n.TrL(language, "update.up_to_date"),
+        UpdateState.Available or UpdateState.Ready => UpdateBanner.Title(status, language) ?? "",
         UpdateState.Downloading => UpdateBanner.Message(status, language)
                                    ?? WindowsL10n.TrL(language, "update.checking"),
-        UpdateState.Ready => UpdateBanner.Title(status, language)
-                             ?? WindowsL10n.TrL(language, "update.ready_hint"),
-        UpdateState.Failed => WindowsL10n.TrL(language, "update.failed"),
+        UpdateState.Failed => WindowsL10n.TrL(language,
+            status.Version is { Length: > 0 } ? "update.install_failed" : "update.failed"),
         UpdateState.NotInstalled => WindowsL10n.TrL(language, "update.not_installed"),
-        _ => WindowsL10n.TrL(language, "update.idle"),
+        _ => "",
     };
 
-    /// <summary>卡片里的第二行：上次检查时间 / 失败原因；没有可说的就不返回内容（调用方跳过这一行）。</summary>
-    public static string Detail(UpdateStatus status, string? language = null)
+    /// <summary>状态行下面的补充：失败原因 / 重启后会发生什么；没有就返回空串。</summary>
+    public static string Detail(UpdateStatus status, string? language = null) => status.State switch
     {
-        // 非安装版的那句说明已经在第一行了，不重复。
-        if (status.State == UpdateState.NotInstalled) return "";
-        if (status.State == UpdateState.Failed && status.Error is { Length: > 0 } error)
-        {
-            return Shorten(error);
-        }
-        // 已下载：说明重启之后会发生什么（比「上次检查时间」更有用）。
-        if (status.State == UpdateState.Ready) return WindowsL10n.TrL(language, "update.ready_hint");
-        if (status.LastCheckedAt is { } at)
-        {
-            return WindowsL10n.TrL(language, "update.last_checked",
-                at.ToLocalTime().ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture));
-        }
-        return status.State == UpdateState.Idle ? WindowsL10n.TrL(language, "update.never_checked") : "";
+        UpdateState.Failed when status.Error is { Length: > 0 } error => Shorten(error),
+        UpdateState.Ready => WindowsL10n.TrL(language, "update.ready_hint"),
+        _ => "",
+    };
+
+    /// <summary>Mac 的 `settings.updates.last_check`：「上次检查：3 分钟前」。</summary>
+    public static string LastCheck(UpdateStatus status, DateTimeOffset now, string? language = null,
+        TimeZoneInfo? timezone = null) =>
+        L10n.TrL(language, "settings.updates.last_check",
+            LastCheckDescription(status.LastCheckedAt, now, language, timezone));
+
+    /// <summary>
+    /// Mac 的 <c>UpdateFormatting.lastCheckDescription</c>：从没检查 / 刚刚 / N 分钟前 / N 小时前 /
+    /// 超过一天显示日期和时间。
+    /// </summary>
+    public static string LastCheckDescription(DateTimeOffset? date, DateTimeOffset now, string? language = null,
+        TimeZoneInfo? timezone = null)
+    {
+        if (date is not { } at) return L10n.TrL(language, "updates.never_checked");
+        var seconds = (now - at).TotalSeconds;
+        if (seconds < 60) return L10n.TrL(language, "updates.just_now");
+        if (seconds < 3600) return L10n.TrL(language, "updates.minutes_ago", Math.Max(1, (int)(seconds / 60)));
+        if (seconds < 86400) return L10n.TrL(language, "updates.hours_ago", Math.Max(1, (int)(seconds / 3600)));
+        return Fmt.MediumDateShortTime(at, timezone, language);
     }
 
     /// <summary>错误消息可能是一整段异常文本，界面上只留一句短的。</summary>
@@ -192,14 +246,14 @@ public static class UpdateStatusText
 }
 
 /// <summary>
-/// `--snapshot-update ready|downloading|not-installed|idle`：截图时注入一个假的更新状态
+/// `--snapshot-update available|downloading|ready|not-installed|idle`：截图时注入一个假的更新状态
 /// （只有 `--snapshot` 模式下才生效，正常运行时更新状态一律来自 Velopack）。
 /// 截图的「现在」必须是可复现的，所以假状态不带上次检查时间。
 /// </summary>
 public static class UpdateSnapshots
 {
     public static readonly IReadOnlyList<string> KnownStates =
-        ["idle", "up-to-date", "downloading", "ready", "not-installed"];
+        ["idle", "up-to-date", "available", "downloading", "ready", "not-installed"];
 
     /// <summary>解析成假状态；null / 无法识别时返回 null（调用方按默认处理）。</summary>
     public static UpdateStatus? Parse(string? raw, string currentVersion)
@@ -210,7 +264,8 @@ public static class UpdateSnapshots
         {
             "idle" => new UpdateStatus(UpdateState.Idle) { CurrentVersion = currentVersion },
             "up-to-date" => new UpdateStatus(UpdateState.UpToDate) { CurrentVersion = currentVersion },
-            "downloading" => new UpdateStatus(UpdateState.Downloading, next, 42) { CurrentVersion = currentVersion },
+            "available" => new UpdateStatus(UpdateState.Available, next) { CurrentVersion = currentVersion },
+            "downloading" =>new UpdateStatus(UpdateState.Downloading, next, 42) { CurrentVersion = currentVersion },
             "ready" => new UpdateStatus(UpdateState.Ready, next) { CurrentVersion = currentVersion },
             "not-installed" => UpdateStatus.NotInstalled(currentVersion),
             _ => null,

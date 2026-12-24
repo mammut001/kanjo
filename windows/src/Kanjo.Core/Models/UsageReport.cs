@@ -42,9 +42,13 @@ public sealed record ExtraQuotaWindow(
         J.StringOrNull(e, "unit", path));
 }
 
-/// <summary>一个 agent 的额度窗口（契约第 2 节 quota_windows）。</summary>
+/// <summary>
+/// 一个 agent 的额度窗口（契约第 2 节 quota_windows）。
+/// 只有 <c>source = "desktop"</c>（Claude 桌面版的用量记录，只有百分比）时 WeeklyResetsAt 为 null；
+/// ObservedAt 是这份记录读到百分比的时刻。
+/// </summary>
 public sealed record QuotaWindow(
-    string WeeklyResetsAt,
+    string? WeeklyResetsAt,
     int WeeklyWindowHours,
     double? WeeklyUsedPercent,
     string? FiveHourResetsAt,
@@ -54,22 +58,32 @@ public sealed record QuotaWindow(
     RoList<ExtraQuotaWindow>? ExtraWindows,
     double? WeeklyUsed = null,
     double? WeeklyLimit = null,
-    string? WeeklyUnit = null)
+    string? WeeklyUnit = null,
+    string? ObservedAt = null)
 {
-    public static QuotaWindow Decode(JsonElement e, string path) => new(
-        J.String(e, "weekly_resets_at", path),
-        J.IntOrNull(e, "weekly_window_hours", path) ?? 168,
-        J.NumberOrNull(e, "weekly_used_percent", path),
-        J.StringOrNull(e, "five_hour_resets_at", path),
-        J.IntOrNull(e, "five_hour_window_hours", path),
-        J.NumberOrNull(e, "five_hour_used_percent", path),
-        J.StringOrNull(e, "source", path) ?? "cache",
-        J.ArrayOrNull(e, "extra_windows", path) is { } x
-            ? new RoList<ExtraQuotaWindow>(J.LossyList(x, J.Child(path, "extra_windows"), ExtraQuotaWindow.Decode))
-            : null,
-        J.NumberOrNull(e, "weekly_used", path),
-        J.NumberOrNull(e, "weekly_limit", path),
-        J.StringOrNull(e, "weekly_unit", path));
+    public const string DesktopSource = "desktop";
+
+    public static QuotaWindow Decode(JsonElement e, string path)
+    {
+        var source = J.StringOrNull(e, "source", path) ?? "cache";
+        return new QuotaWindow(
+            source == DesktopSource
+                ? J.StringOrNull(e, "weekly_resets_at", path)
+                : J.String(e, "weekly_resets_at", path),
+            J.IntOrNull(e, "weekly_window_hours", path) ?? 168,
+            J.NumberOrNull(e, "weekly_used_percent", path),
+            J.StringOrNull(e, "five_hour_resets_at", path),
+            J.IntOrNull(e, "five_hour_window_hours", path),
+            J.NumberOrNull(e, "five_hour_used_percent", path),
+            source,
+            J.ArrayOrNull(e, "extra_windows", path) is { } x
+                ? new RoList<ExtraQuotaWindow>(J.LossyList(x, J.Child(path, "extra_windows"), ExtraQuotaWindow.Decode))
+                : null,
+            J.NumberOrNull(e, "weekly_used", path),
+            J.NumberOrNull(e, "weekly_limit", path),
+            J.StringOrNull(e, "weekly_unit", path),
+            J.StringOrNull(e, "observed_at", path));
+    }
 }
 
 /// <summary>按量 API 账号余额（契约第 2 节 provider_balances）。</summary>
@@ -115,6 +129,9 @@ public sealed record Subscription(
     string Source,
     SubscriptionAccount? Account)
 {
+    /// <summary>配了计划的账号数（只有 antigravity 多账号时有）。</summary>
+    public int? AccountsPriced { get; init; }
+
     public static Subscription Decode(JsonElement e, string path) => new(
         J.String(e, "plan", path),
         J.String(e, "plan_label", path),
@@ -125,7 +142,10 @@ public sealed record Subscription(
         J.StringOrNull(e, "cycle_source", path) ?? "subscription_cycle",
         J.BoolOrNull(e, "extra_usage_enabled", path) ?? false,
         J.StringOrNull(e, "source", path) ?? "detected",
-        J.Optional(e, "account") is { } a ? SubscriptionAccount.Decode(a, J.Child(path, "account")) : null);
+        J.Optional(e, "account") is { } a ? SubscriptionAccount.Decode(a, J.Child(path, "account")) : null)
+    {
+        AccountsPriced = J.IntOrNull(e, "accounts_priced", path),
+    };
 }
 
 public sealed record AgentCost(string Agent, string Label, double Cost, Tokens Tokens, long Sessions, double Credits = 0)

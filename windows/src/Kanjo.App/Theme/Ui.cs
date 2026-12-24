@@ -22,6 +22,14 @@ public static class Type
         ? new FontFamily("Segoe UI Variable Display, Segoe UI, sans-serif")
         : new FontFamily("-apple-system, Segoe UI, Helvetica Neue, sans-serif");
 
+    /// <summary>中日印文字的回退字体，按启动时的应用语言排（见 <see cref="ScriptFonts"/>）。</summary>
+    public static FontManagerOptions FontOptions() => new()
+    {
+        FontFallbacks = ScriptFonts.FallbacksFor(L10n.CurrentLanguage)
+            .Select(name => new FontFallback { FontFamily = new FontFamily(name) })
+            .ToArray(),
+    };
+
     public static FontFamily Mono { get; } =
         new(OperatingSystem.IsWindows()
             ? "Cascadia Mono, Consolas, monospace"
@@ -63,19 +71,18 @@ public static class Ui
         bool wrap = false,
         int maxLines = 0,
         bool mono = false,
-        FontFamily? family = null)
+        FontFamily? family = null,
+        bool selectable = false)
     {
-        var block = new TextBlock
-        {
-            Text = text,
-            FontSize = size,
-            FontFamily = family ?? (mono ? Type.Mono : Type.Font),
-            FontWeight = weight ?? FontWeight.Normal,
-            Foreground = foreground ?? Palette.Foreground,
-            TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap,
-            // Segoe UI Variable 的行高比默认紧一点，收紧到 1.35 倍才像 Windows 11。
-            LineHeight = Math.Round(size * 1.35, 1),
-        };
+        var block = selectable ? new CopyableText() : new TextBlock();
+        block.Text = text;
+        block.FontSize = size;
+        block.FontFamily = family ?? (mono ? Type.Mono : Type.Font);
+        block.FontWeight = weight ?? FontWeight.Normal;
+        block.Foreground = foreground ?? Palette.Foreground;
+        block.TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap;
+        // Segoe UI Variable 的行高比默认紧一点，收紧到 1.35 倍才像 Windows 11。
+        block.LineHeight = Math.Round(size * 1.35, 1);
         if (maxLines > 0) block.MaxLines = maxLines;
         return block;
     }
@@ -88,9 +95,19 @@ public static class Ui
     public static TextBlock Subtitle(string text) =>
         Text(text, Type.SubtitleSize, FontWeight.SemiBold, family: Type.Display);
 
-    /// <summary>分组标题（BodyStrong 14 semibold、正文色、句首大写）——替代旧的全大写灰标题。</summary>
-    public static TextBlock SectionTitle(string text) =>
-        Text(text, Type.BodyStrongSize, FontWeight.SemiBold);
+    /// <summary>分组标题（Mac <c>SectionTitle</c>）：10pt 半粗、全大写、字距 0.5、次要色。</summary>
+    public static TextBlock SectionTitle(string text)
+    {
+        var block = Text(SectionTitleText(text), 10, FontWeight.SemiBold, Palette.Secondary, maxLines: 1);
+        // 天城文按字形加字距会把元音符号和辅音拆开，那种文字不加。
+        if (!text.Any(c => c is >= '\u0900' and <= '\u097F')) block.LetterSpacing = 0.5;
+        // 屏幕阅读器读原文（全大写的单词有的会被逐字母念）。
+        Avalonia.Automation.AutomationProperties.SetName(block, text);
+        return block;
+    }
+
+    /// <summary>分组标题实际画出来的文字（Swift 的 <c>uppercased()</c>，ß 也变成 SS）。</summary>
+    public static string SectionTitleText(string text) => text.ToUpperInvariant().Replace("ß", "SS");
 
     /// <summary>次要文字（Caption 12）。</summary>
     public static TextBlock Secondary(string text, double size = Type.CaptionSize, int maxLines = 1) =>
@@ -278,6 +295,12 @@ public static class Ui
 
     /// <summary>输入框 + 输入框本身（Fluent TextBox，占位符走 Watermark）。</summary>
     public sealed record TextInput(TextBox Box, Grid Root);
+
+    /// <summary>
+    /// 挂在输入框 <see cref="Control.Tag"/> 上的身份：页面重建后靠它找回同一个框，
+    /// 把焦点、光标和还没提交的内容接上。<see cref="Initial"/> 是建框时填进去的值。
+    /// </summary>
+    public sealed record FieldTag(string Key, string Initial);
 
     /// <summary>
     /// Fluent 输入框（WinUI 的 TextBox）：圆角 4、1px 描边。

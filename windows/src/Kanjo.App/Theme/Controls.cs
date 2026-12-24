@@ -1,8 +1,10 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using Kanjo.Core;
 
 namespace Kanjo.App;
@@ -21,7 +23,8 @@ public sealed class InfoBar : Border
         Success,
     }
 
-    public InfoBar(string message, Level level = Level.Warning, string? title = null, Control? action = null)
+    public InfoBar(string message, Level level = Level.Warning, string? title = null, Control? action = null,
+        bool selectable = false)
     {
         var (fill, stroke, ink, glyph) = level switch
         {
@@ -44,7 +47,7 @@ public sealed class InfoBar : Border
         {
             body.Children.Add(Ui.Text(title!, Type.BodyStrongSize, FontWeight.SemiBold, ink, wrap: true));
         }
-        var text = Ui.Text(message, Type.CaptionSize, null, ink, wrap: true);
+        var text = Ui.Text(message, Type.CaptionSize, null, ink, wrap: true, selectable: selectable);
         // 消息里有文件路径这种长串无空格文本：`Wrap` 会在放不下时按字符断开（旧版就是这样折的）。
         text.TextWrapping = TextWrapping.Wrap;
         body.Children.Add(text);
@@ -85,19 +88,17 @@ public sealed class InfoBar : Border
 }
 
 /// <summary>
-/// Fluent 的分段控件 / SelectorBar：一排胶囊选项。选中项 = 强调色填充 + 强调色上的文字，
-/// 未选中 = 透明底 + 次要色文字，悬停给淡底。默认铺满可用宽度（各段等宽）。
+/// 分段控件（Mac 的中性分段样式）：外圈是前景色 6% 的胶囊，选中项一层 13% 的胶囊 + 正文色半粗，
+/// 未选中是次要色文字；没有描边、不用强调色。默认铺满可用宽度（各段等宽）。
 /// </summary>
 public sealed class SegmentedControl : Border
 {
     public SegmentedControl(IReadOnlyList<string> options, int selected, Action<int> onSelect,
-        double fontSize = Type.CaptionSize, bool stretch = true)
+        double fontSize = 11, bool stretch = true)
     {
-        Padding = new Thickness(3);
-        CornerRadius = new CornerRadius(20);
-        Background = Palette.GroupFill;
-        BorderBrush = Palette.CardBorder;
-        BorderThickness = new Thickness(1);
+        Padding = new Thickness(2);
+        CornerRadius = new CornerRadius(14);
+        Background = Palette.Tint(0.06);
         HorizontalAlignment = stretch ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
         VerticalAlignment = VerticalAlignment.Center;
 
@@ -112,17 +113,17 @@ public sealed class SegmentedControl : Border
             var index = i;
             var isSelected = i == selected;
             var label = Ui.Text(options[i], fontSize, isSelected ? FontWeight.SemiBold : FontWeight.Normal,
-                isSelected ? Palette.ContrastOn(Palette.Accent) : Palette.Secondary);
+                isSelected ? Palette.Foreground : Palette.Secondary);
             label.TextAlignment = TextAlignment.Center;
             label.VerticalAlignment = VerticalAlignment.Center;
 
             var chip = new Border
             {
                 Child = label,
-                CornerRadius = new CornerRadius(16),
-                Padding = new Thickness(10, 4, 10, 4),
-                Background = isSelected ? Palette.Accent : Brushes.Transparent,
-                MinHeight = 26,
+                CornerRadius = new CornerRadius(12),
+                Padding = new Thickness(8, 2, 8, 2),
+                Background = isSelected ? Palette.Tint(0.13) : Brushes.Transparent,
+                MinHeight = 20,
             };
             if (!Motion.Snapshot)
             {
@@ -143,6 +144,7 @@ public sealed class SegmentedControl : Border
                 chip.Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Arrow);
                 chip.PointerReleased += (_, e) =>
                 {
+                    if (!PointerClick.Released(chip, e)) return;
                     e.Handled = true;
                     onSelect(index);
                 };
@@ -151,6 +153,50 @@ public sealed class SegmentedControl : Border
             row.Children.Add(chip);
         }
         Child = row;
+    }
+}
+
+/// <summary>
+/// 手写的点击处理（不走 <see cref="Clickable"/> 的行、胶囊、分段）用它判断这次松开算不算点击。
+/// Mac 的 Button 拖出去再松开就取消；Avalonia 把指针捕获在按下的控件上，松开事件在哪儿都照样发给它，
+/// 要自己看位置。
+/// </summary>
+public static class PointerClick
+{
+    /// <summary>
+    /// 左键、而且松开时指针还在控件上。按布局位置比（父级坐标里的 <see cref="Visual.Bounds"/>），
+    /// 不算控件自己的 RenderTransform：按下时缩到 0.98 的行，贴着边点一下不能算「拖出去了」。
+    /// </summary>
+    public static bool Released(Control control, PointerReleasedEventArgs e) =>
+        e.InitialPressMouseButton == MouseButton.Left &&
+        (control.GetVisualParent() is { } parent
+            ? control.Bounds.Contains(e.GetPosition(parent))
+            : new Rect(control.Bounds.Size).Contains(e.GetPosition(control)));
+}
+
+/// <summary>禁用态也要出得来的提示（Mac 的 <c>.hoverTip</c> 挂在 <c>.disabled</c> 外面）。</summary>
+public static class HoverTip
+{
+    /// <summary>
+    /// 启用的控件直接把提示挂在自己身上；禁用控件收不到指针，挂在外面一层启用着的透明底上。
+    /// 返回要摆进页面的那个控件，所以调用前要先定好控件的启用态和对齐方式。
+    /// </summary>
+    public static Control Around(Control control, string tip)
+    {
+        if (control.IsEnabled)
+        {
+            ToolTip.SetTip(control, tip);
+            return control;
+        }
+        var holder = new Border
+        {
+            Background = Brushes.Transparent,
+            Child = control,
+            HorizontalAlignment = control.HorizontalAlignment,
+            VerticalAlignment = control.VerticalAlignment,
+        };
+        ToolTip.SetTip(holder, tip);
+        return holder;
     }
 }
 

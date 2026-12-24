@@ -41,8 +41,13 @@ UI 是 macOS 菜单栏 SwiftUI 应用。它有两种取数方式：
       "five_hour_resets_at": "2026-10-24T09:30:00Z", // 可为 null
       "five_hour_window_hours": 5,                   // agent 没有 5 小时窗口时为 null；窗口已结束（five_hour_resets_at 为 null）时仍保留，UI 据此显示「窗口已结束」
       "five_hour_used_percent": 13.0,                // 5 小时窗口已用百分比；five_hour_resets_at 为 null 时为 null
-      "source": "cache"                              // 数据来源：live（本次运行直连获取：Claude, Codex, Grok, Antigravity, Copilot；Claude 支持 Keychain OAuth API、Claude Desktop HTTP 缓存回退与 ~/.claude.json 回退）| cache（读 Kanjo 自己的 ~/.local/share/kanjo/quota_cache.json）| manual（配置 weekly_reset / weekly_resets_at）
+      "source": "cache"                              // 数据来源：live（本次运行直连获取：Claude, Codex, Grok, Antigravity, Copilot；Claude 支持 Keychain OAuth API、Claude Desktop HTTP 缓存回退与 ~/.claude.json 回退）| cache（读 Kanjo 自己的 ~/.local/share/kanjo/quota_cache.json）| manual（配置 weekly_reset / weekly_resets_at）| desktop（见下）
     },
+    // 仅 Windows、仅 claude：Claude 桌面版的 plan-usage-history.json 只记百分比，不记重置时间。
+    // 没有其他来源时 claude 条目是 {"source": "desktop", "weekly_resets_at": null, "five_hour_resets_at": null,
+    // "observed_at": "<读到百分比的时刻>", "weekly_used_percent": …, "five_hour_used_percent": …}；这是
+    // weekly_resets_at 唯一允许为 null 的情况，且不进手机导出和家庭上报。样本超过 7 天不用，5 小时百分比超过
+    // 5 小时不用。有 manual / cache 条目时只把当前窗口内的百分比补进去（同时带 observed_at），source 不变。
     "codex": { "weekly_resets_at": "...", "weekly_window_hours": 168, "weekly_used_percent": 24.0, "five_hour_resets_at": "...", "five_hour_window_hours": 5, "five_hour_used_percent": 8.0, "source": "cache" },
     "grok":  { "weekly_resets_at": "...", "weekly_window_hours": 168, "weekly_used_percent": 42.0, "five_hour_resets_at": null, "five_hour_window_hours": null, "five_hour_used_percent": null, "source": "cache" },
     "copilot": {
@@ -105,7 +110,7 @@ UI 是 macOS 菜单栏 SwiftUI 应用。它有两种取数方式：
         "cost_usd": 3.856,
         "messages": 142,
         "last_seen": "2026-11-13T11:45:00Z",  // 全周期最后活跃时间，ISO UTC 或 null
-        "saved_login": true,                  // 是否在 Keychain 中有已保存登录副本供一键切换
+        "saved_login": true,                  // 是否有已保存登录副本供一键切换（macOS 在 Keychain；Windows 在凭据管理器，未开启第 14 节的开关时恒为 false）
         "plan": {                             // 可选：用户在配置中为该账号设置的订阅档位（antigravity_accounts.<email>.plan）；未配置或为 "none" 时不出现
           "plan": "google_ai_ultra",
           "plan_label": "Google AI Ultra",
@@ -457,11 +462,11 @@ CLI 把每个解析过的会话永久存入账本 `~/.local/share/kanjo/ledger.j
 }
 ```
 
-- Worktree 条目来源：Codex 的 `~/.codex/worktrees/*`（`codex:worktree:<相对路径>`）；Claude Code 草稿目录（`/tmp/claude-<uid>`）里最多 6 层深的 linked worktree（`.git` 是指向 `<repo>/.git/worktrees/<name>` 的文件；跳过 `node_modules` / `.build` / `.git` / `DerivedData` 等，不进入已找到的 worktree），id 为 `claude:worktree:<相对草稿根目录的路径>`；已知仓库（来自 `kanjo export` 的仓库缓存）下的 `<repo>/.claude/worktrees/*`，id 为 `claude:repo-worktree:<仓库目录名>/<名字>`。
+- Worktree 条目来源：Codex 的 `~/.codex/worktrees/*`（`codex:worktree:<相对路径>`）；Claude Code 草稿目录（`/tmp/claude-<uid>`，Windows 为 `%TEMP%\claude`，没有 uid）里最多 6 层深的 linked worktree（`.git` 是指向 `<repo>/.git/worktrees/<name>` 的文件；跳过 `node_modules` / `.build` / `.git` / `DerivedData` 等，不进入已找到的 worktree），id 为 `claude:worktree:<相对草稿根目录的路径>`；已知仓库（来自 `kanjo export` 的仓库缓存）下的 `<repo>/.claude/worktrees/*`，id 为 `claude:repo-worktree:<仓库目录名>/<名字>`。
 - Claude 草稿目录按会话拆分：每个 `<project>/<session>` 目录是一条 `claude:scratch:<project>/<session>`（不含其中的 worktree），`claude:scratch` 只剩根目录和项目目录里零散的文件。各条目字节数互不重叠。`kanjo disk clean claude:scratch` 表示“全部 Claude 草稿条目”（每条各自判断 `blocked`）；清理含有其他条目的目录时只移动它们之外的内容，worktree 原地保留。
 - `merged`（worktrees 条目，新增字段，旧客户端可忽略）：离线判断，默认分支依次取 `origin/HEAD` 指向的分支（如 `origin/main`）、`origin/main`、`origin/master`、本地 `main`、`master`。HEAD 是默认分支的祖先即为已合并；或 squash 合并：从 merge-base 到 HEAD 改动过的每个文件在默认分支末端内容完全相同（分支上删掉的文件在默认分支上也不存在），且分支至少有一个提交。git 失败或找不到默认分支时为 `null`。结果按（路径，HEAD sha，默认分支 sha）缓存。
-- 已合并 worktree 的 `blocked`：有未提交改动（含未被忽略的未跟踪文件）→ `uncommitted_changes`；一小时内有文件写入，或有进程的工作目录或打开的文件在里面（`lsof`，仅 POSIX，尽力而为）→ `active`；`lsof` 不可用或超时时视为未知，同样记 `active`。未合并或 `merged` 为 `null` 的 worktree 仍按 24 小时规则。
-- `scratch` 条目在 24 小时规则之外：mtime 已空闲时用一次全局 `lsof`（列出各进程的 cwd 与打开文件路径）判断是否占用；探测未知时 `blocked` 含 `active`。`kanjo disk clean` 整次调用对 `scratch` 再跑一次同样的全局探测（不是按条目各探一次）。
+- 已合并 worktree 的 `blocked`：有未提交改动（含未被忽略的未跟踪文件）→ `uncommitted_changes`；一小时内有文件写入，或有进程的工作目录或打开的文件在里面 → `active`。POSIX 用 `lsof`（尽力而为），`lsof` 不可用或超时时视为未知，同样记 `active`；Windows 把目录改名成它自己（名字和时间戳不变，NTFS 在有进程占用时拒绝），正在运行的程序或已加载的库不会挡住改名，所以里面任何 `.exe` / `.dll` / `.pyd` / `.node` 打不开写入也算占用（只读文件除外）；`disk clean` 在 `git worktree remove` 前再问一次，并给 remove 加 `core.longpaths=true`，避免超过 260 字符的路径让工作树只删掉一半。Windows 上本身是 junction 的 worktree 一律 `refused`（git 只删自己的记录，文件原地保留）。未合并或 `merged` 为 `null` 的 worktree 仍按 24 小时规则。
+- `scratch` 条目在 24 小时规则之外：mtime 已空闲时用一次全局 `lsof`（列出各进程的 cwd 与打开文件路径）判断是否占用；探测未知时 `blocked` 含 `active`。`kanjo disk clean` 整次调用对 `scratch` 再跑一次同样的全局探测（不是按条目各探一次）。Windows 没有 `lsof`，对每个条目用上面的目录探测（在扫描线程和 git 进程都结束之后做，免得扫描自己被算成占用）。
 - `kind` 与 `deletable` 的默认对应：`cache` → always；`sessions` → after_import；`scratch` / `worktrees` → when_clean；`memory`（如 Antigravity 的跨会话记忆）→ never；`other` → never。
 - `kanjo disk clean <id>... [--older-than 30d] [--dry-run] [--yes]`：只对 `blocked` 为空的条目生效；文件移入 `~/.Trash/kanjo-<时间戳>/`，不直接删除；git worktree 通过主仓库 `git worktree remove` 拆除；没有 `--yes` 时等同 `--dry-run`。输出 JSON：`{ "moved": [...路径], "freed_bytes": N, "skipped": [{ "id", "reason" }] }`。
   - Windows 上没有 `~/.Trash`：文件和目录交给回收站（`SHFileOperationW`，`FOF_ALLOWUNDO`），结果里额外带 `"trash_dir": "Recycle Bin"`（字面字符串，不是路径）。`moved` / `freed_bytes` / `skipped` 的含义不变；被别的程序占用而移不动的文件是单条 `{ "id": <条目 id>, "reason": "move_failed" }`，不影响同一条目里的其他文件。显式给了 `trash_dir`（或 `KANJO_TRASH_DIR`）时仍按普通目录移动。
@@ -608,4 +613,32 @@ CLI 把每个解析过的会话永久存入账本 `~/.local/share/kanjo/ledger.j
 2. `days` 数组长度不超过 62，按日期升序排列。
 3. `weeks` 数组长度不超过 26，按周升序排列。
 4. 全文严格通过 `family-server` 的 `validate_report_payload` 校验与 `check_privacy_backstop` 隐私兜底。
+
+---
+
+## 14. Antigravity 账号切换 (`kanjo agy-account`)
+
+登录副本只由 CLI 读写；UI 只调用下面的命令、解析 stdout 上的 JSON。机密不进 argv、日志和输出。
+
+| 命令 | 成功时的输出 |
+|---|---|
+| `agy-account list --json` | `{"status":"ok","current":"a@x.com"\|null,"running_agy":0\|null,"accounts":[{"email","saved_login","current"}]}` |
+| `agy-account sync --json` | `{"status":"ok","synced":bool,"account"?,"reason"?}` |
+| `agy-account switch EMAIL --json [--quit-running]` | `{"status":"ok","account","note","running_agy":0\|null,"quit_agy"?}` |
+| `agy-account forget EMAIL --json` | `{"status":"ok","account","action":"forgotten"}` |
+
+- 失败时退出码 1，输出 `{"status":"error","message":"…","error"?:"<code>"}`（`message` 是英文说明，UI 按 `error` 本地化）。
+- `running_agy` 为 `null` 表示进程列表读不到，**不是 0**。`quit_agy` 只在带 `--quit-running` 时出现。
+- 两个平台都有的 `error`：`no_saved_login`、`unsaved_login`（当前登录归属未知且与任何副本都不同，拒绝覆盖）、`agy_still_running`（附 `running_agy`；登录没有改）、`verification_failed`（写后读回不一致，已尝试还原）。
+- `agy_still_running` 带 `quit_agy`（只在 Windows）时，表示有这么多会话**已经被结束**，但还有会话没退出、登录没有切换；不带时什么都没改。
+- 只在 Windows 出现：`unsupported_storage`、`unrecognized_login`、`login_too_large`、`credential_error`、`agy_list_unavailable`。
+
+### Windows（实验性，默认关闭）
+
+- 只有环境变量 `KANJO_AGY_WINDOWS_SWITCH` 等于 `1` 时启用（UI 的子进程继承即可）。未开启时不读也不写任何凭据，`agy-account` 输出 `{"status":"error","message":"only supported on macOS"}`，`export` 里 `saved_login` 恒为 `false`。
+- 存储位置来自第三方资料，**没有在装了 agy 的 Windows 上验证过**：当前登录是普通凭据 `gemini:antigravity`（UserName `antigravity`，内容是 UTF-8 JSON，含 `token.refresh_token`）；副本是 `com.lanshuagent.kanjo.agy-login:<小写邮箱>`。写当前登录时保留它原有的 UserName 和 Persist。
+- 不符就拒绝（fail closed）：存在 `%USERPROFILE%\.gemini\antigravity-unified-session` 或凭据 `gemini:antigravity-unified`（两者只看不写不删）→ `unsupported_storage`；当前登录或副本不是上述 JSON → `unrecognized_login`；超过凭据上限 2560 字节 → `login_too_large`；除「不存在」以外的凭据管理器错误 → `credential_error`。
+- `--quit-running`：先完成全部拒绝检查再动进程；进程列表读不到 → `agy_list_unavailable`。Windows 无法从外部让控制台程序自行退出，这里是**直接结束** `agy.exe`（等同任务管理器的「结束任务」），UI 在确认框里应说明正在进行中的回复会丢失。
+- `running_agy` 和 `--quit-running` 只管当前用户的 `agy.exe`：确认属于别的用户的不算（凭据按用户分开）；属主读不出的仍然算。动手前先给每个目标拿到结束权限，有一个拿不到（管理员身份开的，或别的用户的）就一个都不结束 → `agy_still_running`。
+- 和 macOS 一样，设了 `KANJO_DATA_DIR` 而没设 `KANJO_AGY_LOGIN_SYNC` 时，`export` 不自动同步；Windows 上此时连显式的 `agy-account` 命令也不访问凭据管理器。
 

@@ -353,13 +353,29 @@ public sealed class DiskTests : KanjoTestCase
             Assert.DoesNotContain("_", shortText);
             Assert.Equal(L10n.Tr("disk.block." + reason), shortText);
             var explanation = DiskBlock.Explanation(reason);
-            Assert.Equal(L10n.Tr("disk.block.explanation." + reason), explanation);
+            Assert.Equal(WindowsL10n.Tr("disk.block.explanation." + reason), explanation);
             Assert.NotEqual(L10n.Tr("disk.block.explanation.default"), explanation);
         }
+        Assert.Contains("Recycle Bin", DiskBlock.Explanation("move_failed"));
+        Assert.DoesNotContain("Trash", DiskBlock.Explanation("move_failed"));
         Assert.Equal("could not move", DiskBlock.Short("move_failed"));
         Assert.Equal("changed since preview", DiskBlock.Short("changed"));
         Assert.True(DiskCleanFlow.PresentsAsResultCard(new CleanResult(
             ["/a"], 1, [new CleanSkip("x", "move_failed")])));
+    }
+
+    // 进不了回收站的内容由系统弹框问是否永久删除（FOF_WANTNUKEWARNING），确认卡不能再保证「不会永久删除」。
+    [Fact]
+    public void RecycleBinWarningDoesNotPromiseNoPermanentDeletion()
+    {
+        var warning = WindowsL10n.TrL("en", "disk.card.warning");
+        Assert.DoesNotContain("Nothing is deleted permanently", warning);
+        Assert.Contains("asks before deleting it permanently", warning);
+        foreach (var language in new[] { "en", "zh-Hans", "fr", "ja", "de", "es", "hi" })
+        {
+            Assert.Contains("kanjo disk clean", WindowsL10n.TrL(language, "disk.card.warning"));
+            Assert.Contains("Windows", WindowsL10n.TrL(language, "disk.card.warning"));
+        }
     }
 
     [Fact]
@@ -446,27 +462,91 @@ public sealed class DiskCancellationTests
     {
         public readonly ManualResetEventSlim Started = new();
         public readonly ManualResetEventSlim Cancelled = new();
+        /// <summary>放行：没被取消时返回 <see cref="Result"/>。</summary>
+        public readonly ManualResetEventSlim Release = new();
+        public DiskReport? Result;
+        public int Loads;
         public DiskReport Load() => throw new InvalidOperationException("Cancellation token was not passed");
         public DiskReport Load(CancellationToken token)
         {
+            Interlocked.Increment(ref Loads);
             Started.Set();
-            token.WaitHandle.WaitOne();
-            Cancelled.Set();
+            WaitHandle.WaitAny([token.WaitHandle, Release.WaitHandle], TimeSpan.FromSeconds(20));
+            if (token.IsCancellationRequested) Cancelled.Set();
             token.ThrowIfCancellationRequested();
-            throw new InvalidOperationException();
+            return Result ?? throw new InvalidOperationException("never released");
         }
         public CleanResult Clean(IReadOnlyList<string> ids, string? olderThan, bool confirmed, IReadOnlyList<string>? onlyPaths = null) => throw new NotSupportedException();
     }
 
+    private static DiskReport Empty(long bytes) =>
+        new(1, "2026-10-25T10:00:00Z", bytes, 0, [], null, null, null);
+
+    /// <summary>离开设置页什么都没改：正在跑的扫描照常跑完，也不再扫第二遍。</summary>
     [Fact]
-    public void SettingsChangeCancelsSupersededDiskLoad()
+    public void UnchangedSettingsLeaveTheRunningDiskScanAlone()
     {
-        var source = new BlockingSource();
+        var source = new BlockingSource { Result = Empty(1) };
         var store = new DiskStore(_ => (source, "fake"));
+        var done = new ManualResetEventSlim();
+        store.Changed += () =>
+        {
+            if (store.HasReport) done.Set();
+        };
         store.Refresh();
         Assert.True(source.Started.Wait(TimeSpan.FromSeconds(5)));
+
         store.ApplySettings();
-        Assert.True(source.Cancelled.Wait(TimeSpan.FromSeconds(5)));
+
+        Assert.False(source.Cancelled.Wait(TimeSpan.FromMilliseconds(200)));
+        source.Release.Set();
+        Assert.True(done.Wait(TimeSpan.FromSeconds(5)));
+        Assert.Equal(1, store.Report!.TotalBytes);
+        Assert.True(SpinWait.SpinUntil(() => !store.IsLoading, TimeSpan.FromSeconds(5)));
+        Assert.Equal(1, source.Loads);
+    }
+
+    [Fact]
+    public void ChangedDiskSourceCancelsTheScanAndScansTheNewOne()
+    {
+        var old = new BlockingSource();
+        var next = new BlockingSource { Result = Empty(2) };
+        next.Release.Set();
+        var command = "old";
+        var store = new DiskStore(_ => command == "old" ? (old, "old") : (next, "new"));
+        var done = new ManualResetEventSlim();
+        store.Changed += () =>
+        {
+            if (store.HasReport) done.Set();
+        };
+        store.Refresh();
+        Assert.True(old.Started.Wait(TimeSpan.FromSeconds(5)));
+
+        command = "new";
+        store.ApplySettings();
+
+        Assert.True(old.Cancelled.Wait(TimeSpan.FromSeconds(5)));
+        Assert.True(done.Wait(TimeSpan.FromSeconds(5)));
+        Assert.Equal(2, store.Report!.TotalBytes);
+        Assert.Equal("new", store.SourceDescription);
+        Assert.Null(store.Error);
+        Assert.Equal(1, next.Loads);
+    }
+
+    /// <summary>没有扫描在跑时换了数据源：只丢掉旧来源，不自己开始扫。</summary>
+    [Fact]
+    public void ChangedDiskSourceDoesNotStartAScanByItself()
+    {
+        var source = new CountingSource(Empty(1));
+        var command = "old";
+        var store = new DiskStore(_ => (source, command));
+        store.RefreshBlocking();
+
+        command = "new";
+        store.ApplySettings();
+
+        Assert.False(store.IsLoading);
+        Assert.Equal(1, source.Loads);
     }
 
     private sealed class CountingSource(DiskReport report) : IDiskSource

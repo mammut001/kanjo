@@ -53,7 +53,9 @@ public static class ShortDate
             return $"{Fmt.MonthDay(Time.AtDay(TimeZoneInfo.Local, da), TimeZoneInfo.Local, null)} – " +
                    $"{Fmt.MonthDay(Time.AtDay(TimeZoneInfo.Local, db), TimeZoneInfo.Local, null)}";
         }
-        if (da.Year == db.Year) return $"{Day(a)} – {Fmt.Day(b)}";
+        // 同一年：前一个日期只写月日（往年的范围不重复年份）。
+        if (da.Year == db.Year)
+            return $"{Fmt.MonthDay(Time.AtDay(TimeZoneInfo.Local, da), TimeZoneInfo.Local, null)} – {Fmt.Day(b)}";
         return $"{Fmt.Day(a)} – {Fmt.Day(b)}";
     }
 

@@ -9,13 +9,15 @@ import json
 import os
 import shutil
 import signal
+import stat
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
 from unittest import mock
 
-from kanjo import cli, disk, disk_cache
+from kanjo import cli, disk, disk_cache, winsupport
 
 from tests.test_disk import git, set_tree_mtime
 
@@ -245,6 +247,167 @@ class MergedWorktreeTest(unittest.TestCase):
             proc.wait()
         self.assertIs(entry["merged"], True)
         self.assertEqual(entry["blocked"], ["active"])
+
+    @unittest.skipUnless(os.name == "nt", "the NTFS rename probe is Windows only")
+    def test_windows_process_or_open_file_inside_keeps_a_merged_worktree(self):
+        path = self.worktree("p/s/scratchpad/wt", "feature")
+        ignored = self.write(os.path.join(path, "build", "local.env"), "ignored")
+        self.idle(path)
+        wid = self.wt_id("p/s/scratchpad/wt")
+        parent = os.path.dirname(path)
+        parent_mtime = os.stat(parent).st_mtime_ns
+        idle_entry = self.entries(self.report())[wid]
+        self.assertEqual(idle_entry["blocked"], [])
+        # The probe must not make the session folder around it look recently used.
+        self.assertEqual(os.stat(parent).st_mtime_ns, parent_mtime)
+
+        for how in ("cwd at the root", "cwd in a subfolder", "open file"):
+            with self.subTest(how=how), self.held(how, path, ignored):
+                self.assertEqual(self.entries(self.report())[wid]["blocked"], ["active"])
+                done = disk.clean([], merged_worktrees=True, yes=True, roots=self.roots,
+                                  trash_dir=self.trash)
+                self.assertEqual(done["moved"], [])
+                self.assertEqual(done["skipped"], [{"id": wid, "reason": "active"}])
+                # Something that moved in after the report: removal checks again.
+                for do_it in (False, True):
+                    moved, _, reason, _ = disk._clean_worktree(idle_entry, None, time.time(), do_it)
+                    self.assertEqual((moved, reason), ([], "active"))
+                self.assertTrue(os.path.isfile(ignored))
+                self.assertTrue(os.path.isfile(os.path.join(path, "README")))
+                self.assertIn(_key(path), self.listed_worktrees())
+
+        done = disk.clean([], merged_worktrees=True, yes=True, roots=self.roots, trash_dir=self.trash)
+        self.assertEqual(done["moved"], [path])
+        self.assertFalse(os.path.exists(path))
+
+    @unittest.skipUnless(os.name == "nt", "the NTFS rename probe is Windows only")
+    def test_windows_scratch_session_in_use_is_skipped(self):
+        used = self.write(os.path.join(self.scratch, "p", "used", "scratchpad", "build", "f.txt"))
+        other = self.write(os.path.join(self.scratch, "p", "other", "scratchpad", "f.txt"))
+        self.idle(self.scratch)
+        session = os.path.join(self.scratch, "p", "used")
+        ids = ["claude:scratch:p/used", "claude:scratch:p/other"]
+        found = self.entries(self.report())
+        self.assertEqual([found[eid]["blocked"] for eid in ids], [[], []])
+
+        for how in ("cwd in a subfolder", "open file", "running program"):
+            with self.subTest(how=how), self.held(how, session, used):
+                found = self.entries(self.report())
+                self.assertEqual([found[eid]["blocked"] for eid in ids], [["active"], []])
+                done = disk.clean(ids[:1], yes=True, roots=self.roots, trash_dir=self.trash)
+                self.assertEqual(done["moved"], [])
+                self.assertEqual(done["skipped"], [{"id": ids[0], "reason": "active"}])
+                self.assertTrue(os.path.isfile(used))
+
+        done = disk.clean(ids, yes=True, roots=self.roots, trash_dir=self.trash)
+        self.assertEqual(done["skipped"], [])
+        self.assertFalse(os.path.exists(used))
+        self.assertFalse(os.path.exists(other))
+
+    @unittest.skipUnless(os.name == "nt", "the NTFS rename probe is Windows only")
+    def test_windows_scan_does_not_count_as_using_the_folder(self):
+        self.write(os.path.join(self.scratch, "p", "s", "scratchpad", "f.txt"))
+        self.write(os.path.join(self.scratch, "loose.log"))
+        self.idle(self.scratch)
+        session = os.path.join(self.scratch, "p", "s")
+        real = disk.measure
+
+        def slow(path, *args, **kwargs):
+            # The session is still being walked when the scratch root's turn comes.
+            if path == session:
+                with os.scandir(path) as handle:
+                    next(handle, None)
+                    time.sleep(1)
+            return real(path, *args, **kwargs)
+
+        with mock.patch.object(disk, "measure", side_effect=slow):
+            found = self.entries(self.report())
+        self.assertEqual(found["claude:scratch"]["blocked"], [])
+        self.assertEqual(found["claude:scratch:p/s"]["blocked"], [])
+
+    @unittest.skipUnless(os.name == "nt", "junctions are Windows only")
+    def test_windows_junction_worktree_is_never_removed(self):
+        path = self.worktree("p/s/scratchpad/wt", "feature")
+        target = os.path.join(self.tmp, "moved")
+        os.rename(path, target)
+        subprocess.run(["cmd.exe", "/c", "mklink", "/J", path, target], check=True, capture_output=True)
+        readme = os.path.join(target, "README")
+        self.assertFalse(winsupport.folder_in_use(path))
+        with self.held("open file", target, readme):
+            self.assertTrue(winsupport.folder_in_use(path))
+        for do_it in (False, True):
+            moved, _, reason, _ = disk._clean_worktree({"path": path, "bytes": 1}, None, time.time(), do_it)
+            self.assertEqual((moved, reason), ([], "refused"))
+        self.assertTrue(os.path.isfile(readme))
+        # Still a repository: nothing of git's record of it was deleted.
+        git(target, "status", "--porcelain")
+
+    @unittest.skipUnless(os.name == "nt", "the NTFS rename probe is Windows only")
+    def test_windows_probe_keeps_the_folder_name_and_reads_long_paths(self):
+        folder = os.path.join(self.tmp, "MixedCase")
+        os.makedirs(folder)
+        self.assertFalse(winsupport.folder_in_use(os.path.join(self.tmp, "mixedcase")))
+        self.assertIn("MixedCase", os.listdir(self.tmp))
+        deep = os.path.join(folder, *["d" * 40] * 7)
+        os.makedirs("\\\\?\\" + deep)
+        self.addCleanup(shutil.rmtree, "\\\\?\\" + folder, True)
+        with open("\\\\?\\" + os.path.join(deep, "f.txt"), "w", encoding="utf-8"):
+            self.assertTrue(winsupport.folder_in_use(folder))
+            self.assertTrue(winsupport.folder_in_use(deep))
+        self.assertFalse(winsupport.folder_in_use(deep))
+        self.assertFalse(winsupport.folder_in_use(os.path.join(folder, "gone", "gone")))
+        self.assertTrue(winsupport.folder_in_use("\\\\localhost\\no_such_share_kanjo\\x"))
+        # A read-only library refuses writers too, but nothing has it loaded.
+        library = self.write(os.path.join(folder, "lib.dll"))
+        os.chmod(library, stat.S_IREAD)
+        self.addCleanup(os.chmod, library, stat.S_IWRITE)
+        self.assertFalse(winsupport.folder_in_use(folder))
+
+    @unittest.skipUnless(os.name == "nt", "MAX_PATH is a Windows limit")
+    def test_windows_removes_a_worktree_with_paths_over_260_characters(self):
+        path = self.worktree("p/s/scratchpad/wt", "feature")
+        self.addCleanup(shutil.rmtree, "\\\\?\\" + path, True)
+        deep = "\\\\?\\" + os.path.join(path, "build", *["d" * 40] * 7)
+        os.makedirs(deep)
+        with open(os.path.join(deep, "f.txt"), "w", encoding="utf-8") as handle:
+            handle.write("x")
+        entry = {"path": path, "bytes": 1}
+        moved, _, reason, detail = disk._clean_worktree(entry, None, time.time(), True)
+        self.assertEqual((moved, reason, detail), ([path], None, None))
+        self.assertFalse(os.path.exists(path))
+
+    @contextlib.contextmanager
+    def held(self, how, path, filename):
+        """Keep the folder in use: a child process's cwd, an open file, or a program run from it."""
+        if how == "open file":
+            with open(filename, encoding="utf-8"):
+                yield
+            return
+        if how == "running program":
+            # Its cwd is elsewhere and it holds no file open: only the loaded image says so.
+            exe = os.path.join(os.path.dirname(filename), "server.exe")
+            shutil.copyfile(os.path.join(os.environ["SystemRoot"], "System32", "PING.EXE"), exe)
+            # Backdated, or the 24-hour rule would block the folder without the probe.
+            for changed in (exe, os.path.dirname(exe)):
+                os.utime(changed, (time.time() - 2 * DAY,) * 2)
+            with subprocess.Popen([exe, "-n", "120", "127.0.0.1"], cwd=self.tmp,
+                                  stdout=subprocess.DEVNULL) as proc:
+                try:
+                    yield
+                finally:
+                    proc.kill()
+                    proc.wait(timeout=30)
+            return
+        cwd = os.path.dirname(filename) if how == "cwd in a subfolder" else path
+        code = "import sys; print('ready', flush=True); sys.stdin.read()"
+        with subprocess.Popen([sys.executable, "-c", code], cwd=cwd, stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE) as proc:
+            proc.stdout.readline()
+            try:
+                yield
+            finally:
+                proc.stdin.close()
+                proc.wait(timeout=30)
 
     def test_merge_result_is_cached_by_head_and_default_sha(self):
         path = self.worktree("p/s/scratchpad/wt", "feature")

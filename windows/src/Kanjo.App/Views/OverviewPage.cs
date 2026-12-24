@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -13,7 +14,7 @@ namespace Kanjo.App.Views;
 /// 按模型 → 不在项目里 → 对账 + 页脚。几何与 Mac 参考截图对齐。
 /// 所有「左内容 + 右对齐数值」的行都用 Grid 的 `*,Auto` 列，和 SwiftUI 的 Spacer 等价。
 /// </summary>
-public sealed class OverviewPage : ScrollPage
+public sealed class OverviewPage : ScrollPage, IRefreshablePage
 {
     /// <summary>构造次数。面板不该因为磁盘 / 上报状态把总览页拆掉重建。</summary>
     public static int ConstructionCount;
@@ -23,6 +24,19 @@ public sealed class OverviewPage : ScrollPage
     private readonly bool _snapshot;
     private bool _showHidden;
     private bool _showAllModels;
+    private bool _parseFailedExpanded;
+    /// <summary>订阅卡的「Show N more」：和 Mac 的 @State 一样，原地刷新保留，离开总览再回来是收起的。</summary>
+    private bool _subscriptionsExpanded;
+    /// <summary>点开钉住账号额度卡的那一行（Mac 的 <c>userPinnedAgent</c>，只有 Antigravity 行能钉）。</summary>
+    private string? _pinnedQuotaAgent;
+
+    /// <summary>下一次重建是用户点出来的（改范围、隐藏、展开、拖动订阅行）：做过渡动画。数据刷新不做。</summary>
+    private bool _animateNext;
+
+    /// <summary>页面上参与过渡的控件：键 → (控件, 定位参照)。参照为 null 时以页面内容为准。</summary>
+    private readonly Dictionary<string, (Control Control, Visual? Origin)> _tracked = new(StringComparer.Ordinal);
+    private TextBlock? _total;
+    private double _totalValue;
 
     public OverviewPage(AppServices services, string? anchor, bool snapshot) : base(snapshot)
     {
@@ -30,6 +44,7 @@ public sealed class OverviewPage : ScrollPage
         _services = services;
         _anchor = anchor;
         _snapshot = snapshot;
+        _subscriptionsExpanded = services.SubscriptionCardExpanded;
         Content = _services.Report is null ? ErrorOrLoading() : LoadedContent();
         if (_services.Report is not null && _anchor == RouteAnchors.OverviewBottom)
         {
@@ -47,10 +62,57 @@ public sealed class OverviewPage : ScrollPage
     /// <summary>原地重建内容，保留当前页面实例、展开状态与滚动位置。</summary>
     private void Rebuild()
     {
-        var keepOffset = !_snapshot ? VerticalOffset : 0;
-        HoverLayer.Current?.Hide();
+        var keepOffset = !_snapshot ? TargetOffset : 0;
+        var animate = _animateNext && !_snapshot && Motion.AnimationsEnabled && TopLevel.GetTopLevel(this) is not null;
+        _animateNext = false;
+        var before = animate ? TrackedPositions() : null;
+        var previousTotal = _totalValue;
+        // 不在这里收悬停卡：同一个 id 的行重建后会重新接上（点开钉住的卡片不因刷新消失）。
         Content = _services.Report is null ? ErrorOrLoading() : LoadedContent();
         if (keepOffset > 0) RestoreOffsetLater(keepOffset);
+        if (before is not null) Transition(before, previousTotal);
+    }
+
+    /// <summary>记下一个参与过渡的控件，原样返回它。</summary>
+    private Control Track(Control control, string key, Visual? origin = null)
+    {
+        _tracked[key] = (control, origin);
+        return control;
+    }
+
+    private Dictionary<string, double> TrackedPositions()
+    {
+        var positions = new Dictionary<string, double>(StringComparer.Ordinal);
+        foreach (var (key, (control, origin)) in _tracked)
+        {
+            if ((origin ?? Content as Visual) is { } reference &&
+                control.TranslatePoint(new Point(0, 0), reference) is { } point)
+            {
+                positions[key] = point.Y;
+            }
+        }
+        return positions;
+    }
+
+    /// <summary>重建之后：挪了位置的滑过去，新出现的淡入，总额变了就从下 / 上滑进来。</summary>
+    private void Transition(Dictionary<string, double> before, double previousTotal)
+    {
+        UpdateLayout();
+        var after = TrackedPositions();
+        foreach (var (key, y) in after)
+        {
+            var control = _tracked[key].Control;
+            if (before.TryGetValue(key, out var old)) Motion.SlideFrom(control, old - y);
+            else Motion.FadeIn(control);
+        }
+        if (_total is { } total && Math.Abs(_totalValue - previousTotal) > 0.005)
+            Motion.SlideFrom(total, _totalValue > previousTotal ? 8 : -8, fade: true);
+    }
+
+    bool IRefreshablePage.TryRefresh()
+    {
+        Rebuild();
+        return true;
     }
 
     /// <summary>页面内容本身（不含滚动容器）：截图 / 面板快照模式直接用。</summary>
@@ -64,9 +126,8 @@ public sealed class OverviewPage : ScrollPage
 
     private UsageReport Report => _services.Report!;
 
-    private const double TextListSpacing = 14;
-
-    private const double ContentInset = Metrics.ContentInset;
+    /// <summary>扁平列表的行缩进（Mac <c>Metrics.listInset</c>）。</summary>
+    private const double Inset = Metrics.ListInset;
 
     private Control LoadedContent()
     {
@@ -82,55 +143,59 @@ public sealed class OverviewPage : ScrollPage
     private Control BuildStatic(RangeContext ctx, FilteredReport filtered, Lists arranged)
     {
         var report = Report;
+        _tracked.Clear();
+        // Mac：三段节奏（文字 hero → 图形马赛克 → 列表），列表行直接放在面板上，没有卡片。
         var root = Ui.V(Metrics.SectionSpacing);
 
-        // Hero 卡片：标题 + 范围胶囊 + 大号金额 + 本周 token + 摘要 + 范围说明。
-        var heroBlock = Ui.V(10);
-        heroBlock.Children.Add(Hero(report, ctx, filtered, arranged.Visible, arranged.Hidden.Count));
-        root.Children.Add(Chrome.Card(heroBlock, Metrics.RowInset, 14));
-
+        var head = Ui.V(14);
+        head.Children.Add(Hero(report, ctx, filtered, arranged.Visible, arranged.Hidden.Count));
         if (arranged.Visible.Any(p => p.Cost > 0))
         {
-            root.Children.Add(MosaicCard(report, arranged.Visible));
+            head.Children.Add(Mosaic(report, arranged.Visible));
         }
+        root.Children.Add(head);
 
-        root.Children.Add(ProjectsSection(report, filtered, arranged, ctx));
+        void Add(Control section, string key) => root.Children.Add(Track(section, key, root));
+        Add(ProjectsSection(report, filtered, arranged, ctx), "section:projects");
         if (report.Subscriptions is { Count: > 0 })
         {
-            root.Children.Add(SubscriptionValueCard(report));
+            Add(SubscriptionValueCard(report), "section:subscriptions");
         }
-        root.Children.Add(ModelsSection(report, filtered));
-        root.Children.Add(BucketsSection(report, filtered));
+        Add(ModelsSection(report, filtered), "section:models");
+        Add(BucketsSection(report, filtered), "section:buckets");
 
-        var footer = Ui.V(4);
+        var footer = Ui.V(8);
         if (ctx.IsAll) footer.Children.Add(ReconciliationLine(report));
         footer.Children.Add(Ui.Text(
             L10n.TrL(null, "overview.generated_footer", Fmt.Timestamp(report.GeneratedAt), report.SchemaVersion),
-            Type.CaptionSize, null, Palette.Tertiary));
-        footer.Margin = new Thickness(4, 0, 4, 0);
-        root.Children.Add(footer);
+            10, null, Palette.Tertiary, wrap: true));
+        footer.Margin = new Thickness(Inset, 0, Inset, 0);
+        Add(footer, "section:footer");
 
-        root.Margin = new Thickness(Metrics.PagePadding, 16, Metrics.PagePadding, 16);
+        root.Margin = new Thickness(Metrics.FlatPagePadding, 16, Metrics.FlatPagePadding, 10);
         return root;
     }
 
     private Control ErrorOrLoading()
     {
-        var box = Ui.V(10);
-        box.Margin = new Thickness(ContentInset, 28, ContentInset, 0);
+        var box = Ui.V(12);
+        box.Margin = new Thickness(Metrics.ContentInset, 28, Metrics.ContentInset, 0);
         if (_services.Error is { } error)
         {
-            box.Children.Add(Ui.Text(L10n.Tr("menu.error_title"), 15, FontWeight.SemiBold, Palette.Bad));
+            var title = Ui.H(6);
+            title.Children.Add(Icons.ErrorOctagon(14, Palette.Bad));
+            title.Children.Add(Ui.Text(L10n.Tr("menu.error_title"), 14, FontWeight.SemiBold, Palette.Bad));
+            box.Children.Add(title);
             box.Children.Add(new Border
             {
-                Child = Ui.Text(error, 12, null, Palette.Foreground, wrap: true, mono: true),
+                Child = Ui.Text(error, 11, null, Palette.Foreground, wrap: true, mono: true, selectable: true),
                 Padding = new Thickness(10),
                 CornerRadius = new CornerRadius(8),
                 Background = Palette.BadFill,
             });
             box.Children.Add(Ui.Text(
                 L10n.TrL(null, "settings.current_source", _services.DescribeSource()),
-                10.5, null, Palette.Secondary, wrap: true));
+                10.5, null, Palette.Secondary, wrap: true, selectable: true));
             var actions = Ui.H(8);
             actions.Children.Add(Ui.ProminentButton(L10n.Tr("common.retry"), () =>
             {
@@ -142,12 +207,11 @@ public sealed class OverviewPage : ScrollPage
             }));
             actions.Children.Add(Ui.BorderedButton(L10n.Tr("menu.open_settings"), () => _services.RequestNavigate(AppRoute.Settings)));
             box.Children.Add(actions);
-            box.Children.Add(Ui.Text(L10n.Tr("menu.expected_export_json"), 12, null, Palette.Secondary, wrap: true));
+            box.Children.Add(Ui.Text(L10n.Tr("menu.expected_export_json"), 10.5, null, Palette.Secondary, wrap: true));
             return box;
         }
-        box.Children.Add(Ui.Text(L10n.Tr("common.loading"), 12, FontWeight.Medium, Palette.Secondary));
-        box.Children.Add(Ui.Text(FirstScanHint.Explanation(), 12, null, Palette.Secondary, wrap: true));
-        return box;
+        // 第一次加载：和 Mac 一样是居中的转圈页，3 秒后出现首次扫描说明和秒数。
+        return new LoadingPage(startedAt: _snapshot ? null : () => _services.LoadingStartedAt);
     }
 
     private sealed record Lists(IReadOnlyList<Project> Visible, IReadOnlyList<Project> Hidden, int Idle);
@@ -167,14 +231,16 @@ public sealed class OverviewPage : ScrollPage
     private Control Hero(UsageReport report, RangeContext ctx, FilteredReport filtered,
         IReadOnlyList<Project> visible, int hiddenCount)
     {
-        var box = Ui.V(4);
+        var box = Ui.V(3);
+        box.Margin = new Thickness(Inset, 0, Inset, 0);
 
-        var title = Ui.H(6);
-        title.Children.Add(Ui.Text(L10n.Tr("overview.total_cost"), Type.CaptionSize, FontWeight.SemiBold,
-            Palette.Secondary));
+        var title = Ui.H(4);
+        title.VerticalAlignment = VerticalAlignment.Center;
+        title.Children.Add(Ui.Text(L10n.Tr("overview.total_cost"), 11, null, Palette.Secondary, maxLines: 1));
         if (report.CostNoteDisplayText is { } note)
         {
-            title.Children.Add(Icons.InfoCircle(12, Palette.Secondary));
+            title.Children.Add(Icons.InfoCircle(10, Palette.Secondary));
+            title.Background = Brushes.Transparent;
             ToolTip.SetTip(title, note);
         }
         var picker = new RangePicker(
@@ -182,19 +248,26 @@ public sealed class OverviewPage : ScrollPage
             ctx.Range, ctx.ResetAvailable, ctx.CycleAvailable,
             raw =>
             {
+                _animateNext = true;
                 _services.Settings.Set(SettingsKeys.TimeRange, raw);
                 _services.NotifyChanged();
             });
 
-        // 标签独占一行。胶囊在 RangePicker 里按可用宽度均匀留白，放不下再横向滚动。
-        box.Children.Add(title);
-        box.Children.Add(picker);
+        // Mac：标题和范围胶囊同一行，胶囊靠右；放不下时胶囊自己横向滚动。
+        var titleRow = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 8 };
+        titleRow.Children.Add(title);
+        Grid.SetColumn(picker, 1);
+        titleRow.Children.Add(picker);
+        box.Children.Add(titleRow);
 
-        box.Children.Add(Widgets.HeroAmount(Fmt.Money(filtered.Cost, report.Currency), 36));
+        _total = Widgets.HeroAmount(Fmt.Money(filtered.Cost, report.Currency));
+        _total.HorizontalAlignment = HorizontalAlignment.Left;
+        _totalValue = filtered.Cost;
+        box.Children.Add(_total);
         if (filtered.Credits > 0)
         {
             var credits = Ui.Text(L10n.Tr("overview.credits_count", Fmt.Credits(filtered.Credits)),
-                Type.CaptionSize, null, Palette.Secondary, maxLines: 1);
+                11, null, Palette.Secondary, maxLines: 1);
             ToolTip.SetTip(credits, L10n.Tr("common.credits_help"));
             box.Children.Add(credits);
         }
@@ -203,43 +276,79 @@ public sealed class OverviewPage : ScrollPage
         var rangeText = filtered.FirstActive is null && !ctx.IsAll
             ? L10n.Tr("overview.no_usage")
             : ShortDate.Range(filtered.FirstActive, filtered.LastActive, compact: true);
-        box.Children.Add(HeroMeta(ctx.Range, rangeText, visible.Count, filtered.Sessions,
-            filtered.Tokens, hiddenCount));
+        var meta = HeroMeta(ctx.Range, rangeText, visible.Count, filtered.Sessions,
+            filtered.Tokens, hiddenCount);
+        AttachSummaryHelp(meta, report, ctx, filtered, hiddenCount);
+        box.Children.Add(meta);
 
         if (ctx.CaptionResult is { } caption)
         {
-            box.Children.Add(new RangeCaptionLine(caption));
+            var line = new RangeCaptionLine(caption);
+            line.Margin = new Thickness(0, 1, 0, 0);
+            box.Children.Add(line);
         }
         return box;
     }
 
     /// <summary>
     /// 金额正下方的「本周 token」。生成时间比现在旧就用生成时间（样本 / 过期导出），否则用现在。
-    /// 周一 00:00 按用户时区。
+    /// 周一 00:00 按报告时区：by_day 里的日期就是按它分的（Mac 同样）。
     /// </summary>
     private Control ThisWeekLine(UsageReport report)
     {
         var reference = WeeklyTokens.Reference(_services.Now, ReportDates.ParseTimestamp(report.GeneratedAt));
-        var tokens = WeeklyTokens.Since(reference, report.Projects, TimeZoneInfo.Local);
+        var tokens = WeeklyTokens.Since(reference, report.Projects, RangeEngine.TimezoneOf(report));
         return Ui.Text(L10n.TrL(null, "overview.this_week_tokens", Fmt.Tokens(tokens)),
-            Type.CaptionSize, null, Palette.Secondary, maxLines: 1);
+            11, null, Palette.Secondary, maxLines: 1);
     }
 
     /// <summary>
-    /// 大数字下面的摘要。一行放得下就一行；放不下时日期独占第一行，计数按「 · 」整段换行，
-    /// 避免「tokens」单独掉到下一行。
+    /// 摘要行的说明卡（Mac 同样）：日期范围，全部范围时给缓存读取量、否则说明数字怎么来的，
+    /// 再加隐藏项目和解析失败文件的提醒。
+    /// </summary>
+    private static void AttachSummaryHelp(Control meta, UsageReport report, RangeContext ctx,
+        FilteredReport filtered, int hiddenCount)
+    {
+        var title = filtered.FirstActive is null
+            ? L10n.Tr("overview.help.no_usage_range")
+            : ShortDate.Range(filtered.FirstActive, filtered.LastActive);
+        var lines = new List<string>
+        {
+            ctx.IsAll
+                ? L10n.TrL(null, "overview.help.cache_reads", Fmt.Tokens(report.Totals.Tokens.CacheRead))
+                : L10n.Tr("overview.help.daily_summed"),
+        };
+        if (hiddenCount > 0)
+            lines.Add(L10n.TrL(null, "overview.help.hidden_projects", report.Projects.Count, hiddenCount));
+        var failed = report.Buckets.ParseFailed.Sessions;
+        var warning = failed <= 0
+            ? null
+            : L10n.TrL(null,
+                failed == 1 ? "overview.help.failed_log.singular" : "overview.help.failed_log.plural", failed);
+
+        HoverLayer.Attach(meta, "overview:hover:summary", () => HoverCards.Summary(title, lines, warning));
+        var spoken = new List<string> { filtered.FirstActive is null ? title : title + "." };
+        spoken.AddRange(lines);
+        if (warning is not null) spoken.Add(warning);
+        AutomationProperties.SetHelpText(meta, string.Join("\n", spoken));
+    }
+
+    /// <summary>
+    /// 大数字下面的摘要（Mac 的 <c>ViewThatFits</c>）：一行放得下就一行（先 11，再 10.5）；
+    /// 放不下时日期独占第一行，计数按「 · 」整段换行，避免「tokens」单独掉到下一行。
     /// </summary>
     private static Control HeroMeta(TimeRange range, string rangeText, int projects, long sessions, long tokens,
         int hiddenCount)
     {
         var counts = OverviewSummaryText.Counts(projects, sessions, tokens, hiddenCount);
         var full = range == TimeRange.Today ? counts : $"{rangeText} · {counts}";
-        // 比卡片内容宽度少 2px，避免刚好卡在折行边界上把最后一个词挤下去。
-        var width = Metrics.RowContentWidth - 2;
-        var meta = Ui.V(0);
-        if (Type.MeasureWidth(full, Type.CaptionSize) <= width)
+        // 比内容宽度少 2px，避免刚好卡在折行边界上把最后一个词挤下去。
+        var width = Metrics.FlatContentWidth - 2;
+        var meta = Ui.V(1);
+        foreach (var size in (ReadOnlySpan<double>)[11, 10.5])
         {
-            meta.Children.Add(MetaLine(full));
+            if (Type.MeasureWidth(full, size) > width) continue;
+            meta.Children.Add(MetaLine(full, size));
             return meta;
         }
         if (range != TimeRange.Today && rangeText.Length > 0)
@@ -248,21 +357,21 @@ public sealed class OverviewPage : ScrollPage
         return meta;
     }
 
-    private static void AddPackedMeta(StackPanel box, string text, double width)
+    private static void AddPackedMeta(StackPanel box, string text, double width, double size = 11)
     {
         if (text.Length == 0) return;
-        if (Type.MeasureWidth(text, Type.CaptionSize) <= width)
+        if (Type.MeasureWidth(text, size) <= width)
         {
-            box.Children.Add(MetaLine(text));
+            box.Children.Add(MetaLine(text, size));
             return;
         }
         var line = "";
         foreach (var part in text.Split(" · ", StringSplitOptions.RemoveEmptyEntries))
         {
             var next = line.Length == 0 ? part : $"{line} · {part}";
-            if (line.Length > 0 && Type.MeasureWidth(next, Type.CaptionSize) > width)
+            if (line.Length > 0 && Type.MeasureWidth(next, size) > width)
             {
-                box.Children.Add(MetaLine(line));
+                box.Children.Add(MetaLine(line, size));
                 line = part;
             }
             else
@@ -270,41 +379,26 @@ public sealed class OverviewPage : ScrollPage
                 line = next;
             }
         }
-        if (line.Length > 0) box.Children.Add(MetaLine(line));
+        if (line.Length > 0) box.Children.Add(MetaLine(line, size));
     }
 
-    private static TextBlock MetaLine(string text)
+    private static TextBlock MetaLine(string text, double size = 11)
     {
-        var block = Ui.Text(text, Type.CaptionSize, null, Palette.Secondary, maxLines: 1);
+        var block = Ui.Text(text, size, null, Palette.Secondary, maxLines: 1);
         block.TextTrimming = TextTrimming.CharacterEllipsis;
         return block;
     }
 
-    /// <summary>
-    /// 马赛克卡片：唯一一个横向铺满面板的卡片（左右不留页面留白，也没有内边距）。
-    ///
-    /// 任务原话是「bleed to the card edges (no inner padding around the treemap) so it gets its
-    /// old width back」—— 旧版宽度是 360 − 3 = 357。如果这张卡也缩进 12px，可用宽度只有 334，
-    /// HabitGarden 就掉到 <see cref="MosaicLayout"/> 的 72px 标签门槛以下（实测 348 是分界点）。
-    /// 所以它作为「出血」元素贴到面板边缘：内容 358px，四个方块都恢复标签，且不越过窗口边缘。
-    /// </summary>
-    private Control MosaicCard(UsageReport report, IReadOnlyList<Project> visible)
+    /// <summary>马赛克：直接放在面板上，左右和列表内容对齐（离面板边缘 16，和 Mac 一样）。</summary>
+    private Control Mosaic(UsageReport report, IReadOnlyList<Project> visible)
     {
-        var width = Metrics.PanelWidth - 2;
-        var host = new Panel { Height = MosaicLayout.DefaultHeight };
-        host.Children.Add(new MosaicView(visible, width, report.Currency, report.AgentLabels()));
-        return new Border
-        {
-            Child = host,
-            Background = Palette.CardBackground,
-            BorderBrush = Palette.CardBorder,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(Metrics.GroupRadius),
-            ClipToBounds = true,
-            Padding = new Thickness(0),
-            // 抵消父级 StackPanel 的页面左右留白，贴到面板边缘。
-            Margin = new Thickness(-Metrics.PagePadding, 0, -Metrics.PagePadding, 0),
-        };
+        var width = Metrics.PanelWidth - Metrics.ListInset * 2;
+        var mosaic = new MosaicView(visible, width, report.Currency, report.AgentLabels(),
+            project => _services.RequestNavigate(AppRoute.Project(project.Id,
+                Math.Max(visible.TakeWhile(p => p.Id != project.Id).Count(), 0))));
+        mosaic.Margin = new Thickness(Metrics.ListInset - Metrics.FlatPagePadding, 0,
+            Metrics.ListInset - Metrics.FlatPagePadding, 0);
+        return mosaic;
     }
 
     // MARK: - 订阅价值
@@ -316,12 +410,10 @@ public sealed class OverviewPage : ScrollPage
         var ordered = SubscriptionOrder.Apply(order, rows);
 
         var pinnedAgent = RouteAnchors.QuotaAgent(_anchor);
-        var effectivePinned = pinnedAgent is not null &&
-                              _services.DismissedQuotaRouteAgent != pinnedAgent
-            ? pinnedAgent
-            : null;
+        // 点开钉住的行和路由钉住的行一样会把列表撑开。
+        var effectivePinned = _pinnedQuotaAgent ?? RoutedQuotaAgent();
         var autoExpand = effectivePinned is not null && ordered.Any(r => r.Agent == effectivePinned);
-        var expanded = SubscriptionOrder.ShowsAllRows(_services.SubscriptionCardExpanded, autoExpand);
+        var expanded = SubscriptionOrder.ShowsAllRows(_subscriptionsExpanded, autoExpand);
         var visible = SubscriptionOrder.Visible(ordered, expanded, limit: 3);
 
         var amountWidth = 1d;
@@ -329,59 +421,58 @@ public sealed class OverviewPage : ScrollPage
         foreach (var row in visible)
         {
             amountWidth = Math.Max(amountWidth, Type.MeasureWidth(
-                Fmt.Money(row.Usage, report.Currency), 14, FontWeight.Medium, Type.Rounded));
+                Fmt.Money(row.Usage, report.Currency), 12, FontWeight.Medium, Type.Rounded));
             multipleWidth = Math.Max(multipleWidth, Type.MeasureWidth(
-                Fmt.Multiple(row.Multiplier), 13, FontWeight.Medium));
+                Fmt.Multiple(row.Multiplier), 11.5, FontWeight.Medium));
         }
         amountWidth = Math.Ceiling(amountWidth) + 1;
         multipleWidth = Math.Max(42, Math.Ceiling(multipleWidth) + 1);
 
         var body = Ui.V(0);
-        body.Children.Add(Widgets.RowDivider(Metrics.RowInset, Metrics.RowInset));
 
         for (var i = 0; i < visible.Count; i++)
         {
-            if (i > 0) body.Children.Add(Widgets.RowDivider(Metrics.RowInset, Metrics.RowInset));
-            var line = SubscriptionLine(report, visible[i], amountWidth, multipleWidth)
-                .WithMargin(Metrics.RowInset, 8, Metrics.RowInset, 8);
+            if (i > 0) body.Children.Add(Widgets.RowDivider());
+            var line = SubscriptionLine(report, visible[i], amountWidth, multipleWidth);
+            // 内边距而不是外边距：拖拽目标的高亮铺满整行（和 Mac 一样）。
+            if (line is Border lineBorder)
+                lineBorder.Padding = new Thickness(Inset, 4, Inset, 4);
             MakeReorderable(line, visible[i].Agent, ordered.Select(r => r.Agent).ToList());
-            body.Children.Add(line);
+            body.Children.Add(Track(line, "subscription:" + visible[i].Agent, body));
         }
 
         if (ordered.Count > 3)
         {
-            body.Children.Add(Widgets.RowDivider(Metrics.RowInset, Metrics.RowInset));
+            body.Children.Add(Widgets.RowDivider());
             var label = expanded
                 ? L10n.Tr("overview.subscription_value.show_less")
                 : L10n.TrL(null, "overview.subscription_value.show_more", ordered.Count - 3);
             var toggle = Ui.LinkButton(label, () =>
             {
-                if (autoExpand && !_services.SubscriptionCardExpanded)
+                if (autoExpand && !_subscriptionsExpanded)
                 {
                     // 钉选自动展开时点「收起」：记住当前钉选 agent，否则 Rebuild 后又会撑开。
                     _services.DismissedQuotaRouteAgent = pinnedAgent;
-                    _services.SubscriptionCardExpanded = false;
+                    _subscriptionsExpanded = false;
                 }
                 else
                 {
-                    _services.SubscriptionCardExpanded = !_services.SubscriptionCardExpanded;
-                    if (_services.SubscriptionCardExpanded) _services.DismissedQuotaRouteAgent = null;
+                    _subscriptionsExpanded = !_subscriptionsExpanded;
+                    if (_subscriptionsExpanded) _services.DismissedQuotaRouteAgent = null;
                 }
+                _animateNext = true;
                 Rebuild();
-            });
-            body.Children.Add(toggle.WithMargin(Metrics.RowInset, 8, Metrics.RowInset, 8));
+            }, 10.5);
+            body.Children.Add(toggle.WithMargin(Inset, 6, Inset, 6));
         }
 
-        var explanation = Ui.Text(L10n.Tr("overview.subscription_value.explanation"), Type.CaptionSize, null,
+        var explanation = Ui.Text(L10n.Tr("overview.subscription_value.explanation"), 10.5, null,
             Palette.Tertiary, wrap: true);
-        body.Children.Add(explanation.WithMargin(Metrics.RowInset, 4, Metrics.RowInset, 10));
+        body.Children.Add(explanation.WithMargin(Inset, 3, Inset, 6));
 
         if (RenewalNudgeLine(report) is { } nudge) body.Children.Add(nudge);
 
-        var section = Ui.V(8);
-        section.Children.Add(SectionHeader(L10n.Tr("overview.section.subscription_value")));
-        section.Children.Add(Chrome.CardBare(body));
-        return section;
+        return Chrome.FlatSection(L10n.Tr("overview.section.subscription_value"), body);
     }
 
     private Control? RenewalNudgeLine(UsageReport report)
@@ -423,13 +514,13 @@ public sealed class OverviewPage : ScrollPage
             _services.Settings.Set(SettingsKeys.RenewalNudgeDismissed,
                 RenewalNudge.SerializeDismissed(dismissed.Union(pending)));
             _services.NotifyChanged();
-        }, 11, Palette.Secondary);
+        }, 10.5, Palette.Secondary);
         ToolTip.SetTip(dismiss, L10n.Tr("overview.dismiss_renewal_reminder"));
 
         var row = Ui.Columns(
             (setNow, new GridLength(1, GridUnitType.Star)),
             (dismiss, GridLength.Auto));
-        row.Margin = new Thickness(ContentInset, 0, ContentInset, 6);
+        row.Margin = new Thickness(Inset, 0, Inset, 6);
         return row;
     }
 
@@ -441,39 +532,105 @@ public sealed class OverviewPage : ScrollPage
     {
         if (row is not Border border) return;
         var target = new DropTarget(border, agent);
-        border.PointerPressed += (_, e) =>
-        {
-            if (e.GetCurrentPoint(border).Properties.IsLeftButtonPressed) target.BeginDrag(e);
-        };
         target.Dropped += source =>
         {
             if (source == agent) return;
             var moved = SubscriptionOrder.Move(source, agent, order);
+            _animateNext = true;
             _services.Settings.Set(SettingsKeys.SubscriptionOrder, SubscriptionOrder.Serialize(moved));
             _services.NotifyChanged();
         };
     }
 
-    /// <summary>订阅行的额度卡 / 说明卡（悬停 0.35 秒后浮出）。</summary>
-    private void AttachSubscriptionHover(Control anchor, UsageReport report, SubscriptionRow row)
+    /// <summary>
+    /// 订阅行的额度卡 / 说明卡（悬停 0.35 秒后浮出）。有额度窗口（或 Antigravity 有账号明细）时
+    /// 整行挂额度卡，否则只在第一行挂订阅价值说明卡。Antigravity 行点一下把卡钉住（Mac 同样）。
+    /// </summary>
+    private void AttachSubscriptionHover(Border line, Control top, UsageReport report, SubscriptionRow row)
     {
-        if (report.QuotaWindows?.TryGetValue(row.Agent, out var window) == true)
+        var timezone = RangeEngine.TimezoneOf(report);
+        var quota = report.QuotaWindows?.TryGetValue(row.Agent, out var window) == true
+            ? SubscriptionValue.QuotaRows(window, timezone, _services.Now)
+            : [];
+        var accounts = row.Agent == "antigravity" ? report.AntigravityAccounts : null;
+        if (quota.Count == 0 && accounts is null)
         {
-            var quota = SubscriptionValue.QuotaRows(window, RangeEngine.TimezoneOf(report), _services.Now);
-            if (quota.Count > 0)
-            {
-                HoverLayer.Attach(anchor, $"overview:quota:{row.Agent}",
-                    () => HoverCards.Quota(row.Agent, row.PlanLabel, quota));
-                return;
-            }
+            HoverLayer.Attach(top, $"overview:sub:{row.Agent}",
+                () => HoverCards.Subscription(row, report.Currency));
+            return;
         }
-        HoverLayer.Attach(anchor, $"overview:sub:{row.Agent}",
-            () => HoverCards.Subscription(row, report.Currency));
+
+        var pinned = _pinnedQuotaAgent == row.Agent || RoutedQuotaAgent() == row.Agent;
+        var switcher = accounts is null ? null : _services.AgySwitch;
+        HoverLayer.Attach(line, RouteAnchors.QuotaPrefix + row.Agent,
+            () => HoverCards.Quota(row.Agent, row.PlanLabel, quota, accounts, report.Currency, timezone,
+                switcher, () => PinQuota(row.Agent)),
+            new HoverCardOptions(Pinned: pinned, OnDismiss: () => UnpinQuota(row.Agent)));
+        if (row.Agent == "antigravity") PinQuotaOnClick(line, row.Agent);
     }
 
     /// <summary>
-    /// 一行：色点 + 名称（超出省略）…… 用量、倍数（右对齐定宽列，各行对齐）。
-    /// 月费放在第二行说明开头，长套餐名不会画到金额下面。
+    /// 点了卡里的「切换」就把卡钉住：确认框和结果不能因为指针移开就没了（Mac 那边是模态框）。
+    /// </summary>
+    private void PinQuota(string agent)
+    {
+        if (_pinnedQuotaAgent == agent) return;
+        _services.DismissedQuotaRouteAgent = null;
+        _pinnedQuotaAgent = agent;
+        Rebuild();
+    }
+
+    /// <summary>`--route overview:quota:&lt;agent&gt;` 钉住、还没被关掉的那个 agent。</summary>
+    private string? RoutedQuotaAgent()
+    {
+        var routed = RouteAnchors.QuotaAgent(_anchor);
+        return routed is not null && _services.DismissedQuotaRouteAgent != routed ? routed : null;
+    }
+
+    private void UnpinQuota(string agent)
+    {
+        if (_pinnedQuotaAgent == agent) _pinnedQuotaAgent = null;
+        if (RouteAnchors.QuotaAgent(_anchor) == agent) _services.DismissedQuotaRouteAgent = agent;
+        Rebuild();
+    }
+
+    /// <summary>左键原地按下松开才算点击；拖动超过几像素是拖拽排序。</summary>
+    private void PinQuotaOnClick(Border line, string agent)
+    {
+        Point? pressed = null;
+        line.PointerPressed += (_, e) =>
+            pressed = e.GetCurrentPoint(line).Properties.IsLeftButtonPressed ? e.GetPosition(line) : null;
+        line.PointerReleased += (_, e) =>
+        {
+            if (pressed is not { } start) return;
+            pressed = null;
+            var moved = e.GetPosition(line) - start;
+            if (DropTarget.DraggingId is not null ||
+                moved.X * moved.X + moved.Y * moved.Y >= DropTarget.Threshold * DropTarget.Threshold)
+            {
+                return;
+            }
+            TogglePinnedQuota(agent);
+        };
+    }
+
+    private void TogglePinnedQuota(string agent)
+    {
+        // 按「卡现在是不是钉着开着」来切换：拖拽等原因把卡收掉之后，再点一下是重新钉住。
+        var open = HoverLayer.Current is { IsPinned: true } layer && layer.ShownId == RouteAnchors.QuotaPrefix + agent;
+        if (open && (_pinnedQuotaAgent == agent || RoutedQuotaAgent() == agent))
+        {
+            UnpinQuota(agent);
+            return;
+        }
+        _services.DismissedQuotaRouteAgent = null;
+        _pinnedQuotaAgent = agent;
+        Rebuild();
+    }
+
+    /// <summary>
+    /// 一行：色点 + 名称（超出省略）+「· 月费」…… 用量、倍数（右对齐定宽列，各行对齐）。
+    /// 下面是账号数（antigravity 多账号）和周期说明。套餐名先缩短，月费一直看得见。
     /// </summary>
     private Control SubscriptionLine(UsageReport report, SubscriptionRow row, double amountWidth, double multipleWidth)
     {
@@ -482,90 +639,104 @@ public sealed class OverviewPage : ScrollPage
         var name = Ui.Text(row.PlanLabel, 12, maxLines: 1);
         name.TextTrimming = TextTrimming.CharacterEllipsis;
         name.TextWrapping = TextWrapping.NoWrap;
-        name.HorizontalAlignment = HorizontalAlignment.Stretch;
         name.VerticalAlignment = VerticalAlignment.Center;
-        name.MinWidth = 0;
-        name.Margin = new Thickness(5, 0, 0, 0);
 
-        var left = new Grid
-        {
-            MinWidth = 0,
-            ClipToBounds = true,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            VerticalAlignment = VerticalAlignment.Center,
-            ColumnDefinitions =
-            {
-                new ColumnDefinition(GridLength.Auto),
-                new ColumnDefinition(new GridLength(1, GridUnitType.Star)) { MinWidth = 0 },
-            },
-        };
-        var dot = Ui.Dot(row.Agent);
-        Grid.SetColumn(dot, 0);
-        Grid.SetColumn(name, 1);
-        left.Children.Add(dot);
-        left.Children.Add(name);
+        var price = Ui.Text("· " + Fmt.PerMonth(row.MonthlyPriceUsd, report.Currency), 11, null,
+            Palette.Secondary, maxLines: 1);
+        price.VerticalAlignment = VerticalAlignment.Center;
+
+        var parts = new List<Control> { Ui.Dot(row.Agent, 6), name, price };
         if (row.ExtraUsageEnabled)
         {
-            left.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
             var badge = Widgets.Badge(L10n.Tr("overview.extra_usage_on"), BadgeStyle.Warn,
                 L10n.Tr("overview.extra_usage_help"));
-            badge.Margin = new Thickness(5, 0, 0, 0);
-            Grid.SetColumn(badge, 2);
-            left.Children.Add(badge);
+            badge.VerticalAlignment = VerticalAlignment.Center;
+            parts.Add(badge);
         }
+        var left = new ShrinkRow(5, name, parts)
+        {
+            ClipToBounds = true,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
 
-        var amount = Ui.Text(Fmt.Money(row.Usage, report.Currency), 14, FontWeight.Medium, family: Type.Rounded);
+        var amount = Ui.Text(Fmt.Money(row.Usage, report.Currency), 12, FontWeight.Medium, family: Type.Rounded);
         amount.TextAlignment = TextAlignment.Right;
         amount.Width = amountWidth;
         amount.VerticalAlignment = VerticalAlignment.Center;
-        amount.Margin = new Thickness(8, 0, 8, 0);
-        var multiple = Ui.Text(Fmt.Multiple(row.Multiplier), 13, FontWeight.Medium, Palette.Secondary);
+        amount.Margin = new Thickness(8, 0, 0, 0);
+        // Mac：金额和倍数之间有一个淡淡的「·」。
+        var separator = Ui.Text("·", 11, null, Palette.Tertiary, maxLines: 1);
+        separator.VerticalAlignment = VerticalAlignment.Center;
+        separator.Margin = new Thickness(5, 0, 5, 0);
+        var multiple = Ui.Text(Fmt.Multiple(row.Multiplier), 11.5, FontWeight.Medium, Palette.Secondary);
         multiple.TextAlignment = TextAlignment.Right;
         multiple.Width = multipleWidth;
         multiple.VerticalAlignment = VerticalAlignment.Center;
 
         var top = new Grid
         {
+            // 说明卡挂在这一整行上：没有底色的话，名称和金额之间的空白指不到。
+            Background = Brushes.Transparent,
             ColumnDefinitions =
             {
                 new ColumnDefinition(new GridLength(1, GridUnitType.Star)) { MinWidth = 0 },
+                new ColumnDefinition(GridLength.Auto),
                 new ColumnDefinition(GridLength.Auto),
                 new ColumnDefinition(GridLength.Auto),
             },
         };
         Grid.SetColumn(left, 0);
         Grid.SetColumn(amount, 1);
-        Grid.SetColumn(multiple, 2);
+        Grid.SetColumn(separator, 2);
+        Grid.SetColumn(multiple, 3);
         top.Children.Add(left);
         top.Children.Add(amount);
+        top.Children.Add(separator);
         top.Children.Add(multiple);
         box.Children.Add(top);
 
-        // 额度卡（有 quota_windows 才挂）：悬停 0.35 秒后浮出。
-        AttachSubscriptionHover(top, report, row);
-
-        var price = Fmt.PerMonth(row.MonthlyPriceUsd, report.Currency);
-        var caption = price;
-        string? tip = null;
+        // 6px 色点 + 5px 间距，和套餐名左缘对齐。
+        const double captionIndent = 11;
+        if (row.AccountsPriced is > 1 and var accountCount)
+        {
+            var count = Ui.Text(L10n.TrL(null, "overview.accounts_count", accountCount), 10, null,
+                Palette.Secondary, maxLines: 1);
+            count.Margin = new Thickness(captionIndent, 0, 0, 0);
+            box.Children.Add(count);
+        }
         if (report.Subscriptions is { } subs && subs.TryGetValue(row.Agent, out var sub))
         {
             var timezone = RangeEngine.TimezoneOf(report);
-            caption = $"{price} · {Fmt.CycleCaption(sub, timezone, _services.Now)}";
-            tip = SubscriptionValue.NeedsRenewalDay(sub)
-                ? SubscriptionValue.AssumedDayHelp
-                : Fmt.CycleDates(sub, timezone);
+            // 和 hero 摘要一样：只在「 · 」处断行，第二行从整段开始，不会把「cycle」一个词丢到下一行。
+            var captionText = Ui.V(0);
+            captionText.Margin = new Thickness(captionIndent, 0, 0, 0);
+            AddPackedMeta(captionText, Fmt.CycleCaption(sub, timezone, _services.Now),
+                Metrics.FlatContentWidth - captionIndent, 10);
+            if (SubscriptionValue.NeedsRenewalDay(sub))
+            {
+                // 续费日是猜的：说明本身可以点，直接去设置里那一行填（Mac 同样）。
+                box.Children.Add(new Clickable(captionText,
+                    () => _services.RequestNavigate(AppRoute.Settings with
+                    {
+                        Anchor = SubscriptionSettingsRoute.Anchor(row.Agent),
+                    }),
+                    SubscriptionValue.AssumedDayHelp, radius: 4, hoverFill: false)
+                {
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                });
+            }
+            else
+            {
+                ToolTip.SetTip(captionText, Fmt.CycleDates(sub, timezone));
+                box.Children.Add(captionText);
+            }
         }
-        // 8px 色点 + 5px 间距，和套餐名左缘对齐。
-        // 和 hero 摘要一样：只在「 · 」处断行，第二行从整段开始，不会把「cycle」一个词丢到下一行。
-        const double captionIndent = 13;
-        var captionText = Ui.V(0);
-        captionText.Margin = new Thickness(captionIndent, 0, 0, 0);
-        AddPackedMeta(captionText, caption, Metrics.RowContentWidth - captionIndent);
-        if (tip is not null) ToolTip.SetTip(captionText, tip);
-        box.Children.Add(captionText);
 
         // Border 才能挂上拖拽排序（MakeReorderable 只认 Border）。
-        return new Border { Background = Brushes.Transparent, Child = box };
+        var line = new Border { Background = Brushes.Transparent, Child = box };
+        // 额度卡 / 说明卡：悬停 0.35 秒后浮出。
+        AttachSubscriptionHover(line, top, report, row);
+        return line;
     }
 
     // MARK: - 项目列表
@@ -577,8 +748,9 @@ public sealed class OverviewPage : ScrollPage
         var legend = LegendAgents(filtered);
         if (legend.Count > 0)
         {
+            // 图例每项自带右 10 / 下 4 的外边距，这里扣掉（Mac：上 2 下 6，左右 16）。
             body.Children.Add(Widgets.Legend(legend, report.Currency)
-                .WithMargin(8, 8, 8, 2));
+                .WithMargin(Inset, 2, Inset - 10, 2));
         }
 
         if (lists.Visible.Count == 0)
@@ -588,8 +760,8 @@ public sealed class OverviewPage : ScrollPage
                 : lists.Idle > 0
                     ? L10n.Tr("overview.projects.no_usage_range")
                     : L10n.Tr("overview.projects.all_hidden");
-            body.Children.Add(Ui.Text(text, Type.CaptionSize, null, Palette.Secondary)
-                .WithMargin(Metrics.RowInset, 10, Metrics.RowInset, 12));
+            body.Children.Add(Ui.Text(text, 11, null, Palette.Secondary, wrap: true)
+                .WithMargin(Inset, 8, Inset, 8));
         }
 
         var heatEnd = HeatEndDate(report);
@@ -599,15 +771,18 @@ public sealed class OverviewPage : ScrollPage
 
         for (var i = 0; i < lists.Visible.Count; i++)
         {
-            if (i > 0 || legend.Count > 0) body.Children.Add(Widgets.RowDivider(Metrics.RowInset, Metrics.RowInset));
-            body.Children.Add(ProjectRow(lists.Visible[i], report.Currency, heatEnd, timezone, labels,
-                pinned.Contains(lists.Visible[i].Id), i));
+            if (i > 0) body.Children.Add(Widgets.RowDivider());
+            var row = ProjectRow(lists.Visible[i], report.Currency, heatEnd, timezone, labels,
+                pinned.Contains(lists.Visible[i].Id), i);
+            // 行自己的 RenderTransform 归悬停缩放用，过渡挪的是外面这层。
+            body.Children.Add(Track(new Border { Child = row }, "project:" + lists.Visible[i].Id, body));
         }
 
         if (lists.Hidden.Count > 0)
         {
-            if (lists.Visible.Count > 0) body.Children.Add(Widgets.RowDivider(Metrics.RowInset, Metrics.RowInset));
-            body.Children.Add(HiddenFooter(report, lists.Hidden));
+            if (lists.Visible.Count > 0) body.Children.Add(Widgets.RowDivider());
+            body.Children.Add(Track(HiddenFooter(report, lists.Hidden, lists.Visible.Count), "projects:hidden",
+                body));
         }
         if (!ctx.IsAll && lists.Idle > 0)
         {
@@ -615,13 +790,10 @@ public sealed class OverviewPage : ScrollPage
                 lists.Idle == 1
                     ? L10n.TrL(null, "overview.projects.idle.singular", lists.Idle)
                     : L10n.TrL(null, "overview.projects.idle.plural", lists.Idle),
-                Type.CaptionSize, null, Palette.Tertiary).WithMargin(Metrics.RowInset, 8, Metrics.RowInset, 10));
+                10.5, null, Palette.Tertiary, wrap: true).WithMargin(Inset, 6, Inset, 6));
         }
 
-        var section = Ui.V(8);
-        section.Children.Add(SectionHeader(L10n.Tr("settings.section.projects")));
-        section.Children.Add(Chrome.CardBare(body));
-        return section;
+        return Chrome.FlatSection(L10n.Tr("settings.section.projects"), body);
     }
 
     private static IReadOnlyList<(string Agent, string Label, double Cost, long Tokens)> LegendAgents(
@@ -639,8 +811,9 @@ public sealed class OverviewPage : ScrollPage
                 if (!labels.TryGetValue(a.Agent, out var existing) || existing == a.Agent) labels[a.Agent] = a.Label;
             }
         }
+        // 和 Mac 一样：只有 token、没有金额的 agent 也进图例。
         return cost
-            .Where(kv => kv.Value > 0)
+            .Where(kv => kv.Value > 0 || tokens.GetValueOrDefault(kv.Key) > 0)
             .OrderByDescending(kv => kv.Value)
             .ThenBy(kv => kv.Key, StringComparer.Ordinal)
             .Select(kv => (kv.Key, labels.GetValueOrDefault(kv.Key) ?? AgentColors.Label(kv.Key),
@@ -659,15 +832,18 @@ public sealed class OverviewPage : ScrollPage
 
     /// <summary>
     /// 项目行，两行：名称 + agent 色点 + local / path missing 标签 …… 金额（右上）；
-    /// 最近活跃 · sessions · token 数 …… 8 周热力条（右下）。悬停整行高亮并显示置顶 / 隐藏按钮，
+    /// sessions · token 数 · 最近活跃 …… 8 周热力条（右下）。悬停整行高亮放大并显示置顶 / 隐藏按钮，
     /// 右键菜单有更多动作。
     /// </summary>
     private Control ProjectRow(Project project, string currency, DateTimeOffset heatEnd, TimeZoneInfo timezone,
         IReadOnlyDictionary<string, string> labels, bool pinned, int index)
     {
+        // 1px 描边 + 内边距 = Mac 的 padding(h16, v7)；高亮铺满整节宽度。
         var row = new Border
         {
-            Padding = new Thickness(ContentInset, Metrics.RowPadV, ContentInset, Metrics.RowPadV),
+            BorderThickness = new Thickness(1),
+            BorderBrush = Brushes.Transparent,
+            Padding = new Thickness(Inset - 1, 6),
             CornerRadius = new CornerRadius(Metrics.RowRadius),
             Background = Brushes.Transparent,
             // 指针默认是箭头：Windows 只在链接上用小手，列表行不是链接。
@@ -677,27 +853,32 @@ public sealed class OverviewPage : ScrollPage
 
         var box = Ui.V(3);
 
-        var topLeft = Ui.H(6);
+        var topLeft = new List<Control>();
         if (pinned)
         {
-            topLeft.Children.Add(Icons.Pin(8.5, Palette.Pin));
-            ToolTip.SetTip(topLeft.Children[^1], L10n.Tr("overview.badge.pinned"));
+            var pin = Icons.Pin(8.5, Palette.Pin);
+            ToolTip.SetTip(pin, L10n.Tr("overview.badge.pinned"));
+            topLeft.Add(pin);
         }
-        topLeft.Children.Add(Ui.Text(project.Name, 14, FontWeight.Medium));
-        var dots = Widgets.AgentDots(project.ByAgent, currency, 6, $"overview:hover:dots:{index}");
-        topLeft.Children.Add(dots);
+        // 长名字尾部省略（Mac: lineLimit(1)），不能画到金额下面。
+        var name = Ui.Text(project.Name, 12.5, FontWeight.Medium);
+        name.TextTrimming = TextTrimming.CharacterEllipsis;
+        name.VerticalAlignment = VerticalAlignment.Center;
+        topLeft.Add(name);
+        topLeft.Add(Widgets.AgentDots(project.ByAgent, currency, 6, $"overview:hover:dots:{index}"));
         if (project.PathMissing)
         {
-            topLeft.Children.Add(Widgets.Badge(L10n.Tr("overview.badge.path_missing"), BadgeStyle.Warn,
+            topLeft.Add(Widgets.Badge(L10n.Tr("overview.badge.path_missing"), BadgeStyle.Warn,
                 L10n.Tr("overview.badge.path_missing_help")));
         }
         if (project.Remote is null)
         {
-            topLeft.Children.Add(Widgets.Badge(L10n.Tr("overview.badge.local"), BadgeStyle.Neutral,
+            topLeft.Add(Widgets.Badge(L10n.Tr("overview.badge.local"), BadgeStyle.Neutral,
                 L10n.Tr("overview.badge.local_help")));
         }
+        var topRow = new ShrinkRow(6, name, topLeft) { Margin = new Thickness(0, 0, 8, 0) };
 
-        var costText = Ui.Text(Fmt.Money(project.Cost, currency), 14, FontWeight.Medium);
+        var costText = Ui.Text(Fmt.Money(project.Cost, currency), 12.5, FontWeight.Medium, family: Type.Rounded);
         Control top;
         if (project.Credits > 0)
         {
@@ -705,28 +886,27 @@ public sealed class OverviewPage : ScrollPage
             var credits = Ui.Text(L10n.Tr("overview.credits_count", Fmt.Credits(project.Credits)),
                 10.5, null, Palette.Secondary, maxLines: 1);
             credits.VerticalAlignment = VerticalAlignment.Center;
-            credits.Margin = new Thickness(6, 0, 6, 0);
+            credits.Margin = new Thickness(0, 0, 6, 0);
             ToolTip.SetTip(credits, L10n.Tr("common.credits_help"));
             costText.VerticalAlignment = VerticalAlignment.Center;
             top = Ui.Columns(
-                (topLeft, new GridLength(1, GridUnitType.Star)),
+                (topRow, new GridLength(1, GridUnitType.Star)),
                 (credits, GridLength.Auto),
                 (costText, GridLength.Auto));
         }
         else
         {
             top = Ui.Columns(
-                (topLeft, new GridLength(1, GridUnitType.Star)),
+                (topRow, new GridLength(1, GridUnitType.Star)),
                 (costText, GridLength.Auto));
         }
         box.Children.Add(top);
 
-        var sessions = project.Sessions == 1
-            ? L10n.TrL(null, "overview.count.session.singular", project.Sessions)
-            : L10n.TrL(null, "overview.count.session.plural", project.Sessions);
-        // 最近活跃放前面：360px 里放不下时省略号吃掉的是 token 数，而不是日期。
-        var subtitleText = $"{ShortDate.Relative(project.LastActive)} · {sessions} · {Fmt.Tokens(project.Tokens.Total)}";
-        var subtitle = Ui.Text(subtitleText, 12, null, Palette.Secondary, maxLines: 1);
+        // 和 Mac 同一句：「N sessions · X tokens · active 日期」。
+        var subtitleText = L10n.TrL(null,
+            project.Sessions == 1 ? "overview.row.subtitle.singular" : "overview.row.subtitle.plural",
+            project.Sessions, Fmt.Tokens(project.Tokens.Total), ShortDate.Relative(project.LastActive));
+        var subtitle = Ui.Text(subtitleText, 10.5, null, Palette.Secondary, maxLines: 1);
         // 必须在热力条之前截断：不然「active Oct 23」会画到 8 周热力条下面（TextBlock 默认不裁剪）。
         subtitle.TextTrimming = TextTrimming.CharacterEllipsis;
         subtitle.ClipToBounds = true;
@@ -755,19 +935,23 @@ public sealed class OverviewPage : ScrollPage
         box.Children.Add(bottom);
 
         row.Child = box;
-        row.PointerEntered += (_, _) =>
+        // Mac RowButtonStyle：悬停高亮 + 浅描边 + 淡阴影 + 放大，按下更深并缩小。
+        RowScale.Attach(row, includeHandled: false, (hovered, pressed) =>
         {
-            row.Background = Palette.RowHover;
-            actions.IsVisible = true;
-        };
-        row.PointerExited += (_, _) =>
-        {
-            row.Background = Brushes.Transparent;
-            actions.IsVisible = false;
-        };
+            row.Background = pressed ? Palette.RowPressed : hovered ? Palette.RowHover : Brushes.Transparent;
+            row.BorderBrush = hovered ? new SolidColorBrush(Colors.White, 0.15) : Brushes.Transparent;
+            row.BoxShadow = hovered ? BoxShadows.Parse("0 1 3 0 #1A000000") : default;
+            actions.IsVisible = hovered;
+        });
+        // 和 Mac 的按钮一样：按在行上、松开时还在行上才打开。拖出去就是取消；
+        // 按在置顶 / 隐藏按钮上再拖到行的别处松开，也不算点了这一行。
+        var pressedOnRow = false;
+        row.PointerPressed += (_, e) => pressedOnRow = e.GetCurrentPoint(row).Properties.IsLeftButtonPressed;
         row.PointerReleased += (_, e) =>
         {
-            if (e.InitialPressMouseButton == MouseButton.Left)
+            var started = pressedOnRow;
+            pressedOnRow = false;
+            if (started && PointerClick.Released(row, e))
             {
                 _services.RequestNavigate(AppRoute.Project(project.Id, index));
             }
@@ -832,8 +1016,10 @@ public sealed class OverviewPage : ScrollPage
         _services.NotifyChanged();
     }
 
+    // Mac：隐藏 / 取消隐藏带 .easeOut(duration: 0.2)；置顶不带动画。
     private void Hide(string id)
     {
+        _animateNext = true;
         var raw = _services.Settings.Str(SettingsKeys.HiddenProjects, "");
         _services.Settings.Set(SettingsKeys.HiddenProjects, ProjectPrefs.Toggle(id, raw));
         _services.NotifyChanged();
@@ -841,6 +1027,7 @@ public sealed class OverviewPage : ScrollPage
 
     private void Unhide(string id)
     {
+        _animateNext = true;
         var set = ProjectPrefs.Parse(_services.Settings.Str(SettingsKeys.HiddenProjects, ""));
         set.Remove(id);
         _services.Settings.Set(SettingsKeys.HiddenProjects, ProjectPrefs.Serialize(set));
@@ -848,10 +1035,11 @@ public sealed class OverviewPage : ScrollPage
     }
 
     /// <summary>「N hidden · $X · Show」；展开后在下面列出隐藏的项目，每行可取消隐藏。</summary>
-    private Control HiddenFooter(UsageReport report, IReadOnlyList<Project> hidden)
+    private Control HiddenFooter(UsageReport report, IReadOnlyList<Project> hidden, int visibleCount)
     {
         var box = Ui.V(0);
         var cost = hidden.Sum(p => p.Cost);
+        var shownRows = _showHidden ? hidden : [];
         var row = Ui.H(4);
         row.Children.Add(Icons.EyeSlash(9, Palette.Secondary));
         row.Children.Add(Ui.Text(
@@ -859,34 +1047,47 @@ public sealed class OverviewPage : ScrollPage
             10.5, null, Palette.Secondary));
         row.Children.Add(Ui.LinkButton(_showHidden ? L10n.Tr("common.hide") : L10n.Tr("common.show"), () =>
         {
+            _animateNext = true;
             _showHidden = !_showHidden;
             Rebuild();
         }, 10.5));
-        row.Margin = new Thickness(ContentInset, 8, ContentInset, 8);
-        ToolTip.SetTip(row, string.Join("\n", hidden.Select(p => p.Name)));
+        row.Margin = new Thickness(Inset, 8, Inset, 8);
         box.Children.Add(row);
 
-        if (_showHidden)
+        for (var i = 0; i < shownRows.Count; i++)
         {
-            for (var i = 0; i < hidden.Count; i++)
-            {
-                var project = hidden[i];
-                if (i > 0) box.Children.Add(Widgets.RowDivider(ContentInset, ContentInset));
-                var hiddenRow = Ui.H(6);
-                hiddenRow.Margin = new Thickness(ContentInset, 5, ContentInset - 4, 5);
-                var name = Ui.Text(project.Name, 13, null, Palette.Secondary, maxLines: 1);
-                hiddenRow.Children.Add(name);
-                var spacer = new Panel { HorizontalAlignment = HorizontalAlignment.Stretch };
-                hiddenRow.Children.Add(spacer);
-                hiddenRow.Children.Add(Ui.Text(Fmt.Money(project.Cost, report.Currency), 13, null,
-                    Palette.Secondary, family: Type.Rounded));
-                hiddenRow.Children.Add(RowIconButton(Icons.Eye(10, Palette.Secondary),
-                    L10n.Tr("overview.action.unhide"), () => Unhide(project.Id)));
-                ToolTip.SetTip(hiddenRow, project.Id);
-                box.Children.Add(hiddenRow);
-            }
+            if (i > 0) box.Children.Add(Widgets.RowDivider());
+            box.Children.Add(Track(HiddenRow(shownRows[i], report.Currency, visibleCount + i),
+                "hidden:" + shownRows[i].Id, box));
         }
         return box;
+    }
+
+    /// <summary>
+    /// 隐藏列表里的一行（Mac <c>HiddenProjectRow</c>）：名字 …… 金额点开项目详情，右边的眼睛取消隐藏，
+    /// 右键菜单和普通项目行一样（少了置顶）。
+    /// </summary>
+    private Control HiddenRow(Project project, string currency, int index)
+    {
+        var name = Ui.Text(project.Name, 11.5, null, Palette.Secondary, maxLines: 1);
+        name.TextTrimming = TextTrimming.CharacterEllipsis;
+        var money = Ui.Text(Fmt.Money(project.Cost, currency), 11.5, null, Palette.Secondary, family: Type.Rounded);
+        money.Margin = new Thickness(6, 0, 0, 0);
+        var open = new Clickable(
+            Ui.Columns((name, new GridLength(1, GridUnitType.Star)), (money, GridLength.Auto))
+                .WithMargin(0, 5, 0, 5),
+            () => _services.RequestNavigate(AppRoute.Project(project.Id, index)),
+            project.Id, radius: 4, hoverFill: false);
+        var unhide = RowIconButton(Icons.Eye(10, Palette.Secondary), L10n.Tr("overview.action.unhide"),
+            () => Unhide(project.Id));
+        unhide.Margin = new Thickness(6, 0, 0, 0);
+
+        var line = Ui.Columns((open, new GridLength(1, GridUnitType.Star)), (unhide, GridLength.Auto));
+        line.Margin = new Thickness(Inset, 0, Inset - 4, 0);
+        line.Background = Brushes.Transparent;
+        line.ContextMenu = ProjectContextMenu(project, pinned: false, hidden: true,
+            () => { }, () => Unhide(project.Id));
+        return line;
     }
 
     // MARK: - 按模型
@@ -897,55 +1098,57 @@ public sealed class OverviewPage : ScrollPage
         var body = Ui.V(0);
         if (models.Count == 0)
         {
-            body.Children.Add(Ui.Text(L10n.Tr("overview.models.no_usage_range"), Type.CaptionSize, null,
-                Palette.Secondary).WithMargin(Metrics.RowInset, 10, Metrics.RowInset, 12));
+            body.Children.Add(Ui.Text(L10n.Tr("overview.models.no_usage_range"), 11, null,
+                Palette.Secondary, wrap: true).WithMargin(Inset, 8, Inset, 8));
         }
         else
         {
             var shown = _showAllModels ? models : models.Take(8).ToList();
             for (var i = 0; i < shown.Count; i++)
             {
-                if (i > 0) body.Children.Add(Widgets.RowDivider(Metrics.RowInset, Metrics.RowInset));
-                body.Children.Add(ModelRow(shown[i], report.Currency, i));
+                if (i > 0) body.Children.Add(Widgets.RowDivider());
+                body.Children.Add(Track(ModelRow(shown[i], report.Currency, i),
+                    "model:" + shown[i].Agent + "|" + shown[i].Model, body));
             }
             if (models.Count > 8)
             {
-                body.Children.Add(Widgets.RowDivider(Metrics.RowInset, Metrics.RowInset));
+                body.Children.Add(Widgets.RowDivider());
                 var label = _showAllModels
                     ? L10n.Tr("common.show_fewer")
                     : L10n.TrL(null, "overview.models.more", models.Count - 8);
                 body.Children.Add(Ui.LinkButton(label, () =>
                 {
+                    _animateNext = true;
                     _showAllModels = !_showAllModels;
                     Rebuild();
-                }, Type.CaptionSize).WithMargin(Metrics.RowInset, 8, Metrics.RowInset, 8));
+                }, 10.5).WithMargin(Inset, 6, Inset, 6));
             }
         }
 
-        var section = Ui.V(8);
-        section.Children.Add(SectionHeader(L10n.Tr("overview.section.by_model")));
-        section.Children.Add(Chrome.CardBare(body));
-        return section;
+        return Chrome.FlatSection(L10n.Tr("overview.section.by_model"), body);
     }
 
     /// <summary>模型行：色点 + 模型名 + [estimated] …… tokens + 金额（右侧相邻，间距 6）。</summary>
     private static Control ModelRow(ModelCost model, string currency, int index)
     {
-        var left = Ui.H(6);
-        left.Children.Add(Ui.Dot(model.Agent));
-        var name = Ui.Text(model.Model, 13, family: Type.Mono, maxLines: 1);
-        name.TextTrimming = TextTrimming.CharacterEllipsis;
-        left.Children.Add(name);
+        // 长模型名中部省略（版本号在尾部），不能把 estimated 标签和金额顶开。
+        var name = new MiddleTruncatedText(model.Model, 11.5)
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            UiBaseline = true,
+        };
+        var parts = new List<Control> { Ui.Dot(model.Agent, 6), name };
         if (model.Estimated)
         {
-            left.Children.Add(Widgets.Badge(L10n.Tr("project.estimated"), BadgeStyle.Warn,
+            parts.Add(Widgets.Badge(L10n.Tr("project.estimated"), BadgeStyle.Warn,
                 L10n.Tr("project.estimated_help")));
         }
+        var left = new ShrinkRow(6, name, parts) { Margin = new Thickness(0, 0, 8, 0) };
 
-        var tokens = Ui.Text(Fmt.Tokens(model.Tokens.Total), 12, FontWeight.Medium);
+        var tokens = Ui.Text(Fmt.Tokens(model.Tokens.Total), 11, FontWeight.Medium);
         tokens.TextAlignment = TextAlignment.Right;
         tokens.VerticalAlignment = VerticalAlignment.Center;
-        var cost = Ui.Text(Fmt.Money(model.Cost, currency), 12, null, Palette.Secondary)
+        var cost = Ui.Text(Fmt.Money(model.Cost, currency), 10.5, null, Palette.Secondary)
             .WithMargin(6, 0, 0, 0);
         cost.TextAlignment = TextAlignment.Right;
         cost.VerticalAlignment = VerticalAlignment.Center;
@@ -971,14 +1174,14 @@ public sealed class OverviewPage : ScrollPage
                 (tokens, GridLength.Auto),
                 (cost, GridLength.Auto));
         }
-        row.Margin = new Thickness(ContentInset, 6, ContentInset, 6);
+        row.Margin = new Thickness(Inset, 6, Inset, 6);
+        row.Background = Brushes.Transparent;
         var copy = model;
-        var id = index;
         HoverLayer.Attach(row, $"overview:hover:model:{index}",
             () => HoverCards.Model(copy.Model, copy.Agent, copy.Cost, copy.Tokens, currency));
-        ToolTip.SetTip(row, TooltipBuilder.ModelTooltip(model.Model, model.Agent, model.Cost,
+        // 有悬停卡就不再挂 tooltip（两个浮层会叠在一起）；文字留给屏幕阅读器。
+        AutomationProperties.SetHelpText(row, TooltipBuilder.ModelTooltip(model.Model, model.Agent, model.Cost,
             model.Tokens.Total, currency));
-        _ = id;
         return row;
     }
 
@@ -995,7 +1198,7 @@ public sealed class OverviewPage : ScrollPage
             u.SessionsDetail.Count == 0
                 ? null
                 : () => _services.RequestNavigate(AppRoute.BucketDetail("unattributed"))));
-        body.Children.Add(Widgets.RowDivider(Metrics.RowInset, Metrics.RowInset));
+        body.Children.Add(Widgets.RowDivider());
         body.Children.Add(BucketRow(L10n.Tr("overview.excluded"), L10n.Tr("overview.excluded_desc"),
             e.Sessions, Fmt.Money(e.Cost, report.Currency),
             e.Credits > 0 ? L10n.Tr("overview.credits_count", Fmt.Credits(e.Credits)) : null,
@@ -1005,14 +1208,12 @@ public sealed class OverviewPage : ScrollPage
 
         if (report.Buckets.ParseFailed.Sessions > 0)
         {
-            body.Children.Add(Widgets.RowDivider(Metrics.RowInset, Metrics.RowInset));
-            body.Children.Add(new ParseFailedRow(report.Buckets.ParseFailed));
+            body.Children.Add(Widgets.RowDivider());
+            body.Children.Add(new ParseFailedRow(report.Buckets.ParseFailed, _parseFailedExpanded,
+                expanded => _parseFailedExpanded = expanded));
         }
 
-        var section = Ui.V(8);
-        section.Children.Add(SectionHeader(L10n.Tr("overview.section.not_in_project")));
-        section.Children.Add(Chrome.CardBare(body));
-        return section;
+        return Chrome.FlatSection(L10n.Tr("overview.section.not_in_project"), body);
     }
 
     /// <summary>桶行：名称 …… sessions + 金额 [+ credits]（右对齐）。</summary>
@@ -1020,16 +1221,16 @@ public sealed class OverviewPage : ScrollPage
         string? credits, Action? action)
     {
         var box = Ui.V(2);
-        box.Margin = new Thickness(ContentInset, 7, ContentInset, 7);
+        box.Margin = new Thickness(Inset, 7, Inset, 7);
 
         var count = sessions == 1
             ? L10n.TrL(null, "overview.count.session.singular", sessions)
             : L10n.TrL(null, "overview.count.session.plural", sessions);
-        var sessionsText = Ui.Text(count, 12, null, Palette.Secondary);
+        var sessionsText = Ui.Text(count, 10.5, null, Palette.Secondary);
         sessionsText.TextAlignment = TextAlignment.Right;
         sessionsText.VerticalAlignment = VerticalAlignment.Center;
 
-        var valueText = Ui.Text(value, 14, FontWeight.Medium, family: Type.Rounded);
+        var valueText = Ui.Text(value, 12, FontWeight.Medium, family: Type.Rounded);
         valueText.TextAlignment = TextAlignment.Right;
         valueText.VerticalAlignment = VerticalAlignment.Center;
         valueText.MinWidth = 52;
@@ -1053,12 +1254,13 @@ public sealed class OverviewPage : ScrollPage
                 (sessionsText, GridLength.Auto),
                 (valueText.WithMargin(8, 0, 0, 0), GridLength.Auto)));
         }
-        box.Children.Add(Ui.Text(desc, 12, null, Palette.Secondary, wrap: true, maxLines: 2));
+        box.Children.Add(Ui.Text(desc, 10, null, Palette.Secondary, wrap: true));
 
         if (action is null) return box;
         var clickable = new Clickable(box, action, L10n.Tr("overview.show_these_sessions"),
             Metrics.RowRadius);
         clickable.Padding = new Thickness(0);
+        RowScale.Attach(clickable, includeHandled: true);
         return clickable;
     }
 
@@ -1067,34 +1269,48 @@ public sealed class OverviewPage : ScrollPage
     private static Control ReconciliationLine(UsageReport report)
     {
         var rec = new Reconciliation(report);
-        var line = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 4,
-            Margin = new Thickness(0),
-            HorizontalAlignment = HorizontalAlignment.Left,
-        };
+        var lines = rec.Describe(report.Currency);
+        var contract = L10n.Tr("reconcile.contract_invariant");
+        var title = rec.Ok
+            ? L10n.TrL(null, "overview.reconciled", Fmt.Money(rec.Cost.Reported, report.Currency))
+            : L10n.Tr("overview.reconcile_failed");
+
+        var icon = rec.Ok ? Icons.CheckCircle(10, Palette.Good) : Icons.WarnTriangle(10, Palette.Bad);
+        icon.Margin = new Thickness(0, 2, 4, 0);
+        icon.VerticalAlignment = VerticalAlignment.Top;
+        var line = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
+        line.Children.Add(icon);
+
+        Control result;
         if (rec.Ok)
         {
-            line.Children.Add(Icons.CheckCircle(10, Palette.Good));
-            line.Children.Add(Ui.Text(
-                L10n.TrL(null, "overview.reconciled", Fmt.Money(rec.Cost.Reported, report.Currency)),
-                10.5, null, Palette.Good));
-            ToolTip.SetTip(line, L10n.Tr("reconcile.contract_invariant"));
-            return line;
+            var text = Ui.Text(title, 10.5, null, Palette.Good, wrap: true);
+            Grid.SetColumn(text, 1);
+            line.Children.Add(text);
+            line.HorizontalAlignment = HorizontalAlignment.Left;
+            line.Background = Brushes.Transparent;
+            result = line;
         }
-        line.Children.Add(Icons.WarnTriangle(10, Palette.Bad));
-        line.Children.Add(Ui.Text(L10n.Tr("overview.reconcile_failed"), 14, FontWeight.SemiBold, Palette.Bad));
-        return line;
+        else
+        {
+            // 对不上时直接把三行明细摊在页面上（对不上的那行加粗标红），悬停卡里再给一遍恒等式。
+            var detail = Ui.V(3);
+            detail.Children.Add(Ui.Text(title, 12, FontWeight.SemiBold, Palette.Bad, wrap: true));
+            foreach (var (text, ok) in lines)
+            {
+                detail.Children.Add(Ui.Text(text, 10.5, ok ? FontWeight.Normal : FontWeight.SemiBold,
+                    ok ? Palette.Secondary : Palette.Bad, wrap: true));
+            }
+            Grid.SetColumn(detail, 1);
+            line.Children.Add(detail);
+            result = Widgets.StatusBlock(true, [line]);
+        }
+
+        HoverLayer.Attach(result, "overview:hover:reconcile",
+            () => HoverCards.Reconciliation(rec.Ok, title, lines));
+        AutomationProperties.SetHelpText(result,
+            rec.Ok ? string.Join("\n", lines.Select(l => l.Text)) + "\n\n" + contract : contract);
+        return result;
     }
 
-    // MARK: - 版式
-
-    /// <summary>一节的标题（BodyStrong 14 semibold、正文色，句首大写），左对齐。</summary>
-    private static Control SectionHeader(string title)
-    {
-        var label = Ui.SectionTitle(title);
-        label.Margin = new Thickness(2, 0, 2, 0);
-        return label;
-    }
 }

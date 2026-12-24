@@ -15,6 +15,7 @@ public static class AppSetup
             AppBuilder.Configure<HeadlessApplication>()
                 .UseSkia()
                 .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .With(Type.FontOptions())
                 .SetupWithoutStarting();
         }
         // 截图模式一律不做动画（可复现）。

@@ -62,7 +62,8 @@ public sealed class AgentShareView : Border
             Padding = new Thickness(14),
             CornerRadius = new CornerRadius(12),
             Background = new SolidColorBrush(Colors.White, 0.04),
-            Child = AgentsPage.BuildDetailContent(report, row, report.Currency, AgentsPage.DetailMode.Share),
+            Child = AgentsPage.BuildDetailContent(report, row, report.Currency,
+                AgentsPage.DetailMode.Share),
         };
 
         var footer = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };

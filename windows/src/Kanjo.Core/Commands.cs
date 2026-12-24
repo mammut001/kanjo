@@ -155,17 +155,22 @@ public static class ConfigCommand
             : ["config", "set", key, trimmedPlan];
     }
 
+    public const string NeedsExportMessage = "Editing subscriptions needs a CLI command ending in export.";
+
+    /// <summary>命令是否以独立的 <c>export</c> 结尾（前面还有解释器），只有这样才能推导写配置的命令。</summary>
+    public static bool EndsWithExport(string cliCommand)
+    {
+        var trimmed = cliCommand.Trim();
+        return DiskCommand.LastExportToken(trimmed) is { } t && t.Start + t.Length == trimmed.Length &&
+               t.Start > 0 && char.IsWhiteSpace(trimmed[t.Start - 1]);
+    }
+
     /// <summary>和 DiskCommand 一样只替换最后一个 export，保留前面的前缀。</summary>
     public static string Command(string cliCommand, IReadOnlyList<string> arguments)
     {
         var trimmed = cliCommand.Trim();
-        var token = DiskCommand.LastExportToken(trimmed);
-        if (token is not { } t || t.Start + t.Length != trimmed.Length || t.Start == 0 ||
-            !char.IsWhiteSpace(trimmed[t.Start - 1]))
-        {
-            throw DataSourceError.LaunchFailed("Editing subscriptions needs a CLI command ending in export.");
-        }
-        var prefix = trimmed[..t.Start];
+        if (!EndsWithExport(trimmed)) throw DataSourceError.LaunchFailed(NeedsExportMessage);
+        var prefix = trimmed[..^"export".Length];
         return prefix + string.Join(" ", arguments.Select(DiskCommand.ShellWord));
     }
 }

@@ -1,9 +1,13 @@
 using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Kanjo.Core;
 
 namespace Kanjo.App.Views;
@@ -30,6 +34,20 @@ public sealed class PanelView : Grid
     private readonly Border _modeHeaderHost;
     private readonly HoverLayer _hover = new();
     private Border? _footer;
+    // 底栏磁盘 / 设置按钮的圆：当前页的高亮随路由改。
+    private Border? _diskCircle;
+    private Border? _gearCircle;
+    /// <summary>面板开着时每分钟走一次（Mac 的 <c>TimelineView(.periodic(by: 60))</c>）；收起时停。</summary>
+    private DispatcherTimer? _clock;
+    /// <summary>宿主窗口收起过：再弹出时要换新页面。</summary>
+    private bool _wasHidden;
+    private bool _pointerDown;
+
+    /// <summary>分钟时钟走了一下（托盘据此更新 tooltip）。</summary>
+    public event Action? ClockTicked;
+
+    /// <summary>分钟时钟是不是在走（测试用）。</summary>
+    public bool IsClockRunning => _clock is not null;
 
     public AppRoute Route { get; private set; }
 
@@ -80,6 +98,19 @@ public sealed class PanelView : Grid
         Grid.SetRowSpan(_hover, 4);
         Children.Add(_hover);
         HoverLayer.Current = _hover;
+        // 悬停卡：常规运行时开在面板旁边的弹出窗口里，截图只有一张图，画在面板里。
+        _hover.InPanelOnly = snapshotMode;
+        // 纯文字提示也走悬停层（卡片样式），系统 tooltip 在面板内不再弹出，两种浮层不会叠在一起。
+        HoverLayer.SetHost(this, _hover);
+        _hover.FooterHeight = () =>
+            _footer is { } footer ? footer.Bounds.Height + footer.Margin.Top + footer.Margin.Bottom : 0;
+        AddHandler(ScrollViewer.ScrollChangedEvent, (_, _) => _hover.Reposition());
+        // 鼠标键按着的时候分钟时钟不重画（见 OnClockTick）。
+        AddHandler(PointerPressedEvent, (_, _) => _pointerDown = true, RoutingStrategies.Tunnel,
+            handledEventsToo: true);
+        AddHandler(PointerReleasedEvent, (_, _) => _pointerDown = false, RoutingStrategies.Tunnel,
+            handledEventsToo: true);
+        AttachedToVisualTree += (_, _) => WatchHost();
 
         _services.NavigateRequested += Navigate;
         // 换外观：代码里所有画笔都是构造时取值的（卡片底 / 文字 / 描边 / 禁用态），
@@ -94,6 +125,23 @@ public sealed class PanelView : Grid
         // 更新状态（检查中 / 下载进度 / 已下载）只重建顶部横幅，不重建整页：
         // 否则下载进度每跳一次，设置页的滚动位置就被清零。
         _services.UpdatesChanged += RebuildBannersThreadSafe;
+        // Antigravity 账号切换（默认关闭）：进行状态变了只重画开着的那张额度卡。
+        if (_services.AgySwitch is { } agySwitch)
+        {
+            agySwitch.Changed += OnAgySwitchChanged;
+            _hover.CardClosed += OnHoverCardClosed;
+        }
+    }
+
+    private const string AgyCardId = RouteAnchors.QuotaPrefix + "antigravity";
+
+    // 排到下一轮再重画：状态多半是在卡片里某个按钮的点击处理中改的。
+    private void OnAgySwitchChanged() =>
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => _hover.RefreshCard(AgyCardId));
+
+    private void OnHoverCardClosed(string id)
+    {
+        if (id == AgyCardId) _services.AgySwitch?.CardClosed();
     }
 
     /// <summary>更新状态变了：只重建横幅（切到 UI 线程，和 <see cref="OnChanged"/> 一样的规则）。</summary>
@@ -123,9 +171,16 @@ public sealed class PanelView : Grid
             Children.Add(_footer);
             Children.Add(_hover);
 
-            // 内容区里的页面同样是构造时取色，整页重建一次。
+            // 内容区里的页面同样是构造时取色，整页重画一次（能原地重画的保住展开 / 排序 / 表单）。
             _hover.Hide();
-            Rebuild();
+            if (_page is DiskPage disk && Route.Kind == AppRouteKind.Disk && !SnapshotMode)
+            {
+                disk.Rebuild();
+                RebuildBanners();
+                UpdateChrome();
+                return;
+            }
+            if (!TryRefreshInPlace()) Rebuild();
         }
 
         if (Avalonia.Threading.Dispatcher.UIThread.CheckAccess()) Apply();
@@ -135,10 +190,9 @@ public sealed class PanelView : Grid
     private void OnChanged() => RefreshContent();
 
     /// <summary>
-    /// 数据变了（报告 / 设置）但路由没变：能原地更新的页面原地更新，不换实例。
-    /// 磁盘页不看用量报告，只更新横幅和底栏（选中项、清理预览、清理结果都在页面实例上）；
-    /// 设置页用自己的 Rebuild（保留滚动位置、正在输入的令牌、「Show N more」）；
-    /// 其它滚动页重新构造，但回到原来的滚动位置。
+    /// 数据变了（报告 / 设置）但路由没变：页面原地更新，不换实例
+    /// （展开的分区、排序、选中项、正在填的表单和滚动位置都在实例上）。
+    /// 磁盘页不看用量报告，只更新横幅和底栏（选中项、清理预览、清理结果都在页面实例上）。
     /// </summary>
     public void RefreshContent()
     {
@@ -147,50 +201,55 @@ public sealed class PanelView : Grid
             Avalonia.Threading.Dispatcher.UIThread.Post(RefreshContent);
             return;
         }
-        if (!SnapshotMode)
+        if (!SnapshotMode && _page is DiskPage && Route.Kind == AppRouteKind.Disk)
         {
-            switch (_page)
-            {
-                case DiskPage when Route.Kind == AppRouteKind.Disk:
-                    RebuildBanners();
-                    UpdateChrome();
-                    return;
-                case SettingsPage settings when Route.Kind == AppRouteKind.Settings:
-                    RebuildBanners();
-                    settings.Rebuild();
-                    UpdateChrome();
-                    return;
-                case ScrollPage page when _restoreOverviewOffset is null && page.VerticalOffset > 0 &&
-                                          (page is AgentsPage == ShouldShowAgents()):
-                    _restoreOverviewOffset = page.VerticalOffset;
-                    break;
-            }
+            RebuildBanners();
+            UpdateChrome();
+            return;
         }
-        Rebuild();
+        if (!TryRefreshInPlace()) Rebuild();
     }
+
+    /// <summary>当前页面实例还代表得了这个路由时原地重画；否则返回 false（由调用方整页重建）。</summary>
+    private bool TryRefreshInPlace()
+    {
+        if (SnapshotMode || _page is not IRefreshablePage page || _page.GetType() != PageTypeForRoute()) return false;
+        RebuildBanners();
+        RebuildModeHeader();
+        if (!page.TryRefresh()) return false;
+        UpdateChrome();
+        if (_shareButton is not null) _shareButton.IsVisible = ShareButtonVisible();
+        return true;
+    }
+
+    /// <summary><see cref="BuildPage"/> 现在会建出哪种页面。</summary>
+    private System.Type? PageTypeForRoute() => Route.Kind switch
+    {
+        AppRouteKind.Settings => typeof(SettingsPage),
+        AppRouteKind.Project => _services.Report is null ? typeof(OverviewPage) : typeof(ProjectDetailPage),
+        AppRouteKind.Bucket =>_services.Report is null ? typeof(OverviewPage) : typeof(BucketDetailPage),
+        AppRouteKind.Agents => _services.Report is null ? typeof(OverviewPage) : typeof(AgentsPage),
+        AppRouteKind.Disk or AppRouteKind.Loading => null,
+        _ => ShouldShowAgents() ? typeof(AgentsPage) : typeof(OverviewPage),
+    };
 
     public void Navigate(AppRoute route)
     {
-        // 返回总览时恢复上次的滚动位置（Windows 11 的返回行为）；其它跳转从顶部开始。
-        if (route.Kind == AppRouteKind.Overview && _overviewOffset is { } offset && Route.Kind != AppRouteKind.Overview)
+        // 收起着的时候换页（托盘菜单的「设置」）：这里就当重新弹出处理，弹出时不用再建一次。
+        if (_wasHidden)
         {
-            _restoreOverviewOffset = offset;
+            _wasHidden = false;
+            _services.ResetPageState();
         }
-        if (Route.Kind == AppRouteKind.Overview && _page is ScrollPage current) _overviewOffset = current.VerticalOffset;
-
+        // 换页总是从顶部开始，返回总览也一样（Mac 同样）。
         Route = route;
         _hover.Hide();
-        // 只有真的换页才播放过渡；同一页因为数据变化重建时不动（否则每次刷新都闪一下）。
-        _animateNextRebuild = true;
+        // 换页不做动画（和 Mac 一样）。
         Rebuild();
     }
 
-    /// <summary>下一次重建要不要播放页面过渡（只有导航时播放）。</summary>
-    private bool _animateNextRebuild;
-
-    /// <summary>总览页上次的滚动位置（返回时恢复）。</summary>
-    private double? _overviewOffset;
-    private double? _restoreOverviewOffset;
+    /// <summary>下一次重建要不要淡入：只有点顶部 Projects | Agents 切换时（Mac 的 0.15s easeOut）。</summary>
+    private bool _fadeNextRebuild;
 
     public void Rebuild()
     {
@@ -204,16 +263,16 @@ public sealed class PanelView : Grid
         RebuildModeHeader();
         HoverLayer.PinnedId = Route.Anchor;
 
-        var animate = _animateNextRebuild;
-        _animateNextRebuild = false;
+        var fade = _fadeNextRebuild;
+        _fadeNextRebuild = false;
         var content = BuildContent();
         _contentHost.Child = null;
-        if (animate) Motion.SwapContent(_contentHost, content);
-        else _contentHost.Child = content;
+        _contentHost.Child = content;
+        if (fade) Motion.FadeIn(content);
 
         UpdateChrome();
 
-        // 底栏不随路由重建，分享按钮的显隐在这里切（总览 / 项目 / 桶，且已经有报告）。
+        // 底栏不随路由重建，分享按钮的显隐在这里切（总览 / Agent，且已经有报告）。
         if (_shareButton is not null) _shareButton.IsVisible = ShareButtonVisible();
 
         // 固定悬停卡（截图用）：内容建好后按 id 显示。
@@ -233,12 +292,6 @@ public sealed class PanelView : Grid
         _page = content;
         // 截图模式：滚动页交出内部内容，按整页高度渲染（和 Mac 的 TALL 截图一致）。
         if (SnapshotMode && content is ISnapshotPage snapshotPage) return snapshotPage.SnapshotBody;
-        // 返回总览 / 同一页因数据刷新重建：等这一页布局完成后把滚动位置放回去（动画不会改变最终位置）。
-        if (content is ScrollPage page && _restoreOverviewOffset is { } restore)
-        {
-            _restoreOverviewOffset = null;
-            page.RestoreOffsetLater(restore);
-        }
         return content;
     }
 
@@ -261,7 +314,9 @@ public sealed class PanelView : Grid
                         Navigate(AppRoute.Overview);
                     });
             case AppRouteKind.Project:
-                if (_services.Report?.Projects.FirstOrDefault(p => p.Id == Route.ProjectId) is { } project)
+                // 还没有报告时和 Mac 一样显示加载 / 错误页，而不是「项目不存在」。
+                if (_services.Report is null) return new OverviewPage(_services, Route.Anchor, SnapshotMode);
+                if (_services.Report.Projects.FirstOrDefault(p => p.Id == Route.ProjectId) is { } project)
                 {
                     return new ProjectDetailPage(_services, project, Route.ProjectIndex, Route.Anchor,
                         () => Navigate(AppRoute.Overview), snapshot: SnapshotMode,
@@ -315,6 +370,7 @@ public sealed class PanelView : Grid
     /// <summary>顶部 Projects | Agents 分段切换器（对应 Mac <c>MenuPanelView.panelModeHeader</c>）。</summary>
     private Control BuildPanelModeHeader(PanelViewMode selected)
     {
+        // 和 Mac 一样的小胶囊：10pt，选中项只是一层 13% 的前景色，外圈 6%，没有描边和强调色。
         var row = Ui.H(0);
         foreach (var mode in PanelViewModes.All)
         {
@@ -322,9 +378,9 @@ public sealed class PanelView : Grid
             var active = mode == selected;
             var label = Ui.Text(
                 mode.Label(),
-                11,
+                10,
                 active ? FontWeight.SemiBold : FontWeight.Normal,
-                active ? Palette.ContrastOn(Palette.Accent) : Palette.Secondary,
+                active ? Palette.Foreground : Palette.Secondary,
                 maxLines: 1);
             label.TextAlignment = TextAlignment.Center;
             label.VerticalAlignment = VerticalAlignment.Center;
@@ -332,11 +388,11 @@ public sealed class PanelView : Grid
             var chip = new Border
             {
                 Child = label,
-                CornerRadius = new CornerRadius(12),
-                Padding = new Thickness(10, 3, 10, 3),
-                Background = active ? Palette.Accent : Brushes.Transparent,
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(8, 3, 8, 3),
+                Background = active ? Palette.Tint(0.13) : Brushes.Transparent,
             };
-            var button = new Clickable(chip, () => SelectPanelViewMode(captured), radius: 12, hoverFill: !active)
+            var button = new Clickable(chip, () => SelectPanelViewMode(captured), radius: 10, hoverFill: false)
             {
                 VerticalAlignment = VerticalAlignment.Center,
             };
@@ -347,10 +403,8 @@ public sealed class PanelView : Grid
         {
             Child = row,
             Padding = new Thickness(2),
-            CornerRadius = new CornerRadius(14),
-            Background = Palette.GroupFill,
-            BorderBrush = Palette.CardBorder,
-            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12),
+            Background = Palette.Tint(0.06),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
         };
@@ -359,13 +413,14 @@ public sealed class PanelView : Grid
         return new Border
         {
             Child = pill,
-            Padding = new Thickness(Metrics.ListInset, 8, Metrics.ListInset, 2),
+            Padding = new Thickness(Metrics.ListInset, 10, Metrics.ListInset, 2),
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
     }
 
     private void SelectPanelViewMode(PanelViewMode mode)
     {
+        _fadeNextRebuild = mode != (ShouldShowAgents() ? PanelViewMode.Agents : PanelViewMode.Projects);
         if (mode == PanelViewMode.Projects && Route.Kind == AppRouteKind.Agents)
         {
             _services.Settings.PanelViewMode = mode;
@@ -382,13 +437,19 @@ public sealed class PanelView : Grid
         _services.SetPanelViewMode(mode);
     }
 
+    /// <summary>Mac 的 <c>missing</c>：一列居中，贴着内容区顶部，没有额外留白。</summary>
     private Control MissingPage(string text)
     {
         var box = Ui.V(8);
-        box.Margin = new Thickness(Metrics.PagePadding, 16, Metrics.PagePadding, 0);
-        box.Children.Add(Ui.Text(text, 14, null, Palette.Secondary));
-        box.Children.Add(Widgets.BackButton(L10n.Tr("menu.back_to_overview"),
-            () => Navigate(AppRoute.Overview)));
+        var message = Ui.Text(text, 12, null, Palette.Secondary, wrap: true);
+        message.HorizontalAlignment = HorizontalAlignment.Center;
+        message.TextAlignment = TextAlignment.Center;
+        box.Children.Add(message);
+        var back = Widgets.BackButton(L10n.Tr("menu.back_to_overview"), () => Navigate(AppRoute.Overview));
+        back.HorizontalAlignment = HorizontalAlignment.Center;
+        // 默认内边距左 0 右 6，居中时会偏左：两边给一样的。
+        if (back is Clickable button) button.Padding = new Thickness(3);
+        box.Children.Add(back);
         return box;
     }
 
@@ -410,16 +471,16 @@ public sealed class PanelView : Grid
             list.Add(Widgets.StatusBlock(false,
             [
                 Ui.Text(L10n.TrL(null, "menu.schema_warning", report.SchemaVersion,
-                    Contract.SupportedSchemaVersion), 12, FontWeight.Medium, Palette.WarnInk, wrap: true),
-            ]));
+                    Contract.SupportedSchemaVersion), 10.5, FontWeight.Medium, Palette.WarnInk, wrap: true),
+            ], Icons.WarnTriangle(10.5, Palette.WarnInk)));
         }
         if (_services.Report is not null && _services.Error is { } error)
         {
             list.Add(Widgets.StatusBlock(true,
             [
-                Ui.Text(L10n.Tr("menu.refresh_failed_banner"), 12, FontWeight.SemiBold, Palette.Bad),
-                Ui.Text(error, 12, null, Palette.Bad, wrap: true),
-            ]));
+                Ui.Text(L10n.Tr("menu.refresh_failed_banner"), 10.5, FontWeight.SemiBold, Palette.Bad),
+                Ui.Text(error, 10.5, FontWeight.Medium, Palette.Bad, wrap: true, selectable: true),
+            ], Icons.ErrorOctagon(10.5, Palette.Bad)));
         }
         if (list.Count == 0) return;
         foreach (var control in list) _banners.Children.Add(control);
@@ -429,8 +490,10 @@ public sealed class PanelView : Grid
     /// <summary>横幅里的「Restart to update」：走和托盘菜单同一条 <see cref="UpdateService.RestartToUpdate"/>。</summary>
     private void RestartToUpdate() => _services.Updates.RestartToUpdate();
 
-    /// <summary>底栏：一条玻璃条，里面是无底的图标按钮。</summary>
-    /// <summary>底栏（Windows 11 的命令栏）：左边刷新 + 「Updated HH:MM」，右边分享图 / 磁盘 / 设置 / 退出。</summary>
+    /// <summary>
+    /// 底栏（Mac <c>MenuPanelView.footer</c>）：内缩的圆角条，左边刷新 / 分享图（只在总览和 Agent 页）/ 状态文字，
+    /// 右边磁盘 / 设置 / 退出。Mac 26 的玻璃材质在 Windows 上做不了，用它的回退底色。
+    /// </summary>
     private Border BuildFooter()
     {
         // 外观重建会换掉按钮宿主。停掉上一轮的勾，避免把勾画进新的底栏。
@@ -438,10 +501,14 @@ public sealed class PanelView : Grid
         _shareTimer?.Stop();
         _shareTimer = null;
 
-        var bar = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto,Auto,Auto") };
+        var bar = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto,Auto,Auto"),
+            ColumnSpacing = 2,
+        };
 
         // 底栏的图标 / 文字都按当前外观取色，所以每次构建都重新造（外观切换时会重建底栏）。
-        _refreshButton = Ui.IconButton(Icons.Refresh(12, Palette.Secondary), () =>
+        _refreshButton = FooterButton(Icons.Refresh(13, Palette.Secondary), () =>
         {
             // 刷新可能跑 CLI（几秒），放后台线程；用户主动刷新（取消待触发的防抖任务）。
             // 刷新自己会发 Changed / Disk.Changed，这里不再额外通知，否则整页多重建一次。
@@ -450,65 +517,89 @@ public sealed class PanelView : Grid
                 if (Route.Kind == AppRouteKind.Disk) _services.Disk.Refresh(rescan: true);
                 else _services.RequestUserRefresh();
             });
-        }, L10n.Tr("menu.refresh_now"));
-        _statusText = Ui.Text("", 12, null, Palette.Secondary);
-        _statusText.VerticalAlignment = VerticalAlignment.Center;
+        }, L10n.Tr("menu.refresh_now"), active: false, column: 0);
+        bar.Children.Add(_refreshButton);
 
-        var left = Ui.H(4);
-        left.Children.Add(_refreshButton);
-        left.Children.Add(_statusText);
-        left.VerticalAlignment = VerticalAlignment.Center;
-        Grid.SetColumn(left, 0);
-        bar.Children.Add(left);
-
-        Control IconCell(Control glyph, Action onClick, string tip, bool active, int column)
-        {
-            var button = Ui.IconButton(glyph, onClick, tip, active);
-            button.VerticalAlignment = VerticalAlignment.Center;
-            Grid.SetColumn(button, column);
-            return button;
-        }
-
-        _shareGlyphs = new Panel { Width = 32, Height = 32 };
+        _shareGlyphs = new Panel { Width = 26, Height = 26 };
         SetShareGlyph(false);
-        var shareInner = new Border
-        {
-            Width = 32,
-            Height = 32,
-            CornerRadius = new CornerRadius(6),
-            Background = Brushes.Transparent,
-            Child = _shareGlyphs,
-        };
-        _shareButton = new Clickable(shareInner, CopyUsageImage, L10n.Tr("menu.copy_usage_image"), radius: 6);
-        _shareButton.VerticalAlignment = VerticalAlignment.Center;
+        _shareButton = FooterButton(_shareGlyphs, CopyUsageImage, L10n.Tr("menu.copy_usage_image"), active: false,
+            column: 1);
         _shareButton.IsVisible = ShareButtonVisible();
-        Grid.SetColumn(_shareButton, 2);
         bar.Children.Add(_shareButton);
 
-        bar.Children.Add(IconCell(
-            Icons.Disk(14, Route.Kind == AppRouteKind.Disk ? Palette.Link : Palette.Secondary),
-            ToggleDisk, L10n.Tr("menu.disk"), Route.Kind == AppRouteKind.Disk, 3));
-        bar.Children.Add(IconCell(
-            Icons.Gear(14, Route.Kind == AppRouteKind.Settings ? Palette.Link : Palette.Secondary),
-            ToggleSettings, L10n.Tr("menu.settings"), Route.Kind == AppRouteKind.Settings, 4));
-        bar.Children.Add(IconCell(Icons.Power(14, Palette.Secondary), Quit, L10n.Tr("menu.quit"), false, 5));
+        _statusText = Ui.Text("", 11, null, Palette.Secondary, maxLines: 1);
+        _statusText.VerticalAlignment = VerticalAlignment.Center;
+        _statusText.TextTrimming = TextTrimming.CharacterEllipsis;
+        _statusText.Margin = new Thickness(2, 0, 4, 0);
+        _statusText.HorizontalAlignment = HorizontalAlignment.Left;
+        Grid.SetColumn(_statusText, 2);
+        bar.Children.Add(_statusText);
+
+        var disk = Route.Kind == AppRouteKind.Disk;
+        var settings = Route.Kind == AppRouteKind.Settings;
+        var diskButton = FooterButton(Icons.Disk(13, disk ? Palette.Link : Palette.Secondary),
+            ToggleDisk, L10n.Tr("menu.disk"), disk, 3);
+        var gearButton = FooterButton(Icons.Gear(13, settings ? Palette.Link : Palette.Secondary),
+            ToggleSettings, L10n.Tr("menu.settings"), settings, 4);
+        _diskCircle = (Border)diskButton.Child!;
+        _diskCircle.Tag = disk;
+        _gearCircle = (Border)gearButton.Child!;
+        _gearCircle.Tag = settings;
+        bar.Children.Add(diskButton);
+        bar.Children.Add(gearButton);
+        bar.Children.Add(FooterButton(Icons.Power(13, Palette.Secondary), Quit, L10n.Tr("menu.quit"), false, 5));
 
         return new Border
         {
             Child = bar,
-            BorderBrush = Palette.CardBorder,
-            BorderThickness = new Thickness(0, 1, 0, 0),
-            Background = Palette.CardBackground,
-            Padding = new Thickness(10, 4, 8, 4),
+            Background = Palette.GroupFill,
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(5, 3, 5, 3),
+            Margin = new Thickness(8, 4, 8, 8),
         };
     }
 
-    /// <summary>总览、Agent、项目、桶有报告时才显示。磁盘 / 设置 / 加载中不显示。</summary>
-    private bool ShareButtonVisible() =>
-        _services.Report is not null &&
-        Route.Kind is AppRouteKind.Overview or AppRouteKind.Agents or AppRouteKind.Project or AppRouteKind.Bucket;
+    /// <summary>Mac 的 <c>IconButtonStyle</c>：26×26 的圆，选中时带一层淡底。</summary>
+    private static Clickable FooterButton(Control glyph, Action onClick, string tip, bool active, int column)
+    {
+        glyph.HorizontalAlignment = HorizontalAlignment.Center;
+        glyph.VerticalAlignment = VerticalAlignment.Center;
+        var tint = Palette.Tint(0.07);
+        var circle = new Border
+        {
+            Width = 26,
+            Height = 26,
+            CornerRadius = new CornerRadius(13),
+            Background = active ? tint : Brushes.Transparent,
+            Child = glyph,
+        };
+        var button = new Clickable(circle, onClick, tip, radius: 13)
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            HoverBrush = tint,
+            PressedBrush = Palette.Tint(0.12),
+        };
+        Grid.SetColumn(button, column);
+        return button;
+    }
 
-    /// <summary>用当前时间范围和隐藏项目出一张分享图，放上剪贴板。成功后勾停留约 1.5 秒。</summary>
+    /// <summary>磁盘 / 设置按钮跟着当前页高亮（Mac 的 <c>IconButtonStyle(active:)</c>）。</summary>
+    private static void SetFooterActive(Border? circle, bool active, Func<IBrush, Control> icon)
+    {
+        // 状态没变就不动：按下到松开之间把图标换掉会丢掉这次点击。
+        if (circle is null || (circle.Tag is bool current && current == active)) return;
+        circle.Tag = active;
+        circle.Background = active ? Palette.Tint(0.07) : Brushes.Transparent;
+        var glyph = icon(active ? Palette.Link : Palette.Secondary);
+        glyph.HorizontalAlignment = HorizontalAlignment.Center;
+        glyph.VerticalAlignment = VerticalAlignment.Center;
+        circle.Child = glyph;
+    }
+
+    /// <summary>只在总览和 Agent 页出现（和 Mac 底栏一样）。</summary>
+    private bool ShareButtonVisible() => Route.Kind is AppRouteKind.Overview or AppRouteKind.Agents;
+
+    /// <summary>用当前时间范围和隐藏项目出一张分享图，放上剪贴板。成功后勾停留约 1.6 秒。</summary>
     private void CopyUsageImage()
     {
         if (_services.Report is not { } report) return;
@@ -535,7 +626,7 @@ public sealed class PanelView : Grid
         var epoch = _shareEpoch;
         SetShareGlyph(true);
         _shareTimer?.Stop();
-        _shareTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
+        _shareTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1600) };
         _shareTimer.Tick += (_, _) =>
         {
             _shareTimer?.Stop();
@@ -549,7 +640,7 @@ public sealed class PanelView : Grid
     {
         if (_shareGlyphs is null) return;
         _shareGlyphs.Children.Clear();
-        var glyph = copied ? Icons.Check(14, Palette.Secondary) : Icons.Photo(14, Palette.Secondary);
+        var glyph = copied ? Icons.Check(13, Palette.Secondary) : Icons.Photo(13, Palette.Secondary);
         glyph.HorizontalAlignment = HorizontalAlignment.Center;
         glyph.VerticalAlignment = VerticalAlignment.Center;
         _shareGlyphs.Children.Add(glyph);
@@ -585,8 +676,127 @@ public sealed class PanelView : Grid
     }
 
     /// <summary>面板离开视觉树：退订全部事件，关掉的窗口不能再被刷新拽起来重建。</summary>
+    private TopLevel? _watchedHost;
+
+    /// <summary>
+    /// 盯着宿主窗口：Esc 先关悬停卡；窗口收起 / 失焦时卡片（独立的弹出窗口）跟着关掉；
+    /// 收起后重新弹出时换新页面，开着时走分钟时钟。
+    /// </summary>
+    private void WatchHost()
+    {
+        UnwatchHost();
+        if (TopLevel.GetTopLevel(this) is not { } top) return;
+        _watchedHost = top;
+        // 隧道阶段：抢在页面自己的 Esc（收起展开行、关说明卡）之前。
+        top.AddHandler(KeyDownEvent, OnHostKeyDown, RoutingStrategies.Tunnel);
+        if (top is Window window)
+        {
+            window.PropertyChanged += OnHostPropertyChanged;
+            window.Deactivated += OnHostDeactivated;
+            if (window.IsVisible) StartClock();
+        }
+    }
+
+    private void UnwatchHost()
+    {
+        StopClock();
+        if (_watchedHost is not { } top) return;
+        _watchedHost = null;
+        top.RemoveHandler(KeyDownEvent, OnHostKeyDown);
+        if (top is Window window)
+        {
+            window.PropertyChanged -= OnHostPropertyChanged;
+            window.Deactivated -= OnHostDeactivated;
+        }
+    }
+
+    private void OnHostKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape || _hover.ShownId is null) return;
+        _hover.Dismiss();
+        e.Handled = true;
+    }
+
+    private void OnHostPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property != IsVisibleProperty) return;
+        if (e.NewValue is false)
+        {
+            _hover.Dismiss();
+            StopClock();
+            _pointerDown = false;
+            _wasHidden = true;
+            return;
+        }
+        if (_wasHidden) Reopen();
+        StartClock();
+    }
+
+    private void OnHostDeactivated(object? sender, EventArgs e) => _hover.Dismiss();
+
+    /// <summary>
+    /// 面板收起后重新弹出。Mac 的内容只在面板开着时存在（MenuPanelView 的 <c>panelVisible</c>），
+    /// 子视图的 <c>@State</c> 一收起就丢，只留下路由、锚点和正在编辑的 agent：这里按路由换一个新页面 ——
+    /// 回到顶部、展开的段收起、排序和勾选复位、设置页回到路由对应的分页，倒计时 / 今天 / 本周也按现在重算。
+    /// 磁盘清理（含 dry-run）还在跑时磁盘页留着：结果不能丢，也不能让人再开第二个。
+    /// </summary>
+    private void Reopen()
+    {
+        _wasHidden = false;
+        _hover.Hide();
+        _services.ResetPageState();
+        if (_page is DiskPage && Route.Kind == AppRouteKind.Disk && _services.IsDiskCleanRunning)
+        {
+            // 页面不换，只做 Mac onAppear 里那次「过期就重扫」。
+            RefreshContent();
+            var disk = _services.Disk;
+            if (!disk.IsLoading && ((!disk.HasReport && disk.Error is null) || disk.IsStale())) disk.Refresh();
+            return;
+        }
+        // 先摘旧页：焦点还在输入框里的话这时提交，新页面才读得到。
+        _contentHost.Child = null;
+        Rebuild();
+    }
+
+    private void StartClock()
+    {
+        if (SnapshotMode || _clock is not null) return;
+        _clock = new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
+        _clock.Tick += (_, _) => OnClockTick();
+        _clock.Start();
+    }
+
+    private void StopClock()
+    {
+        _clock?.Stop();
+        _clock = null;
+    }
+
+    /// <summary>
+    /// 一分钟到了：总览和 Agent 页按现在重画（额度倒计时、续费说明、今天 / 本周的范围），
+    /// 页面实例、展开状态和滚动位置不动。和 Mac 一样，别的页不走时钟。
+    /// </summary>
+    public void OnClockTick()
+    {
+        ClockTicked?.Invoke();
+        if (Route.Kind is not (AppRouteKind.Overview or AppRouteKind.Agents) || _services.Report is null) return;
+        if (IsInteracting()) return;
+        RefreshContent();
+    }
+
+    /// <summary>
+    /// 用户手上正有动作：重画会把按着的行、拖着的行、开着的菜单拆掉，这一次跳过；指针在详情卡里时
+    /// 也跳过（卡里的滚动和按钮）。别的开着的悬停卡会接到重画后的新行上。
+    /// </summary>
+    private bool IsInteracting() =>
+        _pointerDown || DropTarget.DraggingId is not null || _hover.IsPointerInCard ||
+        _contentHost.GetVisualDescendants().OfType<Control>().Any(c =>
+            c.ContextMenu is { IsOpen: true } || c.ContextFlyout is { IsOpen: true } ||
+            c is Popup { IsOpen: true } || c is ComboBox { IsDropDownOpen: true });
+
     private void Detach()
     {
+        UnwatchHost();
         Appearance.Unwatch(this);
         _services.Changed -= OnChanged;
         _services.UpdatesChanged -= RebuildBannersThreadSafe;
@@ -596,6 +806,7 @@ public sealed class PanelView : Grid
         _shareTimer?.Stop();
         _shareTimer = null;
         _hover.Hide();
+        if (_services.AgySwitch is { } agySwitch) agySwitch.Changed -= OnAgySwitchChanged;
         if (ReferenceEquals(HoverLayer.Current, _hover)) HoverLayer.Current = null;
     }
 
@@ -610,29 +821,37 @@ public sealed class PanelView : Grid
         UpdateChrome();
     }
 
-    /// <summary>状态文字：正常运行时是真实时钟；--snapshot 时固定在报告时间（截图可复现，见 README）。</summary>
+    /// <summary>
+    /// 状态文字：上次刷新的时刻（不是现在的时钟）；--snapshot 时固定在报告时间（截图可复现，见 README）。
+    /// 刷新按钮只看当前页面自己的加载状态（Mac 的 <c>.disabled(route == .disk ? disk.isLoading : store.isLoading)</c>）。
+    /// </summary>
     private void UpdateChrome()
     {
-        _refreshButton.Opacity = _services.IsLoading || _services.Disk.IsLoading ? 0.45 : 1;
-        if (Route.Kind == AppRouteKind.Disk)
+        var disk = Route.Kind == AppRouteKind.Disk;
+        var loading = disk ? _services.Disk.IsLoading : _services.IsLoading;
+        _refreshButton.IsEnabled = !loading;
+        _refreshButton.Opacity = loading ? 0.45 : 1;
+        SetFooterActive(_diskCircle, disk, brush => Icons.Disk(13, brush));
+        SetFooterActive(_gearCircle, Route.Kind == AppRouteKind.Settings, brush => Icons.Gear(13, brush));
+
+        if (disk)
         {
-            _statusText.Text = _services.Disk.IsLoading
-                ? L10n.Tr("menu.refreshing")
-                : _services.Disk.LastRefresh is not null
-                    ? L10n.TrL(null, "menu.updated_at", ShortDate.Clock(_services.Now))
-                    : L10n.Tr("menu.not_refreshed_yet");
+            _statusText.Text = RefreshStatus(_services.Disk.IsLoading, _services.Disk.LastRefresh);
             ToolTip.SetTip(_statusText, _services.Disk.SourceDescription);
+            return;
         }
-        else
-        {
-            _statusText.Text = _services.IsLoading
-                ? L10n.Tr("menu.refreshing")
-                : _services.LastRefresh is not null
-                    ? L10n.TrL(null, "menu.updated_at", ShortDate.Clock(_services.Now))
-                    : L10n.Tr("menu.not_refreshed_yet");
-            ToolTip.SetTip(_statusText, _services.DescribeSource());
-        }
+        _statusText.Text = _services.IsStaleReport && _services.Report is { } report
+            ? StaleReportText.FooterStatus(_services.StaleReportGeneratedAt, RangeEngine.TimezoneOf(report),
+                _services.IsLoading, _services.Now, L10n.CurrentLanguage)
+            : RefreshStatus(_services.IsLoading, _services.LastRefresh);
+        ToolTip.SetTip(_statusText, _services.DescribeSource());
     }
+
+    private string RefreshStatus(bool loading, DateTimeOffset? lastRefresh) =>
+        loading ? L10n.Tr("menu.refreshing")
+        : lastRefresh is { } at
+            ? L10n.TrL(null, "menu.updated_at", ShortDate.Clock(SnapshotMode ? _services.Now : at))
+            : L10n.Tr("menu.not_refreshed_yet");
 
     /// <summary>截图用：内容建好后不依赖事件，直接重排并定位固定悬停卡。</summary>
     public void PrepareSnapshot(string? anchor)

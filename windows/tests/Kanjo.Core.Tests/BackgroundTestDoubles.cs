@@ -137,6 +137,10 @@ public sealed class FakePowerMonitor : IPowerMonitor
 
     public event EventHandler<LowPowerModeEventArgs>? LowPowerModeChanged;
 
+    public event EventHandler? TimeZoneChanged;
+
+    public void RaiseTimeZoneChanged() => TimeZoneChanged?.Invoke(this, EventArgs.Empty);
+
     public void Start() => IsStarted = true;
 
     public void RaiseSuspend() => WillSuspend?.Invoke(this, EventArgs.Empty);
