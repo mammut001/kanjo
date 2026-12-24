@@ -1550,6 +1550,9 @@ def _aged_cached(providers: dict, now: float) -> dict:
         weekly = _timestamp(entry.get("weekly_resets_at"))
         if weekly is not None and weekly <= now:
             aged["weekly_used_percent"] = None
+            if "weekly_used" in aged:
+                # Absolute count from the ended period; must not outlive it.
+                aged["weekly_used"] = None
             hours = entry.get("weekly_window_hours", 168)  # DEFAULT_WEEKLY_HOURS in quota.py
             if _positive_hours(hours):
                 period = float(hours) * 3600
@@ -1572,6 +1575,9 @@ def _aged_cached(providers: dict, now: float) -> dict:
                 ts = _timestamp(extra.get("resets_at"))
                 if ts is not None and ts <= now:
                     extra["used_percent"] = None
+                    if "used" in extra:
+                        # Absolute count from the ended period; must not outlive it.
+                        extra["used"] = None
                     hours = extra.get("window_hours")
                     if _positive_hours(hours) and hours != 5:
                         period = float(hours) * 3600

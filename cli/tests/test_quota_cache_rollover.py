@@ -101,6 +101,28 @@ class CachedRolloverTest(unittest.TestCase):
         extras = {w["id"]: w for w in entry["extra_windows"]}
         self.assertIsNone(extras["ended"]["used_percent"])
 
+    def test_contract_quota_windows_drop_absolute_counts_from_ended_windows(self):
+        # Copilot-style entries carry absolute counts next to the percentages. Once the
+        # weekly / extra window has reset, last period's counts must not be published even
+        # though the reset is rolled forward into the future.
+        entry = self.codex_entry()
+        entry["weekly_used"] = 80
+        entry["weekly_limit"] = 100
+        entry["weekly_unit"] = "requests"
+        entry["extra_windows"][0]["used"] = 42
+        entry["extra_windows"][1]["used"] = 30
+        self.write_cache(NOW - timedelta(days=3), entry)
+        out = quota.quota_windows(now=NOW.timestamp(), no_network=True)["codex"]
+        self.assertIsNone(out.get("weekly_used"))
+        self.assertEqual(out["weekly_limit"], 100.0)
+        self.assertEqual(out["weekly_resets_at"], iso(NOW + timedelta(days=5)))
+        extras = {w["id"]: w for w in out["extra_windows"]}
+        self.assertIsNone(extras["ended"]["used"])
+        self.assertIsNone(extras["ended"]["used_percent"])
+        # The window still running keeps its count.
+        self.assertEqual(extras["active"]["used"], 30)
+        self.assertEqual(extras["active"]["used_percent"], 30.0)
+
 
 if __name__ == "__main__":
     unittest.main()
