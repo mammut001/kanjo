@@ -18,11 +18,11 @@ from .base import (
     ParseError,
     Session,
     absolutize,
-    env_dirs,
     extract_paths,
     git_branch,
     open_sqlite_ro,
     parse_iso,
+    relocated_dirs,
     short_title,
 )
 
@@ -30,7 +30,8 @@ AGENT = "copilot"
 
 
 def roots() -> List[str]:
-    return env_dirs("KANJO_COPILOT_DIR", ["~/.copilot"])
+    # COPILOT_HOME replaces ~/.copilot; session-state/ sits directly under it.
+    return relocated_dirs("KANJO_COPILOT_DIR", ["~/.copilot"], "COPILOT_HOME", [""])
 
 
 def _parse_yaml_simple(path: str) -> Dict[str, str]:
@@ -89,7 +90,12 @@ def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]
                 except (ParseError, sqlite3.Error):
                     pass
 
-    return found
+    # With several roots (COPILOT_HOME plus the default) one session can be an
+    # events.jsonl in one and only a database row in another. The two use different
+    # message keys, so dedupe could not match them: the events file wins.
+    logged = {os.path.basename(os.path.dirname(path)) for path, _ in found if "::" not in path}
+    return [(path, parent) for path, parent in found
+            if "::" not in path or path.rsplit("::", 1)[1] not in logged]
 
 
 def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:

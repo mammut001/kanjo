@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Claude Code, Codex CLI and Copilot CLI sessions are now found when their data directory is moved with `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `COPILOT_HOME`. Kanjo reads the moved folder and the default one, so older history is kept, and a session present in both is counted once. `KANJO_*_DIR` overrides still win.
+
 ### Fixed
 
 - Windows: pinned and hidden projects are matched without regard to letter case, so they survive the change in how folder projects are spelled.
