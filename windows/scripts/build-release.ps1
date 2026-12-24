@@ -103,7 +103,7 @@ if ($PthLines -contains "import site") {
 
 # Packages installed into Lib\site-packages are only importable if the ._pth lists it.
 $SitePkgs = Join-Path $PyDir "Lib\site-packages"
-if ($PthLines -notcontains "Lib/site-packages") {
+if ((Get-Content -Path $Pth.FullName) -notcontains "Lib/site-packages") {
     Add-Content -Path $Pth.FullName -Value "Lib/site-packages" -Encoding ASCII
 }
 
