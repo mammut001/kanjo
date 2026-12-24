@@ -311,7 +311,8 @@ public static class CustomRangeControls
 }
 
 /// <summary>
-/// 起止两个日期框，两端都含（Mac <c>CustomRangeFields</c>）：「From 〔日期〕 – To 〔日期〕」。
+/// 起止两个日期框，两端都含（Mac <c>CustomRangeFields</c>）：「From 〔日期〕 – To 〔日期〕」，一行放下、不折行。
+/// 日期框是紧凑的数字短日期（应用语言），From / To 只作为无障碍名称，不画出来（Mac 的 <c>labelsHidden()</c>）。
 /// 改起点时终点不会早于它，改终点时起点不会晚于它（<see cref="CustomRange.WithFirst"/> / <see cref="CustomRange.WithLast"/>）。
 /// 日期按报告时区的公历日处理，日期框本身只存一个零偏移的日期。
 /// </summary>
@@ -320,43 +321,34 @@ public sealed class CustomRangeFields : StackPanel
     public CustomRangeFields(CustomRange range, Action<CustomRange> onChange)
     {
         Orientation = Orientation.Horizontal;
-        Spacing = 6;
-        VerticalAlignment = VerticalAlignment.Center;
+        Spacing = 5;
         Children.Add(Field(L10n.Tr("timerange.custom.from"), range.First, day => onChange(range.WithFirst(day))));
-        Children.Add(Ui.Text("–", 11, null, Palette.Secondary, maxLines: 1));
+        var dash = Ui.Text("–", 11, null, Palette.Secondary, maxLines: 1);
+        dash.VerticalAlignment = VerticalAlignment.Center;
+        Children.Add(dash);
         Children.Add(Field(L10n.Tr("timerange.custom.to"), range.Last, day => onChange(range.WithLast(day))));
     }
 
-    private Control Field(string label, string day, Action<string> set)
+    private static Control Field(string label, string day, Action<string> set)
     {
-        var caption = Ui.Text(label, 10.5, null, Palette.Secondary, maxLines: 1);
-        caption.VerticalAlignment = VerticalAlignment.Center;
-        var picker = new DatePicker
+        var picker = DatePickerCulture.Create(L10n.CurrentLanguage, label, DayValue(day));
+        // 先写初值（Create 里已经写好）再挂事件；挂到树上时控件可能重新解析自己的文字并再次报告同一天，
+        // 那不是用户改动，所以只有真的换了一天才回调（否则会把当前范围当成「改过」写进设置）。
+        picker.SelectedDateChanged += (_, _) =>
         {
-            FontSize = 12,
-            MinWidth = 128,
-            SelectedDate = DayOffset(day),
+            if (picker.SelectedDate is not { } date) return;
+            var next = date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            if (next == day) return;
+            set(next);
         };
-        AutomationProperties.SetName(picker, label);
-        // 先写初值再挂事件：构造时不会把程序设的日期当成用户改动。
-        picker.SelectedDateChanged += (_, e) =>
-        {
-            if (e.NewDate is not { } date) return;
-            set(date.DateTime.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
-        };
-        return new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 4,
-            VerticalAlignment = VerticalAlignment.Center,
-            Children = { caption, picker },
-        };
+        picker.VerticalAlignment = VerticalAlignment.Center;
+        return picker;
     }
 
-    private static DateTimeOffset? DayOffset(string day)
+    private static DateTime? DayValue(string day)
     {
         var parsed = ReportDates.ParseDay(day);
-        return parsed is { } d ? new DateTimeOffset(d.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero) : null;
+        return parsed is { } d ? d.ToDateTime(TimeOnly.MinValue) : null;
     }
 }
 

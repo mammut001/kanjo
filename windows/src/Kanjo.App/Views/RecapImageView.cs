@@ -142,7 +142,8 @@ public sealed class RecapImageView : Border
             var row = recap.TopProjects[i];
             var line = new Grid { ColumnSpacing = 10, ColumnDefinitions = new ColumnDefinitions("16,132,*,74,78") };
             line.Children.Add(Cell(Ui.Text($"{i + 1}", 13, null, dim, mono: true, maxLines: 1), 0));
-            line.Children.Add(Cell(Ellipsis(Ui.Text(row.Name, 13, FontWeight.SemiBold, ink, maxLines: 1)), 1));
+            // Mac: .lineLimit(1).truncationMode(.middle)。名字已在 Core 里打码，这里只截断画出来的文字。
+            line.Children.Add(Cell(new MiddleTruncatedText(row.Name, 13, ink, Type.Font, FontWeight.SemiBold), 1));
             line.Children.Add(Cell(new FractionBar(Solid(t.Accent), Share(row.Tokens, widest), height: 10, minWidth: 3), 2));
             line.Children.Add(Cell(RightAligned(Ui.Text(Fmt.Tokens(row.Tokens), 13, FontWeight.SemiBold, ink,
                 mono: true, maxLines: 1)), 3));
@@ -289,7 +290,7 @@ public sealed class RecapImageView : Border
             {
                 var row = recap.TopProjects[i];
                 var line = new Grid { ColumnSpacing = 8, ColumnDefinitions = new ColumnDefinitions("*,Auto,92") };
-                line.Children.Add(Cell(Ellipsis(Ui.Text($"{i + 1}. {row.Name}", 13, null, ink, mono: true, maxLines: 1)), 0));
+                line.Children.Add(Cell(new MiddleTruncatedText($"{i + 1}. {row.Name}", 13, ink, Type.Mono), 0));
                 line.Children.Add(Cell(Ui.Text(Fmt.Tokens(row.Tokens), 13, null, ink, mono: true, maxLines: 1), 1));
                 line.Children.Add(Cell(RightAligned(Ui.Text(copy.Money(row.Cost), 13, null, ink, mono: true, maxLines: 1)), 2));
                 rows.Children.Add(line);
@@ -441,12 +442,6 @@ public sealed class RecapImageView : Border
     {
         block.TextAlignment = TextAlignment.Center;
         block.HorizontalAlignment = HorizontalAlignment.Center;
-        return block;
-    }
-
-    private static TextBlock Ellipsis(TextBlock block)
-    {
-        block.TextTrimming = TextTrimming.CharacterEllipsis;
         return block;
     }
 

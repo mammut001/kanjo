@@ -33,6 +33,12 @@ public sealed class RecapStudioTests : KanjoTestCase
 
     private static IReadOnlyList<string> FixtureProjectNames() => LoadFixture().Projects.Select(p => p.Name).ToList();
 
+    /// <summary>图里所有画出来的文字：普通 TextBlock，以及中间省略的项目名（<see cref="MiddleTruncatedText"/>，它的 Text 是完整的）。</summary>
+    internal static List<string> ImageTexts(Visual view) =>
+        view.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text ?? "")
+            .Concat(view.GetVisualDescendants().OfType<MiddleTruncatedText>().Select(t => t.Text))
+            .ToList();
+
     /// <summary>等后台算完图（<see cref="RecapStudioView.IsReady"/> 且满足 <paramref name="done"/>）。</summary>
     private static void WaitFor(RecapStudioView view, Func<bool> done)
     {
@@ -108,7 +114,7 @@ public sealed class RecapStudioTests : KanjoTestCase
             {
                 view.Measure(Size.Infinity);
                 view.Arrange(new Rect(view.DesiredSize));
-                var texts = view.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text ?? "").ToList();
+                var texts = ImageTexts(view);
                 // 收入（Receipt）里名字前面有序号「1. 」，所以按包含判断。
                 var placeholder = L10n.Tr("recap.masked_name", "A");
                 Assert.Contains(texts, t => t.Contains(placeholder, StringComparison.Ordinal));
@@ -136,7 +142,7 @@ public sealed class RecapStudioTests : KanjoTestCase
             {
                 view.Measure(Size.Infinity);
                 view.Arrange(new Rect(view.DesiredSize));
-                var texts = view.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text ?? "").ToList();
+                var texts = ImageTexts(view);
                 Assert.Contains(recap.TopProjects[0].Name, texts);
             }
             finally
@@ -225,10 +231,10 @@ public sealed class RecapStudioTests : KanjoTestCase
                 Dispatcher.UIThread.RunJobs();
                 var fields = page.GetVisualDescendants().OfType<CustomRangeFields>().ToList();
                 Assert.Single(fields);
-                var dates = fields[0].GetVisualDescendants().OfType<DatePicker>().ToList();
+                var dates = fields[0].GetVisualDescendants().OfType<CalendarDatePicker>().ToList();
                 Assert.Equal(2, dates.Count);
-                Assert.Equal(new DateTimeOffset(2026, 3, 1, 0, 0, 0, TimeSpan.Zero), dates[0].SelectedDate);
-                Assert.Equal(new DateTimeOffset(2026, 3, 31, 0, 0, 0, TimeSpan.Zero), dates[1].SelectedDate);
+                Assert.Equal(new DateTime(2026, 3, 1), dates[0].SelectedDate);
+                Assert.Equal(new DateTime(2026, 3, 31), dates[1].SelectedDate);
 
                 var calendar = page.GetVisualDescendants().OfType<Clickable>()
                     .Single(c => AutomationProperties.GetName(c) == L10n.Tr("timerange.custom"));
@@ -289,8 +295,8 @@ public sealed class RecapStudioTests : KanjoTestCase
             var window = TestWindows.Show(fields, 400, 40);
             try
             {
-                var from = fields.GetVisualDescendants().OfType<DatePicker>().First();
-                from.SelectedDate = new DateTimeOffset(2026, 4, 10, 0, 0, 0, TimeSpan.Zero);
+                var from = fields.GetVisualDescendants().OfType<CalendarDatePicker>().First();
+                from.SelectedDate = new DateTime(2026, 4, 10);
                 Dispatcher.UIThread.RunJobs();
                 Assert.NotNull(changed);
                 Assert.Equal("2026-04-10", changed!.First);

@@ -40,6 +40,12 @@ public sealed class RecapStudioView : Grid
     private int? _year;
     private CustomRange? _custom;
     private Bitmap? _previewBitmap;
+    // 控件（年份/自选下拉、日期框、项目列表）只在「结构」变了才重建；只变 token 数或图时原地更新，
+    // 避免后台刷新关掉打开着的下拉和日期框、或把项目列表滚回顶部。
+    private string? _controlKey;
+    private ScrollViewer? _listScroll;
+    private readonly Dictionary<string, TextBlock> _tokenBlocks = new();
+    private string? _saveError;
 
     /// <summary>导出用的 PNG 和 BGRA 像素；没有可用的图时为 null。</summary>
     public sealed record RecapImage(byte[] Png, byte[] Bgra, int Width, int Height);
@@ -66,6 +72,26 @@ public sealed class RecapStudioView : Grid
         _services.Changed += () => Dispatcher.UIThread.Post(Refresh);
         Dispatcher.UIThread.Post(Refresh);
     }
+
+    /// <summary>窗口是单例，深浅色切换要跟着换底色、重建颜色已经烤进控件的部分（只在挂在树上时订阅）。</summary>
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        Background = Palette.PanelBackground;
+        Appearance.Changed += OnAppearanceChanged;
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        Appearance.Changed -= OnAppearanceChanged;
+    }
+
+    private void OnAppearanceChanged() => Dispatcher.UIThread.Post(() =>
+    {
+        Background = Palette.PanelBackground;
+        Apply();
+    });
 
     /// <summary>图已经算好（或确定没有可画的图）。测试 / 截图用。</summary>
     public bool IsReady => _ready;
@@ -147,14 +173,56 @@ public sealed class RecapStudioView : Grid
             UsageRecap.UnassignedTokens(report, options.Range)));
         if (request != _request) return;
 
-        _image = computed.Recap is null ? null : ToImage(ShareImageRunner.RenderRecap(computed.Recap, style));
+        // 渲染会泵 Dispatcher（RunJobs），期间可能又来了更新的请求：先渲到局部变量，确认仍是最新的才写回。
+        var image = computed.Recap is null ? null : ToImage(ShareImageRunner.RenderRecap(computed.Recap, style));
+        if (request != _request) return;
+
+        var controlKey = ControlKey(options, style, computed, image is not null);
+        var rebuild = controlKey != _controlKey || _copied;
+        _controlKey = controlKey;
+        _image = image;
         _candidates = computed.Candidates;
         _unassigned = computed.Unassigned;
         _options = options;
         _copied = false;
         _ready = true;
-        Apply();
+        if (rebuild)
+        {
+            Apply();
+        }
+        else
+        {
+            UpdateTokenLabels();
+            ApplyPreview();
+        }
     }
+
+    /// <summary>控件的结构：只有这些变了才需要重建控件；token 数不算（原地更新）。</summary>
+    private string ControlKey(RecapOptions options, RecapStyle style, Computed computed, bool hasImage) =>
+        string.Join("|",
+            style,
+            options.Year?.ToString() ?? "-",
+            options.Range.Raw,
+            options.TopCount,
+            options.MaskNames,
+            options.IncludeUnassigned,
+            string.Join(",", options.Excluded.OrderBy(x => x, StringComparer.OrdinalIgnoreCase)),
+            string.Join(",", computed.Candidates.Select(c => c.Id + "\u001f" + c.Name)),
+            computed.Unassigned > 0,
+            string.Join(",", UsageRecap.Years(_services.Report!)),
+            hasImage,
+            L10n.CurrentLanguage);
+
+    private void UpdateTokenLabels()
+    {
+        foreach (var candidate in _candidates)
+        {
+            if (_tokenBlocks.TryGetValue(candidate.Id, out var block)) block.Text = Fmt.Tokens(candidate.Tokens);
+        }
+        if (_tokenBlocks.TryGetValue(UnassignedKey, out var unassigned)) unassigned.Text = Fmt.Tokens(_unassigned);
+    }
+
+    private const string UnassignedKey = "\u0000unassigned";
 
     private static RecapImage? ToImage(ShareRender? render) =>
         render is null ? null : new RecapImage(render.Png, render.Bgra, render.Width, render.Height);
@@ -175,8 +243,21 @@ public sealed class RecapStudioView : Grid
 
     private void Apply()
     {
+        var offset = _listScroll?.Offset ?? default;
+        _tokenBlocks.Clear();
         _controls.Children.Clear();
         _controls.Children.Add(BuildControls());
+        // 重建后把项目列表的滚动位置放回去（布局还没完成时直接设会被夹到 0，所以再排一次）。
+        if (_listScroll is { } list && offset != default)
+        {
+            list.Offset = offset;
+            Dispatcher.UIThread.Post(() => list.Offset = offset, DispatcherPriority.Background);
+        }
+        ApplyPreview();
+    }
+
+    private void ApplyPreview()
+    {
         // 预览的位图是按 PNG 解出来的，换图时把旧的释放掉。
         _previewBitmap?.Dispose();
         _previewBitmap = null;
@@ -220,6 +301,10 @@ public sealed class RecapStudioView : Grid
         bottom.Children.Add(StepperRow());
         bottom.Children.Add(MaskRow());
         bottom.Children.Add(ButtonRow());
+        if (_saveError is { } error)
+        {
+            bottom.Children.Add(Ui.Text(error, 11, null, Palette.Bad, wrap: true, selectable: true));
+        }
         Grid.SetRow(bottom, 2);
         root.Children.Add(bottom);
         return root;
@@ -269,7 +354,8 @@ public sealed class RecapStudioView : Grid
         foreach (var candidate in _candidates)
         {
             var on = options is null || !options.Excluded.Contains(candidate.Id);
-            rows.Children.Add(ProjectRow(candidate.Name, candidate.Tokens, on, included => SetIncluded(candidate.Id, included)));
+            rows.Children.Add(ProjectRow(candidate.Name, candidate.Tokens, on,
+                included => SetIncluded(candidate.Id, included), candidate.Id));
         }
         if (_unassigned > 0)
         {
@@ -278,26 +364,27 @@ public sealed class RecapStudioView : Grid
             {
                 _services.Settings.Set(SettingsKeys.RecapExcludeUnassigned, !included);
                 Later(Refresh);
-            }));
+            }, UnassignedKey));
         }
+        _listScroll = new ScrollViewer { Content = rows, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto };
         return new Border
         {
             Background = Palette.GroupFill,
             CornerRadius = new CornerRadius(8),
             Padding = new Thickness(0, 4),
             ClipToBounds = true,
-            Child = new ScrollViewer { Content = rows, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto },
+            Child = _listScroll,
         };
     }
 
     /// <summary>一行：勾选框、名字（中间省略）、token 数。没有 tooltip，避免打码时把真名挂出来。</summary>
-    private static Control ProjectRow(string name, long tokens, bool on, Action<bool> onChange)
+    private Control ProjectRow(string name, long tokens, bool on, Action<bool> onChange, string key)
     {
         var content = new Grid { ColumnSpacing = 8, ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        var label = Ui.Text(name, 12, null, Palette.Foreground, maxLines: 1);
-        label.TextTrimming = TextTrimming.CharacterEllipsis;
-        content.Children.Add(label);
+        // Mac: .lineLimit(1).truncationMode(.middle)
+        content.Children.Add(new MiddleTruncatedText(name, 12, Palette.Foreground, Type.Font));
         var count = Ui.Text(Fmt.Tokens(tokens), 12, null, Palette.Secondary, mono: true, maxLines: 1);
+        _tokenBlocks[key] = count;
         Grid.SetColumn(count, 1);
         content.Children.Add(count);
         var box = new CheckBox { IsChecked = on, Content = content, HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -414,11 +501,30 @@ public sealed class RecapStudioView : Grid
                 FileTypeChoices = [new FilePickerFileType("PNG") { Patterns = ["*.png"] }],
             });
             if (file is null) return;
-            await File.WriteAllBytesAsync(file.Path.LocalPath, image.Png);
+            WriteAtomically(file.Path.LocalPath, image.Png);
+            _saveError = null;
         }
         catch (Exception e)
         {
+            // Mac 这里是 NSAlert(error:)。Windows 上没有统一的弹窗，就在预览旁边的控件里显示错误（系统原文）。
             Trace.WriteLine($"kanjo: recap save failed: {e.Message}");
+            _saveError = e.Message;
+        }
+        Later(Apply);
+    }
+
+    /// <summary>先写同目录的临时文件，再替换目标：失败不会留下半截 PNG。</summary>
+    public static void WriteAtomically(string path, byte[] bytes)
+    {
+        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllBytes(temp, bytes);
+            File.Move(temp, path, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(temp)) File.Delete(temp);
         }
     }
 
