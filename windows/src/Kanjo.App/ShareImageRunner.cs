@@ -28,6 +28,58 @@ public static class ShareImageRunner
         Render(() => new ShareImageView(summary), ShareImageView.CardWidth);
 
     /// <summary>
+    /// 年度账单图（Mac <c>RecapImage.render</c>）：540 pt 版心，2 倍 PNG。在 UI 线程上调用；没有用量或画不出来返回 null。
+    /// </summary>
+    public static ShareRender? RenderRecap(UsageRecap recap, RecapStyle style) =>
+        Render(() => new RecapImageView(recap, style), RecapImageView.CardWidth);
+
+    /// <summary>
+    /// <c>--share-image &lt;out.png&gt; --data &lt;json&gt; --recap dark|light|receipt [--recap-year 2026 | --recap-range A..B] [--recap-mask]</c>。
+    /// 没有 <c>--recap-range</c> 时取 <c>--recap-year</c>（缺省是报告里最近一个完整年份）。
+    /// </summary>
+    private static int RunRecap(UsageReport report, string outputPath, string styleRaw, string[] args)
+    {
+        if (RecapStyles.Parse(styleRaw) is not { } style)
+        {
+            Console.Error.WriteLine("Error: --recap must be dark, light or receipt");
+            return 1;
+        }
+
+        var rangeRaw = DefaultPaths.FlagValue("--recap-range", args);
+        CustomRange? custom = null;
+        if (!string.IsNullOrEmpty(rangeRaw))
+        {
+            custom = CustomRange.Parse("custom:" + rangeRaw);
+            if (custom is null)
+            {
+                Console.Error.WriteLine("Error: --recap-range must be YYYY-MM-DD..YYYY-MM-DD");
+                return 1;
+            }
+        }
+        var year = int.TryParse(DefaultPaths.FlagValue("--recap-year", args), out var parsed)
+            ? parsed
+            : UsageRecap.DefaultYear(report);
+        var mask = args.Contains("--recap-mask");
+        var options = custom is not null
+            ? RecapOptions.ForRange(custom, maskNames: mask)
+            : RecapOptions.ForYear(year, maskNames: mask);
+
+        var recap = UsageRecap.Build(report, options);
+        var image = recap is null ? null : RenderRecap(recap, style);
+        if (image is null)
+        {
+            Console.Error.WriteLine("Error: No usage in this range, or the image could not be rendered");
+            return 1;
+        }
+
+        var dir = Path.GetDirectoryName(Path.GetFullPath(outputPath));
+        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+        File.WriteAllBytes(outputPath, image.Png);
+        Console.WriteLine($"Rendered to {outputPath}");
+        return 0;
+    }
+
+    /// <summary>
     /// 单个 agent 的详情卡分享图。范围内没有这个 agent 时返回 null。
     /// 「花费去向」不列用户隐藏的项目。
     /// </summary>
@@ -42,7 +94,7 @@ public static class ShareImageRunner
         return view is null ? null : Render(view, AgentShareView.CardWidth);
     }
 
-    private static ShareRender? Render(Func<Border> build, double cardWidth)
+    internal static ShareRender? Render(Func<Border> build, double cardWidth)
     {
         Window? window = null;
         // 分享图固定深色：色板的画笔在造控件时取色，所以只在这一段里切到 dark。
@@ -153,6 +205,11 @@ public static class ShareImageRunner
         {
             AppSetup.ConfigureHeadless("dark");
             L10n.ResetCache();
+
+            if (DefaultPaths.FlagValue("--recap", args) is { } recapStyle)
+            {
+                return RunRecap(report, outputPath, recapStyle, args);
+            }
 
             var range = DefaultPaths.FlagValue("--share-range", args);
             if (string.IsNullOrEmpty(range))

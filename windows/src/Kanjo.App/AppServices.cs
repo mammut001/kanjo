@@ -373,8 +373,16 @@ public sealed class AppServices
 
     public bool ShowAmount => Settings.Bool(SettingsKeys.ShowAmountInMenuBar, SettingsDefaults.ShowAmountInMenuBar);
 
-    public TimeRange Range =>
-        TimeRanges.Parse(Settings.Str(SettingsKeys.TimeRange, SettingsDefaults.TimeRange)) ?? TimeRange.All;
+    /// <summary>当前范围；存的是 <c>custom:…</c> 且日期合法时为 <see cref="TimeRange.Custom"/>（和 <see cref="RangeContext"/> 同一规则）。</summary>
+    public TimeRange Range
+    {
+        get
+        {
+            var raw = Settings.Str(SettingsKeys.TimeRange, SettingsDefaults.TimeRange);
+            if (CustomRange.Parse(raw) is not null) return TimeRange.Custom;
+            return TimeRanges.Parse(raw) ?? TimeRange.All;
+        }
+    }
 
     public PanelViewMode PanelViewMode => Settings.PanelViewMode;
 

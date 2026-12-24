@@ -75,6 +75,11 @@ $HOME/.dotnet/dotnet run --project windows/src/Kanjo.App -- --window --route pro
 | `--snapshot-appearance light\|dark` | 截图外观 |
 | `--snapshot-update idle\|up-to-date\|available\|downloading\|ready\|not-installed` | 截图时注入假的更新状态（画横幅 / Updates 卡片） |
 | `--share-image <out.png>` | 离屏渲染当前范围的用量分享图（始终深色、2 倍）后退出 0 |
+| `--recap dark\|light\|receipt` | 把 `--share-image` 换成年度账单图（三种风格之一） |
+| `--recap-year <yyyy>` | 账单的年份（默认：有数据的最近一年） |
+| `--recap-range <A..B>` | 账单的自选日期，如 `2026-03-01..2026-03-31`（两端都含）；优先于 `--recap-year` |
+| `--recap-mask` | 打码项目名（显示为 Project A、B、C），图和窗口标题都不露真名 |
+| `--snapshot … --route recap` | 离屏渲染账单窗口（选项在左、图在右）到 PNG 后退出 0 |
 | `--share-range <raw>` | 分享图的时间范围（默认跟设置里的 timeRange，缺省 `all`） |
 
 ### 路由

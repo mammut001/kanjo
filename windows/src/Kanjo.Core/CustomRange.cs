@@ -85,6 +85,26 @@ public sealed record CustomRange
         return left + " – " + Fmt.DayText(b, lang);
     }
 
+    /// <summary>
+    /// 第一次选自选日期时的起点：报告当天往前 29 天到报告当天，两端都含（Mac <c>CustomRange.recentMonth(of:)</c>）。
+    /// </summary>
+    public static CustomRange RecentMonth(UsageReport report)
+    {
+        var timezone = RangeEngine.TimezoneOf(report);
+        var now = ReportDates.ParseTimestamp(report.GeneratedAt) ?? DateTimeOffset.UtcNow;
+        var today = Time.DayString(timezone, now);
+        var first = ReportDates.ParseDay(today)!.Value.AddDays(-29).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        return Create(first, today)!;
+    }
+
+    /// <summary>改起点；起点晚于终点时终点跟到起点（Mac 的 <c>max($0, last)</c>）。</summary>
+    public CustomRange WithFirst(string day) =>
+        IsDay(day) ? Create(day, string.CompareOrdinal(day, Last) > 0 ? day : Last) ?? this : this;
+
+    /// <summary>改终点；终点早于起点时起点跟到终点（Mac 的 <c>min(first, $0)</c>）。</summary>
+    public CustomRange WithLast(string day) =>
+        IsDay(day) ? Create(string.CompareOrdinal(day, First) < 0 ? day : First, day) ?? this : this;
+
     private static DateTime Midnight(string day) =>
         ReportDates.ParseDay(day)!.Value.ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified);
 
