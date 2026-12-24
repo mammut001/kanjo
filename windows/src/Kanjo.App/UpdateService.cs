@@ -99,7 +99,7 @@ public sealed class UpdateService : IDisposable
         {
             return new UpdateManager(new UpdateOptions()).IsInstalled;
         }
-        catch (InvalidOperationException)
+        catch (Exception) // a broken locator must never keep the app from starting
         {
             return false;
         }
