@@ -30,6 +30,34 @@ public sealed class AgentParityTests : KanjoTestCase
             AntigravityAccountLogic.ButtonState(Account("sam@example.com", false), null));
     }
 
+    [Fact]
+    public void DisplaySharesListsConfiguredAccountsAtZeroOnlyWhenThereIsNoUsage()
+    {
+        var alex1 = Account("alex@example.com", true);
+        var alex2 = Account("alex@work.com", false);
+        var bob = Account("bob@example.com", true);
+
+        // 没有用量：配置过的账号按零用量列出，同名的显示完整邮箱。
+        var zero = AntigravityAccountLogic.DisplayShares([], [alex1, alex2, bob]);
+        Assert.Equal(new[] { "alex@example.com", "alex@work.com", "bob@example.com" }, zero.Select(s => s.Email));
+        Assert.Equal(new[] { "alex@example.com", "alex@work.com", "bob" }, zero.Select(s => s.DisplayName));
+        Assert.All(zero, s => Assert.Equal((0L, 0.0, 0L, 0.0), (s.Tokens, s.CostUsd, s.Messages, s.Share)));
+
+        // 邮箱大小写不敏感地去重，第一次出现的那个留下。
+        var upper = Account("ALEX@EXAMPLE.COM", true);
+        var deduped = AntigravityAccountLogic.DisplayShares([], [alex1, upper, bob]);
+        Assert.Equal(new[] { "alex@example.com", "bob@example.com" }, deduped.Select(s => s.Email));
+        Assert.Equal(new[] { "alex", "bob" }, deduped.Select(s => s.DisplayName));
+
+        // 有用量的（即使和账号对不上）原样返回。
+        var existing = new[] { new AntigravityAccountShare("custom@example.com", "custom", 42, 1.5, 3, 1.0) };
+        Assert.Equal(existing, AntigravityAccountLogic.DisplayShares(existing, [alex1, bob]));
+
+        // 没有用量也没有账号：空。
+        Assert.Empty(AntigravityAccountLogic.DisplayShares([], null));
+        Assert.Empty(AntigravityAccountLogic.DisplayShares([], []));
+    }
+
     [Theory]
     [InlineData("quota_week", "overview.agy.title_quota_week")]
     [InlineData("billing_cycle", "overview.agy.title_billing_cycle")]

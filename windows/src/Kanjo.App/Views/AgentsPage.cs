@@ -380,7 +380,7 @@ public sealed class AgentsPage : ScrollPage, ISnapshotPage, IRefreshablePage
         // 指针能移进卡里，复制按钮和项目跳转可用。
         HoverLayer.Attach(rowClickable, RouteAnchors.AgentsExpandedPrefix + agent,
             () => BuildDetailContent(report, row, currency, DetailMode.Card, OpenProjectAction(report),
-                CopyButton(report, agent)),
+                CopyButton(report, agent), _services.AgySwitch, () => PinAgent(agent)),
             new HoverCardOptions(Pinned: isPinned, OnDismiss: () => Unpin(agent)));
         return rowClickable;
     }
@@ -390,6 +390,16 @@ public sealed class AgentsPage : ScrollPage, ISnapshotPage, IRefreshablePage
     {
         if (_expandedAgent != agent) return;
         _expandedAgent = null;
+        Rebuild();
+    }
+
+    /// <summary>
+    /// 卡里点了「切换」就把卡钉住：确认框和结果不能因为指针移开就没了（和概览的额度卡一样，Mac 那边是模态框）。
+    /// </summary>
+    private void PinAgent(string agent)
+    {
+        if (_expandedAgent == agent) return;
+        _expandedAgent = agent;
         Rebuild();
     }
 
@@ -475,13 +485,17 @@ public sealed class AgentsPage : ScrollPage, ISnapshotPage, IRefreshablePage
     /// <summary>详情内容出现的两个地方：面板旁边的卡、复制出去的分享图。</summary>
     internal enum DetailMode { Card, Share }
 
+    /// <param name="switcher">Antigravity 账号切换（没开时为 null）。分享图永远不传：没有按钮、徽标和确认框。</param>
+    /// <param name="beforeSwitch">点了「切换」之前调用（把卡钉住）。</param>
     internal static Control BuildDetailContent(
         UsageReport report,
         AgentSummaryRow row,
         string currency,
         DetailMode mode,
         Action<string>? openProject = null,
-        Control? trailing = null)
+        Control? trailing = null,
+        AgyAccountSwitcher? switcher = null,
+        Action? beforeSwitch = null)
     {
         var accent = Palette.Agent(row.Agent);
         var share = mode == DetailMode.Share;
@@ -514,11 +528,17 @@ public sealed class AgentsPage : ScrollPage, ISnapshotPage, IRefreshablePage
         box.Children.Add(Ui.Hairline());
         box.Children.Add(PerfBlock(row));
 
-        // 2. Antigravity account shares
-        if (row.AntigravityAccountShares.Count > 0)
+        // 2. Antigravity account shares（卡片里没有用量时也列出配置过的账号，分享图不变）
+        IReadOnlyList<AntigravityAccountShare> accountShares = share || row.Agent != "antigravity"
+            ? row.AntigravityAccountShares
+            : AntigravityAccountLogic.DisplayShares(row.AntigravityAccountShares, report.AntigravityAccounts?.Accounts);
+        if (accountShares.Count > 0)
         {
             box.Children.Add(Ui.Hairline());
-            box.Children.Add(ByAccountBlock(row, currency, accent));
+            // 分享图里不传账号信息：没有徽标、按钮和确认框。
+            var agy = share || row.Agent != "antigravity" ? null : report.AntigravityAccounts;
+            box.Children.Add(ByAccountBlock(accountShares, agy, currency, accent, share ? null : switcher,
+                beforeSwitch));
         }
 
         // 3. Top models (up to 8 + Others)
@@ -708,17 +728,30 @@ public sealed class AgentsPage : ScrollPage, ISnapshotPage, IRefreshablePage
         grid.Children.Add(cell);
     }
 
-    private static Control ByAccountBlock(AgentSummaryRow row, string currency, IBrush accent)
+    /// <param name="agy">账号信息（用来认当前账号和挂切换按钮）；分享图里为 null。</param>
+    /// <param name="switcher">切换开着时才有；为 null 时和概览的额度卡一样，只说一句「关着」。</param>
+    private static Control ByAccountBlock(
+        IReadOnlyList<AntigravityAccountShare> shares,
+        AntigravityAccounts? agy,
+        string currency,
+        IBrush accent,
+        AgyAccountSwitcher? switcher,
+        Action? beforeSwitch)
     {
         var box = Ui.V(6);
         box.Children.Add(SectionTitle("agents.detail.by_account"));
 
         var list = Ui.V(6);
-        foreach (var acc in row.AntigravityAccountShares)
+        foreach (var acc in shares)
         {
             var isDimmed = acc.Tokens == 0 && acc.CostUsd == 0;
             var item = Ui.V(2.5);
-            if (isDimmed) item.Opacity = 0.5;
+
+            var matched = MatchedAccount(agy, acc.Email);
+            var isCurrent = matched is not null && AntigravityAccountLogic.IsCurrent(matched, agy!.Current);
+            var action = matched is not null && switcher is not null && !isCurrent
+                ? HoverCards.AccountAction(matched, agy!.Current, switcher, beforeSwitch)
+                : null;
 
             var name = new MiddleTruncatedText(
                 acc.DisplayName, 10.5,
@@ -737,15 +770,60 @@ public sealed class AgentsPage : ScrollPage, ISnapshotPage, IRefreshablePage
             right.Children.Add(Ui.Text("·", 9.5, null, Palette.Tertiary, maxLines: 1));
             right.Children.Add(Ui.Text(Fmt.Money(acc.CostUsd, currency), 10.5, FontWeight.Medium,
                 isDimmed ? Palette.Tertiary : Palette.Secondary, maxLines: 1, family: Type.Rounded));
+            // 有切换按钮时分两行（名字 · 按钮，数字靠右下），和 Mac 一样；按钮不跟着变淡。
+            var line = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto") };
+            line.Children.Add(name);
+            var bar = new QuotaBar(acc.Share, accent, 3);
+            if (isDimmed) name.Opacity = right.Opacity = bar.Opacity = 0.5;
 
-            var line = Ui.Row(name, right);
-            item.Children.Add(line);
-            item.Children.Add(new QuotaBar(acc.Share, accent, 3));
+            if (action is not null)
+            {
+                action.Margin = new Thickness(6, 0, 0, 0);
+                action.VerticalAlignment = VerticalAlignment.Center;
+                Grid.SetColumn(action, 2);
+                line.Children.Add(action);
+                right.HorizontalAlignment = HorizontalAlignment.Right;
+                item.Children.Add(line);
+                item.Children.Add(right);
+            }
+            else
+            {
+                if (isCurrent)
+                {
+                    var badge = Ui.Text(L10n.Tr("overview.agy.current_badge"), 9.5, FontWeight.SemiBold, accent,
+                        maxLines: 1);
+                    badge.VerticalAlignment = VerticalAlignment.Center;
+                    badge.Margin = new Thickness(4, 0, 0, 0);
+                    Grid.SetColumn(badge, 1);
+                    line.Children.Add(badge);
+                }
+                Grid.SetColumn(right, 2);
+                line.Children.Add(right);
+                item.Children.Add(line);
+            }
+            item.Children.Add(bar);
             list.Children.Add(item);
         }
         box.Children.Add(list);
+
+        if (agy is not null && switcher is not null)
+        {
+            if (switcher.Confirmation is { } pending) box.Children.Add(HoverCards.SwitchConfirmation(switcher, pending));
+            if (switcher.Status is { } status) box.Children.Add(HoverCards.SwitchStatusLine(status));
+        }
+        else if (agy is not null && agy.Accounts.Any(a => !AntigravityAccountLogic.IsCurrent(a, agy.Current)))
+        {
+            box.Children.Add(Ui.Text(WindowsL10n.Tr("overview.agy.switch_mac_only"), 10, null,
+                Palette.Secondary, wrap: true));
+        }
         return box;
     }
+
+    /// <summary>用量行对应的账号（邮箱大小写不敏感）；未归属的用量或没有账号信息时为 null。</summary>
+    private static AntigravityAccount? MatchedAccount(AntigravityAccounts? agy, string? email) =>
+        agy is null || string.IsNullOrEmpty(email)
+            ? null
+            : agy.Accounts.FirstOrDefault(a => a.Email.Equals(email, StringComparison.OrdinalIgnoreCase));
 
     private static Control ModelsBlock(AgentSummaryRow row, string currency)
     {

@@ -406,7 +406,7 @@ public static class HoverCards
     }
 
     /// <summary>账号行右侧的按钮（Mac <c>actionButton(for:state:)</c>）；当前账号没有。</summary>
-    private static Control? AccountAction(AntigravityAccount account, string? currentEmail,
+    internal static Control? AccountAction(AntigravityAccount account, string? currentEmail,
         AgyAccountSwitcher switcher, Action? beforeSwitch)
     {
         switch (AntigravityAccountLogic.ButtonState(account, currentEmail))
@@ -462,7 +462,7 @@ public static class HoverCards
     /// 「先把正在运行的 agy 结束吗」。Mac 是模态 NSAlert；这里画在卡片里，不另开窗口
     /// （面板失焦就收起）。三个选项和顺序一样；进程列表读不到时不给「全部结束」。
     /// </summary>
-    private static Control SwitchConfirmation(AgyAccountSwitcher switcher, AgySwitchConfirmation pending)
+    internal static Control SwitchConfirmation(AgyAccountSwitcher switcher, AgySwitchConfirmation pending)
     {
         var box = Ui.V(6);
         box.Children.Add(Ui.Hairline());
@@ -487,7 +487,7 @@ public static class HoverCards
     }
 
     /// <summary>上一次切换的结果：图标 + 一句话，失败时是红色。</summary>
-    private static Control SwitchStatusLine(AgySwitchStatus status)
+    internal static Control SwitchStatusLine(AgySwitchStatus status)
     {
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
         var icon = status.Success ? Icons.CheckCircle(10, Palette.Good) : Icons.WarnTriangle(10, Palette.Bad);

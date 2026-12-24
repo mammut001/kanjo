@@ -133,15 +133,23 @@ public sealed class PanelView : Grid
         }
     }
 
-    private const string AgyCardId = RouteAnchors.QuotaPrefix + "antigravity";
+    /// <summary>会显示账号切换的两张卡：概览的 Antigravity 额度卡、Agents 页的 Antigravity 详情卡。</summary>
+    private static readonly string[] AgyCardIds =
+    [
+        RouteAnchors.QuotaPrefix + "antigravity",
+        RouteAnchors.AgentsExpandedPrefix + "antigravity",
+    ];
 
     // 排到下一轮再重画：状态多半是在卡片里某个按钮的点击处理中改的。
     private void OnAgySwitchChanged() =>
-        Avalonia.Threading.Dispatcher.UIThread.Post(() => _hover.RefreshCard(AgyCardId));
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            foreach (var id in AgyCardIds) _hover.RefreshCard(id);
+        });
 
     private void OnHoverCardClosed(string id)
     {
-        if (id == AgyCardId) _services.AgySwitch?.CardClosed();
+        if (AgyCardIds.Contains(id)) _services.AgySwitch?.CardClosed();
     }
 
     /// <summary>更新状态变了：只重建横幅（切到 UI 线程，和 <see cref="OnChanged"/> 一样的规则）。</summary>

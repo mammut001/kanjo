@@ -342,9 +342,9 @@ public sealed class AgyAccountSwitchTests : KanjoTestCase
         return services;
     }
 
-    private sealed class Panel(AppServices services)
+    private sealed class Panel(AppServices services, AppRoute? route = null)
     {
-        public PanelView View { get; } = new(services, AppRoute.Overview);
+        public PanelView View { get; } = new(services, route ?? AppRoute.Overview);
         public Window Window { get; private set; } = null!;
 
         public Panel Show()
@@ -365,11 +365,17 @@ public sealed class AgyAccountSwitchTests : KanjoTestCase
         }
 
         /// <summary>点一下 Antigravity 订阅行（钉住 / 收起额度卡）。</summary>
-        public void ClickRow()
+        public void ClickRow() =>
+            ClickText(services.Report!.Subscriptions!["antigravity"].PlanLabel);
+
+        /// <summary>点一下 Agents 页的 Antigravity 行（钉住 / 收起详情卡）。</summary>
+        public void ClickAgentRow() =>
+            ClickText(services.Report!.AgentLabels()["antigravity"]);
+
+        private void ClickText(string text)
         {
-            var plan = services.Report!.Subscriptions!["antigravity"].PlanLabel;
             var label = ((Control)View.CurrentPage!).GetVisualDescendants().OfType<TextBlock>()
-                .First(t => t.Text == plan);
+                .First(t => t.Text == text);
             label.BringIntoView();
             Settle();
             var at = label.TranslatePoint(new Point(3, 3), Window)!.Value;
@@ -392,12 +398,12 @@ public sealed class AgyAccountSwitchTests : KanjoTestCase
         }
     }
 
-    private static (Panel Panel, FakeCli Cli) SwitchingPanel(int? running)
+    private static (Panel Panel, FakeCli Cli) SwitchingPanel(int? running, AppRoute? route = null)
     {
         var services = Services();
         var cli = new FakeCli();
         services.EnableAgySwitch(cli.Run, () => running, work => work());
-        return (new Panel(services).Show(), cli);
+        return (new Panel(services, route).Show(), cli);
     }
 
     [Fact]
@@ -570,6 +576,106 @@ public sealed class AgyAccountSwitchTests : KanjoTestCase
             Assert.Empty(cli.Calls);
             Assert.Single(panel.Buttons(L10n.Tr("overview.agy.switch")));
             Assert.DoesNotContain(L10n.Tr("overview.agy.quit_confirm_title", 1), panel.Texts);
+        });
+    }
+
+    // MARK: - Agents 页的详情卡（和概览的额度卡共用同一套切换）
+
+    private const string AgentsCardId = RouteAnchors.AgentsExpandedPrefix + "antigravity";
+
+    [Fact]
+    public void AgentsCardWithSwitchingOffShowsWhatTheOverviewCardShows()
+    {
+        OnUi(() =>
+        {
+            var services = Services();
+            Assert.Null(services.AgySwitch);
+            var panel = new Panel(services, AppRoute.Agents).Show();
+            panel.ClickAgentRow();
+
+            Assert.Equal(AgentsCardId, panel.View.Hover.ShownId);
+            Assert.Empty(panel.View.Hover.SideCardContent!.GetVisualDescendants().OfType<Button>());
+            Assert.Contains(WindowsL10n.Tr("overview.agy.switch_mac_only"), panel.Texts);
+            Assert.DoesNotContain(L10n.Tr("overview.agy.switch"), panel.Texts);
+        });
+    }
+
+    [Fact]
+    public void AgentsCardGetsTheSwitchButtonsBadgeAndAPinnedConfirmation()
+    {
+        OnUi(() =>
+        {
+            var (panel, cli) = SwitchingPanel(running: 2, AppRoute.Agents);
+            // 只是悬停打开（没点行钉住）：点「切换」之后卡要钉住，确认框才不会随指针一走就没了。
+            Assert.True(panel.View.Hover.ShowRegistered(AgentsCardId));
+            panel.Settle();
+            Assert.False(panel.View.Hover.IsPinned);
+
+            // 当前账号有徽标、没有按钮；存过登录的给「切换」，没存过的给灰着的说明。
+            Assert.Contains(L10n.Tr("overview.agy.current_badge"), panel.Texts);
+            Assert.Single(panel.Buttons(L10n.Tr("overview.agy.switch")));
+            Assert.Contains(L10n.Tr("overview.agy.sign_in_once"), panel.Texts);
+            Assert.DoesNotContain(WindowsL10n.Tr("overview.agy.switch_mac_only"), panel.Texts);
+
+            panel.Press(L10n.Tr("overview.agy.switch"));
+
+            Assert.True(panel.View.Hover.IsPinned);
+            Assert.Empty(cli.Calls);
+            Assert.Contains(L10n.Tr("overview.agy.quit_confirm_title", 2), panel.Texts);
+            Assert.Single(panel.Buttons("Cancel"));
+            Assert.Empty(panel.Buttons(L10n.Tr("overview.agy.switch")));
+
+            panel.Press("Cancel");
+            Assert.Empty(cli.Calls);
+            Assert.Single(panel.Buttons(L10n.Tr("overview.agy.switch")));
+
+            panel.Press(L10n.Tr("overview.agy.switch"));
+            panel.Press("Force quit all and switch");
+
+            Assert.Equal(AgyAccountCommand.SwitchArguments(Other, quitRunning: true), Assert.Single(cli.Calls));
+            Assert.Contains(L10n.Tr("overview.agy.switched_note"), panel.Texts);
+        });
+    }
+
+    [Fact]
+    public void ClosingTheAgentsCardDropsAnUnansweredConfirmation()
+    {
+        OnUi(() =>
+        {
+            var (panel, cli) = SwitchingPanel(running: 1, AppRoute.Agents);
+            panel.ClickAgentRow();
+            panel.Press(L10n.Tr("overview.agy.switch"));
+            Assert.Contains(L10n.Tr("overview.agy.quit_confirm_title", 1), panel.Texts);
+
+            panel.View.Hover.Dismiss();
+            panel.Settle();
+            panel.ClickAgentRow();
+
+            Assert.Empty(cli.Calls);
+            Assert.DoesNotContain(L10n.Tr("overview.agy.quit_confirm_title", 1), panel.Texts);
+            Assert.Single(panel.Buttons(L10n.Tr("overview.agy.switch")));
+        });
+    }
+
+    /// <summary>分享图是导出的图片：详情卡里的账号分区不能有按钮和「当前」徽标。</summary>
+    [Fact]
+    public void TheShareImageHasNoSwitchButtonsOrBadges()
+    {
+        OnUi(() =>
+        {
+            var services = Services();
+            services.EnableAgySwitch(new FakeCli().Run, () => 0, work => work());
+            var panel = new Panel(services, AppRoute.Agents).Show();
+            panel.ClickAgentRow();
+            Assert.Single(panel.Buttons(L10n.Tr("overview.agy.switch")));
+
+            var share = AgentShareView.Prepare(services.Report!, "all", "antigravity", services.Now)!();
+            var texts = share.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
+            Assert.Empty(share.GetVisualDescendants().OfType<Button>());
+            Assert.DoesNotContain(L10n.Tr("overview.agy.current_badge"), texts);
+            Assert.DoesNotContain(L10n.Tr("overview.agy.switch"), texts);
+            Assert.DoesNotContain(WindowsL10n.Tr("overview.agy.switch_mac_only"), texts);
+            Assert.Contains(L10n.Tr("agents.detail.by_account").ToUpperInvariant(), texts);
         });
     }
 }

@@ -45,6 +45,24 @@ public static class AntigravityAccountLogic
     public static string DisplayName(AntigravityAccount account, IReadOnlyList<AntigravityAccount> accounts) =>
         DisplayName(account.Email, accounts.Select(a => a.Email).ToList());
 
+    /// <summary>
+    /// Agents 详情卡「按账号」要列的行（Mac <c>displayShares</c>）。用量非空时原样返回；
+    /// 这个范围内没有用量时，把配置过的账号按零用量列出来，切换照样能点。
+    /// </summary>
+    public static IReadOnlyList<AntigravityAccountShare> DisplayShares(
+        IReadOnlyList<AntigravityAccountShare> shares,
+        IReadOnlyList<AntigravityAccount>? accounts)
+    {
+        if (shares.Count > 0) return shares;
+        if (accounts is not { Count: > 0 }) return [];
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var unique = accounts.Where(a => seen.Add(a.Email)).ToList();
+        var emails = unique.Select(a => a.Email).ToList();
+        return unique
+            .Select(a => new AntigravityAccountShare(a.Email, DisplayName(a.Email, emails), 0, 0.0, 0, 0.0))
+            .ToList();
+    }
+
     /// <summary>额度卡账号分区的标题：按窗口类型说明起点。</summary>
     public static string SectionTitle(string windowKind, string windowStartFormatted, string? language = null) =>
         windowKind switch
