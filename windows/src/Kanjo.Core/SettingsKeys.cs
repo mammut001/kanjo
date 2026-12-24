@@ -13,9 +13,18 @@ public static class SettingsKeys
     public const string SourceKind = "sourceKind";
     public const string FilePath = "filePath";
     public const string CliCommand = "cliCommand";
+    /// <summary>见 <see cref="CustomCliCommand.SetAsideStoredCommand"/>。**Windows 专有键**。</summary>
+    public const string CliCommandBeforeUpgrade = "cliCommandBeforeUpgrade";
+    public const string CliCommandMigrationDone = "cliCommandMigrationDone";
     public const string CliWorkingDirectory = "cliWorkingDirectory";
     public const string RefreshMinutes = "refreshMinutes";
+    public const string BackgroundRefreshSeconds = "backgroundRefreshSeconds";
     public const string ShowAmountInMenuBar = "showAmountInMenuBar";
+    public const string ShowRangeInMenuBar = "showRangeInMenuBar";
+
+    /// <summary>自动检查更新（默认开）和上次检查时间。**Windows 专有键**：Mac 版由 Sparkle 自己记。</summary>
+    public const string AutomaticUpdateChecks = "automaticUpdateChecks";
+    public const string UpdateLastCheckedAt = "updateLastCheckedAt";
     public const string MenuBarMode = "menuBarMode";
     public const string HiddenProjects = "hiddenProjects";
     public const string PinnedProjects = "pinnedProjects";
@@ -29,6 +38,8 @@ public static class SettingsKeys
     public const string CloudSyncLastUploadHash = "cloudSyncLastUploadHash";
     public const string CloudSyncLastFingerprint = "cloudSyncLastFingerprint";
     public const string CloudSyncLastUploadedAt = "cloudSyncLastUploadedAt";
+    /// <summary>Windows 独有：登录后用户核对并确认过的 iCloud 账户识别码；没有它不上传。</summary>
+    public const string CloudSyncConfirmedAccount = "cloudSyncConfirmedAccount";
     public const string PublishEnabled = "publishEnabled";
     public const string PublishFrequency = "publishFrequency";
     public const string PublishRepoPath = "publishRepoPath";
@@ -45,6 +56,8 @@ public static class SettingsKeys
     public const string FamilyReportLastSuccessAt = "familyReportLastSuccessAt";
     public const string FamilyReportLastResult = "familyReportLastResult";
     public const string FamilyReportMigrationDone = "familyReportMigrationDone";
+    /// <summary>自动清理已合并的 worktree（Disk 页开关，默认关闭）。</summary>
+    public const string DiskAutoCleanMergedWorktrees = "diskAutoCleanMergedWorktrees";
 }
 
 /// <summary>设置的默认值（和 Mac 版 @AppStorage 的初始值一致）。</summary>

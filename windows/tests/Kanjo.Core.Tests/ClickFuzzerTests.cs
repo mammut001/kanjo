@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using System.Text.Json.Nodes;
@@ -26,10 +27,14 @@ public sealed class ClickFuzzerTests : KanjoTestCase
             TestWindows.Show(list, 360, 620);
             var attribution = list.GetVisualDescendants().OfType<Clickable>()
                 .First(c => ToolTip.GetTip(c) as string == L10n.Tr("session.attribution_button_help"));
+            // Mac 是弹出层（.popover）：不插进列表里，列表的子控件数不变。
             attribution.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
-            Assert.Equal(3, list.Children.Count);
-            attribution.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(list.PopoverOpen);
             Assert.Equal(2, list.Children.Count);
+            attribution.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(list.PopoverOpen);
         });
     }
 
@@ -142,8 +147,12 @@ public sealed class ClickFuzzerTests : KanjoTestCase
                         var picker = ((Control)panel.CurrentPage!).GetVisualDescendants().OfType<RangePicker>().Single();
                         var chips = ((StackPanel)((ScrollViewer)picker.GetVisualDescendants().OfType<ScrollViewer>().First()).Content!).Children.OfType<Border>().ToArray();
                         Assert.Equal(7, chips.Length);
+                        var range = TimeRanges.All[i];
+                        var available = ToolTip.GetTip(chips[i]) as string == range.LongLabel();
                         Release(chips[i], window);
                         Dispatcher.UIThread.RunJobs();
+                        if (available)
+                            Assert.Equal(range.RawValue(), services.Settings.Str(SettingsKeys.TimeRange, SettingsDefaults.TimeRange));
                         Assert.NotEmpty(((Control)panel.CurrentPage!).GetVisualDescendants().OfType<TextBlock>());
                     }
                     window.Close();
@@ -181,7 +190,7 @@ public sealed class ClickFuzzerTests : KanjoTestCase
     {
         OnUi(() =>
         {
-            foreach (var state in new[] { UpdateState.NotInstalled, UpdateState.Checking, UpdateState.Downloading, UpdateState.Ready, UpdateState.Failed })
+            foreach (var state in new[] { UpdateState.NotInstalled, UpdateState.Checking, UpdateState.Available, UpdateState.Downloading, UpdateState.Ready, UpdateState.Failed })
             {
                 var services = MakeServices(FixturePath);
                 using var updates = UpdateService.ForSnapshot(new UpdateStatus(state, "0.5.3") { CurrentVersion = "0.5.2", ProgressPercent = 42 });
@@ -189,25 +198,36 @@ public sealed class ClickFuzzerTests : KanjoTestCase
                 var page = new SettingsPage(services, null, null, snapshot: true, onBack: () => { });
                 var window = TestWindows.Show(page, Metrics.PanelWidth, Metrics.PanelHeight);
                 window.UpdateLayout();
-                var label = UpdateStatusText.Button(updates.Status);
-                var button = page.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Content as string == label);
-                Assert.Equal(UpdateStatusText.ButtonEnabled(updates.Status), button is { IsEnabled: true });
-                button?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var check = page.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Content as string == L10n.Tr("settings.updates.check_now"));
+                Assert.Equal(state != UpdateState.NotInstalled && UpdateStatusText.CheckEnabled(updates.Status), check is { IsEnabled: true });
+                check?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Dispatcher.UIThread.RunJobs();
                 Assert.NotEmpty(page.GetVisualDescendants().OfType<TextBlock>());
-                if (state is UpdateState.Downloading or UpdateState.Ready)
+                if (state is UpdateState.Available or UpdateState.Downloading or UpdateState.Ready)
                 {
                     var restarted = 0;
                     var dismissed = 0;
-                    var banner = UpdateBannerView.Make(updates, () => restarted++, () => dismissed++);
-                    window.Content = banner;
-                    window.UpdateLayout();
-                    foreach (var action in banner.GetVisualDescendants().OfType<Button>().ToArray())
-                        action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                    var close = banner.GetVisualDescendants().OfType<Clickable>().Single();
-                    close.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+                    var opened = new List<string>();
+                    var previous = ProjectActions.LaunchOverride;
+                    ProjectActions.LaunchOverride = (file, _) => opened.Add(file);
+                    try
+                    {
+                        var banner = UpdateBannerView.Make(updates, () => restarted++, () => dismissed++);
+                        window.Content = banner;
+                        window.UpdateLayout();
+                        foreach (var action in banner.GetVisualDescendants().OfType<Button>().ToArray())
+                            action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        // 关闭按钮和「发布说明」链接都是 Clickable。
+                        foreach (var target in banner.GetVisualDescendants().OfType<Clickable>().ToArray())
+                            target.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+                    }
+                    finally
+                    {
+                        ProjectActions.LaunchOverride = previous;
+                    }
                     Assert.Equal(1, dismissed);
                     Assert.Equal(state == UpdateState.Ready ? 1 : 0, restarted);
+                    Assert.Equal("https://github.com/mammut001/kanjo/releases/tag/v0.5.3", Assert.Single(opened));
                 }
                 window.Close();
             }
@@ -245,15 +265,20 @@ public sealed class ClickFuzzerTests : KanjoTestCase
                 Release((Control)((Grid)segmented.Child!).Children[i], window);
                 window.UpdateLayout();
                 Dispatcher.UIThread.RunJobs();
+                // 整页重建后，刚点的那一段是选中态（半粗）。
+                var chosen = (Border)((Grid)page.GetVisualDescendants().OfType<SegmentedControl>().Single().Child!).Children[i];
+                Assert.Equal(FontWeight.SemiBold, ((TextBlock)chosen.Child!).FontWeight);
             }
-            var check = page.GetVisualDescendants().OfType<CheckBox>().First();
+            // 条目行的勾选框没有文字内容（有文字的是「自动清理已合并的工作树」开关）。
+            var check = page.GetVisualDescendants().OfType<CheckBox>().First(c => c.Content is null);
             check.IsChecked = true;
             Assert.Single(page.Selected);
             window.UpdateLayout();
             var clean = page.GetVisualDescendants().OfType<Button>().Single(b => ToolTip.GetTip(b) as string == WindowsL10n.Tr("disk.clean_help"));
             clean.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             WaitForUi(() => page.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == WindowsL10n.Tr("disk.card.confirm_title")));
-            Assert.All(page.GetVisualDescendants().OfType<CheckBox>(), c => Assert.False(c.IsEnabled));
+            Assert.All(page.GetVisualDescendants().OfType<CheckBox>().Where(c => c.Content is null),
+                c => Assert.False(c.IsEnabled));
             Assert.IsNotType<Button>(page.GetVisualDescendants().OfType<Control>().Single(c => ToolTip.GetTip(c) as string == WindowsL10n.Tr("disk.clean_help")));
             var move = page.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == WindowsL10n.Tr("disk.card.move_button"));
             Assert.True(move.IsEnabled);
@@ -291,9 +316,14 @@ public sealed class ClickFuzzerTests : KanjoTestCase
         return services;
     }
 
-    private static void Release(Control control, Window window) => control.RaiseEvent(
-        new PointerReleasedEventArgs(control, null!, window, new Point(), 0,
+    /// <summary>在控件中心松开左键：松开时指针不在控件上的算取消（<see cref="PointerClick"/>）。</summary>
+    private static void Release(Control control, Window window)
+    {
+        window.UpdateLayout();
+        var center = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
+        control.RaiseEvent(new PointerReleasedEventArgs(control, null!, window, center, 0,
             new PointerPointProperties(), KeyModifiers.None, MouseButton.Left));
+    }
 
     private static List<Control> Controls(AppRoute route, string reportPath)
     {

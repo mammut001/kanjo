@@ -50,6 +50,7 @@ public sealed class AppServicesBackgroundTests : KanjoTestCase
         Assert.Contains("not found", services.Error, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>系统时区换了：面板和托盘跟着 Changed 重画，不用重启。</summary>
     [Fact]
     public void TestRefreshFailureDoesNotUpdateLastRefresh()
     {
@@ -78,28 +79,65 @@ public sealed class AppServicesBackgroundTests : KanjoTestCase
     }
 
     [Fact]
-    public void TestDiskPrefetchScheduledAfterRefresh()
+    public void TestTimeZoneChangeRedraws()
     {
-        var timers = new FakeBackgroundScheduler();
-        var services = NewServices(timers, new FakeLogWatcherFactory(), new FakePowerMonitor(),
+        var power = new FakePowerMonitor();
+        var services = NewServices(new FakeBackgroundScheduler(), new FakeLogWatcherFactory(), power,
             "--data", FixturePath);
+        services.DispatchAction = action => action();
+        var changed = 0;
+        services.Changed += () => changed++;
 
-        services.Refresh();
-        Assert.True(services.DiskPrefetch.DidSchedule);
-        // 第一次预取等 15 秒（Mac 的 DiskStore.schedulePrefetch(delay: 15)）。
-        Assert.Equal(TimeSpan.FromSeconds(15), timers.LastPending!.Delay);
+        power.RaiseTimeZoneChanged();
+
+        Assert.Equal(1, changed);
     }
 
+    private sealed class CountingDiskSource : IDiskSource
+    {
+        public int Loads;
+
+        public DiskReport Load()
+        {
+            Interlocked.Increment(ref Loads);
+            return LoadDiskFixture();
+        }
+
+        public CleanResult Clean(IReadOnlyList<string> ids, string? olderThan, bool confirmed,
+            IReadOnlyList<string>? onlyPaths = null) => throw new NotSupportedException();
+    }
+
+    /// <summary>用量刷新不扫磁盘（Mac 只在打开磁盘页或用户要求时扫），所以也不会在背后触发自动清理。</summary>
     [Fact]
-    public void TestDiskPrefetchSkippedWithDiskOverride()
+    public void TestUsageRefreshNeverScansTheDisk()
     {
         var timers = new FakeBackgroundScheduler();
-        var disk = Path.Combine(TempDir(), "disk.json");
-        var services = NewServices(timers, new FakeLogWatcherFactory(), new FakePowerMonitor(),
-            "--data", FixturePath, "--disk-data", disk);
+        var source = new CountingDiskSource();
+        var settings = AppSettings.InMemory();
+        settings.Set(SettingsKeys.AppLanguage, "en");
+        var services = new AppServices(settings, ["--data", FixturePath], TempDir(), timers,
+            new FakeLogWatcherFactory(), new FakePowerMonitor(), diskSource: source);
 
         services.Refresh();
-        Assert.False(services.DiskPrefetch.DidSchedule);
+        services.Refresh();
+
+        Assert.DoesNotContain(timers.Entries, e => !e.IsPeriodic);
+        Assert.False(services.Disk.IsLoading);
+        Assert.Equal(0, source.Loads);
+    }
+
+    /// <summary>启动时仍先读上一次的磁盘报告缓存（和 Mac 一样），不为此扫一遍。</summary>
+    [Fact]
+    public void TestCachedDiskReportIsLoadedAtStartup()
+    {
+        var directory = TempDir();
+        new DiskReportCache(directory).Save(LoadDiskFixture());
+        var source = new CountingDiskSource();
+        var services = new AppServices(Settings, ["--data", FixturePath], directory,
+            new FakeBackgroundScheduler(), new FakeLogWatcherFactory(), new FakePowerMonitor(), diskSource: source);
+
+        Assert.Equal(LoadDiskFixture(), services.Disk.Report);
+        Assert.Equal(0, source.Loads);
     }
 
     [Fact]

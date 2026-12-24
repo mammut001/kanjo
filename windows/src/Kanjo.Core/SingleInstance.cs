@@ -3,11 +3,54 @@ using System.Text;
 
 namespace Kanjo.Core;
 
-/// <summary>第二次启动要告诉正在运行的实例做什么（目前只有「把面板弹出来」）。</summary>
-public enum SingleInstanceMessage
+/// <summary>
+/// 第二个进程要告诉正在运行的实例做什么：把面板弹出来，或者交给它一个 iCloud 登录回调地址。
+/// 管道里是一行文本：动词，带参数时后面跟一个空格和参数。
+/// </summary>
+public readonly record struct SingleInstanceMessage
 {
+    private const string ActivateVerb = "Activate";
+    private const string SignInVerb = "SignInCallback";
+
+    /// <summary>超过这个长度的行不认。</summary>
+    public const int MaxLineLength = 8300;
+
+    private readonly string? _verb;
+
+    private SingleInstanceMessage(string verb, string? argument)
+    {
+        _verb = verb;
+        Argument = argument;
+    }
+
     /// <summary>激活已运行实例的面板（第二次启动时托盘图标已经在了）。</summary>
-    Activate,
+    public static SingleInstanceMessage Activate { get; } = new(ActivateVerb, null);
+
+    public static SingleInstanceMessage SignInCallback(string url) => new(SignInVerb, url);
+
+    /// <summary>登录回调地址（里面带令牌）。</summary>
+    public string? Argument { get; }
+
+    public bool IsActivate => _verb == ActivateVerb;
+
+    public bool IsSignInCallback => _verb == SignInVerb && Argument is not null;
+
+    public string ToLine() => Argument is null ? _verb ?? "" : $"{_verb} {Argument}";
+
+    public static SingleInstanceMessage? Parse(string line)
+    {
+        if (line.Length > MaxLineLength) return null;
+        var parts = line.Trim().Split(' ');
+        return parts switch
+        {
+            [ActivateVerb] => Activate,
+            [SignInVerb, { Length: > 0 } url] => SignInCallback(url),
+            _ => null,
+        };
+    }
+
+    /// <summary>只给动词：参数里有令牌，不能跟着进日志或测试输出。</summary>
+    public override string ToString() => _verb ?? "";
 }
 
 /// <summary>
@@ -55,6 +98,12 @@ public sealed class SingleInstanceCoordinator : IDisposable
     public event Action? ActivateRequested;
 
     /// <summary>
+    /// 主实例收到 iCloud 登录回调地址。可能在后台线程触发。没有订阅者时直接丢掉：
+    /// 那时还没人能发起过登录。
+    /// </summary>
+    public event Action<string>? SignInCallbackReceived;
+
+    /// <summary>
     /// 启动瞬间就收到「激活」（托盘还没建好）时先记下；订阅 <see cref="ActivateRequested"/> 之后
     /// 调用一次，把积压的请求补发出去。
     /// </summary>
@@ -76,7 +125,14 @@ public sealed class SingleInstanceCoordinator : IDisposable
 
     private void Handle(SingleInstanceMessage message)
     {
-        if (message != SingleInstanceMessage.Activate) return;
+        if (message.IsSignInCallback)
+        {
+            Action<string>? callback;
+            lock (_lock) callback = _disposed ? null : SignInCallbackReceived;
+            callback?.Invoke(message.Argument!);
+            return;
+        }
+        if (!message.IsActivate) return;
         Action? handler;
         lock (_lock)
         {
@@ -99,6 +155,7 @@ public sealed class SingleInstanceCoordinator : IDisposable
             if (_disposed) return;
             _disposed = true;
             ActivateRequested = null;
+            SignInCallbackReceived = null;
         }
         _transport.Dispose();
     }
@@ -157,8 +214,8 @@ public sealed class NamedPipeSingleInstanceTransport : ISingleInstanceTransport
                         PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
                     await server.WaitForConnectionAsync(token).ConfigureAwait(false);
                     using var reader = new StreamReader(server, Encoding.UTF8, false, 256, leaveOpen: true);
-                    var line = await reader.ReadLineAsync(token).ConfigureAwait(false);
-                    if (line is not null && Enum.TryParse<SingleInstanceMessage>(line.Trim(), out var message))
+                    var line = await ReadLineAsync(reader, token).ConfigureAwait(false);
+                    if (line is not null && SingleInstanceMessage.Parse(line) is { } message)
                     {
                         onMessage(message);
                     }
@@ -188,19 +245,37 @@ public sealed class NamedPipeSingleInstanceTransport : ISingleInstanceTransport
         var pipeName = PipeNameFor(name);
         try
         {
-            using var client = new NamedPipeClientStream(".", pipeName, PipeDirection.Out);
+            // 带令牌的消息只交给本用户建的管道（管道名能被别的用户抢先占用）。
+            var options = message.Argument is null ? PipeOptions.None : PipeOptions.CurrentUserOnly;
+            using var client = new NamedPipeClientStream(".", pipeName, PipeDirection.Out, options);
             client.Connect(2000);
             using var writer = new StreamWriter(client, new UTF8Encoding(false), 256, leaveOpen: true)
             {
                 AutoFlush = true,
             };
-            writer.WriteLine(message.ToString());
+            writer.WriteLine(message.ToLine());
             return true;
         }
         catch (Exception)
         {
             return false;
         }
+    }
+
+    /// <summary>读一行，超过长度上限就放弃（不能让对端把内存撑满）。</summary>
+    private static async Task<string?> ReadLineAsync(StreamReader reader, CancellationToken token)
+    {
+        var line = new StringBuilder();
+        var buffer = new char[256];
+        while (line.Length <= SingleInstanceMessage.MaxLineLength)
+        {
+            var read = await reader.ReadAsync(buffer, token).ConfigureAwait(false);
+            if (read == 0) return line.Length == 0 ? null : line.ToString().TrimEnd('\r');
+            var end = Array.IndexOf(buffer, '\n', 0, read);
+            line.Append(buffer, 0, end < 0 ? read : end);
+            if (end >= 0) return line.ToString().TrimEnd('\r');
+        }
+        return null;
     }
 
     public void Dispose()

@@ -82,16 +82,26 @@ public static class Palette
     /// <summary>分组之间的细分割线：和卡片描边同色，足够看见。</summary>
     public static IBrush Separator => new SolidColorBrush(CardStrokeColor);
 
-    /// <summary>行 / 按钮的悬停填充（Windows 11 用一层很淡的中性色，不是强调色）。</summary>
-    public static IBrush RowHover => new SolidColorBrush(Hex(0xF0F0F0, 0x333333));
+    /// <summary>行 / 按钮的悬停填充（Mac <c>AgentPalette.rowHover</c>：前景色 6%，压在什么底上都成立）。</summary>
+    public static IBrush RowHover => Tint(0.06);
 
-    /// <summary>按下态：比悬停再深一点。</summary>
-    public static IBrush RowPressed => new SolidColorBrush(Hex(0xE6E6E6, 0x3B3B3B));
+    /// <summary>按下态（Mac <c>rowPressed</c>：前景色 11%）。</summary>
+    public static IBrush RowPressed => Tint(0.11);
 
-    /// <summary>卡片内再分组的淡底（比如订阅行之间），只在卡片内部使用。</summary>
-    public static Color GroupFillColor => Hex(0xF7F7F7, 0x323232);
+    /// <summary>
+    /// 分组底色（Mac <c>AgentPalette.groupFill</c>：浅色黑 4% / 深色白 6%，没有描边）。
+    /// 按页面底色混成实色，取色时拿到的就是屏幕上的颜色。
+    /// </summary>
+    public static Color GroupFillColor => Blend(ForegroundColor, BackgroundColor, IsDark ? 0.06 : 0.04);
 
     public static IBrush GroupFill => new SolidColorBrush(GroupFillColor);
+
+    /// <summary>前景色按透明度铺一层（Mac 的 <c>Color.primary.opacity</c>）：中性的胶囊底和选中态。</summary>
+    public static SolidColorBrush Tint(double alpha)
+    {
+        var ink = ForegroundColor;
+        return new SolidColorBrush(Color.FromArgb((byte)Math.Round(alpha * 255), ink.R, ink.G, ink.B));
+    }
 
     /// <summary>控件底（TextBox / ComboBox 未聚焦时）：比卡片略深，能在白卡上看出输入区。</summary>
     public static IBrush ControlFill => new SolidColorBrush(Hex(0xFBFBFB, 0x303030));
@@ -251,7 +261,7 @@ public static class Palette
     public static IBrush BadFill => new SolidColorBrush(FromHex(0xE5484D), IsDark ? 0.20 : 0.10);
 
     /// <summary>警告图标 / 进度（不是文字）。</summary>
-    public static IBrush QuotaWarn => new SolidColorBrush(Hex(0x9A6400, 0xF0B248));
+    public static IBrush QuotaWarn => new SolidColorBrush(Hex(0xD08A12, 0xF0B248));
 
     /// <summary>警告色文字（InfoBar / 徽章）：light #6E5512（卡片 7.1:1）/ dark #E8CF94。</summary>
     public static Color WarnInkColor => Hex(0x6E5512, 0xE8CF94);
@@ -367,50 +377,47 @@ public static class Palette
 }
 
 /// <summary>
-/// 版式常量。卡片 / 间距照 Windows 11 设置页的节奏：卡片圆角 8、内边距 16、
-/// 同一分组内卡片间距 4、分组之间 24。
+/// 版式常量，和 Mac 的 <c>Metrics</c>（Primitives.swift）一致：页面留白 14、分组间距 18、
+/// 行内缩进 10、分组圆角 10；总览 / Agents 的扁平列表用更窄的页边距 8 和更大的行内缩进 16。
 /// </summary>
 public static class Metrics
 {
-    /// <summary>
-    /// 页面左右留白（12）。卡片再各自有 12 的内边距，所以内容距窗口边缘 24 ——
-    /// 360px 的面板里再宽就会出现「内容被两侧内缩两次」的挤压。
-    /// </summary>
-    public const double PagePadding = 12;
+    /// <summary>详情 / 磁盘 / 设置页的左右留白（Mac <c>pagePadding</c>）。</summary>
+    public const double PagePadding = 14;
 
-    /// <summary>分组之间（24px）。</summary>
-    public const double SectionSpacing = 24;
+    /// <summary>分组之间（Mac <c>sectionSpacing</c>）。</summary>
+    public const double SectionSpacing = 18;
 
-    /// <summary>卡片内的左右内边距（12px）。</summary>
-    public const double RowInset = 12;
+    /// <summary>分组内的左右内边距（Mac <c>rowInset</c>）。</summary>
+    public const double RowInset = 10;
 
-    /// <summary>返回按钮的左缩进（抵消自绘 chevron 的空白）。</summary>
-    public const double BackInset = RowInset - 13;
+    /// <summary>详情 / 磁盘页返回按钮的左缩进（Mac <c>rowInset - 4</c>）。</summary>
+    public const double BackInset = RowInset - 4;
 
-    /// <summary>卡片圆角（Windows 11 卡片是 8）。</summary>
-    public const double GroupRadius = 8;
+    /// <summary>分组圆角（Mac <c>groupRadius</c>）。</summary>
+    public const double GroupRadius = 10;
 
     /// <summary>卡片内边距（上下）。</summary>
-    public const double CardPaddingV = 12;
+    public const double CardPaddingV = 10;
 
-    /// <summary>同一分组里堆叠卡片之间的缝（4px）。</summary>
-    public const double CardGap = 4;
-
-    /// <summary>设置行的最小高度（Windows 11 的 52px 行高，留一点余量给两行文字）。</summary>
-    public const double SettingRowMinHeight = 52;
+    /// <summary>设置行的最小高度（分组里一行单行控件，和 Mac 的紧凑表单接近）。</summary>
+    public const double SettingRowMinHeight = 40;
 
     /// <summary>右侧控件的固定最小宽度（任务要求 200）。</summary>
     public const double ControlMinWidth = 200;
 
-    /// <summary>一行内容可用的宽度：面板宽 − 两侧页面留白 − 卡片描边 − 卡片左右内边距。</summary>
-    public const double RowContentWidth = PanelWidth - PagePadding * 2 - 2 - RowInset * 2;
+    /// <summary>分组里一行内容可用的宽度：面板宽 − 两侧页面留白 − 分组左右内边距。</summary>
+    public const double RowContentWidth = PanelWidth - PagePadding * 2 - RowInset * 2;
 
-    // 总览的扁平列表（保留旧名字，值改成卡片的节奏）。
+    // 总览 / Agents 的扁平列表：行直接放在面板上（没有分组底色）。
     public const double FlatPagePadding = 8;
-    public const double ListInset = 12;
+    public const double ListInset = 16;
     public const double RowRadius = 6;
 
-    /// <summary>总览文字区块的左右留白。</summary>
+    /// <summary>扁平页面里一行内容可用的宽度：面板宽 − 两侧页边距 − 行内缩进。</summary>
+    public const double FlatContentWidth = PanelWidth - FlatPagePadding * 2 - ListInset * 2;
+
+    /// <summary>总览文字区块的左右留白（从面板边缘算起的错误页 / 解析失败行）。</summary>
     public const double ContentInset = 16;
 
     /// <summary>马赛克与卡片边缘的距离。</summary>
@@ -423,14 +430,8 @@ public static class Metrics
     /// <summary>面板高度：Windows 11 的托盘面板稍高一点，能放下标题栏 + 内容 + 底栏。</summary>
     public const double PanelHeight = 620;
 
-    /// <summary>页面切换动画时长。</summary>
-    public const double PageTransitionMilliseconds = 150;
-
-    /// <summary>页面切换时的位移（8px 上滑）。</summary>
-    public const double PageTransitionOffset = 8;
-
-    /// <summary>面板弹出时的位移。</summary>
-    public const double PanelTransitionOffset = 12;
+    /// <summary>Projects | Agents 切换时内容淡入的时长（Mac 0.15s）。</summary>
+    public const double TransitionMilliseconds = 150;
 
     /// <summary>悬停 / 按下状态的过渡时长上限（任务要求 ≤ 100ms）。</summary>
     public const double StateTransitionMilliseconds = 90;

@@ -1183,6 +1183,12 @@ def build_subscription_meters(doc: dict, now: Optional[datetime] = None,
         weekly_title = (t("meter.weekly", lang) if weekly_hours == 168
                         else t("meter.hours", lang, hours=int(round(weekly_hours))))
 
+        # Claude Desktop's plan history (CONTRACT.md §2): percentages and the
+        # time they were read, no reset times.
+        observed = parse_iso_dt(q.get("observed_at"), default_tz=tz) if q.get("source") == "desktop" else None
+        observed_detail = "" if observed is None else t(
+            "meter.observed", lang, when=format_month_day_time(observed, tz, lang, now))
+
         if weekly_reset is not None:
             now_utc = now.astimezone(timezone.utc)
             reset_utc = weekly_reset.astimezone(timezone.utc)
@@ -1194,6 +1200,13 @@ def build_subscription_meters(doc: dict, now: Optional[datetime] = None,
                 percent=pct,
                 level=quota_level(pct),
                 detail=detail,
+            ))
+        elif observed is not None:
+            windows.append(QuotaMeterWindow(
+                name=weekly_title,
+                percent=weekly_pct,
+                level=quota_level(weekly_pct),
+                detail=observed_detail,
             ))
 
         # 5-hour window
@@ -1221,6 +1234,13 @@ def build_subscription_meters(doc: dict, now: Optional[datetime] = None,
                     percent=pct,
                     level=quota_level(pct),
                     detail=detail,
+                ))
+            elif observed is not None:
+                windows.append(QuotaMeterWindow(
+                    name=five_title,
+                    percent=five_pct,
+                    level=quota_level(five_pct),
+                    detail=observed_detail,
                 ))
             elif five_hours is not None:
                 # The CLI keeps the window length but nulls resets_at once the

@@ -79,8 +79,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
-      - name: Install IANA timezone data
-        run: python -m pip install tzdata
+      - name: Install IANA timezone data and zstd decoder
+        # zstandard runs the real .jsonl.zst decode tests (they skip without it).
+        run: python -m pip install tzdata zstandard
       # The full CLI suite runs on Windows now (batch 4): agent paths, the Recycle
       # Bin clean, Claude credentials and the tz fallbacks all have Windows branches.
       - name: CLI unit tests

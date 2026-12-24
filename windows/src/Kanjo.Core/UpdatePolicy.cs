@@ -34,12 +34,12 @@ public static class UpdatePolicy
     public static bool ShouldRun(IReadOnlyList<string> args, bool isDebugBuild, bool isInstalled) =>
         isInstalled && !isDebugBuild && !IsDisabledMode(args);
 
-    /// <summary>
-    /// Velopack 是否可以在启动时自动应用已下载的更新（用户「下次启动时装上」的路径）。
-    /// Debug、截图、预览模式都不允许：那些进程不该被更新器接管 / 替换。
-    /// </summary>
-    public static bool ShouldAutoApplyOnStartup(IReadOnlyList<string> args, bool isDebugBuild) =>
-        !isDebugBuild && !IsDisabledMode(args);
+    /// <summary>某个版本的发布说明页（发布标签是 `v版本号`）。</summary>
+    public static string ReleaseNotesUrl(string version)
+    {
+        var plus = version.IndexOf('+');
+        return $"{RepositoryUrl}/releases/tag/v{Uri.EscapeDataString(plus < 0 ? version : version[..plus])}";
+    }
 
     /// <summary>
     /// 更新通道 = 打包时的 <c>--channel</c>，也等于 RID：x64 与 arm64 的更新包分开，互不覆盖。

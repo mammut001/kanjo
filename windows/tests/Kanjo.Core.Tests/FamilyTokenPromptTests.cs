@@ -109,7 +109,7 @@ public sealed class FamilyTokenPromptTests : KanjoTestCase
         OnUi(() =>
         {
             var (services, tokens) = NewServices();
-            var page = new SettingsPage(services, null, null, snapshot: false, onBack: () => { });
+            var page = new SettingsPage(services, SettingsTab.Sync.Anchor(), null, snapshot: false, onBack: () => { });
             var window = Show(page);
 
             Click(FindButton(page, L10n.Tr("settings.family.token.set"))!);
@@ -145,7 +145,7 @@ public sealed class FamilyTokenPromptTests : KanjoTestCase
         OnUi(() =>
         {
             var (services, tokens) = NewServices();
-            var page = new SettingsPage(services, null, null, snapshot: false, onBack: () => { });
+            var page = new SettingsPage(services, SettingsTab.Sync.Anchor(), null, snapshot: false, onBack: () => { });
             var window = Show(page);
 
             Click(FindButton(page, L10n.Tr("settings.family.token.set"))!);
@@ -174,7 +174,7 @@ public sealed class FamilyTokenPromptTests : KanjoTestCase
         OnUi(() =>
         {
             var (services, tokens) = NewServices();
-            var page = new SettingsPage(services, null, null, snapshot: false, onBack: () => { });
+            var page = new SettingsPage(services, SettingsTab.Sync.Anchor(), null, snapshot: false, onBack: () => { });
             var window = Show(page);
 
             // Escape：关掉提示框，什么都不存。
@@ -235,7 +235,7 @@ public sealed class FamilyTokenPromptTests : KanjoTestCase
                 if (!services.Family.Activity.IsBusy && runner.Calls.Count > 0) reported.TrySetResult(true);
             };
 
-            var page = new SettingsPage(services, null, null, snapshot: false, onBack: () => { });
+            var page = new SettingsPage(services, SettingsTab.Sync.Anchor(), null, snapshot: false, onBack: () => { });
             var window = Show(page);
 
             var urlBox = FindFieldByPlaceholder(page, L10n.Tr("settings.family.url_placeholder"));

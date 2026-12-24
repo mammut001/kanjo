@@ -1,29 +1,29 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Kanjo.Core;
 
 namespace Kanjo.App.Views;
 
 /// <summary>
-/// 设置页，版式照 Windows 11「设置」：一列分组，每个分组标题下是若干张卡片，
-/// 每张卡片是一行设置（左边标题 + 一行说明，右边右对齐的控件）。
+/// 设置页，版式照 Mac：固定页头（返回 + 标题 + 四个分页），内容在下面滚动。
+/// 每个分页里是若干分组，每个分组标题下是若干张卡片，每张卡片是一行设置。
 ///
-/// 内容与 Mac 版逐条对应，顺序也保持：Language / Data source / Refresh / iCloud sync（Windows 只留说明）/
-/// Publish / Family usage / Projects / Quota reset / Subscriptions / Apply &amp; Refresh。
+/// 分页与顺序和 Mac 版逐条对应：General（外观 / 托盘 / Projects / Updates）、
+/// Subscriptions（订阅 / 额度重置）、Sync（iCloud 说明 / Family usage / Publish）、Data（刷新 / 数据源）。
 /// 所有写配置的动作仍然走 CLI（ConfigDataSource），文件 / 目录选择走 Avalonia StorageProvider。
 ///
-/// 订阅一节只在需要时展开：有订阅信息的 agent 直接列，没有的折叠在「Show N more」后面
-/// （和 Mac 总览的订阅价值卡同一个模式），这样 31 个 agent 也不会把页面撑得太长。
+/// 订阅分页只列有订阅 / 额度信息的 agent（每个默认折叠），其余的收在「Add subscription」菜单里。
 /// </summary>
-public sealed class SettingsPage : ScrollPage
+public sealed partial class SettingsPage : Grid, IRefreshablePage
 {
     /// <summary>构造次数。家庭上报 / 发布进度只该刷新这一页，不该换掉整个面板。</summary>
     public static int ConstructionCount;
 
     private readonly AppServices _services;
-    private readonly string? _anchor;
     private readonly string? _editingAgent;
     private readonly bool _snapshot;
     private readonly Action _onBack;
@@ -34,9 +34,24 @@ public sealed class SettingsPage : ScrollPage
         Spacing = Metrics.SectionSpacing,
     };
 
+    private readonly ScrollPage _scroll;
+    private readonly Border _headerHost = new();
+    private readonly string? _routedAgent;
+
+    // 页面内的展开状态：刷新和切换分页都不该把它们收起来。
+    private bool _showQuotaSettings;
+    private bool? _showCliOptions;
+    private string? _addingSubscriptionAgent;
+    private SettingsTab? _builtTab;
+    private string? _familyScopeError;
+    private PendingSince? _pendingSince;
+    /// <summary>还没跑完的 <c>family.since</c> 写入数（只在 UI 线程上改）。</summary>
+    private int _familySinceWrites;
+
+    /// <summary>正在写入的 <c>family.since</c>（null 值 = 正在清除）。</summary>
+    private sealed record PendingSince(string? Value);
+
     private bool _gitMissingError;
-    private bool _tokenPromptOpen;
-    private string _tokenInput = "";
     private bool _familyAdvanced;
     private bool _editingCustomFamilyAgents;
     private HashSet<string> _selectedCustomFamilyAgents = new(StringComparer.Ordinal);
@@ -46,22 +61,31 @@ public sealed class SettingsPage : ScrollPage
     private bool _hasPendingFamilyAgentsWrite;
     private string? _pendingFamilyAgentsArg;
     private bool _writingFamilyAgents;
-    private bool _showAllSubscriptions;
     private bool _detached;
 
     public SettingsPage(AppServices services, string? anchor, string? editingAgent, bool snapshot, Action onBack)
-        : base(snapshot)
     {
         ConstructionCount++;
         _services = services;
-        _anchor = anchor;
         _editingAgent = editingAgent;
         _snapshot = snapshot;
         _onBack = onBack;
-        // 正在编辑某个 agent 时默认把它露出来，不然「编辑」按钮点了没反应。
-        _showAllSubscriptions = editingAgent is not null;
+        _routedAgent = anchor is null ? null : SubscriptionSettingsRoute.Parse(anchor)?.Agent;
+        Tab = SettingsTabs.Initial(anchor, editingAgent);
 
-        Content = _root;
+        RowDefinitions = new RowDefinitions("Auto,*");
+        _scroll = new ScrollPage(snapshot) { Content = _root };
+        Grid.SetRow(_scroll, 1);
+        Children.Add(_headerHost);
+        Children.Add(_scroll);
+        // 令牌弹出框的覆盖层：盖住整页，点卡片以外的地方就关掉。
+        Grid.SetRowSpan(_popover, 2);
+        _popover.PointerPressed += (_, e) =>
+        {
+            e.Handled = true;
+            CloseTokenPrompt();
+        };
+        Children.Add(_popover);
         Rebuild();
         // 已知档位表要起 CLI（几十到几百毫秒），放后台预热，回来后重建订阅行让编辑表单用上真实档位。
         // 截图 / 测试模式不起进程。
@@ -70,47 +94,148 @@ public sealed class SettingsPage : ScrollPage
             _services.Config.BeginLoadKnownPlans(() =>
             {
                 if (_detached) return;
-                foreach (var row in _subscriptionRows.Values.OfType<SubscriptionSettingsRow>()) row.PlansLoaded();
+                foreach (var row in _subscriptionRows.Values) row.PlansLoaded();
             });
         }
         _services.Family.Activity.Changed += OnExternalChange;
         _services.Publish.Activity.Changed += OnExternalChange;
         // 更新状态（检查中 / 下载进度 / 已下载）只重建这一页：按钮标题和说明都随状态变。
         _services.UpdatesChanged += OnExternalChange;
+        var cloudSync = _services.CloudSync;
+        var cloudSignIn = _services.CloudSignIn;
+        cloudSync.Changed += OnCloudChange;
+        cloudSignIn.Changed += OnCloudChange;
         DetachedFromVisualTree += (_, _) =>
         {
             _detached = true;
             _services.Family.Activity.Changed -= OnExternalChange;
             _services.Publish.Activity.Changed -= OnExternalChange;
             _services.UpdatesChanged -= OnExternalChange;
+            cloudSync.Changed -= OnCloudChange;
+            cloudSignIn.Changed -= OnCloudChange;
         };
 
-        if (snapshot) ScrollToAnchor(anchor);
+        if (SettingsTabs.ShouldScroll(Tab, anchor)) ScrollToAnchorOnce(anchor!);
     }
 
-    private void ScrollToAnchor(string? anchor)
+    /// <summary>从订阅价值卡跳进来时滚到那一行（只在页面第一次排版之后滚一次）。</summary>
+    private void ScrollToAnchorOnce(string anchor)
     {
-        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        void Attached(object? sender, VisualTreeAttachmentEventArgs e)
         {
-            UpdateLayout();
-            if (anchor is null) return;
-            if (anchor == RouteAnchors.SettingsBottom)
-            {
-                ScrollTo(Math.Max(0, Extent.Height - Viewport.Height));
-            }
-            else if (SubscriptionSettingsRoute.Parse(anchor)?.Agent is { } agent &&
-                     _subscriptionRows.TryGetValue(agent, out var row))
-            {
-                UpdateLayout();
-                if (row.TranslatePoint(new Point(0, 0), _root) is { } p)
-                {
-                    ScrollTo(Math.Min(p.Y - 12, Extent.Height - Viewport.Height));
-                }
-            }
-        }, Avalonia.Threading.DispatcherPriority.Loaded);
+            AttachedToVisualTree -= Attached;
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => ScrollToAnchor(anchor),
+                Avalonia.Threading.DispatcherPriority.Loaded);
+        }
+
+        AttachedToVisualTree += Attached;
     }
 
-    private readonly Dictionary<string, Control> _subscriptionRows = new(StringComparer.Ordinal);
+    private void ScrollToAnchor(string anchor)
+    {
+        if (_detached) return;
+        UpdateLayout();
+        var end = Math.Max(0, _scroll.Extent.Height - _scroll.Viewport.Height);
+        if (anchor == RouteAnchors.SettingsBottom)
+        {
+            // 「额度重置」是这一页最后一节：它的下缘对齐视口下缘就是滚到底。
+            _scroll.ScrollTo(end);
+        }
+        else if (_routedAgent is { } agent && _subscriptionRows.TryGetValue(agent, out var row) &&
+                 row.TranslatePoint(new Point(0, 0), _root) is { } p)
+        {
+            _scroll.ScrollTo(Math.Max(0, p.Y));
+        }
+    }
+
+    private readonly Dictionary<string, SubscriptionSettingsRow> _subscriptionRows = new(StringComparer.Ordinal);
+
+    // 订阅行 / 额度行按 agent 留着复用：打开着的编辑表单、敲了一半的套餐和月费、
+    // 选好还没 Apply 的星期和时刻都在行实例上，一次刷新不能把它们清掉。
+    private readonly Dictionary<string, SubscriptionSettingsRow> _subscriptionCache = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, QuotaResetRow> _quotaCache = new(StringComparer.Ordinal);
+
+    /// <summary>正在拆装控件树：这时冒出来的 LostFocus 不是用户离开输入框，不能提交。</summary>
+    private bool _rebuilding;
+
+    private bool _rebuildDeferred;
+
+    /// <summary>把复用的行从上一次的卡片外框里摘下来，才能放进新的外框。</summary>
+    private static T Detached<T>(T row) where T : Control
+    {
+        if (row.Parent is Border border) border.Child = null;
+        else if (row.Parent is Panel panel) panel.Children.Remove(row);
+        return row;
+    }
+
+    /// <summary>
+    /// 下拉列表开着时重建会把它连同列表一起拆掉：记下来，列表关上后再重建。
+    /// </summary>
+    private bool DeferWhileDropDownOpen()
+    {
+        var open = _root.GetLogicalDescendants().OfType<ComboBox>().FirstOrDefault(c => c.IsDropDownOpen);
+        if (open is null) return false;
+        if (_rebuildDeferred) return true;
+        _rebuildDeferred = true;
+
+        void Closed(object? sender, EventArgs e)
+        {
+            open.DropDownClosed -= Closed;
+            _rebuildDeferred = false;
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                if (!_detached) Rebuild();
+            });
+        }
+
+        open.DropDownClosed += Closed;
+        return true;
+    }
+
+    /// <summary>重建前的键盘焦点：输入框按 <see cref="Ui.FieldTag"/> 认，其它控件按同类里的序号认。</summary>
+    private sealed record FocusSnapshot(
+        System.Type ControlType, string? Key, int Ordinal, int Count, string? Text, bool Edited, int Caret,
+        int Start, int End);
+
+    private FocusSnapshot? CaptureFocus()
+    {
+        if (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is not Control focused) return null;
+        var same = this.GetLogicalDescendants().OfType<Control>()
+            .Where(c => c.GetType() == focused.GetType()).ToList();
+        var ordinal = same.IndexOf(focused);
+        if (ordinal < 0) return null;
+        var box = focused as TextBox;
+        var tag = focused.Tag as Ui.FieldTag;
+        return new FocusSnapshot(focused.GetType(), tag?.Key, ordinal, same.Count, box?.Text,
+            box is not null && tag is not null && box.Text != tag.Initial,
+            box?.CaretIndex ?? 0, box?.SelectionStart ?? 0, box?.SelectionEnd ?? 0);
+    }
+
+    private bool RestoreFocus(FocusSnapshot? snapshot)
+    {
+        if (snapshot is null) return false;
+        var same = this.GetLogicalDescendants().OfType<Control>()
+            .Where(c => c.GetType() == snapshot.ControlType).ToList();
+        var target = snapshot.Key is { } key
+            ? same.FirstOrDefault(c => (c.Tag as Ui.FieldTag)?.Key == key)
+            : same.Count == snapshot.Count ? same[snapshot.Ordinal] : null;
+        if (target is null) return false;
+        if (target is TextBox box && snapshot.Edited) box.Text = snapshot.Text;
+        target.Focus();
+        if (target is TextBox caret)
+        {
+            caret.CaretIndex = snapshot.Caret;
+            caret.SelectionStart = snapshot.Start;
+            caret.SelectionEnd = snapshot.End;
+        }
+        return true;
+    }
+
+    bool IRefreshablePage.TryRefresh()
+    {
+        Rebuild();
+        return true;
+    }
 
     private void OnExternalChange()
     {
@@ -148,110 +273,108 @@ public sealed class SettingsPage : ScrollPage
 
     public void Rebuild()
     {
-        var keepOffset = !_snapshot ? VerticalOffset : 0;
+        if (DeferWhileDropDownOpen()) return;
+        // 换分页从顶部开始；同一分页里的重建保住滚动位置。
+        var tabChanged = _builtTab is { } built && built != Tab;
+        var keepOffset = !_snapshot && !tabChanged ? _scroll.TargetOffset : 0;
+        var focus = CaptureFocus();
+        _rebuilding = true;
+        try
+        {
+            BuildSections();
+        }
+        finally
+        {
+            _rebuilding = false;
+        }
+        var refocused = RestoreFocus(focus);
+        if (tabChanged) _scroll.Offset = default;
+        // 把焦点放回去会让 ScrollViewer 把它滚进视口，所以这时即使原来在顶部也要放回原位。
+        if (keepOffset > 0 || refocused || tabChanged) _scroll.RestoreOffsetLater(keepOffset);
+    }
+
+    private void BuildSections()
+    {
         _root.Children.Clear();
         _subscriptionRows.Clear();
-
-        _root.Children.Add(Header());
+        _headerHost.Child = Header();
 
         if (_services.DataOverride is { } overridePath)
         {
             // 截图模式只露文件名：完整路径会随生成目录变化，还会把开发机的目录写进公开截图。
             var shownPath = _snapshot ? Path.GetFileName(overridePath) : overridePath;
             // WinUI 的 InfoBar：只有一条说明，不再重复页面标题当标题。
-            var bar = new InfoBar(
+            _root.Children.Add(new InfoBar(
                 L10n.TrL(null, "settings.data_override", shownPath),
-                InfoBar.Level.Warning)
-            {
-                Margin = new Thickness(Metrics.PagePadding - 2, 12, Metrics.PagePadding - 2, 0),
-            };
-            _root.Children.Add(bar);
+                InfoBar.Level.Warning,
+                selectable: true));
         }
 
-        _root.Children.Add(LanguageSection());
-        _root.Children.Add(AppearanceSection());
-        _root.Children.Add(UpdatesSection());
-        _root.Children.Add(DataSourceSection());
-        _root.Children.Add(RefreshSection());
-        _root.Children.Add(ICloudSection());
-        _root.Children.Add(PublishSection());
-        _root.Children.Add(FamilySection());
-        _root.Children.Add(ProjectsSection());
-        _root.Children.Add(QuotaSection());
-        _root.Children.Add(SubscriptionsSection());
-        _root.Children.Add(ApplySection());
+        IEnumerable<Control> sections = Tab switch
+        {
+            SettingsTab.Subscriptions => [SubscriptionsSection(), QuotaSection()],
+            SettingsTab.Sync => [ICloudSection(), FamilySection(), PublishSection()],
+            SettingsTab.Data => [RefreshSection(), DataSourceSection(), CurrentSource()],
+            _ => GeneralSections(),
+        };
+        foreach (var section in sections) _root.Children.Add(section);
 
-        _root.Margin = new Thickness(Metrics.PagePadding, 4, Metrics.PagePadding, 16);
-        if (keepOffset > 0) RestoreOffsetLater(keepOffset);
-    }
-
-    /// <summary>页头：标题（Title 28）+ 副标题 + 返回链接。Windows 11 设置的页头节奏。</summary>
-    private Control Header()
-    {
-        var box = Ui.V(2);
-        box.Margin = new Thickness(2, 8, 2, 0);
-
-        var back = Widgets.BackButton(L10n.Tr("common.done"), _onBack);
-        back.Margin = new Thickness(-2, 0, 0, 4);
-        box.Children.Add(back);
-        box.Children.Add(Ui.Title(L10n.Tr("settings.title")));
-        return box;
+        _root.Margin = new Thickness(Metrics.PagePadding, 12, Metrics.PagePadding, 16);
+        // 进到同步页时取一次账户识别码（Mac 的 .task { loadAccountCode }）。
+        if (Tab == SettingsTab.Sync && _builtTab != Tab) LoadCloudAccountCode();
+        _builtTab = Tab;
     }
 
     /// <summary>
-    /// 一行设置：[标题 + 说明] …… [控件]。
-    /// Windows 11 设置页在窗口够宽时是左右排；窗口窄（我们这个面板只有 360px）时把控件落到下一行右对齐，
-    /// 免得标题被挤成「Fallback refre」这种截断。
+    /// 一行设置：[标题] …… [控件]，说明在下面通栏，和 Mac 一样（SwiftUI 的 Picker / Toggle 是一行，
+    /// SettingsNote 是下面单独一行）。下拉放在标题旁边时可以收窄；标题长到连窄下拉也放不下才换行。
     /// </summary>
     private static Control RowControl(string label, string? description, Control control)
     {
-        var left = Ui.V(2);
-        var title = Ui.Text(label, Type.BodySize, wrap: true);
-        left.Children.Add(title);
-        if (!string.IsNullOrEmpty(description))
-        {
-            left.Children.Add(Ui.Text(description!, Type.CaptionSize, null, Palette.Secondary, wrap: true));
-        }
-        left.VerticalAlignment = VerticalAlignment.Center;
+        const double gap = 14;
+        const double narrowestBeside = 150;
 
+        // Mac 的设置行是 12pt，说明 10.5。
+        var title = Ui.Text(label, 12, wrap: true);
+        title.VerticalAlignment = VerticalAlignment.Center;
         control.VerticalAlignment = VerticalAlignment.Center;
+        control.HorizontalAlignment = HorizontalAlignment.Right;
 
-        // 一行可用宽度：面板宽 - 页面留白 - 卡片描边 - 卡片内边距。
-        const double available = Metrics.RowContentWidth;
-        // 控件自己想要的宽度：开关这类窄控件给 0（和标题同排），下拉 / 输入给 200。
-        var controlWidth = control.MinWidth > 0 ? control.MinWidth : 0;
-        const double minLabelWidth = 130;
-        var fitsBeside = controlWidth == 0 || controlWidth + minLabelWidth + 14 <= available;
-
-        Control body;
-        if (fitsBeside)
+        // 控件自己声明的宽度：开关 / 按钮给 0，下拉给 200。
+        var beside = true;
+        if (control.MinWidth > 0)
         {
-            // 窄控件（开关）：标题 + 说明在左，控件右对齐同排。
-            control.HorizontalAlignment = HorizontalAlignment.Right;
+            title.Measure(Size.Infinity);
+            var room = Metrics.RowContentWidth - title.DesiredSize.Width - gap;
+            if (room >= narrowestBeside) control.MinWidth = Math.Min(control.MinWidth, room);
+            else beside = false;
+        }
+
+        var body = Ui.V(beside ? 4 : 8);
+        if (beside)
+        {
             var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-            left.Margin = new Thickness(0, 0, 14, 0);
-            Grid.SetColumn(left, 0);
-            grid.Children.Add(left);
+            title.Margin = new Thickness(0, 0, gap, 0);
+            grid.Children.Add(title);
             Grid.SetColumn(control, 1);
             grid.Children.Add(control);
-            body = grid;
+            body.Children.Add(grid);
         }
         else
         {
-            // 宽控件（下拉 / 输入框）：360px 的面板放不下「标题 + 200px 控件」，
-            // 按 Windows 11 设置页的窄窗做法把控件落到下一行并右对齐。
-            control.HorizontalAlignment = HorizontalAlignment.Right;
-            var stack = new StackPanel { Orientation = Orientation.Vertical, Spacing = 8 };
-            stack.Children.Add(left);
-            stack.Children.Add(control);
-            body = stack;
+            body.Children.Add(title);
+            body.Children.Add(control);
+        }
+        if (!string.IsNullOrEmpty(description))
+        {
+            body.Children.Add(Ui.Text(description!, 10.5, null, Palette.Secondary, wrap: true));
         }
 
         return new Border
         {
             Child = body,
             MinHeight = Metrics.SettingRowMinHeight,
-            Padding = new Thickness(Metrics.RowInset, 10, Metrics.RowInset, 10),
+            Padding = new Thickness(Metrics.RowInset, 6, Metrics.RowInset, 6),
         };
     }
 
@@ -260,7 +383,7 @@ public sealed class SettingsPage : ScrollPage
 
     // MARK: - Language
 
-    private Control LanguageSection()
+    private Control LanguageRow()
     {
         var current = AppLanguages.Parse(S.Str(SettingsKeys.AppLanguage, SettingsDefaults.AppLanguage))
                       ?? AppLanguage.System;
@@ -272,17 +395,14 @@ public sealed class SettingsPage : ScrollPage
             _services.NotifyChanged();
             Rebuild();
         });
-        return Section(L10n.Tr("settings.section.language"),
-            [SimpleRow(L10n.Tr("settings.language"), null, picker)]);
+        return SimpleRow(L10n.Tr("settings.language"), null, picker);
     }
 
-    // MARK: - Appearance（Windows 专有：Mac 版永远跟随系统）
-
     /// <summary>
-    /// 外观卡片：Dark（默认）/ Light / System。
-    /// 选择立即生效（<see cref="App.Appearance.Choose"/>），不重启；System 等于跟随 Windows。
+    /// 外观：Dark / Light / System。选择立即生效（<see cref="App.Appearance.Choose"/>），不重启；
+    /// System 等于跟随 Windows。
     /// </summary>
-    private Control AppearanceSection()
+    private Control AppearanceRow()
     {
         // 显示的是**设置里的值**（不是截图的显式覆盖）：--snapshot-appearance 只决定这张图用哪套
         // 颜色，不代表用户选了那个外观，所以截图里这一格应始终显示设置本身（缺省 Dark）。
@@ -293,83 +413,86 @@ public sealed class SettingsPage : ScrollPage
             Appearance.Choose(S, AppearanceChoices.All[index]);
             // 外观一变整页都会重建一次（PanelView 订阅了 Appearance），这里不用再手动 Rebuild。
         });
-        return Section(WindowsL10n.Tr("settings.section.appearance"),
-            [SimpleRow(WindowsL10n.Tr("settings.appearance"), WindowsL10n.Tr("settings.appearance.note"), picker)]);
+        var label = L10n.Tr("settings.appearance");
+        Avalonia.Automation.AutomationProperties.SetName(picker, label);
+        return SimpleRow(label, null, picker);
     }
 
-    // MARK: - Updates（Windows 专有：Mac 版没有更新界面）
+    // MARK: - Updates
 
     /// <summary>
-    /// 更新卡片（Windows 11「设置 → Windows 更新」的节奏）：版本号 + 上次检查时间 +
-    /// 一个按状态变的按钮（Check for updates / Checking… / Downloading… / Restart to update），
-    /// 下面一行是状态说明（已是最新 / 下载中 42% / 失败原因）。
-    /// 非安装版（开发运行、便携版、截图）：只显示版本号和「只有安装版才能自动更新」，按钮禁用。
-    /// 自动检查本来就是开着的（启动 30 秒 + 每 6 小时），所以这里不再给开关。
+    /// 与 Mac 一节一节对应：版本 / 「Automatically check for updates」/ 「Check for Updates…」+ 转圈 /
+    /// 上次检查时间 / 说明。Mac 用 Sparkle 自己的窗口装更新；Windows 没有那个窗口，
+    /// 所以发现新版本后的「Update」/「Restart to update」、进度和发布说明也放在这里。
     /// </summary>
     private Control UpdatesSection()
     {
         var updates = _services.Updates;
         var status = updates.Status;
 
+        var rows = new List<Control>
+        {
+            InfoRow(Ui.Text(L10n.TrL(null, "settings.updates.version",
+                UpdateStatusText.VersionString(status.CurrentVersion)), Type.BodySize, wrap: true,
+                selectable: true)),
+            ToggleRow(L10n.Tr("settings.updates.automatic"), null,
+                S.Bool(SettingsKeys.AutomaticUpdateChecks, true),
+                value =>
+                {
+                    S.Set(SettingsKeys.AutomaticUpdateChecks, value);
+                    updates.OnAutomaticChecksChanged();
+                    Rebuild();
+                }),
+        };
+
         var box = Ui.V(6);
-        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        var left = Ui.V(2);
-        left.Children.Add(Ui.Text(WindowsL10n.Tr("update.version_label"), Type.BodySize, wrap: true));
-        left.Children.Add(Ui.Text(status.CurrentVersion, Type.CaptionSize, null, Palette.Secondary));
-        left.VerticalAlignment = VerticalAlignment.Center;
-        Grid.SetColumn(left, 0);
-        row.Children.Add(left);
+        var checkRow = Ui.H(8);
+        checkRow.Children.Add(Ui.StandardButton(L10n.Tr("settings.updates.check_now"), CheckNow,
+            enabled: UpdateStatusText.CheckEnabled(status), size: Type.CaptionSize));
+        if (status.State == UpdateState.Checking)
+        {
+            var spinner = new Spinner(14, Palette.Secondary) { VerticalAlignment = VerticalAlignment.Center };
+            checkRow.Children.Add(spinner);
+        }
+        box.Children.Add(checkRow);
 
-        var button = UpdateButton(status);
-        Grid.SetColumn(button, 1);
-        row.Children.Add(button);
-        box.Children.Add(row);
-
-        // 状态说明：已是最新 / 下载中 / 失败都是正文色（要读的信息），失败用错误色。
-        var description = UpdateStatusText.Description(status);
         var failed = status.State == UpdateState.Failed;
-        box.Children.Add(Ui.Text(description, Type.CaptionSize, null,
-            failed ? Palette.Bad : Palette.Foreground, wrap: true));
-
+        var description = UpdateStatusText.Description(status);
+        if (description.Length > 0)
+        {
+            box.Children.Add(Ui.Text(description, Type.CaptionSize, null,
+                failed ? Palette.Bad : Palette.Foreground, wrap: true));
+        }
         if (UpdateBanner.ShowsProgress(status))
         {
             box.Children.Add(UpdateBannerView.ProgressLine(status.Progress));
         }
-
-        // 第二行：上次检查时间 / 失败原因（没有可说的就不占位置）。
         var detail = UpdateStatusText.Detail(status);
         if (detail.Length > 0)
         {
-            var detailColor = failed ? Palette.Bad : Palette.Secondary;
-            box.Children.Add(Ui.Text(detail, Type.CaptionSize, null, detailColor, wrap: true));
+            box.Children.Add(Ui.Text(detail, Type.CaptionSize, null, failed ? Palette.Bad : Palette.Secondary,
+                wrap: true, selectable: failed));
         }
+        if (UpdateBannerView.ActionButton(updates, () => updates.RestartToUpdate(), Type.CaptionSize) is { } action)
+        {
+            action.HorizontalAlignment = HorizontalAlignment.Left;
+            box.Children.Add(action);
+        }
+        if (UpdateBannerView.ReleaseNotesLink(status) is { } notes) box.Children.Add(notes);
 
-        return GroupedSection(WindowsL10n.Tr("update.section"),
-        [
-            new Border
-            {
-                Child = box,
-                Padding = new Thickness(Metrics.RowInset, 10, Metrics.RowInset, 10),
-            },
-        ]);
-    }
+        box.Children.Add(Widgets.Note(UpdateStatusText.LastCheck(status, _services.Now)));
+        box.Children.Add(Widgets.Note(L10n.Tr("settings.updates.note")));
+        rows.Add(new Border
+        {
+            Child = box,
+            Padding = new Thickness(Metrics.RowInset, 10, Metrics.RowInset, 10),
+        });
 
-    /// <summary>按钮标题与启用态都由状态决定（<see cref="UpdateStatusText"/>，和横幅共用同一套规则）。</summary>
-    private Control UpdateButton(UpdateStatus status)
-    {
-        var label = UpdateStatusText.Button(status);
-        var enabled = UpdateStatusText.ButtonEnabled(status);
-        Action action = status.State == UpdateState.Ready
-            ? () => _services.Updates.RestartToUpdate()
-            : CheckNow;
-        // 「Restart to update」是主按钮（强调色）；其它状态是标准按钮。
-        return UpdateStatusText.ButtonIsPrimary(status)
-            ? Ui.AccentButton(label, action, enabled: enabled, size: Type.CaptionSize)
-            : Ui.StandardButton(label, action, enabled: enabled, size: Type.CaptionSize);
+        return GroupedSection(L10n.Tr("settings.section.updates"), rows);
     }
 
     /// <summary>
-    /// 「Check for updates」：立刻检查一次（后台线程；状态变化会回来重建这一页）。
+    /// 「Check for Updates…」：立刻检查一次（后台线程；状态变化会回来重建这一页）。
     /// 截图模式不联网 —— 假状态由 `--snapshot-update` 注入。
     /// </summary>
     private void CheckNow()
@@ -395,35 +518,70 @@ public sealed class SettingsPage : ScrollPage
 
         var rows = new List<Control>
         {
-            RowControl(L10n.Tr("settings.section.data_source"), null, segmented),
+            new Border { Child = segmented, Padding = new Thickness(Metrics.RowInset, 10) },
         };
 
         if (kind == SourceKind.Cli)
         {
-            rows.Add(InfoRow(Ui.Text(CliDescription(), Type.CaptionSize, null, Palette.Secondary, wrap: true)));
-            rows.Add(FieldRow(L10n.Tr("settings.command"), null, SettingsKeys.CliCommand,
-                DefaultPaths.DefaultCliCommand, mono: true));
-            rows.Add(FieldWithButtonRow(L10n.Tr("settings.working_directory"), SettingsKeys.CliWorkingDirectory,
-                DefaultPaths.ResolvedCliDirectory() ?? L10n.Tr("settings.inherit"), L10n.Tr("settings.choose"),
-                ChooseDirectory, mono: true));
-            rows.Add(InfoRow(Ui.Text(WindowsL10n.Tr("settings.cli_note"), Type.CaptionSize, null, Palette.Secondary,
-                wrap: true)));
-            var diskCommand = DiskCommand.Report(EffectiveCliCommand, false, null);
-            var diskText = Ui.Text(L10n.TrL(null, "settings.disk_command", diskCommand), Type.CaptionSize, null,
-                Palette.Secondary, wrap: true, mono: true);
-            ToolTip.SetTip(diskText, WindowsL10n.Tr("settings.disk_command_help"));
-            rows.Add(InfoRow(diskText));
+            rows.Add(InfoRow(SettingsNote(CliDescription())));
+
+            // 改过命令或工作目录的人默认看到这组（Mac 的初始展开规则），其余默认收起。
+            var expanded = _showCliOptions ??= HasCustomCliOptions;
+            rows.Add(DisclosureRow("cli:advanced", L10n.Tr("settings.cli.advanced"), expanded, () =>
+            {
+                _showCliOptions = !expanded;
+                Rebuild();
+            }));
+            if (expanded)
+            {
+                rows.Add(FieldRow(L10n.Tr("settings.command"), null, SettingsKeys.CliCommand,
+                    DefaultPaths.DefaultCliCommand, mono: true, prefill: DefaultPaths.DefaultCliCommand));
+                rows.Add(FieldWithButtonRow(L10n.Tr("settings.working_directory"), SettingsKeys.CliWorkingDirectory,
+                    DefaultPaths.ResolvedCliDirectory() ?? L10n.Tr("settings.inherit"), L10n.Tr("settings.choose"),
+                    ChooseDirectory, mono: true));
+                rows.Add(InfoRow(SettingsNote(WindowsL10n.Tr("settings.cli_note"))));
+                var diskCommand = DiskCommand.Report(EffectiveCliCommand, false, null);
+                var diskText = Ui.Text(L10n.TrL(null, "settings.disk_command", diskCommand), 10.5, null,
+                    Palette.Secondary, wrap: true, mono: true, selectable: true);
+                ToolTip.SetTip(diskText, WindowsL10n.Tr("settings.disk_command_help"));
+                rows.Add(InfoRow(diskText));
+            }
         }
         else
         {
             rows.Add(FieldWithButtonRow(L10n.Tr("settings.json_file"), SettingsKeys.FilePath,
                 DefaultPaths.SampleFixture, L10n.Tr("settings.choose"), ChooseFile));
-            rows.Add(InfoRow(Ui.Text(L10n.Tr("settings.file_note"), Type.CaptionSize, null, Palette.Secondary,
-                wrap: true)));
+            rows.Add(InfoRow(SettingsNote(L10n.Tr("settings.file_note"))));
         }
+
+        var apply = Ui.AccentButton(L10n.Tr("settings.apply_refresh"), () =>
+        {
+            _services.ApplySettings();
+            _services.NotifyChanged();
+        }, size: Type.CaptionSize);
+        apply.HorizontalAlignment = HorizontalAlignment.Right;
+        rows.Add(new Border { Child = apply, Padding = new Thickness(Metrics.RowInset, 10) });
 
         return GroupedSection(L10n.Tr("settings.section.data_source"), rows);
     }
+
+    private bool HasCustomCliOptions
+    {
+        get
+        {
+            var command = S.Str(SettingsKeys.CliCommand, "").Trim();
+            return (command.Length > 0 && command != DefaultPaths.DefaultCliCommand) ||
+                   S.Str(SettingsKeys.CliWorkingDirectory, "").Trim().Length > 0;
+        }
+    }
+
+    /// <summary>页面最下面那行「Current source」（可复制）。</summary>
+    private Control CurrentSource() => new Border
+    {
+        Child = Ui.Text(L10n.TrL(null, "settings.current_source", _services.DescribeSource()), 10.5,
+            null, Palette.Secondary, wrap: true, selectable: true),
+        Padding = new Thickness(Metrics.RowInset, 0),
+    };
 
     private string EffectiveCliCommand
     {
@@ -497,34 +655,57 @@ public sealed class SettingsPage : ScrollPage
     private static Control InfoRow(Control content) => new Border
     {
         Child = content,
-        Padding = new Thickness(Metrics.RowInset, 0, Metrics.RowInset, 10),
+        Padding = new Thickness(Metrics.RowInset, 10, Metrics.RowInset, 10),
     };
 
     /// <summary>标签 + 输入框的行（回车应用并刷新）。</summary>
     private Control FieldRow(string label, string? description, string key, string? placeholder, bool mono = true,
-        Action<string>? onTextChanged = null)
+        string? prefill = null)
     {
         var box = Ui.V(4);
         box.Children.Add(Ui.Text(label, Type.CaptionSize, FontWeight.SemiBold, Palette.Secondary));
-        var field = Ui.TextField(S.Str(key, ""), placeholder, mono: mono);
-        var text = field.Box;
-        text.LostFocus += (_, _) => S.Set(key, text.Text ?? "");
-        text.KeyDown += (_, e) =>
-        {
-            if (e.Key is Avalonia.Input.Key.Enter or Avalonia.Input.Key.Return)
-            {
-                S.Set(key, text.Text ?? "");
-                _services.ApplySettings();
-            }
-        };
-        // 有按钮的启用态依赖这一格（比如「Report now」看服务器 URL）时，输入过程中就要通知它。
-        if (onTextChanged is not null) text.TextChanged += (_, _) => onTextChanged(text.Text ?? "");
-        box.Children.Add(field.Root);
+        var text = BoundField(key, placeholder, mono, prefill, out var root);
+        box.Children.Add(root);
         return new Border
         {
             Child = box,
             Padding = new Thickness(Metrics.RowInset, 8, Metrics.RowInset, 10),
         };
+    }
+
+    /// <summary>
+    /// 绑定到某个设置键的输入框（Mac 的 <c>@AppStorage</c>：边输入边存，回车应用并刷新；
+    /// 命令框只在回车或失焦时存）。<paramref name="prefill"/> 是默认值：框里先填着它，和它相同或清空时不落盘。
+    /// </summary>
+    private TextBox BoundField(string key, string? placeholder, bool mono, string? prefill, out Control root)
+    {
+        var stored = S.Str(key, "");
+        var field = Ui.TextField(stored.Length == 0 && prefill is not null ? prefill : stored, placeholder,
+            mono: mono);
+        var text = field.Box;
+        text.Tag = new Ui.FieldTag($"field:{key}", text.Text ?? "");
+
+        void Save()
+        {
+            if (_rebuilding) return;
+            var value = text.Text ?? "";
+            if (prefill is not null && (value.Trim().Length == 0 || value == prefill)) S.Remove(key);
+            else S.Set(key, value);
+        }
+
+        // 命令框例外：这个值会经 cmd 执行，后台刷新随时会读它，打到一半的命令不能落盘。
+        if (key != SettingsKeys.CliCommand) text.TextChanged += (_, _) => Save();
+        text.LostFocus += (_, _) => Save();
+        text.KeyDown += (_, e) =>
+        {
+            if (e.Key is Avalonia.Input.Key.Enter or Avalonia.Input.Key.Return)
+            {
+                Save();
+                _services.ApplySettings();
+            }
+        };
+        root = field.Root;
+        return text;
     }
 
     /// <summary>标签 + 输入框 + 右侧「Choose…」按钮。</summary>
@@ -533,12 +714,10 @@ public sealed class SettingsPage : ScrollPage
     {
         var box = Ui.V(4);
         box.Children.Add(Ui.Text(label, Type.CaptionSize, FontWeight.SemiBold, Palette.Secondary));
-        var field = Ui.TextField(S.Str(key, ""), placeholder, mono: mono);
-        var text = field.Box;
-        text.LostFocus += (_, _) => S.Set(key, text.Text ?? "");
+        BoundField(key, placeholder, mono, null, out var root);
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        Grid.SetColumn(field.Root, 0);
-        row.Children.Add(field.Root);
+        Grid.SetColumn(root, 0);
+        row.Children.Add(root);
         var choose = Ui.StandardButton(buttonText, onClick);
         choose.Margin = new Thickness(8, 0, 0, 0);
         Grid.SetColumn(choose, 1);
@@ -556,18 +735,23 @@ public sealed class SettingsPage : ScrollPage
         try
         {
             if (TopLevel.GetTopLevel(this) is not { } top) return;
-            var files = await top.StorageProvider.OpenFilePickerAsync(new Avalonia.Platform.Storage.FilePickerOpenOptions
+            IReadOnlyList<Avalonia.Platform.Storage.IStorageFile> files;
+            using (KeepPanelOpen())
             {
-                Title = L10n.Tr("settings.json_file"),
-                AllowMultiple = false,
-                FileTypeFilter =
-                [
-                    new Avalonia.Platform.Storage.FilePickerFileType("JSON")
+                files = await top.StorageProvider.OpenFilePickerAsync(
+                    new Avalonia.Platform.Storage.FilePickerOpenOptions
                     {
-                        Patterns = ["*.json", "*.JSON"],
-                    },
-                ],
-            });
+                        Title = L10n.Tr("settings.json_file"),
+                        AllowMultiple = false,
+                        FileTypeFilter =
+                        [
+                            new Avalonia.Platform.Storage.FilePickerFileType("JSON")
+                            {
+                                Patterns = ["*.json", "*.JSON"],
+                            },
+                        ],
+                    });
+            }
             if (files.Count > 0) Set(SettingsKeys.FilePath, files[0].Path.LocalPath);
         }
         catch (Exception)
@@ -581,12 +765,16 @@ public sealed class SettingsPage : ScrollPage
         try
         {
             if (TopLevel.GetTopLevel(this) is not { } top) return;
-            var folders = await top.StorageProvider.OpenFolderPickerAsync(
-                new Avalonia.Platform.Storage.FolderPickerOpenOptions
-                {
-                    Title = L10n.Tr("settings.working_directory"),
-                    AllowMultiple = false,
-                });
+            IReadOnlyList<Avalonia.Platform.Storage.IStorageFolder> folders;
+            using (KeepPanelOpen())
+            {
+                folders = await top.StorageProvider.OpenFolderPickerAsync(
+                    new Avalonia.Platform.Storage.FolderPickerOpenOptions
+                    {
+                        Title = L10n.Tr("settings.working_directory"),
+                        AllowMultiple = false,
+                    });
+            }
             if (folders.Count > 0) Set(SettingsKeys.CliWorkingDirectory, folders[0].Path.LocalPath);
         }
         catch (Exception)
@@ -595,11 +783,25 @@ public sealed class SettingsPage : ScrollPage
         }
     }
 
+    /// <summary>系统的文件 / 目录选择框开着时面板不收起（不在面板窗口里时什么都不做）。</summary>
+    private IDisposable? KeepPanelOpen() => (TopLevel.GetTopLevel(this) as PanelWindow)?.HoldOpen();
+
     // MARK: - Refresh
 
     private Control RefreshSection()
     {
         var rows = new List<Control>();
+        var choices = BackgroundRefreshInterval.Choices.ToList();
+        var seconds = BackgroundRefreshInterval.Resolve(
+            S.Int(SettingsKeys.BackgroundRefreshSeconds, BackgroundRefreshInterval.DefaultSeconds));
+        rows.Add(RowControl(L10n.Tr("settings.background_refresh"), L10n.Tr("settings.background_refresh_note"),
+            Picker.Make(choices.Select(BackgroundRefreshInterval.Label).ToList(), choices.IndexOf(seconds), i =>
+            {
+                Set(SettingsKeys.BackgroundRefreshSeconds, choices[i]);
+                _services.ApplyBackgroundInterval();
+                Rebuild();
+            })));
+
         var minutes = S.Int(SettingsKeys.RefreshMinutes, SettingsDefaults.RefreshMinutes);
         var intervals = new[] { 0, 15, 30, 60 };
         var labels = intervals
@@ -614,20 +816,6 @@ public sealed class SettingsPage : ScrollPage
                 Rebuild();
             })));
 
-        var mode = MenuBarModes.Parse(S.Str(SettingsKeys.MenuBarMode, SettingsDefaults.MenuBarMode))
-                   ?? MenuBarMode.Cost;
-        var modeOptions = MenuBarModes.All.Select(m => m.Label()).ToList();
-        rows.Add(RowControl(L10n.Tr("settings.menu_bar_shows"), null,
-            Picker.Make(modeOptions, (int)mode, i =>
-            {
-                Set(SettingsKeys.MenuBarMode, MenuBarModes.All[i].RawValue());
-                Rebuild();
-            })));
-
-        rows.Add(ToggleRow(L10n.Tr("settings.show_menu_bar_cost"), null,
-            S.Bool(SettingsKeys.ShowAmountInMenuBar, SettingsDefaults.ShowAmountInMenuBar),
-            value => Set(SettingsKeys.ShowAmountInMenuBar, value)));
-
         return GroupedSection(L10n.Tr("settings.section.refresh"), rows);
     }
 
@@ -635,14 +823,193 @@ public sealed class SettingsPage : ScrollPage
     private static Control ToggleRow(string label, string? description, bool value, Action<bool> onChange) =>
         RowControl(label, description, Toggle.Make(value, onChange));
 
-    // MARK: - iCloud（Mac 专属）
+    // MARK: - iCloud
 
-    private Control ICloudSection() =>
-        GroupedSection(L10n.Tr("settings.section.icloud"),
-        [
-            InfoRow(Ui.Text(WindowsL10n.Tr("settings.icloud.windows_only"), Type.CaptionSize, null,
-                Palette.Secondary, wrap: true)),
-        ]);
+    /// <summary>
+    /// Mac 的 iCloud 一节（开关、隐藏项目名、状态、账户识别码、说明），加上 Windows 才需要的登录 / 确认 / 退出。
+    /// 没配 CloudKit API token 时只留一句说明：什么都不会发，也不给登录。
+    /// </summary>
+    private Control ICloudSection()
+    {
+        var sync = _services.CloudSync;
+        var signIn = _services.CloudSignIn;
+        var title = L10n.Tr("settings.section.icloud");
+        if (!sync.IsConfigured)
+        {
+            return GroupedSection(title,
+                [InfoRow(CloudText(WindowsL10n.Tr("settings.sync.status.not_configured")))]);
+        }
+
+        var enabled = sync.IsEnabled;
+        var rows = new List<Control> { ToggleRow(L10n.Tr("settings.sync.enable"), null, enabled, SetCloudSync) };
+        if (enabled)
+        {
+            rows.Add(ToggleRow(L10n.Tr("settings.sync.hide_names"), null, sync.HideProjectNames, SetCloudHideNames));
+        }
+
+        var column = Ui.V(6);
+        var status = sync.Status;
+        column.Children.Add(CloudText(CloudStatusText(status),
+            status.State == CloudSyncState.Failed ? Palette.Bad : null));
+        var code = enabled ? sync.AccountCode : null;
+        if (code is not null)
+        {
+            var account = CloudText(L10n.Tr("sync.account_code", code));
+            ToolTip.SetTip(account, WindowsL10n.Tr("settings.sync.account_help"));
+            column.Children.Add(account);
+        }
+
+        var confirming = enabled && sync.NeedsConfirmation;
+        if (confirming)
+        {
+            // 按钮确认的是这次画出来的识别码；之后账户变了，ConfirmAccount 不认。
+            column.Children.Add(CloudText(code is null
+                ? WindowsL10n.Tr("settings.sync.code_unavailable")
+                : WindowsL10n.Tr("settings.sync.confirm_prompt")));
+            column.Children.Add(CloudButtons(
+                code is null
+                    ? Ui.StandardButton(L10n.Tr("common.retry"), LoadCloudAccountCode)
+                    : Ui.AccentButton(WindowsL10n.Tr("settings.sync.confirm"), () => ConfirmCloudAccount(code)),
+                Ui.StandardButton(WindowsL10n.Tr("settings.sync.sign_out"), SignOutOfCloud)));
+        }
+
+        if (enabled && signIn.IsPending)
+        {
+            column.Children.Add(CloudText(WindowsL10n.Tr("settings.sync.sign_in_pending")));
+            column.Children.Add(CloudButtons(Ui.StandardButton(L10n.Tr("common.cancel"), signIn.Cancel)));
+        }
+        else if (enabled && sync.CanSignIn)
+        {
+            if (signIn.Problem is { } problem)
+            {
+                column.Children.Add(CloudText(SignInProblemText(problem), Palette.Bad));
+            }
+            column.Children.Add(CloudButtons(Ui.AccentButton(WindowsL10n.Tr("settings.sync.sign_in"),
+                () => _ = signIn.StartAsync())));
+            column.Children.Add(CloudText(WindowsL10n.Tr("settings.sync.sign_in_hint")));
+        }
+
+        column.Children.Add(CloudText(L10n.Tr("settings.sync.note")));
+        // 同步关着也能退出登录（删掉本机的令牌）。
+        if (!confirming && sync.IsSignedIn)
+        {
+            column.Children.Add(CloudButtons(
+                Ui.StandardButton(WindowsL10n.Tr("settings.sync.sign_out"), SignOutOfCloud)));
+        }
+
+        rows.Add(InfoRow(column));
+        return GroupedSection(title, rows);
+    }
+
+    private static TextBlock CloudText(string text, IBrush? foreground = null) =>
+        Ui.Text(text, 10.5, null, foreground ?? Palette.Secondary, wrap: true);
+
+    /// <summary>Mac 的 <c>SettingsNote</c>：10.5 号、次要色、可折行。</summary>
+    private static TextBlock SettingsNote(string text) => CloudText(text);
+
+    /// <summary>一排按钮；法语、德语的标题放不下时换行。</summary>
+    private static Control CloudButtons(params Control[] buttons)
+    {
+        var row = new WrapPanel { Orientation = Orientation.Horizontal };
+        foreach (var button in buttons)
+        {
+            button.Margin = new Thickness(0, 2, 8, 2);
+            row.Children.Add(button);
+        }
+        return row;
+    }
+
+    private string CloudStatusText(CloudSyncStatus status) => status.State switch
+    {
+        CloudSyncState.Off => L10n.Tr("settings.sync.status.off"),
+        CloudSyncState.WaitingForICloud => L10n.Tr("settings.sync.status.waiting"),
+        CloudSyncState.AwaitingConfirmation => WindowsL10n.Tr("settings.sync.status.confirm"),
+        CloudSyncState.Uploaded => L10n.Tr("settings.sync.status.uploaded",
+            status.UploadedAt is { } at ? CloudClock(at) : ""),
+        // 固定的两句按当前语言重取：状态里存的是上传当时的语言。
+        _ => L10n.Tr("settings.sync.status.failed", status.Failure switch
+        {
+            CloudSyncFailure.NotConfigured => WindowsL10n.Tr("settings.sync.status.not_configured"),
+            CloudSyncFailure.QuotaExceeded => L10n.Tr("settings.sync.status.quota_exceeded"),
+            _ => status.Message ?? "",
+        }),
+    };
+
+    /// <summary>当天只写时刻，否则带上月日（Mac 的 <c>SettingsView.clock</c>）。</summary>
+    private string CloudClock(DateTimeOffset at) =>
+        at.ToLocalTime().Date == _services.Now.ToLocalTime().Date
+            ? ShortDate.Clock(at)
+            : Fmt.MonthDayTime(at, TimeZoneInfo.Local);
+
+    private static string SignInProblemText(CloudSignInProblem problem) => problem.Failure switch
+    {
+        CloudSignInFailure.Registration => WindowsL10n.Tr("settings.sync.sign_in_no_link"),
+        CloudSignInFailure.Browser => WindowsL10n.Tr("settings.sync.sign_in_no_browser"),
+        CloudSignInFailure.Conflict => WindowsL10n.Tr("settings.sync.sign_in_conflict"),
+        _ => WindowsL10n.Tr("settings.sync.sign_in_failed", problem.Detail ?? ""),
+    };
+
+    // 下面几个动作照 Mac 的 onChange：开关和「隐藏项目名」变了就重置上传状态并刷新一次。
+
+    private void SetCloudSync(bool value)
+    {
+        S.Set(SettingsKeys.CloudSyncEnabled, value);
+        _services.CloudSync.SetEnabled(value);
+        if (value) _services.CloudSync.ResetUploadState();
+        else _services.CloudSignIn.Cancel();
+        LoadCloudAccountCode();
+        _services.NotifyChanged();
+        Rebuild();
+        if (value) RefreshForSync();
+    }
+
+    private void SetCloudHideNames(bool value)
+    {
+        S.Set(SettingsKeys.CloudSyncHideProjectNames, value);
+        _services.CloudSync.ResetUploadState();
+        _services.NotifyChanged();
+        Rebuild();
+        if (_services.CloudSync.IsEnabled) RefreshForSync();
+    }
+
+    private void ConfirmCloudAccount(string code)
+    {
+        if (!_services.CloudSync.ConfirmAccount(code)) return;
+        Rebuild();
+        RefreshForSync();
+    }
+
+    private void SignOutOfCloud()
+    {
+        _services.CloudSignIn.Cancel();
+        _services.CloudSync.SignOut();
+        Rebuild();
+    }
+
+    /// <summary>刷新一次用量，成功后会走到上传（跑 CLI 要几秒，放后台）。</summary>
+    private void RefreshForSync() => Task.Run(() => _services.Refresh(RefreshTrigger.UserInitiated));
+
+    private void LoadCloudAccountCode()
+    {
+        if (_snapshot) return;
+        var sync = _services.CloudSync;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await sync.LoadAccountCodeAsync();
+            }
+            catch (Exception)
+            {
+                // 识别码拿不到：这一节给「重试」。
+            }
+        });
+    }
+
+    private void OnCloudChange()
+    {
+        if (Tab == SettingsTab.Sync) OnExternalChange();
+    }
 
     // MARK: - Publish
 
@@ -651,7 +1018,7 @@ public sealed class SettingsPage : ScrollPage
         var enabled = S.Bool(SettingsKeys.PublishEnabled, SettingsDefaults.PublishEnabled);
         var rows = new List<Control>
         {
-            ToggleRow(L10n.Tr("settings.publish.enable"), L10n.Tr("settings.publish.note"), enabled,
+            ToggleRow(L10n.Tr("settings.publish.enable"), null, enabled,
                 value => Set(SettingsKeys.PublishEnabled, value)),
         };
 
@@ -672,9 +1039,10 @@ public sealed class SettingsPage : ScrollPage
             repoBlock.Children.Add(Ui.Text(L10n.Tr("settings.publish.repo_path"), Type.CaptionSize,
                 FontWeight.SemiBold, Palette.Secondary));
             var repoRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-            var repoText = Ui.Text(repo.Length == 0 ? "—" : repo, Type.CaptionSize, null,
-                repo.Length == 0 ? Palette.Secondary : Palette.Foreground, maxLines: 1);
-            repoText.TextTrimming = TextTrimming.CharacterEllipsis;
+            // 长路径从中间省略（Mac 的 .truncationMode(.middle)），复制时拿到完整路径。
+            var repoText = new MiddleCopyText(repo.Length == 0 ? "—" : repo, Type.CaptionSize,
+                repo.Length == 0 ? Palette.Secondary : Palette.Foreground, Type.Font);
+            repoText.VerticalAlignment = VerticalAlignment.Center;
             Grid.SetColumn(repoText, 0);
             repoRow.Children.Add(repoText);
             var choose = Ui.StandardButton(L10n.Tr("settings.publish.choose_repo"), ChooseRepo);
@@ -694,9 +1062,9 @@ public sealed class SettingsPage : ScrollPage
             });
 
             rows.Add(FieldRow(L10n.Tr("settings.publish.file_path"), null, SettingsKeys.PublishFilePath,
-                SettingsDefaults.PublishFilePath, mono: false));
+                SettingsDefaults.PublishFilePath, mono: false, prefill: SettingsDefaults.PublishFilePath));
             rows.Add(FieldRow(L10n.Tr("settings.publish.branch"), null, SettingsKeys.PublishBranch,
-                SettingsDefaults.PublishBranch, mono: false));
+                SettingsDefaults.PublishBranch, mono: false, prefill: SettingsDefaults.PublishBranch));
 
             var (statusText, statusError, statusWarn) = _services.Publish.StatusText();
             var statusRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
@@ -706,7 +1074,7 @@ public sealed class SettingsPage : ScrollPage
             Grid.SetColumn(status, 0);
             statusRow.Children.Add(status);
             var repoTrim = repo.Trim();
-            var publishNow = Ui.AccentButton(L10n.Tr("settings.publish.now"), () =>
+            var publishNow = Ui.StandardButton(L10n.Tr("settings.publish.now"), () =>
             {
                 Task.Run(() =>
                 {
@@ -729,6 +1097,8 @@ public sealed class SettingsPage : ScrollPage
                 Padding = new Thickness(Metrics.RowInset, 8, Metrics.RowInset, 10),
             });
         }
+        // Mac 把说明放在这一节最下面，没开启时也显示。
+        rows.Add(InfoRow(SettingsNote(L10n.Tr("settings.publish.note"))));
 
         return GroupedSection(L10n.Tr("settings.section.publish"), rows);
     }
@@ -738,28 +1108,42 @@ public sealed class SettingsPage : ScrollPage
         try
         {
             if (TopLevel.GetTopLevel(this) is not { } top) return;
-            var folders = await top.StorageProvider.OpenFolderPickerAsync(
-                new Avalonia.Platform.Storage.FolderPickerOpenOptions
-                {
-                    Title = L10n.Tr("settings.publish.repo_path"),
-                    AllowMultiple = false,
-                });
+            IReadOnlyList<Avalonia.Platform.Storage.IStorageFolder> folders;
+            using (KeepPanelOpen())
+            {
+                folders = await top.StorageProvider.OpenFolderPickerAsync(
+                    new Avalonia.Platform.Storage.FolderPickerOpenOptions
+                    {
+                        Title = L10n.Tr("settings.publish.repo_path"),
+                        AllowMultiple = false,
+                    });
+            }
             if (folders.Count == 0) return;
-            var path = folders[0].Path.LocalPath;
-            if (Directory.Exists(Path.Combine(path, ".git")))
-            {
-                S.Set(SettingsKeys.PublishRepoPath, path);
-            }
-            else
-            {
-                _gitMissingError = true;
-            }
-            Rebuild();
+            UseRepo(folders[0].Path.LocalPath);
         }
         catch (Exception)
         {
             // 没有 StorageProvider 时忽略。
         }
+    }
+
+    /// <summary>
+    /// 选中的目录是不是一个仓库：<c>.git</c> 是目录或文件都算（worktree / submodule 里它是个文件，
+    /// Mac 用 fileExists 判断）。是则记下来并清掉上一次的错误。
+    /// </summary>
+    public void UseRepo(string path)
+    {
+        var git = Path.Combine(path, ".git");
+        if (Directory.Exists(git) || File.Exists(git))
+        {
+            _gitMissingError = false;
+            S.Set(SettingsKeys.PublishRepoPath, path);
+        }
+        else
+        {
+            _gitMissingError = true;
+        }
+        Rebuild();
     }
 
     // MARK: - Family
@@ -769,8 +1153,7 @@ public sealed class SettingsPage : ScrollPage
         var enabled = S.Bool(SettingsKeys.FamilyReportEnabled, SettingsDefaults.FamilyReportEnabled);
         var rows = new List<Control>
         {
-            ToggleRow(L10n.Tr("settings.family.enable"),
-                enabled ? null : L10n.Tr("settings.family.off_note"), enabled,
+            ToggleRow(L10n.Tr("settings.family.enable"), null, enabled,
                 value =>
                 {
                     var shouldDefaultAll = _services.CanEditSubscriptions &&
@@ -797,15 +1180,13 @@ public sealed class SettingsPage : ScrollPage
             {
                 L10n.Tr("settings.family.mode.join"), L10n.Tr("settings.family.mode.manager"),
             };
-            rows.Add(RowControl(L10n.Tr("settings.family.mode"), null,
-                new SegmentedControl(modes, mode == "manager" ? 1 : 0, index =>
-                {
-                    Set(SettingsKeys.FamilyReportMode, index == 1 ? "manager" : "join");
-                    Rebuild();
-                }, stretch: false)
-                {
-                    MinWidth = Metrics.ControlMinWidth,
-                }));
+            var segmented = new SegmentedControl(modes, mode == "manager" ? 1 : 0, index =>
+            {
+                Set(SettingsKeys.FamilyReportMode, index == 1 ? "manager" : "join");
+                Rebuild();
+            });
+            Avalonia.Automation.AutomationProperties.SetName(segmented, L10n.Tr("settings.family.mode"));
+            rows.Add(new Border { Child = segmented, Padding = new Thickness(Metrics.RowInset, 10) });
 
             if (mode == "manager")
             {
@@ -846,14 +1227,14 @@ public sealed class SettingsPage : ScrollPage
                 rows.Add(FamilyUrlRow(reportNow, url => pendingUrl = url, UpdateFamilyStatus));
                 rows.Add(TokenRow());
                 rows.Add(FieldRow(L10n.Tr("settings.family.member_label"), null,
-                    SettingsKeys.FamilyReportMemberLabel, L10n.Tr("settings.family.member_label_placeholder"),
+                    SettingsKeys.FamilyReportMemberLabel, WindowsL10n.Tr("settings.family.member_label_placeholder"),
                     mono: false));
                 rows.AddRange(ScopeRows());
                 rows.Add(FamilyStatusRow(statusLabel, reportNow));
-                rows.Add(InfoRow(Ui.Text(L10n.Tr("settings.family.note"), Type.CaptionSize, null,
-                    Palette.Secondary, wrap: true)));
             }
         }
+        // Mac 开着的时候两种模式下面都是同一条隐私说明，关着时说明它是什么。
+        rows.Add(InfoRow(SettingsNote(L10n.Tr(enabled ? "settings.family.note" : "settings.family.off_note"))));
 
         return GroupedSection(L10n.Tr("settings.section.family"), rows);
     }
@@ -896,8 +1277,10 @@ public sealed class SettingsPage : ScrollPage
         }
 
         UpdateHint(initialUrl);
+        text.Tag = new Ui.FieldTag("family.url", initialUrl);
         text.LostFocus += (_, _) =>
         {
+            if (_rebuilding) return;
             S.Set(SettingsKeys.FamilyReportUrl, text.Text ?? "");
             onUrlCommitted();
         };
@@ -936,14 +1319,17 @@ public sealed class SettingsPage : ScrollPage
             ? L10n.Tr("settings.family.token.configured")
             : L10n.Tr("settings.family.token.not_configured"), Type.CaptionSize, null,
             hasToken ? Palette.Foreground : Palette.Secondary));
+        // 弹出框要贴着点下去的那个按钮。
+        void Anchored(string key)
+        {
+            Control? button = null;
+            button = Ui.StandardButton(L10n.Tr(key), () => OpenTokenPrompt(button!));
+            row.Children.Add(button);
+        }
+
         if (hasToken)
         {
-            row.Children.Add(Ui.StandardButton(L10n.Tr("settings.family.token.change"), () =>
-            {
-                _tokenInput = "";
-                _tokenPromptOpen = true;
-                Rebuild();
-            }));
+            Anchored("settings.family.token.change");
             row.Children.Add(Ui.StandardButton(L10n.Tr("settings.family.token.clear"), () =>
             {
                 _services.Family.ClearToken();
@@ -952,88 +1338,9 @@ public sealed class SettingsPage : ScrollPage
         }
         else
         {
-            row.Children.Add(Ui.StandardButton(L10n.Tr("settings.family.token.set"), () =>
-            {
-                _tokenInput = "";
-                _tokenPromptOpen = true;
-                Rebuild();
-            }));
+            Anchored("settings.family.token.set");
         }
         block.Children.Add(row);
-
-        if (_tokenPromptOpen)
-        {
-            var prompt = Ui.V(8);
-            prompt.Children.Add(Ui.Text(L10n.Tr("settings.family.token.prompt_title"), Type.BodyStrongSize,
-                FontWeight.SemiBold));
-            prompt.Children.Add(Ui.Text(WindowsL10n.Tr("settings.family.token.prompt_message"), Type.CaptionSize,
-                null, Palette.Secondary, wrap: true));
-            var input = new TextBox
-            {
-                Text = _tokenInput,
-                Watermark = L10n.Tr("settings.family.token.placeholder"),
-                PasswordChar = '•',
-                FontSize = Type.CaptionSize,
-                MinHeight = 32,
-                Padding = new Thickness(10, 5, 10, 5),
-                CornerRadius = new CornerRadius(4),
-                Background = Palette.ControlFill,
-                BorderBrush = new SolidColorBrush(Palette.CardStrokeColor),
-                BorderThickness = new Thickness(1),
-            };
-            // 令牌在**点保存那一刻**才读：闭包里绝不捕获建控件时的文本（旧版捕获的
-            // `trimmed` 永远是建提示框时的空串，点了也没反应）。
-            void Save()
-            {
-                var token = _tokenInput.Trim();
-                if (token.Length == 0) return;
-                _services.Family.SetToken(token);
-                _tokenInput = "";
-                _tokenPromptOpen = false;
-                Rebuild();
-            }
-
-            void Cancel()
-            {
-                _tokenInput = "";
-                _tokenPromptOpen = false;
-                Rebuild();
-            }
-
-            var save = new StateButton(L10n.Tr("settings.family.token.save"), Save,
-                enabled: _tokenInput.Trim().Length > 0);
-            // 保存按钮跟着输入亮起来（真机上报的 bug：粘贴令牌后保存一直是灰的）。
-            input.TextChanged += (_, _) =>
-            {
-                _tokenInput = input.Text ?? "";
-                save.SetEnabled(_tokenInput.Trim().Length > 0);
-            };
-            // Enter 保存、Escape 取消（macOS 版是 .keyboardShortcut(.defaultAction) + 关闭弹层）。
-            input.KeyDown += (_, e) =>
-            {
-                switch (e.Key)
-                {
-                    case Avalonia.Input.Key.Enter or Avalonia.Input.Key.Return:
-                        e.Handled = true;
-                        Save();
-                        break;
-                    case Avalonia.Input.Key.Escape:
-                        e.Handled = true;
-                        Cancel();
-                        break;
-                }
-            };
-            prompt.Children.Add(input);
-            var actions = Ui.H(8);
-            var spacer = new Panel { HorizontalAlignment = HorizontalAlignment.Stretch };
-            actions.Children.Add(spacer);
-            actions.Children.Add(Ui.StandardButton(L10n.Tr("settings.family.token.cancel"), Cancel));
-            actions.Children.Add(save);
-            prompt.Children.Add(actions);
-            var card = Chrome.HoverCardChrome(prompt);
-            card.Margin = new Thickness(0, 4, 0, 0);
-            block.Children.Add(card);
-        }
         return new Border
         {
             Child = block,
@@ -1111,9 +1418,18 @@ public sealed class SettingsPage : ScrollPage
             };
         }
         var scopeDisplay = FamilyScopeText.AgentsText(displayAgents);
-        if (config?.Since is { Length: > 0 } scopeSince)
+        // Mac 的 reconcilePendingFamilyScope：写完并且重读到的值对上了才放掉本地值，
+        // 被别的刷新顶掉时不会闪回旧日期。
+        if (_familySinceWrites == 0 && _pendingSince is { } written &&
+            string.Equals(written.Value ?? "", config?.Since ?? "", StringComparison.Ordinal))
         {
-            scopeDisplay = $"{scopeDisplay} · {L10n.TrL(null, "settings.family.scope.since_date", scopeSince)}";
+            _pendingSince = null;
+        }
+        // 范围说明和日期选择器用同一个值（Mac 的 effectiveFamilySince）：选了 / 清掉马上跟着变。
+        var since = _pendingSince is { } pending ? pending.Value : config?.Since;
+        if (since is { Length: > 0 })
+        {
+            scopeDisplay = $"{scopeDisplay} · {L10n.TrL(null, "settings.family.scope.since_date", since)}";
         }
 
         var rows = new List<Control>
@@ -1214,12 +1530,11 @@ public sealed class SettingsPage : ScrollPage
                 grid.Children.Add(itemRow);
             }
 
+            // 分组里再套一层淡底（分组本身已经是淡底，这里再叠 5% 前景色）。
             customBox.Children.Add(new Border
             {
                 Child = grid,
-                Background = Palette.GroupFill,
-                BorderBrush = Palette.CardBorder,
-                BorderThickness = new Thickness(1),
+                Background = Palette.Tint(0.05),
                 CornerRadius = new CornerRadius(6),
                 Padding = new Thickness(10, 6, 10, 6),
             });
@@ -1236,8 +1551,7 @@ public sealed class SettingsPage : ScrollPage
                 toggleLink.HorizontalAlignment = HorizontalAlignment.Left;
                 customBox.Children.Add(toggleLink);
             }
-            customBox.Children.Add(Ui.Text(L10n.Tr("settings.family.scope.custom_hint"), Type.CaptionSize, null,
-                Palette.Secondary, wrap: true));
+            customBox.Children.Add(SettingsNote(L10n.Tr("settings.family.scope.custom_hint")));
             rows.Add(new Border
             {
                 Child = customBox,
@@ -1245,70 +1559,102 @@ public sealed class SettingsPage : ScrollPage
             });
         }
 
-        var header = Ui.H(6);
-        header.Children.Add(Icons.Chevron(_familyAdvanced, 10, Palette.Secondary));
-        header.Children.Add(Ui.Text(L10n.Tr("settings.family.scope.advanced"),
-            Type.CaptionSize, null, Palette.Link));
-        rows.Add(new Border
+        rows.Add(DisclosureRow("family:advanced", L10n.Tr("settings.family.scope.advanced"), _familyAdvanced, () =>
         {
-            Child = new Clickable(header, () =>
-            {
-                _familyAdvanced = !_familyAdvanced;
-                Rebuild();
-            }, radius: 4, hand: true)
-            {
-                HorizontalAlignment = HorizontalAlignment.Left,
-            },
-            Padding = new Thickness(Metrics.RowInset, 2, Metrics.RowInset, 10),
-        });
+            _familyAdvanced = !_familyAdvanced;
+            Rebuild();
+        }));
 
         if (_familyAdvanced)
         {
             var advanced = Ui.V(6);
-            var since = config?.Since;
-            var dateBox = new TextBox
+            var date = ParseSince(since);
+            // 和 Mac 一样：日期选择器，选中即写入。还没设过时用水印显示今天（这样选今天也能触发写入）。
+            var datePicker = new CalendarDatePicker
             {
-                Text = since is { Length: >= 10 } ? since[..10] : "",
-                Watermark = "yyyy-MM-dd",
+                SelectedDate = date,
+                DisplayDate = date ?? DateTime.Today,
+                Watermark = DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                SelectedDateFormat = CalendarDatePickerFormat.Custom,
+                CustomDateFormatString = "yyyy-MM-dd",
                 FontSize = Type.CaptionSize,
                 MinHeight = 32,
-                Width = 130,
-                Padding = new Thickness(10, 5, 10, 5),
-                FontFamily = Type.Mono,
-                CornerRadius = new CornerRadius(4),
-                Background = Palette.ControlFill,
-                BorderBrush = new SolidColorBrush(Palette.CardStrokeColor),
-                BorderThickness = new Thickness(1),
+                Width = 150,
                 IsEnabled = _services.CanEditSubscriptions,
+                Tag = new Ui.FieldTag("family.since", ""),
             };
-            dateBox.LostFocus += (_, _) =>
+            datePicker.SelectedDateChanged += (_, _) =>
             {
-                var value = (dateBox.Text ?? "").Trim();
-                if (value == (since is { Length: >= 10 } ? since[..10] : "")) return;
-                RunConfig(() => _services.Config.SetFamilySince(value.Length == 0 ? null : value));
+                if (_rebuilding || datePicker.SelectedDate is not { } picked) return;
+                var value = picked.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                if (date is { } previous && previous == picked.Date) return;
+                SetFamilySince(value);
             };
             var dateRow = Ui.H(8);
-            dateRow.Children.Add(dateBox);
+            dateRow.Children.Add(datePicker);
             if (!string.IsNullOrEmpty(since))
             {
                 dateRow.Children.Add(Ui.StandardButton(L10n.Tr("settings.family.scope.clear_date"),
-                    () => RunConfig(() => _services.Config.SetFamilySince(null)),
-                    enabled: _services.CanEditSubscriptions));
+                    () => SetFamilySince(null), enabled: _services.CanEditSubscriptions));
             }
             var dateBlock = Ui.V(4);
             dateBlock.Children.Add(Ui.Text(L10n.Tr("settings.family.scope.start_date"), Type.CaptionSize,
                 FontWeight.SemiBold, Palette.Secondary));
             dateBlock.Children.Add(dateRow);
             advanced.Children.Add(dateBlock);
-            advanced.Children.Add(Ui.Text(L10n.Tr("settings.family.scope.advanced_note"), Type.CaptionSize, null,
-                Palette.Secondary, wrap: true));
+            advanced.Children.Add(SettingsNote(L10n.Tr("settings.family.scope.advanced_note")));
             rows.Add(new Border
             {
                 Child = advanced,
                 Padding = new Thickness(Metrics.RowInset, 4, Metrics.RowInset, 12),
             });
         }
+
+        if (_familyScopeError is { } scopeError)
+        {
+            rows.Add(InfoRow(Ui.Text(scopeError, Type.CaptionSize, null, Palette.Bad, wrap: true,
+                selectable: true)));
+        }
         return rows;
+    }
+
+    private static DateTime? ParseSince(string? since) =>
+        since is { Length: >= 10 } && DateTime.TryParseExact(since[..10], "yyyy-MM-dd",
+            CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed)
+            ? parsed
+            : null;
+
+    /// <summary>写 <c>family.since</c>：写完重读报告前先按新值显示；失败时撤回并把原因写在下面。</summary>
+    private void SetFamilySince(string? value)
+    {
+        _familyScopeError = null;
+        _pendingSince = new PendingSince(value);
+        _familySinceWrites++;
+        Rebuild();
+        Task.Run(() =>
+        {
+            string? error = null;
+            try
+            {
+                _services.Config.SetFamilySince(value);
+                _services.Refresh();
+            }
+            catch (Exception e)
+            {
+                error = e.Message;
+            }
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                _familySinceWrites--;
+                if (error is not null)
+                {
+                    _pendingSince = null;
+                    _familyScopeError = error;
+                }
+                if (!_detached) Rebuild();
+            });
+            _services.NotifyChanged();
+        });
     }
 
     private static Control FamilyStatusRow(TextBlock status, StateButton reportNow)
@@ -1345,6 +1691,7 @@ public sealed class SettingsPage : ScrollPage
     /// <summary>串行合并连续的 family.agents 写入，避免快速连点复选框时并发写配置文件。</summary>
     private void EnqueueFamilyAgentsWrite(string? agentsArg)
     {
+        _familyScopeError = null;
         lock (_familyAgentsWriteLock)
         {
             _pendingFamilyAgentsArg = agentsArg;
@@ -1372,9 +1719,25 @@ public sealed class SettingsPage : ScrollPage
                     _services.Config.SetFamilyAgents(next);
                     _services.Refresh();
                 }
-                catch (Exception)
+                catch (Exception e)
                 {
-                    // 设置页的状态文字 / 报告错误会体现出来。
+                    // 和 Mac 一样：显示原因，丢掉排队的写入和没落盘的选择。
+                    lock (_familyAgentsWriteLock)
+                    {
+                        _hasPendingFamilyAgentsWrite = false;
+                        _writingFamilyAgents = false;
+                    }
+                    var message = e.Message;
+                    Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                    {
+                        _familyScopeError = message;
+                        _pendingFamilyScopeChoice = null;
+                        _editingCustomFamilyAgents = false;
+                        _selectedCustomFamilyAgents.Clear();
+                        if (!_detached) Rebuild();
+                    });
+                    _services.NotifyChanged();
+                    return;
                 }
                 _services.NotifyChanged();
             }
@@ -1388,24 +1751,6 @@ public sealed class SettingsPage : ScrollPage
                 if (idle) _pendingFamilyScopeChoice = null;
                 if (!_detached) Rebuild();
             });
-        });
-    }
-
-    /// <summary>配置写入放后台（会起 CLI 进程），完成后重读报告。</summary>
-    private void RunConfig(Action action)
-    {
-        Task.Run(() =>
-        {
-            try
-            {
-                action();
-                _services.Refresh();
-            }
-            catch (Exception)
-            {
-                // 设置页的状态文字 / 报告错误会体现出来。
-            }
-            _services.NotifyChanged();
         });
     }
 
@@ -1429,7 +1774,17 @@ public sealed class SettingsPage : ScrollPage
 
     private Control QuotaSection()
     {
-        var rows = new List<Control>();
+        // 和 Mac 一样收在「Edit reset times」折叠组里，默认收起。
+        var rows = new List<Control>
+        {
+            DisclosureRow("quota:manage", L10n.Tr("settings.quota.manage"), _showQuotaSettings, () =>
+            {
+                _showQuotaSettings = !_showQuotaSettings;
+                Rebuild();
+            }),
+        };
+        if (!_showQuotaSettings) return GroupedSection(L10n.Tr("settings.section.quota_reset"), rows);
+
         if (_services.Report is { } report)
         {
             var agents = SettingsAgentList.QuotaAgents(report);
@@ -1439,15 +1794,24 @@ public sealed class SettingsPage : ScrollPage
                     Palette.Secondary)));
             }
             // 每个 agent 一张独立卡片（Windows 11 设置页里一项一卡）。
-            foreach (var agent in agents) rows.Add(new QuotaResetRow(_services, agent, report));
+            foreach (var agent in agents)
+            {
+                if (_quotaCache.TryGetValue(agent, out var cached))
+                {
+                    Detached(cached).Update(report);
+                }
+                else
+                {
+                    cached = _quotaCache[agent] = new QuotaResetRow(_services, agent, report);
+                }
+                rows.Add(cached);
+            }
         }
         else
         {
-            rows.Add(InfoRow(Ui.Text(L10n.Tr("settings.no_data_loaded"), Type.CaptionSize, null,
-                Palette.Secondary)));
+            rows.Add(InfoRow(SettingsNote(L10n.Tr("settings.no_data_loaded"))));
         }
-        rows.Add(InfoRow(Ui.Text(L10n.Tr("settings.quota_note"), Type.CaptionSize, null, Palette.Secondary,
-            wrap: true)));
+        rows.Add(InfoRow(SettingsNote(L10n.Tr("settings.quota_note"))));
         return GroupedSection(L10n.Tr("settings.section.quota_reset"), rows);
     }
 
@@ -1458,127 +1822,104 @@ public sealed class SettingsPage : ScrollPage
         var rows = new List<Control>();
         if (_services.Report is { } report)
         {
-            var agents = SettingsAgentList.SubscriptionAgents(report, _editingAgent);
             var agentLabels = report.AgentLabels();
-            // 有订阅信息的直接列；没有的折叠在「Show N more」后面（31 个 agent 时页面才不会失控）。
-            var withInfo = new List<string>();
-            var withoutInfo = new List<string>();
-            foreach (var agent in agents)
-            {
-                var has = report.Subscriptions?.ContainsKey(agent) == true || agent == _editingAgent;
-                (has ? withInfo : withoutInfo).Add(agent);
-            }
+            string LabelOf(string agent) => agentLabels.GetValueOrDefault(agent)
+                                            ?? AgentColors.DefaultLabels.GetValueOrDefault(agent, agent);
 
-            void AddRow(string agent)
+            var agents = SettingsAgentList.SubscriptionAgents(report, _editingAgent);
+            if (_routedAgent is { } routed && !agents.Contains(routed)) agents.Add(routed);
+            var visible = SettingsTabs.VisibleSubscriptionAgents(agents, report, _editingAgent, _routedAgent,
+                _addingSubscriptionAgent);
+
+            foreach (var agent in visible)
             {
-                var label = agentLabels.GetValueOrDefault(agent)
-                            ?? AgentColors.DefaultLabels.GetValueOrDefault(agent, agent);
-                var row = new SubscriptionSettingsRow(_services, agent, label,
-                    report.Subscriptions?.TryGetValue(agent, out var sub) == true ? sub : null,
-                    report.Currency, _editingAgent == agent,
-                    agent == "antigravity" ? report.AntigravityAccounts : null);
+                var current = report.Subscriptions?.TryGetValue(agent, out var sub) == true ? sub : null;
+                var accounts = agent == "antigravity" ? report.AntigravityAccounts : null;
+                if (_subscriptionCache.TryGetValue(agent, out var row))
+                {
+                    Detached(row).Update(LabelOf(agent), current, report.Currency, accounts);
+                }
+                else
+                {
+                    var editing = agent == _editingAgent || agent == _addingSubscriptionAgent;
+                    row = _subscriptionCache[agent] = new SubscriptionSettingsRow(_services, agent, LabelOf(agent),
+                        current, report.Currency, editing, accounts,
+                        expanded: editing || agent == _routedAgent);
+                    row.CancelledUnconfigured = () => CancelAddedSubscription(agent);
+                }
                 _subscriptionRows[agent] = row;
                 rows.Add(row);
             }
 
-            foreach (var agent in withInfo) AddRow(agent);
-
-            if (withoutInfo.Count > 0)
+            if (visible.Count == 0)
             {
-                if (_showAllSubscriptions)
-                {
-                    foreach (var agent in withoutInfo) AddRow(agent);
-                    rows.Add(MoreLink(L10n.Tr("common.show_fewer"), () =>
-                    {
-                        _showAllSubscriptions = false;
-                        Rebuild();
-                    }));
-                }
-                else
-                {
-                    rows.Add(MoreLink(
-                        L10n.TrL(null, "overview.subscription_value.show_more", withoutInfo.Count),
-                        () =>
-                        {
-                            _showAllSubscriptions = true;
-                            Rebuild();
-                        }));
-                }
+                rows.Add(InfoRow(Ui.Text(L10n.Tr("settings.no_subscription_info"), Type.CaptionSize, null,
+                    Palette.Secondary, wrap: true)));
             }
+            var available = agents.Where(a => !visible.Contains(a)).ToList();
+            if (available.Count > 0) rows.Add(AddSubscriptionRow(available, LabelOf));
         }
         else
         {
-            rows.Add(InfoRow(Ui.Text(L10n.Tr("settings.no_data_loaded"), Type.CaptionSize, null,
-                Palette.Secondary)));
+            rows.Add(InfoRow(SettingsNote(L10n.Tr("settings.no_data_loaded"))));
         }
-        rows.Add(InfoRow(Ui.Text(L10n.Tr("settings.subscriptions_note"), Type.CaptionSize, null,
-            Palette.Secondary, wrap: true)));
+        rows.Add(InfoRow(SettingsNote(L10n.Tr("settings.subscriptions_note"))));
         return GroupedSection(L10n.Tr("settings.section.subscriptions"), rows);
     }
 
-    private static Control MoreLink(string text, Action onClick)
+    /// <summary>「Add subscription」菜单：列出还没有任何订阅 / 额度信息的 agent。</summary>
+    private Control AddSubscriptionRow(IReadOnlyList<string> available, Func<string, string> labelOf)
     {
-        var link = Ui.LinkButton(text, onClick, Type.CaptionSize);
-        link.HorizontalAlignment = HorizontalAlignment.Left;
-        return new Border
+        var add = Ui.StandardButton(L10n.Tr("settings.add_subscription"), () => { },
+            enabled: _services.CanEditSubscriptions && !_services.IsLoading, size: Type.CaptionSize);
+        if (add is Button button)
         {
-            Child = link,
-            Padding = new Thickness(Metrics.RowInset, 6, Metrics.RowInset, 8),
-        };
+            var menu = new MenuFlyout();
+            foreach (var agent in available)
+            {
+                var item = new MenuItem { Header = labelOf(agent) };
+                item.Click += (_, _) => AddSubscription(agent);
+                menu.Items.Add(item);
+            }
+            button.Flyout = menu;
+        }
+        add.HorizontalAlignment = HorizontalAlignment.Left;
+        return new Border { Child = add, Padding = new Thickness(Metrics.RowInset, 8) };
     }
 
-    // MARK: - Apply
-
-    private Control ApplySection()
+    private void AddSubscription(string agent)
     {
-        var box = Ui.V(8);
-        var source = Ui.Text(L10n.TrL(null, "settings.current_source", _services.DescribeSource()),
-            Type.CaptionSize, null, Palette.Secondary, wrap: true);
-        box.Children.Add(source);
-
-        var apply = Ui.AccentButton(L10n.Tr("settings.apply_refresh"), () =>
+        _addingSubscriptionAgent = agent;
+        // 之前删掉过订阅的行还在缓存里：丢掉它，新行直接打开编辑表单。
+        _subscriptionCache.Remove(agent);
+        Rebuild();
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
-            _services.ApplySettings();
-            _services.NotifyChanged();
-        });
-        apply.HorizontalAlignment = HorizontalAlignment.Right;
-        box.Children.Add(apply);
+            if (!_detached && _subscriptionRows.TryGetValue(agent, out var row)) row.BringIntoView();
+        }, Avalonia.Threading.DispatcherPriority.Loaded);
+    }
 
-        return new Border
-        {
-            Child = box,
-            Padding = new Thickness(2, 0, 2, 8),
-        };
+    private void CancelAddedSubscription(string agent)
+    {
+        if (_addingSubscriptionAgent != agent) return;
+        _addingSubscriptionAgent = null;
+        _subscriptionCache.Remove(agent);
+        Rebuild();
     }
 
     // MARK: - 卡片的组织方式
 
-    /// <summary>一个分组：标题 + 一列卡片（每行一张卡片，行间 4px）。</summary>
-    private static Control Section(string title, IEnumerable<Control> rows) =>
-        GroupedSection(title, rows);
-
-    /// <summary>把一个分组的若干行做成「一列独立卡片」。</summary>
+    /// <summary>一个分组（Mac <c>PanelSection(inset: true)</c>）：标题 + 一层淡底里依次排开的行。</summary>
     private static Control GroupedSection(string title, IEnumerable<Control> rows)
     {
-        var column = new StackPanel { Orientation = Orientation.Vertical, Spacing = Metrics.CardGap };
-        foreach (var row in rows)
-        {
-            column.Children.Add(new Border
-            {
-                Child = row,
-                Background = Palette.CardBackground,
-                BorderBrush = Palette.CardBorder,
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(Metrics.GroupRadius),
-                ClipToBounds = true,
-            });
-        }
+        var column = new StackPanel { Orientation = Orientation.Vertical };
+        foreach (var row in rows) column.Children.Add(row);
 
-        var box = new StackPanel { Orientation = Orientation.Vertical };
-        var label = Ui.SectionTitle(title);
-        label.Margin = new Thickness(2, 0, 2, 8);
-        box.Children.Add(label);
-        box.Children.Add(column);
+        var group = Chrome.Group(column, 0, 2);
+        group.ClipToBounds = true;
+        var box = new StackPanel { Orientation = Orientation.Vertical, Spacing = 6 };
+        box.Children.Add(Chrome.SectionHeader(title, Metrics.RowInset));
+        box.Children.Add(group);
         return box;
     }
 }

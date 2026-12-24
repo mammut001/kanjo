@@ -344,6 +344,68 @@ public static class Fmt
 
     public static string Clock(DateTimeOffset d) => d.ToLocalTime().ToString("HH:mm:ss", Posix);
 
+    /// <summary>
+    /// ISO 时间戳 → 短日期 + 短时间（Swift <c>shortDateTime</c>，不传时区时用本机时区）。
+    /// 格式按语言写死，和 macOS 的 <c>.short</c> 样式一致，不随系统 ICU 版本变。解析不了时原样返回。
+    /// </summary>
+    public static string ShortDateTime(string s, TimeZoneInfo? timezone = null, string? language = null)
+    {
+        if (ReportDates.ParseTimestamp(s) is not { } d) return s;
+        var lang = language ?? L10n.CurrentLanguage;
+        var local = TimeZoneInfo.ConvertTime(d, timezone ?? TimeZoneInfo.Local).DateTime;
+        var date = lang.StartsWith("zh", StringComparison.Ordinal) ? "yyyy/M/d"
+            : lang.StartsWith("ja", StringComparison.Ordinal) ? "yyyy/MM/dd"
+            : lang.StartsWith("de", StringComparison.Ordinal) ? "dd.MM.yy,"
+            : lang.StartsWith("fr", StringComparison.Ordinal) ? "dd/MM/yyyy"
+            : lang.StartsWith("es", StringComparison.Ordinal) || lang.StartsWith("hi", StringComparison.Ordinal) ? "d/M/yy,"
+            : "M/d/yy,";
+        var culture = CultureFor(lang);
+        // 分隔符写进单引号：不让文化的日期分隔符替换掉。
+        var pattern = date.Replace("/", "'/'", StringComparison.Ordinal);
+        return $"{local.ToString(pattern, culture)} {TimeOfDay(local, lang)}";
+    }
+
+    /// <summary>
+    /// 中等日期 + 短时间（Swift 的 <c>dateStyle = .medium, timeStyle = .short</c>）：
+    /// `Dec 19, 2026 at 4:19 PM` / `2026年12月19日 16:19` / `19.12.2026, 16:19`。
+    /// </summary>
+    public static string MediumDateShortTime(DateTimeOffset date, TimeZoneInfo? timezone = null,
+        string? language = null)
+    {
+        var lang = language ?? L10n.CurrentLanguage;
+        var local = TimeZoneInfo.ConvertTime(date, timezone ?? TimeZoneInfo.Local).DateTime;
+        var pattern = lang.StartsWith("zh", StringComparison.Ordinal) ? "yyyy年M月d日 HH':'mm"
+            : lang.StartsWith("ja", StringComparison.Ordinal) ? "yyyy'/'MM'/'dd H':'mm"
+            : lang.StartsWith("de", StringComparison.Ordinal) ? "dd'.'MM'.'yyyy', 'HH':'mm"
+            : lang.StartsWith("fr", StringComparison.Ordinal) ? "d MMM yyyy 'à' HH':'mm"
+            : lang.StartsWith("es", StringComparison.Ordinal) ? "d MMM yyyy', 'H':'mm"
+            : lang.StartsWith("hi", StringComparison.Ordinal) ? "d MMM yyyy', 'h':'mm tt"
+            : "MMM d, yyyy 'at' h':'mm tt";
+        return local.ToString(pattern, CultureFor(lang));
+    }
+
+    /// <summary>
+    /// 数字的「月日 时:分」（Swift 的 <c>MdHHmm</c> 模板，24 小时制）：
+    /// `11/17, 21:30` / `11/17 21:30` / `17.11., 21:30`。
+    /// </summary>
+    public static string NumericDayTime(DateTimeOffset date, TimeZoneInfo timezone, string? language = null)
+    {
+        var lang = language ?? L10n.CurrentLanguage;
+        var local = TimeZoneInfo.ConvertTime(date, timezone).DateTime;
+        var time = local.ToString("HH':'mm", Posix);
+        if (lang.StartsWith("zh", StringComparison.Ordinal) || lang.StartsWith("ja", StringComparison.Ordinal))
+        {
+            return $"{local.Month}/{local.Day} {time}";
+        }
+        if (lang.StartsWith("de", StringComparison.Ordinal)) return $"{local.Day}.{local.Month}., {time}";
+        if (lang.StartsWith("fr", StringComparison.Ordinal)) return $"{local.Day:00}/{local.Month:00} {time}";
+        if (lang.StartsWith("es", StringComparison.Ordinal) || lang.StartsWith("hi", StringComparison.Ordinal))
+        {
+            return $"{local.Day}/{local.Month}, {time}";
+        }
+        return $"{local.Month}/{local.Day}, {time}";
+    }
+
     // MARK: - 日期格式器（按语言本地化，与 DateFormatter 的 setLocalizedDateFormatFromTemplate 对齐）
 
     /// <summary>"Oct 23" / "10月23日" / "23. Okt." / "23 oct." 这类月+日，按报告时区显示。</summary>
@@ -351,6 +413,26 @@ public static class Fmt
     {
         var lang = language ?? L10n.CurrentLanguage;
         return MonthDayFormatter(timezone, lang)(date);
+    }
+
+    /// <summary>
+    /// 月+日+时刻（Swift 的 <c>MMMdHHmm</c> 模板，24 小时制）：
+    /// `Oct 3 at 09:05` / `10月3日 09:05` / `3. Okt., 09:05` / `3 oct. à 09:05`。
+    /// 日期和时刻之间的连接词：de / hi 照 CLDR 用逗号；en / fr 用 "at" / "à"（与
+    /// <see cref="MediumDateShortTime"/> 一致，较新的 CLDR 写逗号，未在 Mac 上实跑核对）；
+    /// es 的新旧 CLDR 不一致，仍用空格。
+    /// </summary>
+    public static string MonthDayTime(DateTimeOffset date, TimeZoneInfo timezone, string? language = null)
+    {
+        var lang = language ?? L10n.CurrentLanguage;
+        var local = TimeZoneInfo.ConvertTime(date, timezone).DateTime;
+        var separator = lang.StartsWith("zh", StringComparison.Ordinal) ||
+                        lang.StartsWith("ja", StringComparison.Ordinal) ||
+                        lang.StartsWith("es", StringComparison.Ordinal) ? " "
+            : lang.StartsWith("de", StringComparison.Ordinal) || lang.StartsWith("hi", StringComparison.Ordinal) ? ", "
+            : lang.StartsWith("fr", StringComparison.Ordinal) ? " à "
+            : " at ";
+        return MonthDayText(local, lang) + separator + local.ToString("HH':'mm", Posix);
     }
 
     internal static string MonthDayText(DateTime local, string lang) =>
@@ -408,9 +490,9 @@ public static class Fmt
     internal static string TimeOfDay(DateTimeOffset date, string lang)
     {
         var culture = CultureFor(lang);
-        var pattern = culture.DateTimeFormat.ShortTimePattern;
-        var uses24 = pattern.Contains('H');
-        return date.ToString(uses24 ? "HH:mm" : "h:mm tt", culture);
+        // 按语言决定，不读 ShortTimePattern：它随系统 ICU 版本变化（Server 2022 上 zh-Hans 是 "tth:mm"）。
+        var uses12 = culture.Name is "en-US" or "hi-IN";
+        return date.ToString(uses12 ? "h:mm tt" : "HH:mm", culture);
     }
 
     /// <summary>星期几 + 时刻，例如 `周二 10:00` / `Sat 4:53 AM` / `sam. 10:00` / `土 10:40`。</summary>

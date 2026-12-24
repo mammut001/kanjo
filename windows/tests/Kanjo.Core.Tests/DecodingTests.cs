@@ -291,6 +291,32 @@ public sealed class DecodingTests : KanjoTestCase
     }
 
     [Fact]
+    public void TestDesktopQuotaWindowKeepsPercentWithoutResetTime()
+    {
+        var data = MutatedFixture(o => o["quota_windows"] = JsonNode.Parse("""
+            {
+              "claude": {"weekly_resets_at": null, "weekly_window_hours": 168, "weekly_used_percent": 71,
+                         "five_hour_resets_at": null, "five_hour_window_hours": 5, "five_hour_used_percent": null,
+                         "source": "desktop", "observed_at": "2026-10-24T10:52:00Z"}
+            }
+            """));
+        var claude = ReportDecoder.Decode(data).QuotaWindows!["claude"];
+        Assert.Null(claude.WeeklyResetsAt);
+        Assert.Equal(71, claude.WeeklyUsedPercent);
+        Assert.Equal("2026-10-24T10:52:00Z", claude.ObservedAt);
+
+        var now = Ts("2026-10-24T12:00:00Z");
+        var rows = SubscriptionValue.QuotaRows(claude, TimeZoneInfo.Utc, now, "en");
+        Assert.Equal(["weekly"], rows.Select(r => r.Id).ToArray());
+        Assert.Equal([71d], rows.Select(r => r.Percent).ToArray());
+        Assert.Equal("As of 10:52 AM", rows[0].Detail);
+        Assert.Null(RangeEngine.WindowStart(claude, now));
+        // 只有百分比的条目不能让「Since reset」可用。
+        var context = new RangeContext(ReportDecoder.Decode(data), "since_reset", now);
+        Assert.False(context.ResetAvailable);
+    }
+
+    [Fact]
     public void TestMissingSubscriptionsDecodesAsNil()
     {
         var data = MutatedFixture(o => o.Remove("subscriptions"));
@@ -464,6 +490,8 @@ public sealed class DecodingTests : KanjoTestCase
         var rec = new Reconciliation(ReportDecoder.Decode(data));
         Assert.False(rec.Cost.Ok);
         Assert.Equal(-1.5, rec.Cost.Diff, 4);
+        // 悬停卡的三行明细：只有费用那行标红。
+        Assert.Equal([false, true, true], rec.Describe("USD").Select(line => line.Ok));
     }
 
     [Fact]

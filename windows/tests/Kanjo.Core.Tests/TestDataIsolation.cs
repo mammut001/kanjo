@@ -21,6 +21,8 @@ internal static class TestDataIsolation
         Environment.SetEnvironmentVariable("KANJO_DATA_DIR", Path.Combine(root, "data"));
         Environment.SetEnvironmentVariable("KANJO_CACHE_DIR", Path.Combine(root, "cache"));
         Environment.SetEnvironmentVariable("KANJO_ANTIGRAVITY_APP_STORAGE", Path.Combine(root, "no-app-storage.json"));
+        // 开发机上配了 CloudKit API token 也不能让测试拿着它联网。
+        Environment.SetEnvironmentVariable("KANJO_CLOUDKIT_API_TOKEN", null);
         AppDomain.CurrentDomain.ProcessExit += (_, _) =>
         {
             try { Directory.Delete(root, recursive: true); } catch { }

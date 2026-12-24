@@ -1,6 +1,8 @@
 using System.Globalization;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -12,14 +14,20 @@ namespace Kanjo.App.Views;
 /// <summary>
 /// by_day 时间线（DayChart.swift）：每个活跃日一根柱，x 轴是真实时间（空白日自然留空）。
 /// 悬停显示当天金额与 token（其他柱子变淡），0.35 秒后浮出按 agent 的悬停卡。
-/// 轴：左侧 3 档金额网格线，下方约 4 个日期标签。
+/// 轴：左侧 3 档金额网格线，下方约 4 个日期标签。一天数据都没有时只写「No daily data.」。
 /// </summary>
 public sealed class DayChartView : Panel
 {
     private const double ChartHeight = 110;
     private const double AxisLabelHeight = 12;
-    private const double YAxisWidth = 30;
+    private const double MinYAxisWidth = 30;
     private const int YTicks = 3;
+
+    /// <summary>柱宽占一天那一格的比例（Swift Charts 的自动宽度：随天数变化）。</summary>
+    private const double BarFill = 0.8;
+
+    /// <summary>离柱子中心多远（按天）还算指着这一天：和 Mac 一样 ±0.6 天。</summary>
+    private const double HitDays = 0.6;
 
     public sealed record DayPoint(string Day, DateOnly Date, double Cost, long Tokens,
         IReadOnlyDictionary<string, double>? ByAgent, IReadOnlyDictionary<string, long>? ByAgentTokens);
@@ -29,7 +37,7 @@ public sealed class DayChartView : Panel
     private readonly IReadOnlyDictionary<string, string> _labels;
     private readonly string _pinnedId;
     private readonly TextBlock _summaryText;
-    private readonly BarArea _area;
+    private readonly BarArea? _area;
 
     public DayChartView(IReadOnlyList<DayCost> days, string currency, IBrush color,
         IReadOnlyDictionary<string, string> labels, string? pinnedId = null)
@@ -47,37 +55,52 @@ public sealed class DayChartView : Panel
             .ToList();
 
         var box = Ui.V(6);
-        _summaryText = Ui.Text("", 12);
+        _summaryText = Ui.Text("", 10.5);
         box.Children.Add(_summaryText);
-        _area = new BarArea(_points, color, this) { Height = ChartHeight };
-        box.Children.Add(_area);
+        if (_points.Count == 0)
+        {
+            box.Children.Add(Ui.Text(L10n.Tr("chart.no_data"), 11, null, Palette.Secondary));
+        }
+        else
+        {
+            _area = new BarArea(_points, color, this) { Height = ChartHeight };
+            box.Children.Add(_area);
+        }
         Children.Add(box);
         UpdateSummary(null);
     }
 
     public IReadOnlyList<DayPoint> Points => _points;
 
+    /// <summary>某一天的悬停卡 id（Mac：<c>"\(pinnedId ?? "day"):\(day)"</c>）。</summary>
+    public string CardId(string day) => $"{(_pinnedId.Length > 0 ? _pinnedId : "day")}:{day}";
+
     private void UpdateSummary(DayPoint? highlight)
     {
+        var runs = _summaryText.Inlines!;
+        runs.Clear();
         if (highlight is { } h)
         {
-            _summaryText.Text = $"{Fmt.Day(h.Day)} · {Fmt.Money(h.Cost, _currency)} · " +
-                                L10n.TrL(null, "overview.tokens_count", Fmt.Tokens(h.Tokens));
+            // Mac：指着某一天时，金额那一段是半粗。
+            _summaryText.Text = null;
+            runs.Add(new Run($"{Fmt.Day(h.Day)} · "));
+            runs.Add(new Run(Fmt.Money(h.Cost, _currency)) { FontWeight = FontWeight.SemiBold });
+            runs.Add(new Run(" · " + L10n.TrL(null, "overview.tokens_count", Fmt.Tokens(h.Tokens))));
             _summaryText.Foreground = Palette.Foreground;
-            _area.Highlight = h;
+            if (_area is not null) _area.Highlight = h;
             return;
         }
         _summaryText.Text = _points.Count == 1
             ? L10n.TrL(null, "chart.active_day.singular", _points.Count)
             : L10n.TrL(null, "chart.active_day.plural", _points.Count);
         _summaryText.Foreground = Palette.Secondary;
-        _area.Highlight = null;
+        if (_area is not null) _area.Highlight = null;
     }
 
     /// <summary>`--route` 里固定的悬停卡：高亮最近一个有花费的柱子并展开卡片。</summary>
     public void PinHover()
     {
-        if (_points.Count == 0) return;
+        if (_area is null) return;
         var point = _points.LastOrDefault(p => p.Cost > 0 || p.Tokens > 0) ?? _points[^1];
         UpdateSummary(point);
         _area.ShowCard(point);
@@ -89,6 +112,8 @@ public sealed class DayChartView : Panel
         private readonly List<DayPoint> _points;
         private readonly DayChartView _owner;
         private readonly Surface _surface;
+        private readonly Dictionary<Control, DayPoint> _anchors = [];
+        private readonly double _yAxisWidth;
         private DayPoint? _highlight;
 
         public BarArea(List<DayPoint> points, IBrush color, DayChartView owner)
@@ -96,10 +121,32 @@ public sealed class DayChartView : Panel
             _points = points;
             _owner = owner;
             ClipToBounds = false;
+            // 没有底色的 Panel 不参与命中测试（画图层又关掉了命中），鼠标事件就永远到不了这里。
+            Background = Brushes.Transparent;
+            _yAxisWidth = Math.Max(MinYAxisWidth, Math.Ceiling(AxisLabelWidth()) + 6);
             _surface = new Surface(this, color);
             Children.Add(_surface);
+            // 每个活跃日一列透明锚点：0.35 秒延迟、移开收起都交给 HoverLayer。
+            // 各天是同一组（Mac 的 carded）：换到另一天时旧卡留到新卡出来，离开图表马上收。
+            var days = new HoverCardOptions(Group: $"days:{owner._pinnedId}");
+            foreach (var point in points)
+            {
+                var anchor = new Border { Background = Brushes.Transparent };
+                _anchors[anchor] = point;
+                Children.Add(anchor);
+                HoverLayer.Attach(anchor, owner.CardId(point.Day), () => Card(point), days);
+                AutomationProperties.SetHelpText(anchor, TooltipBuilder.DayTooltip(point.Day, point.Cost,
+                    point.Tokens, point.ByAgent, point.ByAgentTokens, owner._labels, owner._currency));
+            }
             PointerMoved += OnPointerMoved;
             PointerExited += (_, _) => Clear();
+        }
+
+        private double AxisLabelWidth()
+        {
+            var scaleMax = NiceMax(_points.Max(p => p.Cost));
+            return Enumerable.Range(0, YTicks)
+                .Max(i => Type.MeasureWidth(AxisMoney(scaleMax * i / (YTicks - 1), _owner._currency), 9));
         }
 
         public DayPoint? Highlight
@@ -112,20 +159,14 @@ public sealed class DayChartView : Panel
             }
         }
 
+        /// <summary>`--route` 钉住的卡：另挂一个用路由 id 的锚点。</summary>
         public void ShowCard(DayPoint point)
         {
-            var x = XFor(point);
-            var anchor = new Border
-            {
-                Width = 14,
-                Height = ChartHeight,
-                Margin = new Thickness(x - 7, 0, 0, 0),
-                VerticalAlignment = VerticalAlignment.Top,
-                HorizontalAlignment = HorizontalAlignment.Left,
-                Background = Brushes.Transparent,
-            };
+            var anchor = new Border { Background = Brushes.Transparent };
+            _anchors[anchor] = point;
             Children.Add(anchor);
             HoverLayer.Attach(anchor, _owner._pinnedId, () => Card(point));
+            UpdateLayout();
             HoverLayer.Current?.ShowRegistered(_owner._pinnedId);
         }
 
@@ -159,8 +200,11 @@ public sealed class DayChartView : Panel
             _owner.UpdateSummary(null);
         }
 
-        private double PlotWidth => Math.Max(Bounds.Width - YAxisWidth, 1);
+        private double PlotWidthFor(double width) => Math.Max(width - _yAxisWidth, 1);
 
+        private double PlotWidth => PlotWidthFor(Bounds.Width);
+
+        /// <summary>x 轴的定义域和 Mac 一样：第一天前一天到最后一天后一天。</summary>
         private (int Lo, int Span) Domain()
         {
             if (_points.Count == 0) return (0, 1);
@@ -169,11 +213,14 @@ public sealed class DayChartView : Panel
             return (lo, Math.Max(hi - lo, 1));
         }
 
-        public double XFor(DayPoint point)
+        /// <summary>某天那根柱子的中心（柱子画在这一天那一格的正中）。</summary>
+        private double XFor(DayPoint point, double width)
         {
             var (lo, span) = Domain();
-            return YAxisWidth + (point.Date.DayNumber - lo) / (double)span * PlotWidth;
+            return _yAxisWidth + (point.Date.DayNumber - lo + 0.5) / span * PlotWidthFor(width);
         }
+
+        public double XFor(DayPoint point) => XFor(point, Bounds.Width);
 
         private DayPoint? Nearest(double x)
         {
@@ -189,9 +236,14 @@ public sealed class DayChartView : Panel
                     best = point;
                 }
             }
+            return bestDistance <= HitRadius(Bounds.Width) ? best : null;
+        }
+
+        private double HitRadius(double width)
+        {
             var (_, span) = Domain();
-            var dayWidth = PlotWidth / span;
-            return bestDistance <= dayWidth * 1.2 ? best : null;
+            // 天数很多时一格不到 1px，留一点点余量才指得到。
+            return Math.Max(PlotWidthFor(width) / span * HitDays, 1.5);
         }
 
         protected override Size MeasureOverride(Size availableSize)
@@ -205,12 +257,18 @@ public sealed class DayChartView : Panel
         protected override Size ArrangeOverride(Size finalSize)
         {
             _surface.Arrange(new Rect(0, 0, finalSize.Width, finalSize.Height));
-            foreach (var child in Children)
+            // 锚点覆盖「指着这一天」的那一段：中心 ±0.6 天，和邻居之间以中点为界。
+            var radius = HitRadius(finalSize.Width);
+            foreach (var (anchor, point) in _anchors)
             {
-                if (ReferenceEquals(child, _surface)) continue;
-                var m = child.Margin;
-                child.Arrange(new Rect(m.Left, m.Top, Math.Min(child.DesiredSize.Width, finalSize.Width),
-                    finalSize.Height));
+                var index = _points.IndexOf(point);
+                var x = XFor(point, finalSize.Width);
+                var left = x - radius;
+                var right = x + radius;
+                if (index > 0) left = Math.Max(left, (XFor(_points[index - 1], finalSize.Width) + x) / 2);
+                if (index < _points.Count - 1)
+                    right = Math.Min(right, (XFor(_points[index + 1], finalSize.Width) + x) / 2);
+                anchor.Arrange(new Rect(left, 0, Math.Max(right - left, 0), finalSize.Height - AxisLabelHeight));
             }
             return finalSize;
         }
@@ -265,14 +323,15 @@ public sealed class DayChartView : Panel
                     var value = scaleMax * i / (YTicks - 1);
                     var y = plotHeight - (scaleMax > 0 ? value / scaleMax * plotHeight : 0);
                     var pen = new Pen(new SolidColorBrush(foreground, i == 0 ? 0.10 : 0.08), 1);
-                    context.DrawLine(pen, new Point(YAxisWidth, Math.Round(y) + 0.5),
+                    context.DrawLine(pen, new Point(_area._yAxisWidth, Math.Round(y) + 0.5),
                         new Point(width, Math.Round(y) + 0.5));
                     // Mac 的 y 轴标签贴着卡片内容区左缘（左对齐），不右对齐到绘图区。
-                    DrawText(context, AxisMoney(value), 9, 0, y - 6, rightAligned: false);
+                    DrawText(context, AxisMoney(value, _area._owner._currency), 9, 0, y - 6, rightAligned: false);
                 }
 
-                // Mac 的柱子在 360pt 面板里约 3pt 宽（Swift Charts 自动宽度），不要按天数拉伸。
-                const double barWidth = 3;
+                // 柱宽跟着「绘图区宽 / 天数」走（Swift Charts 的自动宽度），天数很多时至少 1px。
+                var (_, span) = _area.Domain();
+                var barWidth = Math.Max(_area.PlotWidthFor(width) / span * BarFill, 1);
                 var active = _area._highlight;
                 foreach (var point in points)
                 {
@@ -283,7 +342,7 @@ public sealed class DayChartView : Panel
                     var opacity = active is null || active.Day == point.Day ? 0.9 : 0.45;
                     var brush = _color is ISolidColorBrush solid ? new SolidColorBrush(solid.Color, opacity) : _color;
                     context.DrawRectangle(brush, null,
-                        new RoundedRect(new Rect(x, plotHeight - h, barWidth, h), 1.5));
+                        new RoundedRect(new Rect(x, plotHeight - h, barWidth, h), Math.Min(1.5, barWidth / 2)));
                 }
 
                 if (active is { } highlighted)
@@ -293,15 +352,14 @@ public sealed class DayChartView : Panel
                     context.DrawLine(pen, new Point(x, 0), new Point(x, plotHeight));
                 }
 
-                // 日期标签画在刻度线左侧偏移一点，和 Swift Charts 的 centered: false 一致。
-                foreach (var day in ticks)
+                // 日期标签画在刻度线右边一点，和 Swift Charts 的 centered: false 一致。
+                var labels = ticks.Select(day => Fmt.MonthDay(
+                    Time.AtDay(TimeZoneInfo.Utc, DateOnly.FromDayNumber(day)), TimeZoneInfo.Utc, null)).ToList();
+                var places = PlaceDateLabels(
+                    labels.Select((label, i) => (tickPositions[i], Type.MeasureWidth(label, 9))).ToList(), width);
+                for (var i = 0; i < labels.Count; i++)
                 {
-                    var date = DateOnly.FromDayNumber(day);
-                    var label = Fmt.MonthDay(Time.AtDay(TimeZoneInfo.Utc, date), TimeZoneInfo.Utc, null);
-                    var x = XForDay(points, day);
-                    var textWidth = Type.MeasureWidth(label, 9);
-                    var clamped = Math.Min(Math.Max(x, 0), Math.Max(width - textWidth, 0));
-                    DrawText(context, label, 9, clamped + 2, plotHeight + 2, rightAligned: false);
+                    if (places[i] is { } x) DrawText(context, labels[i], 9, x, plotHeight + 2, rightAligned: false);
                 }
             }
 
@@ -311,7 +369,7 @@ public sealed class DayChartView : Panel
                 var lo = points[0].Date.DayNumber - 1;
                 var hi = points[^1].Date.DayNumber + 1;
                 var span = Math.Max(hi - lo, 1);
-                return _area.PlotWidth == 0 ? 0 : (day - lo) / (double)span * _area.PlotWidth;
+                return _area._yAxisWidth + (day - lo) / (double)span * _area.PlotWidth;
             }
 
             /// <summary>和 Swift Charts 的自动刻度类似：选一个「整周」步长，刻度对齐到周日，从右往左排。</summary>
@@ -361,6 +419,28 @@ public sealed class DayChartView : Panel
         }
     }
 
+    /// <summary>
+    /// 每个日期标签的左边 x；null = 这个标签不画（网格线照画）。标签从刻度线往右写，不往左挪：
+    /// 伸出右边缘的（定义域终点那一格永远如此）或会压到前一个标签的整个省掉。
+    /// </summary>
+    public static IReadOnlyList<double?> PlaceDateLabels(
+        IReadOnlyList<(double Tick, double TextWidth)> labels, double width)
+    {
+        const double offset = 2;
+        const double minGap = 4;
+        var places = new double?[labels.Count];
+        var used = double.NegativeInfinity;
+        for (var i = 0; i < labels.Count; i++)
+        {
+            var x = labels[i].Tick + offset;
+            var right = x + labels[i].TextWidth;
+            if (right > width || x < used + minGap) continue;
+            places[i] = x;
+            used = right;
+        }
+        return places;
+    }
+
     /// <summary>金额轴的上界：取整到 1 / 2 / 5 × 10^n，让刻度好看（和 Swift Charts 的自动刻度类似）。</summary>
     internal static double NiceMax(double max)
     {
@@ -371,12 +451,16 @@ public sealed class DayChartView : Panel
         return nice * magnitude;
     }
 
-    internal static string AxisMoney(double v)
+    internal static string AxisMoney(double v, string currency = "USD")
     {
+        // 和 Mac 一样：非美元写货币代码。
+        var symbol = currency.Equals("USD", StringComparison.OrdinalIgnoreCase)
+            ? "$"
+            : currency.ToUpperInvariant() + " ";
         if (Math.Abs(v - Math.Round(v)) < 1e-9)
         {
-            return "$" + ((long)Math.Round(v)).ToString(CultureInfo.InvariantCulture);
+            return symbol + ((long)Math.Round(v)).ToString(CultureInfo.InvariantCulture);
         }
-        return "$" + v.ToString("0.0", CultureInfo.InvariantCulture);
+        return symbol + v.ToString("0.0", CultureInfo.InvariantCulture);
     }
 }

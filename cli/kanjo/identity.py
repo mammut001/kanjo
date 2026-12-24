@@ -1277,8 +1277,9 @@ def _encode_component(name: str) -> str:
 
 
 # Claude Code scratchpads: /tmp/claude-<uid>/<encoded cwd>/... on POSIX,
-# %TEMP%\claude-<uid>\<encoded cwd>\... on Windows (the separator is either).
-_SCRATCH_WIN_RE = re.compile(r"claude-\d+[\\/]([^\\/]+)(?:[\\/]|$)")
+# %TEMP%\claude\<encoded cwd>\... on Windows (the separator is either). The captured
+# name is only used when it looks like an encoded drive path, see encoded_part.
+_SCRATCH_WIN_RE = re.compile(r"[\\/]claude(?:-\d+)?[\\/]([^\\/]+)(?:[\\/]|$)")
 _CLAUDE_PROJECT_DIR_WIN_RE = re.compile(r"[\\/]\.claude[\\/]projects[\\/]([^\\/]+)(?:[\\/]|$)")
 _WIN_ENCODED_RE = re.compile(r"^([A-Za-z])--(.*)$")
 

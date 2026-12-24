@@ -52,6 +52,7 @@ public static class SubscriptionValue
     /// <summary>
     /// 悬停订阅行时的额度卡（契约 quota_windows）：5 小时窗口、周窗口各一行。
     /// 没有该 agent 的窗口时返回空数组（不显示卡片）。5 小时窗口已结束时那一行标「窗口已结束」。
+    /// 来自 Claude 桌面版用量记录、不知道重置时间的百分比，写明是什么时候读到的（「截至 …」）。
     /// </summary>
     public static IReadOnlyList<QuotaRow> QuotaRows(
         QuotaWindow? window, TimeZoneInfo timezone, DateTimeOffset? now = null, string? language = null)
@@ -59,17 +60,30 @@ public static class SubscriptionValue
         if (window is null) return [];
         var n = now ?? DateTimeOffset.UtcNow;
         var rows = new List<QuotaRow>();
+        var percentOnly = window.Source == QuotaWindow.DesktopSource;
+        var observed = ReportDates.ParseTimestamp(window.ObservedAt) is { } at
+            ? WindowsL10n.TrL(language, "overview.quota.observed",
+                AbsoluteReset(at, timezone, n, language ?? L10n.CurrentLanguage))
+            : null;
 
         if (window.FiveHourWindowHours is { } hours)
         {
             var reset = ReportDates.ParseTimestamp(window.FiveHourResetsAt) is { } r && r > n ? r : (DateTimeOffset?)null;
-            var ended = L10n.Tr("overview.quota.ended");
-            rows.Add(new QuotaRow(
-                "five_hour",
-                WindowName(hours),
-                reset is null ? null : ClampPercent(window.FiveHourUsedPercent),
-                reset is { } rr ? ResetText(rr, timezone, n, language) : ended,
-                reset is { } rc ? CompactResetText(rc, timezone, n, language) : ended));
+            if (reset is null && observed is not null && window.FiveHourUsedPercent is not null)
+            {
+                rows.Add(new QuotaRow(
+                    "five_hour", WindowName(hours), ClampPercent(window.FiveHourUsedPercent), observed));
+            }
+            else if (!percentOnly)
+            {
+                var ended = L10n.Tr("overview.quota.ended");
+                rows.Add(new QuotaRow(
+                    "five_hour",
+                    WindowName(hours),
+                    reset is null ? null : ClampPercent(window.FiveHourUsedPercent),
+                    reset is { } rr ? ResetText(rr, timezone, n, language) : ended,
+                    reset is { } rc ? CompactResetText(rc, timezone, n, language) : ended));
+            }
         }
 
         if (ReportDates.ParseTimestamp(window.WeeklyResetsAt) is { } weeklyReset)
@@ -83,6 +97,11 @@ public static class SubscriptionValue
                 ended ? endedText : ResetText(weeklyReset, timezone, n, language),
                 ended ? endedText : CompactResetText(weeklyReset, timezone, n, language)));
         }
+        else if (percentOnly && observed is not null)
+        {
+            rows.Add(new QuotaRow(
+                "weekly", WindowName(window.WeeklyWindowHours), ClampPercent(window.WeeklyUsedPercent), observed));
+        }
 
         if (window.ExtraWindows is { } extra)
         {
@@ -92,7 +111,7 @@ public static class SubscriptionValue
                 var ended = L10n.Tr("overview.quota.ended");
                 rows.Add(new QuotaRow(
                     ew.Id,
-                    ew.Title,
+                    ExtraWindowTitle(ew, language),
                     reset is null ? null : ClampPercent(ew.UsedPercent),
                     reset is { } rr ? ResetText(rr, timezone, n, language) : ended,
                     reset is { } rc ? CompactResetText(rc, timezone, n, language) : ended));
@@ -101,17 +120,29 @@ public static class SubscriptionValue
         return rows;
     }
 
-    public static string WindowName(int hours) =>
-        hours == 168 ? L10n.Tr("overview.quota.weekly")
-        : hours == 5 ? L10n.Tr("overview.quota.five_hour")
-        : L10n.Tr("overview.quota.hours", hours);
+    public static string WindowName(int hours, string? language = null) =>
+        hours == 720 ? L10n.TrL(language, "overview.quota.monthly")
+        : hours == 168 ? L10n.TrL(language, "overview.quota.weekly")
+        : hours == 5 ? L10n.TrL(language, "overview.quota.five_hour")
+        : L10n.TrL(language, "overview.quota.hours", hours);
 
-    /// <summary>「2 小时 5 分后重置 · 周二 10:00」：相对时间 + 报告时区的绝对时间（当天只给时刻）。</summary>
+    /// <summary>
+    /// <c>extra_windows</c> 里一项的标题（Swift <c>extraWindowTitle</c>）：Claude/GPT（3p）两个桶
+    /// 有自己的本地化名字，其余沿用 CLI 给的标题。
+    /// </summary>
+    public static string ExtraWindowTitle(ExtraQuotaWindow window, string? language = null) => window.Id switch
+    {
+        "3p-weekly" => L10n.TrL(language, "overview.quota.claude_gpt_weekly"),
+        "3p-5h" => L10n.TrL(language, "overview.quota.claude_gpt_five_hour"),
+        _ => window.Title,
+    };
+
+    /// <summary>「2 小时 5 分后重置 · 周二 10:00」：相对时间 + 报告时区的绝对时间（24 小时内只给时刻）。</summary>
     public static string ResetText(DateTimeOffset reset, TimeZoneInfo timezone, DateTimeOffset? now = null, string? language = null)
     {
         var n = now ?? DateTimeOffset.UtcNow;
         var lang = language ?? L10n.CurrentLanguage;
-        return L10n.TrL(lang, "overview.quota.resets_in", Relative(n, reset, lang), AbsoluteReset(reset, timezone, n, lang));
+        return L10n.TrL(lang, "overview.quota.resets_in", Relative(n, reset, lang), ResetClock(reset, timezone, n, lang));
     }
 
     /// <summary>「2d 14h · Fri 4:40 PM」：Agent 行单行展示用的紧凑文案（Swift 的 compactResetText）。</summary>
@@ -119,9 +150,22 @@ public static class SubscriptionValue
     {
         var n = now ?? DateTimeOffset.UtcNow;
         var lang = language ?? L10n.CurrentLanguage;
-        return $"{Relative(n, reset, lang)} · {AbsoluteReset(reset, timezone, n, lang)}";
+        return $"{Relative(n, reset, lang)} · {ResetClock(reset, timezone, n, lang)}";
     }
 
+    /// <summary>
+    /// 重置时刻（Swift <c>resetParts</c>）：剩余时长（向上取整到分钟）不到 24 小时只给时刻，否则
+    /// 「周几 + 时刻」。按剩余时长判断而不是日历日，跨午夜后不会多出星期、把一行撑长。
+    /// </summary>
+    private static string ResetClock(DateTimeOffset reset, TimeZoneInfo timezone, DateTimeOffset now, string lang)
+    {
+        var minutes = Math.Max(1, (long)Math.Ceiling((reset - now).TotalMinutes));
+        return minutes < 1440
+            ? Fmt.TimeOfDay(TimeZoneInfo.ConvertTime(reset, timezone), lang)
+            : Fmt.WeekdayTime(reset, timezone, lang);
+    }
+
+    /// <summary>「截至 …」里过去的时间点：当天只给时刻，否则「周几 + 时刻」。</summary>
     private static string AbsoluteReset(DateTimeOffset reset, TimeZoneInfo timezone, DateTimeOffset now, string lang)
     {
         var resetLocal = TimeZoneInfo.ConvertTime(reset, timezone);
@@ -185,7 +229,8 @@ public static class SubscriptionValue
                 var cost = usage.Total(kv.Key);
                 return new SubscriptionRow(
                     kv.Key, kv.Value.PlanLabel, kv.Value.MonthlyPriceUsd, cost,
-                    Multiplier(cost, kv.Value.MonthlyPriceUsd), kv.Value.ExtraUsageEnabled, kv.Value.Account);
+                    Multiplier(cost, kv.Value.MonthlyPriceUsd), kv.Value.ExtraUsageEnabled, kv.Value.Account,
+                    kv.Value.AccountsPriced);
             })
             .OrderByDescending(r => r.Usage)
             .ThenBy(r => r.Agent, StringComparer.Ordinal)

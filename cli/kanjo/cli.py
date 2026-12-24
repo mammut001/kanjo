@@ -57,7 +57,7 @@ def cmd_export(args) -> int:
         print("kanjo: --family-report cannot be combined with --mobile or --public-summary", file=sys.stderr)
         return 2
     cfg = _config(args)
-    if sys.platform == "darwin":
+    if sys.platform == "darwin" or winsupport.agy_switch_enabled():
         if not (os.environ.get("KANJO_DATA_DIR") and not os.environ.get("KANJO_AGY_LOGIN_SYNC")):
             try:
                 from .agy_login import sync
@@ -362,7 +362,7 @@ def cmd_agy_account(args) -> int:
     from . import agy_login
     backend = agy_login.get_backend()
     if backend is None and sys.platform != "darwin":
-        output = {"status": "error", "message": "only supported on macOS"}
+        output = {"status": "error", "message": agy_login.unavailable_message()}
         print(json.dumps(output))
         return 1
 
