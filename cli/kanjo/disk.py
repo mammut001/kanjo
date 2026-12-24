@@ -1766,7 +1766,7 @@ def _clean_tree(entry: dict, days: Optional[int], now: float, do_it: bool, trash
         root = _norm(root)
     if not os.path.exists(root):
         return [], 0, "not_found", []
-    if os.path.islink(root) or getattr(os.path, "isjunction", lambda _p: False)(root):
+    if os.path.islink(root) or winsupport.is_junction(root):
         return [], 0, "refused", []
     if agent in ("minimax", "opencode", "qoderwork", "zcode", "qoder_ide", "hermes", "devin", "mimocode"):
         return [], 0, "never", []
@@ -1863,8 +1863,7 @@ def _clean_worktree(entry: dict, days: Optional[int], now: float, do_it: bool):
         return [], 0, "not_found", None
     # Git for Windows reports success on a junction, but only deletes its own record of the
     # worktree: the junction and every file stay behind and stop being a repository.
-    if winsupport.is_windows() and (os.path.islink(path)
-                                    or getattr(os.path, "isjunction", lambda _p: False)(path)):
+    if winsupport.is_windows() and (os.path.islink(path) or winsupport.is_junction(path)):
         return [], 0, "refused", None
     if days is not None and _has_newer_file(path, now, days):
         return [], 0, "newer_than_cutoff", None

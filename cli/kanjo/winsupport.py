@@ -802,11 +802,24 @@ def terminate_processes(pids: List[int], image_name: str) -> List[int]:
 _IMAGE_SUFFIXES = (".exe", ".dll", ".pyd", ".node")
 
 
+def is_junction(path: str) -> bool:
+    """``os.path.isjunction``, which Python has only from 3.12."""
+    try:
+        info = os.lstat(path)
+    except (OSError, ValueError):
+        return False
+    tag = getattr(info, "st_reparse_tag", 0)
+    return bool(tag) and tag == getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", None)
+
+
 def folder_in_use(path: str) -> bool:
     """True when a process works in or runs from ``path``, or when that cannot be ruled out."""
     # realpath gives the on-disk spelling (renaming another spelling would change the
     # letter case) and the target of a junction, whose own name moves however busy that is.
-    real = os.path.realpath(_extended(path))
+    try:
+        real = os.path.realpath(_extended(path))
+    except OSError:
+        return True  # before 3.10, an unreachable share raises here
     try:
         os.rename(real, real)
     except FileNotFoundError as exc:
