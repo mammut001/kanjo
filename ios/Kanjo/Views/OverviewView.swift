@@ -71,7 +71,7 @@ struct OverviewView: View {
         }
         .background(Color(uiColor: .systemGroupedBackground))
         .sheet(item: $shareItem) { item in
-            ShareSheet(items: [item.image])
+            SharePreviewView(image: item.image)
         }
         #if DEBUG
         .navigationDestination(isPresented: $showsRecap) {
@@ -772,6 +772,46 @@ struct BucketDetailView: View {
 struct ShareItem: Identifiable {
     let id = UUID()
     let image: UIImage
+}
+
+/// 分享前先看一眼图片；点右上角才弹系统分享面板。
+struct SharePreviewView: View {
+    let image: UIImage
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var shareItem: ShareItem?
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .padding(16)
+                    .accessibilityIdentifier("share.preview")
+            }
+            .background(Color(uiColor: .systemGroupedBackground))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(L10n.tr("common.done")) { dismiss() }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        shareItem = ShareItem(image: image)
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .accessibilityLabel(L10n.tr("ios.recap.share"))
+                    .accessibilityIdentifier("share.preview.send")
+                }
+            }
+            .sheet(item: $shareItem) { item in
+                ShareSheet(items: [item.image])
+            }
+        }
+    }
 }
 
 struct ShareSheet: UIViewControllerRepresentable {
