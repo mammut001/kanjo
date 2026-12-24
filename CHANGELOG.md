@@ -20,6 +20,9 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Windows: a family token saved with `kanjo family-token set` from a piped value no longer keeps the byte-order mark that Windows PowerShell 5.1 adds. With that mark every family report failed with a "latin-1 codec" error; tokens already saved that way work again on the next report.
+- Windows: `scripts/install-family-windows.ps1` no longer treats a note printed on stderr by kanjo as a failure. The first report is judged by its result (a failed report now ends the install with a warning instead of "installed successfully"), and an existing family token is recognised again instead of being asked for anew.
+- Windows: `kanjo usage --once`, and the snapshot shown when the interactive view is unavailable, no longer prints colour codes as text on a classic console window. The console's ANSI mode is switched on for the snapshot and restored afterwards; where the console cannot do it, the snapshot is plain text.
 - Windows: pinned and hidden projects are matched without regard to letter case, so they survive the change in how folder projects are spelled.
 - Windows: `publish-usage --file` with backslashes no longer pushes a new commit when nothing changed.
 - `kanjo usage` now says why it shows a snapshot when the interactive view is not available (stock Python on Windows has no curses).

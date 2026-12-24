@@ -529,7 +529,10 @@ def cmd_family_token(args) -> int:
         if sys.stdin.isatty():
             token = getpass.getpass("Token: ").strip()
         else:
-            token = sys.stdin.readline().strip()
+            # PowerShell 5.1 writes a UTF-8 byte-order mark ahead of text piped
+            # to a native command; str.strip() does not remove U+FEFF, so drop it
+            # here or it would be sent in the Authorization header.
+            token = sys.stdin.readline().lstrip("\ufeff").strip()
         if not token:
             print("kanjo: empty token", file=sys.stderr)
             return 1
@@ -655,29 +658,40 @@ def cmd_usage(args) -> int:
             except ValueError:
                 pass
 
-        snapshot = render_static_snapshot(
-            doc=doc,
-            width=width,
-            height=height,
-            no_color=no_color,
-            ascii_mode=ascii_mode,
-            now=now_dt,
-            time_range=range_val,
-            view_mode=view_val,
-            version=__version__,
-            antigravity_accounts_data=antigravity_accounts_data,
-            current_account=current_account,
-            lang=lang,
-            detail_agent=getattr(args, "detail", None),
-        )
+        # Legacy conhost (no ANSI processing) would show the colour codes as text:
+        # switch the console to VT for this write, or print plain text if it cannot.
+        vt_restore = None
+        if winsupport.is_windows() and sys.stdout.isatty() and not no_color:
+            vt_restore = winsupport.enable_console_vt()
+            if vt_restore is None:
+                no_color = True
         try:
-            sys.stdout.write(snapshot)
-        except UnicodeEncodeError:
-            # A stdout that cannot encode some character (project names, a
-            # non-UTF-8 locale) gets a replacement mark instead of a crash.
-            enc = getattr(sys.stdout, "encoding", None) or "ascii"
-            sys.stdout.write(snapshot.encode(enc, errors="replace").decode(enc))
-        sys.stdout.flush()
+            snapshot = render_static_snapshot(
+                doc=doc,
+                width=width,
+                height=height,
+                no_color=no_color,
+                ascii_mode=ascii_mode,
+                now=now_dt,
+                time_range=range_val,
+                view_mode=view_val,
+                version=__version__,
+                antigravity_accounts_data=antigravity_accounts_data,
+                current_account=current_account,
+                lang=lang,
+                detail_agent=getattr(args, "detail", None),
+            )
+            try:
+                sys.stdout.write(snapshot)
+            except UnicodeEncodeError:
+                # A stdout that cannot encode some character (project names, a
+                # non-UTF-8 locale) gets a replacement mark instead of a crash.
+                enc = getattr(sys.stdout, "encoding", None) or "ascii"
+                sys.stdout.write(snapshot.encode(enc, errors="replace").decode(enc))
+            sys.stdout.flush()
+        finally:
+            if vt_restore is not None:
+                vt_restore()
         return 0
 
     import curses

@@ -133,6 +133,19 @@ class FamilyTokenCliTest(unittest.TestCase):
             self.assertIn("token set", out.getvalue())
             self.assertEqual(written.get("KanjoFamilyReport"), "super-secret-token")
 
+    def test_family_token_set_windows_drops_pipe_byte_order_mark(self):
+        # Windows PowerShell 5.1 pipes a UTF-8 BOM ahead of the text; the stored
+        # token must not start with U+FEFF or every report fails on the header.
+        written = {}
+        with mock.patch("kanjo.winsupport.is_windows", return_value=True), \
+             mock.patch("kanjo.winsupport.cred_write", side_effect=lambda k, v: written.setdefault(k, v) or True):
+            out = io.StringIO()
+            stdin = io.StringIO("\ufeffsuper-secret-token\n")
+            with mock.patch("sys.stdout", out), mock.patch("sys.stdin", stdin):
+                code = cli.main(["family-token", "set"])
+            self.assertEqual(code, 0)
+            self.assertEqual(written.get("KanjoFamilyReport"), "super-secret-token")
+
     def test_family_token_clear_windows(self):
         deleted = []
         with mock.patch("kanjo.winsupport.is_windows", return_value=True), \
@@ -143,6 +156,89 @@ class FamilyTokenCliTest(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertIn("token cleared", out.getvalue())
             self.assertEqual(deleted, ["KanjoFamilyReport"])
+
+
+class _FakeConsole(io.StringIO):
+    def isatty(self):
+        return True
+
+
+class ConsoleVtTest(unittest.TestCase):
+    """ANSI output on a legacy console: the snapshot must not print escape codes as text."""
+
+    FIXTURE = os.path.join(os.path.dirname(__file__), "fixtures", "export_sample.json")
+
+    def _usage(self, vt_result):
+        out = _FakeConsole()
+        env = {k: v for k, v in os.environ.items() if k != "NO_COLOR"}
+        with mock.patch("kanjo.winsupport.is_windows", return_value=True), \
+             mock.patch("kanjo.winsupport.enable_console_vt", return_value=vt_result) as enable, \
+             mock.patch.dict(os.environ, env, clear=True), \
+             mock.patch("sys.stdout", out):
+            code = cli.main(["usage", "--data", self.FIXTURE, "--once"])
+        return code, out.getvalue(), enable
+
+    def test_snapshot_is_plain_when_console_cannot_process_escapes(self):
+        code, text, enable = self._usage(vt_result=None)
+        self.assertEqual(code, 0)
+        self.assertEqual(enable.call_count, 1)
+        self.assertNotIn("\x1b", text)
+        self.assertIn("Kanjo", text)
+
+    def test_snapshot_keeps_colour_and_restores_console_mode(self):
+        restore = mock.Mock()
+        code, text, enable = self._usage(vt_result=restore)
+        self.assertEqual(code, 0)
+        self.assertEqual(enable.call_count, 1)
+        restore.assert_called_once_with()
+        self.assertIn("\x1b[", text)
+
+    def _fake_kernel32(self, mode, set_ok=1):
+        calls = []
+        k32 = mock.Mock()
+
+        def get_mode(handle, ref):
+            ref._obj.value = mode
+            return 1
+
+        def set_mode(handle, value):
+            calls.append(value)
+            return set_ok
+
+        k32.GetConsoleMode.side_effect = get_mode
+        k32.SetConsoleMode.side_effect = set_mode
+        return k32, calls
+
+    def _enable(self, k32):
+        fake_msvcrt = mock.Mock()
+        fake_msvcrt.get_osfhandle.return_value = 123
+        stream = mock.Mock()
+        stream.fileno.return_value = 1
+        with mock.patch("kanjo.winsupport.is_windows", return_value=True), \
+             mock.patch("kanjo.winsupport._get_kernel32", return_value=k32), \
+             mock.patch.dict(sys.modules, {"msvcrt": fake_msvcrt}):
+            return winsupport.enable_console_vt(stream)
+
+    def test_enable_console_vt_sets_flag_and_restores_original_mode(self):
+        k32, calls = self._fake_kernel32(mode=0x3)
+        restore = self._enable(k32)
+        self.assertIsNotNone(restore)
+        self.assertEqual(calls, [0x7])
+        restore()
+        self.assertEqual(calls, [0x7, 0x3])
+
+    def test_enable_console_vt_none_when_console_refuses_flag(self):
+        k32, calls = self._fake_kernel32(mode=0x3, set_ok=0)
+        self.assertIsNone(self._enable(k32))
+        self.assertEqual(calls, [0x7])
+
+    def test_enable_console_vt_noop_when_already_enabled(self):
+        k32, calls = self._fake_kernel32(mode=0x7)
+        restore = self._enable(k32)
+        self.assertIsNotNone(restore)
+        self.assertEqual(calls, [])
+        restore()
+        self.assertEqual(calls, [])
 
 
 class ReportFamilyWindowsFallbackTest(unittest.TestCase):
