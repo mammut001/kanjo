@@ -31,7 +31,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Dict, List, Optional, Tuple
 
-from . import winsupport
+from . import atomic_io, winsupport
 from .net import ssl_context
 from .quota_claude_cache import scan_claude_desktop_cache
 
@@ -152,7 +152,8 @@ def _atomic_write_json(path: str, data: dict) -> None:
                 os.chmod(tmp, 0o600)
         except OSError:
             pass
-        os.replace(tmp, path)
+        # Retries briefly on Windows when another program holds the destination open.
+        atomic_io.replace_with_retry(tmp, path)
     except Exception:
         try:
             os.remove(tmp)
@@ -315,7 +316,8 @@ def get_cached_plan(agent: str, now: Optional[float] = None) -> Optional[str]:
     cache = load_quota_cache()
     if not cache:
         return None
-    provider_data = (cache.get("providers") or {}).get(agent)
+    providers = cache.get("providers")
+    provider_data = providers.get(agent) if isinstance(providers, dict) else None
     if not isinstance(provider_data, dict):
         return None
     plan = provider_data.get("plan")
@@ -420,13 +422,16 @@ def _antigravity_ports(pid: int, known_port: Optional[int]) -> List[int]:
             # 2. Fallback to netstat -ano
             if not found:
                 try:
+                    # netstat prints in the console code page (GBK, CP437, ...), not UTF-8.
                     res = subprocess.run(
                         ["netstat", "-ano"],
-                        capture_output=True, text=True, encoding="utf-8", timeout=5, check=False
+                        capture_output=True, text=True, encoding="utf-8", errors="replace",
+                        timeout=5, check=False,
+                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                     )
                     pattern = rf"^\s*TCP\s+\S+:(\d+)\s+\S+\s+LISTENING\s+{int(pid)}\s*$"
-                    found = [int(m.group(1)) for m in re.finditer(pattern, res.stdout, re.M | re.I)]
-                except (OSError, subprocess.SubprocessError):
+                    found = [int(m.group(1)) for m in re.finditer(pattern, res.stdout or "", re.M | re.I)]
+                except (OSError, ValueError, subprocess.SubprocessError):
                     pass
             for p in found:
                 if p not in ports:
@@ -450,13 +455,32 @@ def _antigravity_ports(pid: int, known_port: Optional[int]) -> List[int]:
 
 
 def fetch_antigravity_quota(now: float, timeout: int = REQUEST_TIMEOUT) -> Optional[dict]:
-    """Try the local language server first, then the signed-in Antigravity CLI."""
+    """Try the local language server first, then the signed-in Antigravity CLI.
+
+    Either source's reading is recorded under the current account here, once.
+    """
     if is_network_disabled():
         return None
     result = _fetch_antigravity_language_server_quota(now, timeout)
+    if result is None:
+        result = _fetch_antigravity_cli_quota(now, timeout)
     if result is not None:
-        return result
-    return _fetch_antigravity_cli_quota(now, timeout)
+        record_antigravity_account_quota(result, now=now)
+    return result
+
+
+def _open_localhost(req: urllib.request.Request, timeout: float, ctx) -> object:
+    """Open a request to the loopback language server without any proxy.
+
+    ``urlopen`` would send 127.0.0.1 through ``HTTP_PROXY``/``HTTPS_PROXY`` or the
+    system proxy, which carries the CSRF token to whatever proxy is configured. An
+    opener with an empty ``ProxyHandler`` is used for these calls only.
+    """
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}),
+        urllib.request.HTTPSHandler(context=ctx),
+    )
+    return opener.open(req, timeout=timeout)
 
 
 def _fetch_antigravity_language_server_quota(now: float, timeout: int) -> Optional[dict]:
@@ -492,7 +516,7 @@ def _fetch_antigravity_language_server_quota(now: float, timeout: int) -> Option
                     ctx = ssl.create_default_context()
                     ctx.check_hostname = False
                     ctx.verify_mode = ssl.CERT_NONE
-                    with urllib.request.urlopen(req, timeout=min(timeout, 3), context=ctx) as res:
+                    with _open_localhost(req, min(timeout, 3), ctx) as res:
                         data = json.loads(res.read(MAX_RESPONSE_BYTES).decode("utf-8"))
                 except urllib.error.HTTPError as e:
                     last_error_cat = f"http_status {e.code}"
@@ -519,7 +543,7 @@ def _fetch_antigravity_language_server_quota(now: float, timeout: int) -> Option
                     req_status.add_header("Content-Type", "application/json")
                     if csrf:
                         req_status.add_unredirected_header("X-Codeium-Csrf-Token", csrf)
-                    with urllib.request.urlopen(req_status, timeout=min(timeout, 3), context=ctx) as res:
+                    with _open_localhost(req_status, min(timeout, 3), ctx) as res:
                         st_data = json.loads(res.read(MAX_RESPONSE_BYTES).decode("utf-8"))
                         if isinstance(st_data, dict):
                             user_tier = st_data.get("userTier") or {}
@@ -540,27 +564,58 @@ def _fetch_antigravity_language_server_quota(now: float, timeout: int) -> Option
                     last_error_cat = "parse_error"
                     continue
                 if result:
-                    record_antigravity_account_quota(result, now=now)
                     return result
     _debug_log("antigravity", last_error_cat)
     return None
 
 
 def _find_agy_executable() -> Optional[str]:
+    """Absolute path of the agy CLI, or None.
+
+    On Windows the CLI may be ``agy.exe`` or a ``.cmd``/``.bat`` shim (npm-style installs).
+    Windows runs a shim through ``cmd.exe``, so the arguments passed to it must stay fixed
+    constants (they are: ``-p /usage --output-format text``). Never add user input there.
+    """
     if winsupport.is_windows():
-        install_dir = os.path.join(winsupport.local_app_data() or "", "agy", "bin")
-        name = "agy.exe"
+        local = winsupport.local_app_data()
+        install_dir = os.path.join(local, "agy", "bin") if local else ""
+        names = ("agy.exe", "agy.cmd", "agy.bat")
     else:
         install_dir = os.path.expanduser("~/.local/bin")
-        name = "agy"
+        names = ("agy",)
     # Desktop launches may omit the user's CLI installation directory from PATH.
     for directory in [install_dir] + os.environ.get("PATH", "").split(os.pathsep):
-        if not os.path.isabs(directory):
+        if not directory or not os.path.isabs(directory):
             continue
-        executable = os.path.join(directory, name)
-        if os.path.isfile(executable) and os.access(executable, os.X_OK):
-            return executable
+        for name in names:
+            executable = os.path.join(directory, name)
+            if os.path.isfile(executable) and os.access(executable, os.X_OK):
+                return executable
+    if winsupport.is_windows():
+        # shutil.which applies PATHEXT, so it also finds shims the loop above did not name.
+        found = shutil.which("agy")
+        if found and os.path.isabs(found):
+            return found
     return None
+
+
+AGY_USAGE_ARGS = ("-p", "/usage", "--output-format", "text")
+
+
+def _batch_command_line(executable: str, args) -> Optional[str]:
+    """Command line that runs a .cmd/.bat file through cmd.exe with its path quoted.
+
+    cmd.exe treats ``&``, ``|``, ``<``, ``>`` and ``^`` in an unquoted path as syntax, so a
+    folder such as ``C:\\R&D\\agy\\bin`` would run the wrong command. Inside double quotes
+    those are literal. ``/s`` makes cmd strip only the outer pair of quotes. ``%``, ``!``
+    and ``"`` cannot be protected by quoting, so such a path is refused (None).
+    ``args`` must be fixed constants; they are never built from user input.
+    """
+    if any(ch in executable for ch in '"%!\r\n'):
+        return None
+    comspec = os.environ.get("COMSPEC") or "cmd.exe"
+    inner = '"%s" %s' % (executable, subprocess.list2cmdline(list(args)))
+    return '"%s" /d /s /c "%s"' % (comspec, inner)
 
 
 def _fetch_antigravity_cli_quota(now: float, timeout: int) -> Optional[dict]:
@@ -569,9 +624,16 @@ def _fetch_antigravity_cli_quota(now: float, timeout: int) -> Optional[dict]:
         return None
     env = os.environ.copy()
     env.pop("KANJO_FAMILY_TOKEN", None)
+    if winsupport.is_windows() and os.path.splitext(executable)[1].lower() in (".cmd", ".bat"):
+        command = _batch_command_line(executable, AGY_USAGE_ARGS)
+        if command is None:
+            _debug_log("antigravity", "cli_error")
+            return None
+    else:
+        command = [executable, *AGY_USAGE_ARGS]
     try:
         result = subprocess.run(
-            [executable, "-p", "/usage", "--output-format", "text"],
+            command,
             cwd=os.path.expanduser("~"), stdin=subprocess.DEVNULL,
             capture_output=True, encoding="utf-8", errors="replace", env=env,
             timeout=timeout, check=True,
@@ -787,7 +849,7 @@ def _load_codex_auth() -> Optional[Tuple[str, Optional[str]]]:
                     path = parent_auth
                     break
     try:
-        with open(path, "r", encoding="utf-8") as f:
+        with open(path, "r", encoding="utf-8-sig") as f:  # tolerates a UTF-8 BOM
             data = json.load(f)
     except (OSError, ValueError):
         return None
@@ -940,7 +1002,7 @@ def _load_claude_credentials() -> Optional[str]:
     """
     if winsupport.is_windows() or os.environ.get("KANJO_CLAUDE_CREDENTIALS"):
         try:
-            with open(claude_credentials_path(), "r", encoding="utf-8") as handle:
+            with open(claude_credentials_path(), "r", encoding="utf-8-sig") as handle:  # BOM-tolerant
                 token = _claude_oauth_token_from_json(handle.read())
             if token:
                 return token
@@ -969,7 +1031,7 @@ def _load_claude_credentials() -> Optional[str]:
 def _claude_from_config(now: float) -> Optional[dict]:
     claude_json = os.path.expanduser(os.environ.get("KANJO_CLAUDE_CONFIG") or os.path.join("~", ".claude.json"))
     try:
-        with open(claude_json, "r", encoding="utf-8") as f:
+        with open(claude_json, "r", encoding="utf-8-sig") as f:  # tolerates a UTF-8 BOM
             data = json.load(f)
         if isinstance(data, dict):
             cached = data.get("cachedUsageUtilization")
@@ -1309,7 +1371,10 @@ def _copilot_config_paths() -> List[str]:
     if os.environ.get("KANJO_DATA_DIR"):
         return []
     if winsupport.is_windows():
-        base = os.path.join(winsupport.local_app_data_dir(), "github-copilot")
+        local = winsupport.local_app_data()
+        if not local:
+            return []
+        base = os.path.join(local, "github-copilot")
     else:
         base = os.path.expanduser(os.path.join("~", ".config", "github-copilot"))
     return [os.path.join(base, "hosts.json"), os.path.join(base, "apps.json")]
@@ -1560,6 +1625,8 @@ def fetch_all_quotas(now: Optional[float] = None, no_network: bool = False) -> D
             if res:
                 with lock:
                     results[agent] = res
+                # The stock fetcher records its own reading (fetch_antigravity_quota); only a
+                # replacement fetcher needs recording here, so each reading is saved once.
                 if agent == "antigravity" and fetcher is not fetch_antigravity_quota:
                     record_antigravity_account_quota(res, now=now)
         except Exception:
