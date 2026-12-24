@@ -10,7 +10,7 @@ namespace Kanjo.App;
 
 /// <summary>
 /// 面板窗口：无边框、不在任务栏显示、失焦自动隐藏（开着自己的系统对话框时除外，见 <see cref="HoldOpen"/>）。
-/// 托盘点击时把它放在托盘图标上方（屏幕右下角）。
+/// 托盘点击时把它放在托盘图标上方（任务栏所在的那个角，默认屏幕右下角）。
 ///
 /// 表面：Windows 11 有 Mica 就用 Mica（窗口背景透明，由系统画材质）；
 /// Windows 10 / Server 2022 没有 Mica，退回实色 #F3F3F3 / #202020（<see cref="Palette.BackgroundColor"/>）。
@@ -203,7 +203,10 @@ public sealed class PanelWindow : Window
         _surface.BorderBrush = Palette.CardBorder;
     }
 
-    /// <summary>放在工作区右下角（托盘上方），像 macOS 从菜单栏弹出。</summary>
+    /// <summary>
+    /// 靠托盘一侧摆放：任务栏在下面 / 右边 / 自动隐藏时在工作区右下角，任务栏在上面时在右上角，在左边时在左下角。
+    /// 边的判断和坐标算法在 <see cref="TrayPanelPlacement"/>（Kanjo.Core，有单元测试）。
+    /// </summary>
     public void PlaceAboveTray()
     {
         var cursor = TryGetCursorPosition();
@@ -211,13 +214,13 @@ public sealed class PanelWindow : Window
                      ?? Screens.Primary
                      ?? Screens.ScreenFromWindow(this);
         if (screen is null) return;
+        var bounds = screen.Bounds;
         var work = screen.WorkingArea;
-        var scaling = screen.Scaling <= 0 ? 1 : screen.Scaling;
-        var width = (int)(Width * scaling);
-        var height = (int)(Height * scaling);
-        var x = work.X + work.Width - width - (int)(12 * scaling);
-        var y = work.Y + work.Height - height - (int)(12 * scaling);
-        Position = new PixelPoint(Math.Max(work.X, x), Math.Max(work.Y, y));
+        var (x, y) = TrayPanelPlacement.Place(
+            new ScreenRect(bounds.X, bounds.Y, bounds.Width, bounds.Height),
+            new ScreenRect(work.X, work.Y, work.Width, work.Height),
+            Width, Height, screen.Scaling);
+        Position = new PixelPoint(x, y);
     }
 
     private static PixelPoint? TryGetCursorPosition()
