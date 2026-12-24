@@ -1226,7 +1226,7 @@ def _log_paths(agent: str, root: str) -> Optional[List[str]]:
     module = _PARSERS.get(agent)
     if module is None:
         return None
-    return [path for path, _parent in module.discover([root])]
+    return [winsupport.openable_path(path) for path, _parent in module.discover([root])]
 
 
 def _reimport_changed_logs(agent: str, root: str, ledger: Ledger) -> None:

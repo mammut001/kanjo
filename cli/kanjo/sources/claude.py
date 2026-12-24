@@ -17,6 +17,7 @@ import os
 import re
 from typing import Dict, List, Optional, Set, Tuple
 
+from .. import winsupport
 from .base import Message, ParseError, Session, env_dirs, paths_from_args, parse_iso, short_title, unique
 
 AGENT = "claude"
@@ -104,15 +105,16 @@ def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]
                 continue
             parent = os.path.basename(os.path.dirname(sub_dir))
             nested = []
-            for dirpath, dirnames, filenames in os.walk(sub_dir):
+            walk_root = winsupport.extended_path(sub_dir) if os.name == "nt" else sub_dir
+            for dirpath, dirnames, filenames in os.walk(walk_root):
                 dirnames.sort()
-                if dirpath == sub_dir:
+                if dirpath == walk_root:
                     continue
+                inside = os.path.relpath(dirpath, walk_root)
                 for name in filenames:
                     if name.startswith("agent-") and name.endswith(".jsonl"):
-                        full = os.path.join(dirpath, name)
-                        if os.path.isfile(full):
-                            nested.append(full)
+                        if os.path.isfile(os.path.join(dirpath, name)):
+                            nested.append(os.path.join(sub_dir, inside, name))
             for path in sorted(nested):
                 norm = os.path.normpath(path)
                 if norm not in seen:

@@ -139,6 +139,7 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
         stats[agent] = st
         scope.note_roots(agent, roots)
         for path, parent in module.discover(roots):
+            path = winsupport.openable_path(path)
             scope.note_path(agent, path)
             st.files += 1
             try:
@@ -1649,6 +1650,7 @@ def source_fingerprint(dirs: Optional[Dict[str, List[str]]] = None,
     for agent, module in SOURCES.items():
         roots = dirs.get(agent, []) if dirs is not None else module.roots()
         for path, parent in module.discover(roots):
+            path = winsupport.openable_path(path)
             backing_files[source_path(path)].append((agent, path, parent))
     for path, sessions in backing_files.items():
         items.append((path, _signature(path), sorted(sessions, key=lambda s: (s[0], s[1], s[2] or ""))))
