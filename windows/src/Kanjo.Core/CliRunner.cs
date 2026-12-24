@@ -10,6 +10,12 @@ public sealed record CliResult(int ExitCode, string Stdout, string Stderr, bool 
     public byte[]? RawStdout { get; init; }
 
     public byte[] StdoutBytes => RawStdout ?? Encoding.UTF8.GetBytes(Stdout);
+
+    /// <summary>
+    /// stdout 是否确定读全了。false = 管道在等待后仍没关（输出可能被截断）；此时 <see cref="ExitCode"/> 为 -1，
+    /// <see cref="Stdout"/> / <see cref="RawStdout"/> 只是已经收到的那一部分。
+    /// </summary>
+    public bool OutputComplete { get; init; } = true;
 }
 
 /// <summary>
@@ -72,17 +78,21 @@ public static class ProcessRunner
             throw DataSourceError.LaunchFailed(e.Message);
         }
 
+        // Windows：子进程放进 kill-on-close 作业，应用被强杀时它们（和它们再开的子进程）一起结束。
+        if (OperatingSystem.IsWindows()) KillOnCloseJob.Shared?.TryAssign(process);
+
         using (process)
         using (ProcessLifetime.Shared.Track(process))
         using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
         {
             deadline.CancelAfter(timeout ?? TimeSpan.FromSeconds(300));
             using var registration = deadline.Token.Register(() => ProcessLifetime.Kill(process));
-            // 二进制输出（手机快照的 gzip）不能过文本解码，直接抄底层流。
-            var raw = binaryStdout ? new MemoryStream() : null;
-            var stdoutTask = raw is null ? process.StandardOutput.ReadToEndAsync() : Task.FromResult(string.Empty);
-            var rawTask = raw is null ? Task.CompletedTask : process.StandardOutput.BaseStream.CopyToAsync(raw);
-            var stderrTask = process.StandardError.ReadToEndAsync();
+            // 边收边存：孙进程占着管道不放时，已经收到的内容还在，不会变成空串。
+            // 二进制输出（手机快照的 gzip）不能过文本解码，所以两种都直接抄底层流，最后再决定怎么解码。
+            var stdout = new CaptureStream();
+            var stderr = new CaptureStream();
+            var stdoutTask = process.StandardOutput.BaseStream.CopyToAsync(stdout);
+            var stderrTask = process.StandardError.BaseStream.CopyToAsync(stderr);
             var inputTask = Task.Run(async () =>
             {
                 try
@@ -96,25 +106,71 @@ public static class ProcessRunner
                 }
             });
             process.WaitForExit();
-            Task.WaitAll([stdoutTask, rawTask, stderrTask, inputTask], TimeSpan.FromSeconds(5));
-            cancellationToken.ThrowIfCancellationRequested();
-            return new CliResult(deadline.IsCancellationRequested ? -1 : process.ExitCode,
-                SafeResult(stdoutTask), SafeResult(stderrTask), deadline.IsCancellationRequested, fileName)
+            try
             {
-                RawStdout = raw is not null && rawTask.IsCompletedSuccessfully ? raw.ToArray() : null,
+                Task.WaitAll([stdoutTask, stderrTask, inputTask], TimeSpan.FromSeconds(5));
+            }
+            catch (AggregateException)
+            {
+                // 读流出错：下面按「输出不完整」处理。
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            var timedOut = deadline.IsCancellationRequested;
+            // stdout 管道 5 秒内没关（比如孙进程还占着）：读到的只是一部分，不能当成完整输出，退出码按失败报。
+            var outputComplete = stdoutTask.IsCompletedSuccessfully;
+            var exitCode = timedOut || !outputComplete ? -1 : process.ExitCode;
+            var stdoutBytes = stdout.Snapshot();
+            return new CliResult(exitCode,
+                binaryStdout ? string.Empty : DecodeUtf8(stdoutBytes),
+                DecodeUtf8(stderr.Snapshot()),
+                timedOut, fileName)
+            {
+                RawStdout = binaryStdout ? stdoutBytes : null,
+                OutputComplete = outputComplete,
             };
         }
     }
 
-    private static string SafeResult(Task<string> task)
+    private static string DecodeUtf8(byte[] bytes)
     {
-        try
+        using var reader = new StreamReader(new MemoryStream(bytes), Encoding.UTF8);
+        return reader.ReadToEnd();
+    }
+
+    /// <summary>边收边存的缓冲：后台拷贝往里写，主线程随时能拿到已经收到的那部分（线程安全）。</summary>
+    private sealed class CaptureStream : Stream
+    {
+        private readonly MemoryStream _buffer = new();
+        private readonly object _lock = new();
+
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => throw new NotSupportedException();
+        public override long Position
         {
-            return task.IsCompletedSuccessfully ? task.Result : string.Empty;
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
         }
-        catch (Exception)
+
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count)
         {
-            return string.Empty;
+            lock (_lock) _buffer.Write(buffer, offset, count);
+        }
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            lock (_lock) _buffer.Write(buffer);
+        }
+
+        public byte[] Snapshot()
+        {
+            lock (_lock) return _buffer.ToArray();
         }
     }
 }
