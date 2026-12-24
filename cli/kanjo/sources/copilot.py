@@ -90,7 +90,12 @@ def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]
                 except (ParseError, sqlite3.Error):
                     pass
 
-    return found
+    # With several roots (COPILOT_HOME plus the default) one session can be an
+    # events.jsonl in one and only a database row in another. The two use different
+    # message keys, so dedupe could not match them: the events file wins.
+    logged = {os.path.basename(os.path.dirname(path)) for path, _ in found if "::" not in path}
+    return [(path, parent) for path, parent in found
+            if "::" not in path or path.rsplit("::", 1)[1] not in logged]
 
 
 def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:

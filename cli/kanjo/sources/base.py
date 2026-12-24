@@ -784,9 +784,11 @@ def relocated_dirs(override_var: str, defaults: List[str], home_var: str,
     if os.environ.get("KANJO_DATA_DIR"):
         return []
     candidates: List[str] = []
-    home = (os.environ.get(home_var) or "").strip()
+    # Quotes survive `set VAR="..."` in cmd; a relative value would otherwise put
+    # relative paths into the ledger.
+    home = (os.environ.get(home_var) or "").strip().strip('"')
     if home:
-        home = winsupport.expanduser(home)
+        home = os.path.abspath(winsupport.expanduser(home))
         candidates.extend(os.path.join(home, sub) if sub else home for sub in home_subpaths)
     candidates.extend(winsupport.expanduser(p) for p in defaults)
     out: List[str] = []

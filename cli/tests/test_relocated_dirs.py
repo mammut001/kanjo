@@ -4,6 +4,8 @@ Kanjo reads the moved directory and the default one, so history written before t
 move is kept. ``KANJO_*_DIR`` still replaces both, and an empty variable is unset.
 """
 
+import contextlib
+import sqlite3
 import os
 import shutil
 import tempfile
@@ -154,6 +156,35 @@ class MovedAndDefaultHistoryTests(unittest.TestCase):
     def test_moved_only_history_is_read(self):
         single = self._billed([self.default_projects])
         self.assertEqual(self._billed([self.moved_projects]), single)
+
+
+
+
+class ReviewRegressionTests(unittest.TestCase):
+    def test_copilot_events_in_one_root_and_database_in_the_other(self):
+        base = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, base, ignore_errors=True)
+        events = os.path.join(base, "default", "session-state", "ses-1")
+        os.makedirs(events)
+        open(os.path.join(events, "events.jsonl"), "w").close()
+        moved = os.path.join(base, "moved")
+        os.makedirs(moved)
+        with contextlib.closing(sqlite3.connect(os.path.join(moved, "session-store.db"))) as conn:
+            conn.execute("CREATE TABLE assistant_usage_events (session_id TEXT)")
+            conn.executemany("INSERT INTO assistant_usage_events VALUES (?)", [("ses-1",), ("ses-2",)])
+            conn.commit()
+
+        found = [path for path, _ in copilot.discover(dirs=[moved, os.path.join(base, "default")])]
+
+        self.assertEqual(sorted(p.rsplit("::", 1)[-1] if "::" in p else "events" for p in found),
+                         ["events", "ses-2"])
+
+    def test_quoted_and_relative_values_become_absolute(self):
+        with mock.patch.dict(os.environ, {"CODEX_HOME": '"rel-codex"'}):
+            os.environ.pop("KANJO_CODEX_DIR", None)
+            os.environ.pop("KANJO_DATA_DIR", None)
+            first = codex.roots()[0]
+        self.assertEqual(first, os.path.join(os.path.abspath("rel-codex"), "sessions"))
 
 
 if __name__ == "__main__":
