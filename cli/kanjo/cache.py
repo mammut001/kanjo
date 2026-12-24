@@ -22,7 +22,7 @@ from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from .sources.base import Message, ParseError, Session
 
-CACHE_VERSION = 7
+CACHE_VERSION = 8  # 8: Claude side calls from cost-state
 REPO_CACHE_VERSION = 2
 NEGATIVE_TTL_MIN = 1800.0  # 30 min
 NEGATIVE_TTL_MAX = 7200.0  # 2 h
