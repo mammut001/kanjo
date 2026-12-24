@@ -829,3 +829,6 @@
 "ios.recap.mask" = "Projektnamen verbergen";
 "ios.recap.projects_footer" = "Ausgeschaltete Projekte fehlen in Summen und Bild.";
 "ios.recap.share" = "Rückblick teilen";
+"ios.receipt.sessions" = "Sitzungen";
+"ios.receipt.tokens" = "Tokens";
+"ios.receipt.credits" = "Credits";

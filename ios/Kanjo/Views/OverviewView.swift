@@ -52,6 +52,7 @@ struct OverviewView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 header(result, todayUnknown: todayUnknown)
+                highlightsCard
                 if !todayUnknown {
                     projectsSection(projects, hidden: lists.hidden)
                     modelsSection(result)
@@ -63,13 +64,16 @@ struct OverviewView: View {
                         reconciliationSection
                     }
                 }
+                barcode
                 footer
             }
             .padding(.horizontal, 16)
             .padding(.top, 12)
             .padding(.bottom, 24)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(ReceiptPalette.desk)
+        .fontDesign(.monospaced)
+        .environment(\.receiptStyle, true)
         .sheet(item: $shareItem) { item in
             SharePreviewView(image: item.image)
         }
@@ -105,34 +109,9 @@ struct OverviewView: View {
                 }
             }
             .padding(.bottom, 8)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(L10n.tr("overview.total_cost"))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                Text(todayUnknown ? "—" : Fmt.money(result.cost, currency: currency))
-                    .font(.system(size: 46, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.55)
-                if !todayUnknown, result.credits > 0 {
-                    Text(L10n.tr("overview.credits_count", Fmt.credits(result.credits)))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                }
-            }
-            .accessibilityElement(children: .combine)
-            Text(todayUnknown ? TodayStatus.noUpdateMessage(for: report) : summary(result))
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 4)
-            RangeCaptionText(range: resolved.range, report: report)
+            receipt(result, todayUnknown: todayUnknown)
         }
-        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .kanjoCard()
     }
 
     private func headerButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
@@ -147,18 +126,17 @@ struct OverviewView: View {
         .accessibilityLabel(label)
     }
 
-    /// 二级入口卡片：订阅价值、Agents。
-    private var entriesCard: some View {
+    /// 总数下面的两张票根：年度账单、订阅价值。
+    private var highlightsCard: some View {
         let hasSubscriptions = !(report.subscriptions ?? [:]).isEmpty
-        return VStack(spacing: 0) {
+        return HStack(spacing: 10) {
             NavigationLink {
                 RecapView(report: report, isSample: store?.isSampleMode == true)
             } label: {
-                entryRow(symbol: "gift", title: L10n.tr("ios.recap.title"), trailing: nil)
+                ticket(symbol: "gift", title: L10n.tr("ios.recap.title"), filled: true)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("overview.recap")
-            Divider().padding(.leading, 52)
             if hasSubscriptions {
                 NavigationLink {
                     ScrollView {
@@ -169,14 +147,123 @@ struct OverviewView: View {
                     .navigationTitle(L10n.tr("overview.section.subscription_value"))
                     .navigationBarTitleDisplayMode(.inline)
                 } label: {
-                    entryRow(symbol: "creditcard",
-                             title: L10n.tr("overview.section.subscription_value"),
-                             trailing: nil)
+                    ticket(symbol: "creditcard",
+                           title: L10n.tr("overview.section.subscription_value"),
+                           filled: false)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("overview.subscriptionValue")
-                Divider().padding(.leading, 52)
             }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func ticket(symbol: String, title: String, filled: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Image(systemName: symbol)
+                .font(.title3)
+                .accessibilityHidden(true)
+            Text(title)
+                .font(.subheadline.weight(.heavy))
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+                .minimumScaleFactor(0.8)
+        }
+        .foregroundStyle(filled ? ReceiptPalette.paper : ReceiptPalette.stamp)
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(filled ? ReceiptPalette.stamp : ReceiptPalette.paper,
+                    in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10)
+            .strokeBorder(ReceiptPalette.stamp, style: StrokeStyle(lineWidth: 2, dash: filled ? [] : [6, 4])))
+        .contentShape(Rectangle())
+    }
+
+    /// 总数是一张撕下来的小票，右上角盖「勘定」章。
+    private func receipt(_ result: FilteredReport, todayUnknown: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(L10n.tr("overview.total_cost"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text(todayUnknown ? "—" : Fmt.money(result.cost, currency: currency))
+                    .font(.system(size: 44, weight: .heavy, design: .monospaced))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+            }
+            .padding(.trailing, 64)
+            .accessibilityElement(children: .combine)
+            if todayUnknown {
+                Text(TodayStatus.noUpdateMessage(for: report))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if result.firstActive == nil {
+                Text(L10n.tr("overview.no_usage"))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else {
+                if result.sessions > 0 {
+                    ReceiptLine(label: L10n.tr("ios.receipt.sessions"), value: "\(result.sessions)")
+                }
+                ReceiptLine(label: L10n.tr("ios.receipt.tokens"), value: Fmt.tokens(result.tokens))
+                if result.credits > 0 {
+                    ReceiptLine(label: L10n.tr("ios.receipt.credits"), value: Fmt.credits(result.credits))
+                }
+                Text(Self.dateRange(result.firstActive, result.lastActive))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            RangeCaptionText(range: resolved.range, report: report)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(ReceiptPalette.paper, in: TornPaper())
+        .overlay(alignment: .topTrailing) { stamp }
+    }
+
+    private var stamp: some View {
+        Text(verbatim: "勘\n定")
+            .font(.system(size: 19, weight: .black, design: .serif))
+            .multilineTextAlignment(.center)
+            .foregroundStyle(ReceiptPalette.stamp)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(ReceiptPalette.stamp, lineWidth: 3))
+            .rotationEffect(.degrees(-10))
+            .padding(.top, 20)
+            .padding(.trailing, 16)
+            .accessibilityHidden(true)
+    }
+
+    private var barcode: some View {
+        VStack(spacing: 4) {
+            Canvas { context, size in
+                let widths: [CGFloat] = [2, 1, 4, 1, 2, 3, 1, 1, 3, 2]
+                var x: CGFloat = 0
+                var i = 0
+                while x < size.width {
+                    let w = widths[i % widths.count]
+                    context.fill(Path(CGRect(x: x, y: 0, width: w, height: size.height)), with: .foreground)
+                    x += w + (i % 3 == 0 ? 4 : 2)
+                    i += 1
+                }
+            }
+            .frame(height: 30)
+            .opacity(0.75)
+            Text(verbatim: "github.com/mammut001/kanjo")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+        .accessibilityHidden(true)
+    }
+
+    /// 二级入口卡片：Agents。
+    private var entriesCard: some View {
+        VStack(spacing: 0) {
             NavigationLink {
                 AgentsView(report: report, range: range)
             } label: {
@@ -209,19 +296,6 @@ struct OverviewView: View {
         .padding(.horizontal, 14)
         .frame(minHeight: 52)
         .contentShape(Rectangle())
-    }
-
-    /// 两行：第一行日期范围，第二行会话数和 token。合成一行会在「·」处断行，留下孤零零的分隔符。
-    private func summary(_ result: FilteredReport) -> String {
-        guard result.firstActive != nil else { return L10n.tr("overview.no_usage") }
-        var detail: [String] = []
-        if result.sessions > 0 {
-            detail.append(result.sessions == 1
-                ? L10n.tr("overview.count.session.singular", result.sessions)
-                : L10n.tr("overview.count.session.plural", result.sessions))
-        }
-        detail.append(L10n.tr("overview.tokens_count", Fmt.tokens(result.tokens)))
-        return Self.dateRange(result.firstActive, result.lastActive) + "\n" + detail.joined(separator: " · ")
     }
 
     static func dateRange(_ first: String?, _ last: String?) -> String {

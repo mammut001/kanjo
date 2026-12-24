@@ -829,3 +829,6 @@
 "ios.recap.mask" = "Masquer les noms de projet";
 "ios.recap.projects_footer" = "Les projets désactivés sont exclus des totaux et de l’image.";
 "ios.recap.share" = "Partager le bilan";
+"ios.receipt.sessions" = "Sessions";
+"ios.receipt.tokens" = "Tokens";
+"ios.receipt.credits" = "Crédits";

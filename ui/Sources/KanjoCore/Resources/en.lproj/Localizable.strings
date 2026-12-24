@@ -829,3 +829,6 @@
 "ios.recap.mask" = "Mask project names";
 "ios.recap.projects_footer" = "Projects switched off are left out of the totals and the image.";
 "ios.recap.share" = "Share recap";
+"ios.receipt.sessions" = "Sessions";
+"ios.receipt.tokens" = "Tokens";
+"ios.receipt.credits" = "Credits";

@@ -829,3 +829,6 @@
 "ios.recap.mask" = "项目名打码";
 "ios.recap.projects_footer" = "关掉的项目不算进总数，也不上图。";
 "ios.recap.share" = "分享账单";
+"ios.receipt.sessions" = "会话";
+"ios.receipt.tokens" = "Token";
+"ios.receipt.credits" = "积分";

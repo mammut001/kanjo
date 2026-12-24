@@ -829,3 +829,6 @@
 "ios.recap.mask" = "Ocultar nombres de proyecto";
 "ios.recap.projects_footer" = "Los proyectos desactivados no cuentan en los totales ni salen en la imagen.";
 "ios.recap.share" = "Compartir resumen";
+"ios.receipt.sessions" = "Sesiones";
+"ios.receipt.tokens" = "Tokens";
+"ios.receipt.credits" = "Créditos";

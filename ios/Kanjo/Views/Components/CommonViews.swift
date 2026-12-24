@@ -51,12 +51,96 @@ struct SampleBanner: View {
 }
 
 private struct KanjoCard: ViewModifier {
+    @Environment(\.receiptStyle) private var receipt
+
     func body(content: Content) -> some View {
         content
             .background(
-                Color(uiColor: .secondarySystemGroupedBackground),
-                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                receipt ? ReceiptPalette.paper : Color(uiColor: .secondarySystemGroupedBackground),
+                in: RoundedRectangle(cornerRadius: receipt ? 6 : 16, style: .continuous)
             )
+    }
+}
+
+/// 总览页的「小票」样式（勘定 = 结账）。只在设了 `receiptStyle` 的视图里生效。
+enum ReceiptPalette {
+    static let desk = dynamic(light: 0xE9E2D0, dark: 0x12100C)
+    static let paper = dynamic(light: 0xFFFDF7, dark: 0x25221B)
+    static let stamp = dynamic(light: 0xC0392B, dark: 0xE8685A)
+    static let rule = Color.primary.opacity(0.22)
+
+    private static func dynamic(light: UInt32, dark: UInt32) -> Color {
+        Color(uiColor: UIColor { traits in
+            let v = traits.userInterfaceStyle == .dark ? dark : light
+            return UIColor(red: CGFloat((v >> 16) & 0xFF) / 255, green: CGFloat((v >> 8) & 0xFF) / 255,
+                           blue: CGFloat(v & 0xFF) / 255, alpha: 1)
+        })
+    }
+}
+
+private struct ReceiptStyleKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var receiptStyle: Bool {
+        get { self[ReceiptStyleKey.self] }
+        set { self[ReceiptStyleKey.self] = newValue }
+    }
+}
+
+/// 上下撕口是锯齿的纸条。
+struct TornPaper: Shape {
+    var tooth: CGFloat = 6
+
+    func path(in rect: CGRect) -> Path {
+        let count = max(1, Int((rect.width / (tooth * 2)).rounded()))
+        let step = rect.width / CGFloat(count)
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.minY + tooth))
+        for i in 0..<count {
+            let x = rect.minX + CGFloat(i) * step
+            path.addLine(to: CGPoint(x: x + step / 2, y: rect.minY))
+            path.addLine(to: CGPoint(x: x + step, y: rect.minY + tooth))
+        }
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - tooth))
+        for i in 0..<count {
+            let x = rect.maxX - CGFloat(i) * step
+            path.addLine(to: CGPoint(x: x - step / 2, y: rect.maxY))
+            path.addLine(to: CGPoint(x: x - step, y: rect.maxY - tooth))
+        }
+        path.closeSubpath()
+        return path
+    }
+}
+
+/// 小票上的一行：名目……点线……金额。
+struct ReceiptLine: View {
+    let label: String
+    let value: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(label)
+            Line()
+                .stroke(ReceiptPalette.rule, style: StrokeStyle(lineWidth: 1.5, dash: [1.5, 4]))
+                .frame(height: 1)
+            Text(value)
+                .fontWeight(.bold)
+        }
+        .font(.footnote)
+        .monospacedDigit()
+        .lineLimit(1)
+        .accessibilityElement(children: .combine)
+    }
+
+    private struct Line: Shape {
+        func path(in rect: CGRect) -> Path {
+            var path = Path()
+            path.move(to: CGPoint(x: rect.minX, y: rect.midY))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+            return path
+        }
     }
 }
 

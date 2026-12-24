@@ -829,3 +829,6 @@
 "ios.recap.mask" = "プロジェクト名を伏せる";
 "ios.recap.projects_footer" = "オフにしたプロジェクトは合計にも画像にも含まれません。";
 "ios.recap.share" = "まとめを共有";
+"ios.receipt.sessions" = "セッション";
+"ios.receipt.tokens" = "トークン";
+"ios.receipt.credits" = "クレジット";
