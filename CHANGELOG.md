@@ -8,6 +8,7 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Codex requests made at the Fast or Ultrafast service tier are now priced at the tier's rate (for example twice the standard rate for `gpt-6.2-sol` Fast, three times for its Ultrafast) and listed as `-fast` or `-ultrafast` models.
 - Claude Code requests made in fast mode are now priced at the fast rate (twice the standard rate) and listed as their own model, such as `claude-opus-5-5-fast`.
 - Claude Code calls that are never written as messages (web fetch and search on Haiku, context compaction) are now counted, from the running totals in the session log. Web search fees are not included.
 - Antigravity accounts can now be switched directly from the **Agents** detail card.
