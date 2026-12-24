@@ -718,13 +718,8 @@
 "ios.usage_sheet.refresh" = "Actualiser";
 "ios.tab.quotas" = "Quotas";
 "ios.tab.overview" = "Aperçu";
-"ios.usage_sheet.all_healthy" = "Tout est bon";
 "ios.widget.quotas_board.name" = "Quotas et soldes";
 "ios.widget.quotas_board.desc" = "Tous vos quotas IA restants et soldes API en un coup d’œil.";
-"ios.usage_sheet.lowest_remaining" = "Minimum restant";
-"ios.usage_sheet.status_warning" = "Bas";
-"ios.usage_sheet.status_critical" = "Presque épuisé";
-"ios.usage_sheet.more_low" = "%d autres en baisse";
 "ios.usage_sheet.resets_in" = "Réinit. dans %@";
 "ios.usage_sheet.section_plans" = "Quotas des forfaits";
 

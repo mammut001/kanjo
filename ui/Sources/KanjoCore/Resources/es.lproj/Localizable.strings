@@ -718,13 +718,8 @@
 "ios.usage_sheet.refresh" = "Actualizar";
 "ios.tab.quotas" = "Cuotas";
 "ios.tab.overview" = "Resumen";
-"ios.usage_sheet.all_healthy" = "Todo en orden";
 "ios.widget.quotas_board.name" = "Cuotas y saldos";
 "ios.widget.quotas_board.desc" = "Las cuotas restantes de todas las herramientas de IA y los saldos de API de un vistazo.";
-"ios.usage_sheet.lowest_remaining" = "Menor restante";
-"ios.usage_sheet.status_warning" = "Quedan pocas";
-"ios.usage_sheet.status_critical" = "Casi agotada";
-"ios.usage_sheet.more_low" = "%d más por agotarse";
 "ios.usage_sheet.resets_in" = "Reinicia en %@";
 "ios.usage_sheet.section_plans" = "Cuotas por plan";
 

@@ -56,7 +56,7 @@ def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]
         if not os.path.isdir(sessions_dir):
             continue
 
-        for session_dir in glob.glob(os.path.join(sessions_dir, "*", "*")):
+        for session_dir in glob.glob(os.path.join(glob.escape(sessions_dir), "*", "*")):
             if not os.path.isdir(session_dir):
                 continue
             # Root wire (protocol 1)
@@ -68,7 +68,7 @@ def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]
                     found.append((root_wire, None))
 
             # Agent wires (protocol 1.5)
-            for agent_wire in glob.glob(os.path.join(session_dir, "agents", "*", "wire.jsonl")):
+            for agent_wire in glob.glob(os.path.join(glob.escape(session_dir), "agents", "*", "wire.jsonl")):
                 a_real = os.path.realpath(agent_wire)
                 if a_real not in seen:
                     seen.add(a_real)

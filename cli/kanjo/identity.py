@@ -66,13 +66,15 @@ def _is_win_path(p: str) -> bool:
 
 
 def _win_key(p: str) -> str:
-    """Comparison key for a Windows path: separators unified, case folded."""
-    return ntpath.normcase(ntpath.normpath(p.replace("/", "\\")))
+    """Comparison key for a Windows path: separators unified, case folded, and the
+    ``\\\\?\\`` / ``\\\\localhost\\C$`` / SUBST spellings of one location folded together."""
+    return ntpath.normcase(winsupport.canonical_windows_path(p.replace("/", "\\")))
 
 
 def _canon_win(p: str) -> str:
-    """Canonical spelling of a Windows path: backslashes, upper-case drive, no ``.``/``..``."""
-    out = ntpath.normpath(p.replace("/", "\\"))
+    """Canonical spelling of a Windows path: backslashes, upper-case drive, no ``.``/``..``,
+    extended and admin-share prefixes and SUBST drives folded (see winsupport)."""
+    out = winsupport.canonical_windows_path(p.replace("/", "\\"))
     if len(out) >= 2 and out[1] == ":":
         out = out[0].upper() + out[1:]
     return out
@@ -594,6 +596,10 @@ class Resolver:
 
     def _get_project(self, pid, name, remote, paths, missing=False) -> Project:
         canonical = self.canonical_id(pid, paths)
+        if canonical not in self.projects and _is_win_path(canonical):
+            # Windows names are case-insensitive: a deleted folder logged as
+            # "Gone-Proj" and "gone-proj" is one project, whichever came first.
+            canonical = self._same_windows_project(canonical) or canonical
         project = self.projects.get(canonical)
         if project is None:
             if canonical != pid:
@@ -607,6 +613,23 @@ class Resolver:
             if p:
                 project.paths.add(p)
         return project
+
+    def _same_windows_project(self, pid: str) -> Optional[str]:
+        """The id of an existing Windows project that differs from ``pid`` only in case
+        or in an equivalent spelling (``\\\\?\\``, SUBST), if there is one."""
+        key = _win_key(pid)
+        for other in self.projects:
+            if _is_win_path(other) and _win_key(other) == key:
+                return other
+        return None
+
+    def _disk_path(self, p: str) -> str:
+        """Project identity spelling of a folder path: its on-disk casing on Windows
+        (``c:\\users\\x`` and ``C:\\Users\\X`` are one folder). Other paths, and every
+        path when a fake root is in use, are returned unchanged."""
+        if self.fs_root or not _is_win_path(p):
+            return p
+        return winsupport.disk_spelling(p)
 
     def _register_worktrees(self, info: RepoInfo, pid: str) -> None:
         if info.common_dir in self._seen_common:
@@ -796,7 +819,8 @@ class Resolver:
                     break
         # 4. deleted project directory (cwd only): the path itself is the identity
         if allow_missing_fallback and self._missing_ok(p) and not self._exists_cached(p):
-            return self._get_project(p, _path_basename(p) or p, None, [p], missing=True)
+            ident = self._disk_path(p)
+            return self._get_project(ident, _path_basename(ident) or ident, None, [ident], missing=True)
         return None
 
     def _missing_ok(self, p: str) -> bool:
@@ -832,7 +856,8 @@ class Resolver:
             return self.projects.get(pid) if pid else None
         project = None
         if os.path.isdir(self._fs(p)) and self._repo_for_path(p, True) is None:
-            project = self._get_project(p, _path_basename(p) or p, None, [p])
+            ident = self._disk_path(p)
+            project = self._get_project(ident, _path_basename(ident) or ident, None, [ident])
         self._resolve_cache[key] = project.id if project else None
         return project
 
@@ -1342,25 +1367,37 @@ class ScratchpadDecoder:
         return self._walk_windows_from(base, rest, depth)
 
     def _walk_windows_from(self, base: str, rest: str, depth: int) -> Optional[str]:
+        """The one folder under ``base`` whose encoding is ``rest``, or ``None``.
+
+        Several siblings can encode alike (``dup a`` and ``dup-a`` both become
+        ``dup-a``); the scratchpad name then cannot say which one was meant, so
+        that case is ambiguous and returns ``None`` rather than a guess.
+        """
+        found = self._windows_matches(base, rest, depth, limit=2)
+        return found[0] if len(found) == 1 else None
+
+    def _windows_matches(self, base: str, rest: str, depth: int, limit: int) -> List[str]:
+        """Every folder that matches, up to ``limit`` of them."""
         if depth > 32:
-            return None
+            return []
         try:
             entries = os.listdir(self._fs(base))
         except OSError:
-            return None
-        for name in sorted(entries, key=len, reverse=True):
+            return []
+        out: List[str] = []
+        for name in entries:
             enc = _encode_component(name)
             if not enc:
                 continue
             full = winsupport.join(base, name)
             if rest == enc:
                 if os.path.isdir(self._fs(full)):
-                    return full
+                    out.append(full)
             elif rest.startswith(enc + "-") and os.path.isdir(self._fs(full)):
-                found = self._walk_windows_from(full, rest[len(enc) + 1:], depth + 1)
-                if found:
-                    return found
-        return None
+                out.extend(self._windows_matches(full, rest[len(enc) + 1:], depth + 1, limit - len(out)))
+            if len(out) >= limit:
+                break
+        return out[:limit]
 
     def _walk(self, base: str, rest: str, depth: int) -> Optional[str]:
         if depth > 32:

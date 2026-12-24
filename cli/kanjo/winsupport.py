@@ -224,18 +224,105 @@ def is_windows_path(path: Optional[str]) -> bool:
     return bool(_WIN_ABS.match(path or ""))
 
 
+_EXTENDED_UNC_PREFIX = "\\\\?\\UNC\\"
+_EXTENDED_PREFIX = "\\\\?\\"
+_LOCAL_ADMIN_SHARE = re.compile(r"^\\\\(?:localhost|127\.0\.0\.1)\\([A-Za-z])\$(?=\\|$)", re.IGNORECASE)
+_SUBST_TARGET_PREFIX = "\\??\\"
+
+
+def _subst_target(drive: str) -> Optional[str]:
+    """Where a SUBST drive (``X:``) points (``C:\\code``), or ``None``.
+
+    ``QueryDosDeviceW`` reports a subst drive as ``\\??\\C:\\code``; ordinary drives
+    report a volume name and are left alone. Windows only.
+    """
+    if not is_windows():
+        return None
+    try:
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        query = kernel32.QueryDosDeviceW
+        query.argtypes = [wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD]
+        query.restype = wintypes.DWORD
+        buf = ctypes.create_unicode_buffer(1024)
+        if not query(drive.upper(), buf, len(buf)):
+            return None
+        text = buf.value
+    except (AttributeError, OSError, ValueError):
+        return None
+    if not text.startswith(_SUBST_TARGET_PREFIX):
+        return None
+    target = text[len(_SUBST_TARGET_PREFIX):]
+    return target if re.match(r"^[A-Za-z]:\\", target) else None
+
+
+def canonical_windows_path(path: str) -> str:
+    """One spelling for the Windows names that reach the same location.
+
+    Folds the ``\\\\?\\`` and ``\\\\?\\UNC\\`` prefixes, the admin shares
+    ``\\\\localhost\\C$`` (and ``127.0.0.1``) and, on Windows, SUBST drives (``X:``
+    becomes the folder it points at). Separators are unified and ``.``/``..`` are
+    resolved. Case is kept; compare with :func:`normcase_key`. Paths that are not
+    Windows paths are returned unchanged.
+    """
+    if not is_windows_path(path):
+        return path
+    p = path.replace("/", "\\")
+    if p.startswith(_EXTENDED_UNC_PREFIX):
+        p = "\\\\" + p[len(_EXTENDED_UNC_PREFIX):]
+    elif p.startswith(_EXTENDED_PREFIX):
+        p = p[len(_EXTENDED_PREFIX):]
+    admin = _LOCAL_ADMIN_SHARE.match(p)
+    if admin:
+        rest = p[admin.end():]
+        p = admin.group(1).upper() + ":" + (rest or "\\")
+    if len(p) >= 2 and p[1] == ":":
+        target = _subst_target(p[:2])
+        if target:
+            p = target.rstrip("\\") + p[2:]
+    return ntpath.normpath(p)
+
+
+def disk_spelling(path: str) -> str:
+    """The on-disk spelling of a Windows path.
+
+    Existing components take the letter case the file system stores (found through
+    the real path of the nearest existing ancestor, which also follows junctions and
+    subst drives); the part that does not exist keeps the spelling it was logged with.
+    Windows only; any other path is returned unchanged.
+    """
+    if not is_windows() or not is_windows_path(path):
+        return path
+    p = canonical_windows_path(path)
+    head, missing = p, []
+    while not os.path.exists(head):
+        parent = ntpath.dirname(head)
+        if not parent or parent == head:
+            return p
+        missing.insert(0, ntpath.basename(head))
+        head = parent
+    try:
+        real = ntpath.realpath(head)
+    except (OSError, ValueError):
+        return p
+    if not is_windows_path(real):
+        return p
+    return canonical_windows_path(ntpath.join(real, *missing)) if missing else canonical_windows_path(real)
+
+
 def normcase_key(path: str) -> str:
     """Case-folded, slash-normalized key for comparing Windows paths.
 
     Drive letters and path components are case-insensitive on Windows, and Node
-    tools write both ``C:\\Users\\x`` and ``c:/users/x``. POSIX paths are returned
-    unchanged so every existing comparison keeps its exact meaning.
+    tools write both ``C:\\Users\\x`` and ``c:/users/x``. The extended, UNC admin
+    and SUBST spellings of one location give the same key (see
+    :func:`canonical_windows_path`). POSIX paths are returned unchanged so every
+    existing comparison keeps its exact meaning.
     """
     if not path:
         return path or ""
     if not is_windows_path(path):
         return path
-    return ntpath.normcase(path.replace("/", "\\"))
+    return ntpath.normcase(canonical_windows_path(path))
 
 
 def same_path(a: Optional[str], b: Optional[str]) -> bool:

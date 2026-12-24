@@ -58,7 +58,7 @@ def roots() -> List[str]:
         return []
     raw = winsupport.abspath(winsupport.expanduser(RAW_SESSIONS_DIR))
     legacy = winsupport.abspath(winsupport.expanduser(LEGACY_CACHE_DIR))
-    if os.path.isdir(raw) and (_zstd_available() or glob.glob(os.path.join(raw, "**", "*.jsonl"), recursive=True)):
+    if os.path.isdir(raw) and (_zstd_available() or glob.glob(os.path.join(glob.escape(raw), "**", "*.jsonl"), recursive=True)):
         return [raw]
     if os.path.isdir(legacy):
         return [legacy]
@@ -75,7 +75,7 @@ def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]
         candidates = []
         for pattern in ("*.jsonl", "*.jsonl.zstd", "*/*.jsonl", "*/*.jsonl.zstd",
                         "**/*.jsonl", "**/*.jsonl.zstd"):
-            candidates.extend(glob.glob(os.path.join(root, pattern), recursive=True))
+            candidates.extend(glob.glob(os.path.join(glob.escape(root), pattern), recursive=True))
         for path in sorted(candidates):
             real = os.path.realpath(path)
             if real not in seen:
