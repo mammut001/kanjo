@@ -27,7 +27,10 @@ internal static class AtomicFile
         }
     }
 
-    /// <summary>原子替换；只重试 <see cref="IOException"/>（共享冲突等暂时性失败），最后一次的异常照样抛出。</summary>
+    /// <summary>
+    /// 原子替换，最后一次的异常照样抛出。目标被别的进程打开时，Windows 上 <c>File.Move</c> 抛的是
+    /// <see cref="UnauthorizedAccessException"/>（拒绝访问），不是 <see cref="IOException"/>，两种都要重试。
+    /// </summary>
     private static void ReplaceWithRetry(string temporary, string fullPath)
     {
         for (var attempt = 0; ; attempt++)
@@ -37,7 +40,7 @@ internal static class AtomicFile
                 File.Move(temporary, fullPath, overwrite: true);
                 return;
             }
-            catch (IOException) when (attempt < ReplaceRetryDelaysMs.Length)
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException && attempt < ReplaceRetryDelaysMs.Length)
             {
                 Thread.Sleep(ReplaceRetryDelaysMs[attempt]);
             }
