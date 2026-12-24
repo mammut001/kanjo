@@ -718,13 +718,8 @@
 "ios.usage_sheet.refresh" = "Neu laden";
 "ios.tab.quotas" = "Limits";
 "ios.tab.overview" = "Übersicht";
-"ios.usage_sheet.all_healthy" = "Alles in Ordnung";
 "ios.widget.quotas_board.name" = "Limits & Guthaben";
 "ios.widget.quotas_board.desc" = "Alle verbleibenden KI-Limits und API-Guthaben auf einen Blick.";
-"ios.usage_sheet.lowest_remaining" = "Niedrigster Rest";
-"ios.usage_sheet.status_warning" = "Wird knapp";
-"ios.usage_sheet.status_critical" = "Fast leer";
-"ios.usage_sheet.more_low" = "%d weitere knapp";
 "ios.usage_sheet.resets_in" = "Reset in %@";
 "ios.usage_sheet.section_plans" = "Tarif-Limits";
 

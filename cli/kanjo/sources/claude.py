@@ -19,7 +19,7 @@ from typing import Dict, List, Optional, Set, Tuple
 
 from .. import winsupport
 from . import claude_side
-from .base import Message, ParseError, Session, env_dirs, paths_from_args, parse_iso, short_title, unique
+from .base import Message, ParseError, Session, paths_from_args, parse_iso, relocated_dirs, short_title, unique
 
 AGENT = "claude"
 PATH_KEYS = {"file_path", "path", "notebook_path", "filepath", "directory", "dir", "cwd",
@@ -80,7 +80,8 @@ def _request_start(parent: Optional[str], when: Dict[str, float],
 
 
 def roots() -> List[str]:
-    return env_dirs("KANJO_CLAUDE_DIR", ["~/.claude/projects"])
+    # CLAUDE_CONFIG_DIR moves ~/.claude; its sessions live in <dir>/projects.
+    return relocated_dirs("KANJO_CLAUDE_DIR", ["~/.claude/projects"], "CLAUDE_CONFIG_DIR", ["projects"])
 
 
 def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]]:
@@ -90,18 +91,18 @@ def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]
     for root in dirs if dirs is not None else roots():
         if not os.path.isdir(root):
             continue
-        for path in sorted(glob.glob(os.path.join(root, "*", "*.jsonl"))):
+        for path in sorted(glob.glob(os.path.join(glob.escape(root), "*", "*.jsonl"))):
             norm = os.path.normpath(path)
             if norm not in seen:
                 seen.add(norm)
                 found.append((path, None))
-        for path in sorted(glob.glob(os.path.join(root, "*", "*", "subagents", "*.jsonl"))):
+        for path in sorted(glob.glob(os.path.join(glob.escape(root), "*", "*", "subagents", "*.jsonl"))):
             norm = os.path.normpath(path)
             if norm not in seen:
                 seen.add(norm)
                 parent = os.path.basename(os.path.dirname(os.path.dirname(path)))
                 found.append((path, parent))
-        for sub_dir in sorted(glob.glob(os.path.join(root, "*", "*", "subagents"))):
+        for sub_dir in sorted(glob.glob(os.path.join(glob.escape(root), "*", "*", "subagents"))):
             if not os.path.isdir(sub_dir):
                 continue
             parent = os.path.basename(os.path.dirname(sub_dir))

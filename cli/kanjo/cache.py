@@ -419,7 +419,7 @@ class WorktreeCache:
                     pass
 
 
-ATTRIBUTION_CACHE_VERSION = 3  # 3: per-source Antigravity labels, non-git folder projects
+ATTRIBUTION_CACHE_VERSION = 4  # 3: per-source Antigravity labels, non-git folder projects; 4: Windows folder ids on disk casing
 
 
 def _session_attribution_sig(session: Session) -> str:

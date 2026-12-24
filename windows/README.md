@@ -199,6 +199,9 @@ Body 14 / Caption 12。Windows 上用 Segoe UI Variable（回退 Segoe UI）。
 - 设置：`%APPDATA%\Kanjo\settings.json`（键名与 Mac 版 `SettingsKeys.swift` 一致）。
   `--defaults-suite <name>` 用 `settings-<name>.json`。
 - 磁盘报告缓存：`%LOCALAPPDATA%\Kanjo\disk-report.json`。
+- 登录时打开（设置 → 通用，和 Mac 一样默认关）：写 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\Kanjo`，
+  值是安装目录里的 `current\Kanjo.exe`（加引号；更新只换 `current\` 里的内容，这个路径不变）。
+  任务管理器「启动」里停用后开关显示为关。只在安装版里显示这一行；卸载时删掉这一项。
 - 家庭上报令牌：Windows 凭据管理器，目标名 `KanjoFamilyReport`（P/Invoke `advapi32` 的
   `CredRead` / `CredWrite` / `CredDelete`）。非 Windows 开发运行退回内存实现，绝不碰真实凭据。
 - CLI 目录：内置 `<appdir>\cli` → 仓库 `cli/`（仅 Debug）→ `%LOCALAPPDATA%\KanjoFamily\cli`。

@@ -7,11 +7,9 @@ struct OverviewView: View {
     var deviceName: String? = nil
     var accountCode: String? = nil
     var store: SnapshotStore? = nil
-    var onOpenUsage: (() -> Void)? = nil
     @State private var range: TimeRange = .all
     @State private var showsCostNote = false
     @State private var showsHidden = false
-    @State private var showsUsageSheet = false
     @State private var shareItem: ShareItem?
     @AppStorage(SettingsKeys.hiddenProjects, store: AppDefaults.store) private var hiddenRaw = ""
     @AppStorage(SettingsKeys.pinnedProjects, store: AppDefaults.store) private var pinnedRaw = ""
@@ -51,15 +49,6 @@ struct OverviewView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 header(result, todayUnknown: todayUnknown)
-                let refNow = AgentSummary.quotaReference(
-                    report: report,
-                    now: Date(),
-                    isSnapshot: store?.isSampleMode == true
-                )
-                let usageBoard = UsageQuotaBoard.build(report: report, now: refNow)
-                if !usageBoard.isEmpty, usageBoard.overallLevel != .normal {
-                    lowQuotaCard(usageBoard)
-                }
                 if !todayUnknown {
                     projectsSection(projects, hidden: lists.hidden)
                     modelsSection(result)
@@ -80,9 +69,6 @@ struct OverviewView: View {
         .background(Color(uiColor: .systemGroupedBackground))
         .sheet(item: $shareItem) { item in
             ShareSheet(items: [item.image])
-        }
-        .sheet(isPresented: $showsUsageSheet) {
-            UsageQuotaSheetView(report: report, deviceName: deviceName, store: store)
         }
     }
 
@@ -150,25 +136,7 @@ struct OverviewView: View {
         .accessibilityLabel(label)
     }
 
-    /// 顶部已经有「额度」标签页，额度正常时不占位置；只有告急时单独一张卡片置顶提醒。
-    private func lowQuotaCard(_ board: UsageQuotaBoard) -> some View {
-        Button {
-            if let onOpenUsage {
-                onOpenUsage()
-            } else {
-                showsUsageSheet = true
-            }
-        } label: {
-            entryRow(symbol: "gauge.with.dots.needle.67percent",
-                     title: L10n.tr("ios.usage_sheet.overview_link"),
-                     trailing: AnyView(quotaHint(board)))
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("overview.usageQuotas")
-        .kanjoCard()
-    }
-
-    /// 二级入口卡片：订阅价值、Agents。额度告急时已单独放在 header 下方。
+    /// 二级入口卡片：订阅价值、Agents。
     private var entriesCard: some View {
         let hasSubscriptions = !(report.subscriptions ?? [:]).isEmpty
         return VStack(spacing: 0) {
@@ -222,31 +190,6 @@ struct OverviewView: View {
         .padding(.horizontal, 14)
         .frame(minHeight: 52)
         .contentShape(Rectangle())
-    }
-
-    /// 额度入口右侧只带一个「剩余最少」提示，完整额度在「额度」页。
-    @ViewBuilder
-    private func quotaHint(_ board: UsageQuotaBoard) -> some View {
-        if let lowest = board.lowestRemainingRow, let pct = lowest.row.remainingPercent {
-            let level = lowest.row.level
-            HStack(spacing: 5) {
-                if level != .normal {
-                    Circle()
-                        .fill(QuotaStyle.levelColor(level))
-                        .frame(width: 6, height: 6)
-                }
-                BrandMarkView(id: lowest.card.agent, size: 14)
-                Text(QuotaStyle.remainingText(pct))
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(level == .critical ? IOSPalette.bad : Color.secondary)
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .layoutPriority(2)
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(lowest.card.title) \(lowest.row.label) \(QuotaStyle.remainingText(pct))")
-        }
     }
 
     /// 两行：第一行日期范围，第二行会话数和 token。合成一行会在「·」处断行，留下孤零零的分隔符。

@@ -117,10 +117,32 @@ public sealed partial class SettingsPage
     {
         var general = new List<Control> { LanguageRow(), PanelViewRow(), AppearanceRow() };
         general.AddRange(MenuBarRows());
+        // Mac：LoginItem 不可用（非安装版）时整行不显示。
+        if (_services.LaunchAtLogin.IsAvailable) general.Add(LaunchAtLoginRow());
         yield return GroupedSection(L10n.Tr("settings.section.general"), general);
         yield return ProjectsSection();
         // Mac 只在更新器可用（打包版）时显示这一节；Windows 对应「安装版」。
         if (_services.Updates.Status.State != UpdateState.NotInstalled) yield return UpdatesSection();
+    }
+
+    /// <summary>
+    /// 「登录时打开」开关（Mac 的 <c>LoginItemToggleRow</c>）。状态每次从注册表读；失败时在开关下面用红字说明原因。
+    /// </summary>
+    private Control LaunchAtLoginRow()
+    {
+        var login = _services.LaunchAtLogin;
+        login.Refresh();
+        var toggle = ToggleRow(L10n.Tr("settings.login.toggle"), null, login.IsOn, value =>
+        {
+            login.SetEnabled(value);
+            Rebuild();
+        });
+        if (login.ErrorMessage is not { } error) return toggle;
+
+        var body = Ui.V(6);
+        body.Children.Add(toggle);
+        body.Children.Add(Ui.Text(L10n.Tr("settings.login.error", error), 10.5, null, Palette.Bad, wrap: true));
+        return body;
     }
 
     private Control PanelViewRow()

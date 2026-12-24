@@ -60,6 +60,16 @@ Only the JSON document goes to stdout. Status messages and invariant warnings go
 
 Each override takes a list of directories separated by `:`.
 
+Claude Code, Codex CLI and Copilot CLI can also move their data directory with their own variables. Kanjo reads the moved directory and the default one, so older history is kept, and a copy of a session in both is counted once:
+
+| agent | moved with | sessions read from |
+|---|---|---|
+| Claude Code | `CLAUDE_CONFIG_DIR` | `$CLAUDE_CONFIG_DIR/projects` |
+| Codex CLI / Desktop | `CODEX_HOME` | `$CODEX_HOME/sessions`, `$CODEX_HOME/archived_sessions` |
+| Copilot CLI | `COPILOT_HOME` | `$COPILOT_HOME/session-state` |
+
+An empty variable counts as unset. The `KANJO_*_DIR` overrides above still win and replace both locations. `KANJO_DATA_DIR` disables these locations, as it does the defaults. `kanjo disk` and quota or credential lookups still use only the default locations.
+
 ### Cache
 
 Parsed sessions are cached per file in `~/.cache/kanjo/parse-cache-v3.json`, keyed on

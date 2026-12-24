@@ -718,13 +718,8 @@
 "ios.usage_sheet.refresh" = "更新";
 "ios.tab.quotas" = "クォータ";
 "ios.tab.overview" = "概要";
-"ios.usage_sheet.all_healthy" = "すべて余裕あり";
 "ios.widget.quotas_board.name" = "クォータと残高";
 "ios.widget.quotas_board.desc" = "すべてのAIツールの残りクォータとAPI残高を一覧で確認。";
-"ios.usage_sheet.lowest_remaining" = "残りが最少";
-"ios.usage_sheet.status_warning" = "残りわずか";
-"ios.usage_sheet.status_critical" = "ほぼ使い切り";
-"ios.usage_sheet.more_low" = "残りわずかがほか%d件";
 "ios.usage_sheet.resets_in" = "%@後にリセット";
 "ios.usage_sheet.section_plans" = "プランのクォータ";
 
