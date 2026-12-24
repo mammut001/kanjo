@@ -22,6 +22,7 @@ from . import perf as perf_mod
 from . import quota
 from .config import Config, default_config_paths, family_scope, normalize_family_agents
 from .cache import _cache_dir, _dump_session, _load_session, _signature, _FILE_LIKE, source_path
+from .atomic_io import replace_with_retry
 from .device import build_device_info
 from .ledger import Ledger, ScanScope, entry_key, marker_key
 from .subscriptions import subscriptions as load_subscriptions
@@ -1781,7 +1782,7 @@ def save_fast_export(fingerprint: str, doc: dict, directory: Optional[str] = Non
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(data)
         del data
-        os.replace(tmp, path)
+        replace_with_retry(tmp, path)
     except OSError:
         pass
     finally:
@@ -2344,7 +2345,7 @@ def save_fast_public_summary(fingerprint: str, doc: dict, directory: Optional[st
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(data)
         del data
-        os.replace(tmp, path)
+        replace_with_retry(tmp, path)
     except OSError:
         pass
     finally:
@@ -2533,7 +2534,7 @@ def save_fast_family_report(fingerprint: str, doc: dict, directory: Optional[str
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(data)
         del data
-        os.replace(tmp, path)
+        replace_with_retry(tmp, path)
     except OSError:
         pass
     finally:

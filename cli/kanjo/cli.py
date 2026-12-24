@@ -13,6 +13,7 @@ from typing import List, Optional
 from . import __version__, disk_cache, winsupport
 from .config import Config, ConfigError, apply_family_cli_overrides, family_scope, load as load_config, subscription_value
 from .config_cmd import cmd_config
+from .atomic_io import replace_with_retry
 from .device import build_device_info
 from .disk import clean as disk_clean, parse_older_than, report as disk_report
 from .export import (
@@ -128,7 +129,14 @@ def cmd_export(args) -> int:
         try:
             with open(tmp, "wb") as handle:
                 handle.write(data)
-            os.replace(tmp, args.output)
+            replace_with_retry(tmp, args.output)
+        except OSError as exc:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            print("kanjo: cannot write %s: %s" % (args.output, " ".join(str(exc).splitlines())), file=sys.stderr)
+            return 1
         except Exception:
             try:
                 os.remove(tmp)
@@ -568,7 +576,7 @@ def cmd_usage(args) -> int:
     current_account = None
 
     if data_path:
-        with open(data_path, "r", encoding="utf-8") as f:
+        with open(data_path, "r", encoding="utf-8-sig") as f:
             doc = json.load(f)
         if isinstance(doc.get("antigravity_accounts"), dict):
             antigravity_accounts_data = doc["antigravity_accounts"]

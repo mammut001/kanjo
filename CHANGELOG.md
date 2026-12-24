@@ -11,6 +11,9 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Antigravity accounts can now be switched directly from the **Agents** detail card.
 - The confirmation for running `agy` sessions now appears inside the card instead of a separate dialog, so it can no longer hide behind the panel.
 - After switching the Antigravity account, Kanjo now shows the new account as current right away (before, it kept showing the old one although the switch had worked).
+- Windows: config files saved with a UTF-8 byte-order mark (for example by PowerShell 5.1) no longer make every command fail with "Unexpected UTF-8 BOM"; `overrides.json`, `attribution.toml`/`.json` and the pricing override file accept it.
+- Windows: `kanjo export -o FILE` no longer crashes with a traceback when another program has FILE open; it retries briefly, then prints one line "kanjo: cannot write FILE: ..." and exits with 1. Other saves (ledger, config, balances, device id, network certificates, export caches) also retry a briefly locked file instead of failing.
+- Windows: `--lang auto` now follows the Windows display language when `LC_ALL`, `LC_MESSAGES` and `LANG` do not say Chinese, so a Chinese Windows install gets the Chinese interface.
 
 ## [0.6.24] - 2026-12-23
 

@@ -18,6 +18,8 @@ import tempfile
 import time
 from typing import Optional
 
+from .atomic_io import replace_with_retry
+
 _SECURITY = "/usr/bin/security"
 _SYSTEM_ROOTS_KEYCHAIN = "/System/Library/Keychains/SystemRootCertificates.keychain"
 _LOCAL_CA_BUNDLE = "/etc/ssl/cert.pem"
@@ -113,7 +115,7 @@ def _refresh_roots_cache(path: str) -> None:
         fd, tmp = tempfile.mkstemp(prefix=".macos-roots-", dir=directory)
         with os.fdopen(fd, "wb") as fh:
             fh.write(pem)
-        os.replace(tmp, path)
+        replace_with_retry(tmp, path)
         tmp = None
     except OSError:
         pass

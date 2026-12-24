@@ -138,7 +138,7 @@ _ANTIGRAVITY_SUFFIX_RE = re.compile(r"-(?:low|medium|high|xhigh|thinking|n|tiere
 
 def _load_json(path):
     try:
-        with open(path, "r", encoding="utf-8") as handle:
+        with open(path, "r", encoding="utf-8-sig") as handle:
             return json.load(handle)
     except (OSError, ValueError):
         return {}
