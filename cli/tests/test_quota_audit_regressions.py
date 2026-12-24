@@ -439,6 +439,7 @@ class AgyShimTest(_IsolatedTest):
     def test_cmd_shim_in_install_dir_is_found_on_windows(self):
         local = self.path("Local")
         shim = _write(os.path.join(local, "agy", "bin", "agy.cmd"), "@echo off\r\n")
+        os.chmod(shim, 0o755)  # POSIX hosts running this test require the executable bit
         with mock.patch("kanjo.winsupport.is_windows", return_value=True), \
                 mock.patch("kanjo.winsupport.local_app_data", return_value=local):
             self.assertEqual(quota_fetch._find_agy_executable(), shim)
@@ -446,6 +447,7 @@ class AgyShimTest(_IsolatedTest):
     def test_cmd_shim_on_path_is_found_on_windows(self):
         bindir = os.path.join(self.path("tools"), "agy-bin")
         shim = _write(os.path.join(bindir, "agy.cmd"), "@echo off\r\n")
+        os.chmod(shim, 0o755)
         with mock.patch("kanjo.winsupport.is_windows", return_value=True), \
                 mock.patch("kanjo.winsupport.local_app_data", return_value=self.path("missing")), \
                 mock.patch.dict(os.environ, {"PATH": bindir + os.pathsep + os.path.join(self.tmp, "none")}):
