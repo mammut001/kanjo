@@ -256,11 +256,31 @@ public sealed class OverviewPage : ScrollPage, IRefreshablePage
         // Mac：标题和范围胶囊同一行，胶囊靠右。德语等放不下时胶囊换到下一行，
         // 鼠标用户不用横向滚动也能点到每一个。
         box.Children.Add(new TrailingFitRow(title, picker, 8, 3));
+        if (ctx.Custom is { } custom)
+        {
+            box.Children.Add(CustomRangeControls.Fields(_services.Settings, custom, () =>
+            {
+                _animateNext = true;
+                _services.NotifyChanged();
+            }));
+        }
 
         _total = Widgets.HeroAmount(Fmt.Money(filtered.Cost, report.Currency));
         _total.HorizontalAlignment = HorizontalAlignment.Left;
         _totalValue = filtered.Cost;
-        box.Children.Add(_total);
+        // 日历按钮和金额同一行、靠右（Mac 的 hero 行）。
+        var amountRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        amountRow.Children.Add(_total);
+        var calendar = CustomRangeControls.CalendarButton(_services.Settings, report, ctx.Range, () =>
+        {
+            _animateNext = true;
+            _services.NotifyChanged();
+        });
+        calendar.VerticalAlignment = VerticalAlignment.Top;
+        calendar.Margin = new Thickness(0, 4, 0, 0);
+        Grid.SetColumn(calendar, 1);
+        amountRow.Children.Add(calendar);
+        box.Children.Add(amountRow);
         if (filtered.Credits > 0)
         {
             var credits = Ui.Text(L10n.Tr("overview.credits_count", Fmt.Credits(filtered.Credits)),

@@ -1,307 +1,353 @@
 {
- "_comment": "Store copy per language. 'menuName' must equal the label of the language in the app's globe menu (capture taps it); 'locale' is set as the simulator's system locale during capture (Home Screen labels, dates). Texts: [line1 (white), line2 (accent), subtitle]. Review non-English copy with a native speaker before publishing. 'proNote' is printed on shots marked 'pro' and on the captions listed in 'proCaptions' (features that need the in-app purchase).",
- "accent": "#D97757",
- "shots": [
-  {
-   "id": "overview",
-   "raw": "01b-projects"
+  "_comment": "Store copy per language. 'menuName' must equal the label of the language in the app's globe menu (capture taps it); 'locale' is set as the simulator's system locale during capture (Home Screen labels, dates). Texts: [line1 (white), line2 (accent), subtitle]. Review non-English copy with a native speaker before publishing. 'proNote' is printed on shots marked 'pro' and on the captions listed in 'proCaptions' (features that need the in-app purchase).",
+  "accent": "#D97757",
+  "shots": [
+    {
+      "id": "overview",
+      "raw": "01-overview"
+    },
+    {
+      "id": "recap",
+      "raw": "06-recap"
+    },
+    {
+      "id": "quotas",
+      "raw": "02-quotas"
+    },
+    {
+      "id": "widgets",
+      "raw": "03-home",
+      "pro": true
+    },
+    {
+      "id": "order",
+      "raw": "04-order",
+      "pro": true
+    },
+    {
+      "id": "agents",
+      "raw": "05-agents"
+    }
+  ],
+  "languages": {
+    "en": {
+      "menuName": "English",
+      "locale": "en_US",
+      "shots": [
+        [
+          "Where did your",
+          "AI money go?",
+          "See cost per git repo, synced from your Mac"
+        ],
+        [
+          "Your year,",
+          "on a receipt",
+          "Share a year recap with the projects you pick"
+        ],
+        [
+          "What's left in",
+          "every plan?",
+          "5-hour and weekly limits, side by side"
+        ],
+        [
+          "Widgets on your",
+          "Home Screen",
+          "Today's cost and plan quotas at a glance"
+        ],
+        [
+          "Choose what",
+          "goes where",
+          "Drag subscriptions into widget slots"
+        ],
+        [
+          "All your agents,",
+          "one place",
+          "Claude Code, Codex, Antigravity and more"
+        ]
+      ],
+      "captions": {
+        "overview": "What did your repos cost?",
+        "projects": "Drill into any project",
+        "quotas": "What's left in every plan",
+        "order": "Drag a plan into slot 1",
+        "widgets": "Widgets follow your order",
+        "recap": "Your year on one receipt"
+      },
+      "proNote": "Requires Kanjo Pro (in-app purchase)"
+    },
+    "zh-Hans": {
+      "menuName": "简体中文",
+      "locale": "zh_CN",
+      "shots": [
+        [
+          "AI 的钱",
+          "花到哪了？",
+          "按 Git 仓库看花费，数据同步自你的 Mac"
+        ],
+        [
+          "这一年的账，",
+          "打成一张小票",
+          "挑好项目，分享你的年度账单"
+        ],
+        [
+          "每个订阅",
+          "还剩多少额度？",
+          "5 小时与每周额度，并排一目了然"
+        ],
+        [
+          "主屏幕上的",
+          "小组件",
+          "今日花费和订阅额度，抬眼就看"
+        ],
+        [
+          "你来决定",
+          "谁放哪个位置",
+          "拖动订阅，安排小组件的显示位置"
+        ],
+        [
+          "所有 agent",
+          "一处看全",
+          "Claude Code、Codex、Antigravity 等"
+        ]
+      ],
+      "captions": {
+        "overview": "各个仓库花了多少？",
+        "projects": "点进任意项目看明细",
+        "quotas": "每个订阅还剩多少额度",
+        "order": "把订阅拖到第 1 位",
+        "widgets": "小组件随之更新",
+        "recap": "这一年打成一张小票"
+      },
+      "proNote": "需要 Kanjo Pro（App 内购买）"
+    },
+    "fr": {
+      "menuName": "Français",
+      "locale": "fr_FR",
+      "shots": [
+        [
+          "Où est passé",
+          "l'argent de l'IA ?",
+          "Le coût par dépôt Git, synchronisé depuis votre Mac"
+        ],
+        [
+          "Votre année,",
+          "sur un ticket",
+          "Partagez le bilan des projets choisis"
+        ],
+        [
+          "Que reste-t-il dans",
+          "chaque forfait ?",
+          "Limites de 5 heures et hebdomadaires, côte à côte"
+        ],
+        [
+          "Des widgets sur",
+          "l'écran d'accueil",
+          "Coût du jour et quotas d'un coup d'œil"
+        ],
+        [
+          "Choisissez ce qui",
+          "va où",
+          "Glissez les abonnements dans les emplacements"
+        ],
+        [
+          "Tous vos agents,",
+          "au même endroit",
+          "Claude Code, Codex, Antigravity et plus"
+        ]
+      ],
+      "captions": {
+        "overview": "Combien ont coûté vos dépôts ?",
+        "projects": "Le détail de chaque projet",
+        "quotas": "Ce qu'il reste dans chaque forfait",
+        "order": "Glissez un forfait en position 1",
+        "widgets": "Les widgets suivent l'ordre",
+        "recap": "Votre année sur un ticket"
+      },
+      "proNote": "Nécessite Kanjo Pro (achat intégré)"
+    },
+    "de": {
+      "menuName": "Deutsch",
+      "locale": "de_DE",
+      "shots": [
+        [
+          "Wohin ging das",
+          "KI-Geld?",
+          "Kosten pro Git-Repo, von deinem Mac synchronisiert"
+        ],
+        [
+          "Dein Jahr,",
+          "auf einem Bon",
+          "Teile den Rückblick mit deinen Projekten"
+        ],
+        [
+          "Was ist in jedem",
+          "Tarif noch übrig?",
+          "5-Stunden- und Wochenlimits im Überblick"
+        ],
+        [
+          "Widgets auf dem",
+          "Home-Bildschirm",
+          "Tageskosten und Limits auf einen Blick"
+        ],
+        [
+          "Du bestimmst,",
+          "was wohin kommt",
+          "Abos in die Widget-Plätze ziehen"
+        ],
+        [
+          "Alle Agenten",
+          "an einem Ort",
+          "Claude Code, Codex, Antigravity und mehr"
+        ]
+      ],
+      "captions": {
+        "overview": "Was haben deine Repos gekostet?",
+        "projects": "Details zu jedem Projekt",
+        "quotas": "Was in jedem Tarif übrig ist",
+        "order": "Tarif auf Platz 1 ziehen",
+        "widgets": "Widgets folgen der Reihenfolge",
+        "recap": "Dein Jahr auf einem Bon"
+      },
+      "proNote": "Erfordert Kanjo Pro (In-App-Kauf)"
+    },
+    "es": {
+      "menuName": "Español",
+      "locale": "es_ES",
+      "shots": [
+        [
+          "¿Adónde fue el",
+          "dinero de la IA?",
+          "Costo por repositorio Git, sincronizado desde tu Mac"
+        ],
+        [
+          "Tu año,",
+          "en un recibo",
+          "Comparte el resumen de los proyectos que elijas"
+        ],
+        [
+          "¿Qué queda en",
+          "cada plan?",
+          "Límites de 5 horas y semanales, lado a lado"
+        ],
+        [
+          "Widgets en tu",
+          "pantalla de inicio",
+          "Costo de hoy y cuotas de un vistazo"
+        ],
+        [
+          "Tú eliges qué",
+          "va dónde",
+          "Arrastra las suscripciones a los huecos de widgets"
+        ],
+        [
+          "Todos tus agentes",
+          "en un solo lugar",
+          "Claude Code, Codex, Antigravity y más"
+        ]
+      ],
+      "captions": {
+        "overview": "¿Cuánto costó cada repo?",
+        "projects": "Detalle de cada proyecto",
+        "quotas": "Lo que queda en cada plan",
+        "order": "Arrastra un plan al puesto 1",
+        "widgets": "Los widgets siguen el orden",
+        "recap": "Tu año en un recibo"
+      },
+      "proNote": "Requiere Kanjo Pro (compra dentro de la app)"
+    },
+    "ja": {
+      "menuName": "日本語",
+      "locale": "ja_JP",
+      "shots": [
+        [
+          "AIのお金は",
+          "どこへ消えた？",
+          "Gitリポジトリごとのコストを、Macから同期"
+        ],
+        [
+          "この一年を、",
+          "一枚のレシートに",
+          "選んだプロジェクトで年間まとめを共有"
+        ],
+        [
+          "各プランの",
+          "残りは？",
+          "5時間枠と週間枠を並べて確認"
+        ],
+        [
+          "ホーム画面に",
+          "ウィジェット",
+          "今日のコストとプランの残量をひと目で"
+        ],
+        [
+          "表示する場所を",
+          "自分で決める",
+          "サブスクをドラッグしてウィジェットの枠へ"
+        ],
+        [
+          "すべてのエージェントを",
+          "ひとつに",
+          "Claude Code、Codex、Antigravityなど"
+        ]
+      ],
+      "captions": {
+        "overview": "リポジトリごとのコストは？",
+        "projects": "プロジェクトの詳細も確認",
+        "quotas": "各プランの残りがひと目で",
+        "order": "プランを1番目にドラッグ",
+        "widgets": "ウィジェットも並び順に連動",
+        "recap": "一年をレシート一枚に"
+      },
+      "proNote": "Kanjo Pro（アプリ内課金）が必要です"
+    },
+    "hi": {
+      "menuName": "हिन्दी",
+      "locale": "hi_IN",
+      "shots": [
+        [
+          "AI पर पैसा",
+          "कहाँ गया?",
+          "हर Git रिपो की लागत, आपके Mac से सिंक"
+        ],
+        [
+          "आपका साल,",
+          "एक रसीद पर",
+          "चुने हुए प्रोजेक्ट का सालाना सार साझा करें"
+        ],
+        [
+          "हर प्लान में",
+          "कितना बचा है?",
+          "5 घंटे और साप्ताहिक सीमाएँ एक साथ"
+        ],
+        [
+          "होम स्क्रीन पर",
+          "विजेट",
+          "आज का खर्च और प्लान कोटा एक नज़र में"
+        ],
+        [
+          "तय करें",
+          "क्या कहाँ रहे",
+          "सब्सक्रिप्शन को विजेट स्लॉट में खींचें"
+        ],
+        [
+          "आपके सारे एजेंट,",
+          "एक ही जगह",
+          "Claude Code, Codex, Antigravity और बहुत कुछ"
+        ]
+      ],
+      "captions": {
+        "overview": "हर रिपो पर कितना खर्च हुआ?",
+        "projects": "हर प्रोजेक्ट का ब्यौरा",
+        "quotas": "हर प्लान में कितना बचा है",
+        "order": "किसी प्लान को स्लॉट 1 पर खींचें",
+        "widgets": "विजेट उसी क्रम में बदलते हैं",
+        "recap": "एक रसीद पर पूरा साल"
+      },
+      "proNote": "Kanjo Pro ज़रूरी है (इन-ऐप ख़रीदारी)"
+    }
   },
-  {
-   "id": "quotas",
-   "raw": "02-quotas"
-  },
-  {
-   "id": "widgets",
-   "raw": "03-home",
-   "pro": true
-  },
-  {
-   "id": "order",
-   "raw": "04-order",
-   "pro": true
-  },
-  {
-   "id": "agents",
-   "raw": "05-agents"
-  }
- ],
- "languages": {
-  "en": {
-   "menuName": "English",
-   "locale": "en_US",
-   "shots": [
-    [
-     "Where did your",
-     "AI money go?",
-     "See cost per git repo, synced from your Mac"
-    ],
-    [
-     "What's left in",
-     "every plan?",
-     "5-hour and weekly limits, side by side"
-    ],
-    [
-     "Widgets on your",
-     "Home Screen",
-     "Today's cost and plan quotas at a glance"
-    ],
-    [
-     "Choose what",
-     "goes where",
-     "Drag subscriptions into widget slots"
-    ],
-    [
-     "All your agents,",
-     "one place",
-     "Claude Code, Codex, Antigravity and more"
-    ]
-   ],
-   "captions": {
-    "overview": "What did your repos cost?",
-    "projects": "Drill into any project",
-    "quotas": "What's left in every plan",
-    "order": "Drag a plan into slot 1",
-    "widgets": "Widgets follow your order"
-   },
-   "proNote": "Requires Kanjo Pro (in-app purchase)"
-  },
-  "zh-Hans": {
-   "menuName": "简体中文",
-   "locale": "zh_CN",
-   "shots": [
-    [
-     "AI 的钱",
-     "花到哪了？",
-     "按 Git 仓库看花费，数据同步自你的 Mac"
-    ],
-    [
-     "每个订阅",
-     "还剩多少额度？",
-     "5 小时与每周额度，并排一目了然"
-    ],
-    [
-     "主屏幕上的",
-     "小组件",
-     "今日花费和订阅额度，抬眼就看"
-    ],
-    [
-     "你来决定",
-     "谁放哪个位置",
-     "拖动订阅，安排小组件的显示位置"
-    ],
-    [
-     "所有 agent",
-     "一处看全",
-     "Claude Code、Codex、Antigravity 等"
-    ]
-   ],
-   "captions": {
-    "overview": "各个仓库花了多少？",
-    "projects": "点进任意项目看明细",
-    "quotas": "每个订阅还剩多少额度",
-    "order": "把订阅拖到第 1 位",
-    "widgets": "小组件随之更新"
-   },
-   "proNote": "需要 Kanjo Pro（App 内购买）"
-  },
-  "fr": {
-   "menuName": "Français",
-   "locale": "fr_FR",
-   "shots": [
-    [
-     "Où est passé",
-     "l'argent de l'IA ?",
-     "Le coût par dépôt Git, synchronisé depuis votre Mac"
-    ],
-    [
-     "Que reste-t-il dans",
-     "chaque forfait ?",
-     "Limites de 5 heures et hebdomadaires, côte à côte"
-    ],
-    [
-     "Des widgets sur",
-     "l'écran d'accueil",
-     "Coût du jour et quotas d'un coup d'œil"
-    ],
-    [
-     "Choisissez ce qui",
-     "va où",
-     "Glissez les abonnements dans les emplacements"
-    ],
-    [
-     "Tous vos agents,",
-     "au même endroit",
-     "Claude Code, Codex, Antigravity et plus"
-    ]
-   ],
-   "captions": {
-    "overview": "Combien ont coûté vos dépôts ?",
-    "projects": "Le détail de chaque projet",
-    "quotas": "Ce qu'il reste dans chaque forfait",
-    "order": "Glissez un forfait en position 1",
-    "widgets": "Les widgets suivent l'ordre"
-   },
-   "proNote": "Nécessite Kanjo Pro (achat intégré)"
-  },
-  "de": {
-   "menuName": "Deutsch",
-   "locale": "de_DE",
-   "shots": [
-    [
-     "Wohin ging das",
-     "KI-Geld?",
-     "Kosten pro Git-Repo, von deinem Mac synchronisiert"
-    ],
-    [
-     "Was ist in jedem",
-     "Tarif noch übrig?",
-     "5-Stunden- und Wochenlimits im Überblick"
-    ],
-    [
-     "Widgets auf dem",
-     "Home-Bildschirm",
-     "Tageskosten und Limits auf einen Blick"
-    ],
-    [
-     "Du bestimmst,",
-     "was wohin kommt",
-     "Abos in die Widget-Plätze ziehen"
-    ],
-    [
-     "Alle Agenten",
-     "an einem Ort",
-     "Claude Code, Codex, Antigravity und mehr"
-    ]
-   ],
-   "captions": {
-    "overview": "Was haben deine Repos gekostet?",
-    "projects": "Details zu jedem Projekt",
-    "quotas": "Was in jedem Tarif übrig ist",
-    "order": "Tarif auf Platz 1 ziehen",
-    "widgets": "Widgets folgen der Reihenfolge"
-   },
-   "proNote": "Erfordert Kanjo Pro (In-App-Kauf)"
-  },
-  "es": {
-   "menuName": "Español",
-   "locale": "es_ES",
-   "shots": [
-    [
-     "¿Adónde fue el",
-     "dinero de la IA?",
-     "Costo por repositorio Git, sincronizado desde tu Mac"
-    ],
-    [
-     "¿Qué queda en",
-     "cada plan?",
-     "Límites de 5 horas y semanales, lado a lado"
-    ],
-    [
-     "Widgets en tu",
-     "pantalla de inicio",
-     "Costo de hoy y cuotas de un vistazo"
-    ],
-    [
-     "Tú eliges qué",
-     "va dónde",
-     "Arrastra las suscripciones a los huecos de widgets"
-    ],
-    [
-     "Todos tus agentes",
-     "en un solo lugar",
-     "Claude Code, Codex, Antigravity y más"
-    ]
-   ],
-   "captions": {
-    "overview": "¿Cuánto costó cada repo?",
-    "projects": "Detalle de cada proyecto",
-    "quotas": "Lo que queda en cada plan",
-    "order": "Arrastra un plan al puesto 1",
-    "widgets": "Los widgets siguen el orden"
-   },
-   "proNote": "Requiere Kanjo Pro (compra dentro de la app)"
-  },
-  "ja": {
-   "menuName": "日本語",
-   "locale": "ja_JP",
-   "shots": [
-    [
-     "AIのお金は",
-     "どこへ消えた？",
-     "Gitリポジトリごとのコストを、Macから同期"
-    ],
-    [
-     "各プランの",
-     "残りは？",
-     "5時間枠と週間枠を並べて確認"
-    ],
-    [
-     "ホーム画面に",
-     "ウィジェット",
-     "今日のコストとプランの残量をひと目で"
-    ],
-    [
-     "表示する場所を",
-     "自分で決める",
-     "サブスクをドラッグしてウィジェットの枠へ"
-    ],
-    [
-     "すべてのエージェントを",
-     "ひとつに",
-     "Claude Code、Codex、Antigravityなど"
-    ]
-   ],
-   "captions": {
-    "overview": "リポジトリごとのコストは？",
-    "projects": "プロジェクトの詳細も確認",
-    "quotas": "各プランの残りがひと目で",
-    "order": "プランを1番目にドラッグ",
-    "widgets": "ウィジェットも並び順に連動"
-   },
-   "proNote": "Kanjo Pro（アプリ内課金）が必要です"
-  },
-  "hi": {
-   "menuName": "हिन्दी",
-   "locale": "hi_IN",
-   "shots": [
-    [
-     "AI पर पैसा",
-     "कहाँ गया?",
-     "हर Git रिपो की लागत, आपके Mac से सिंक"
-    ],
-    [
-     "हर प्लान में",
-     "कितना बचा है?",
-     "5 घंटे और साप्ताहिक सीमाएँ एक साथ"
-    ],
-    [
-     "होम स्क्रीन पर",
-     "विजेट",
-     "आज का खर्च और प्लान कोटा एक नज़र में"
-    ],
-    [
-     "तय करें",
-     "क्या कहाँ रहे",
-     "सब्सक्रिप्शन को विजेट स्लॉट में खींचें"
-    ],
-    [
-     "आपके सारे एजेंट,",
-     "एक ही जगह",
-     "Claude Code, Codex, Antigravity और बहुत कुछ"
-    ]
-   ],
-   "captions": {
-    "overview": "हर रिपो पर कितना खर्च हुआ?",
-    "projects": "हर प्रोजेक्ट का ब्यौरा",
-    "quotas": "हर प्लान में कितना बचा है",
-    "order": "किसी प्लान को स्लॉट 1 पर खींचें",
-    "widgets": "विजेट उसी क्रम में बदलते हैं"
-   },
-   "proNote": "Kanjo Pro ज़रूरी है (इन-ऐप ख़रीदारी)"
-  }
- },
- "proCaptions": [
-  "order",
-  "widgets"
- ]
+  "proCaptions": [
+    "order",
+    "widgets"
+  ]
 }

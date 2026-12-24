@@ -249,6 +249,109 @@ public sealed class RangePicker : Border
     }
 }
 
+/// <summary>
+/// 自选日期（Mac <c>CustomRangeButton</c> / <c>CustomRangeRow</c>）的几个控件。
+/// 存储值和胶囊条共用 <see cref="SettingsKeys.TimeRange"/>，所以切换只写这一个键（再记住 <see cref="SettingsKeys.LastCustomRange"/>）。
+/// </summary>
+public static class CustomRangeControls
+{
+    /// <summary>切到这一段自选日期（只写当前范围）。日历按钮用它（Mac 的 <c>CustomRangeButton</c> 同样不记上次的值）。</summary>
+    public static void Select(AppSettings settings, CustomRange range) =>
+        settings.Set(SettingsKeys.TimeRange, range.Raw);
+
+    /// <summary>在 From / To 框里改了日期：写当前范围，并记住这一段（下次点日历按钮时沿用，Mac 的 <c>lastCustomRaw</c>）。</summary>
+    public static void Edit(AppSettings settings, CustomRange range)
+    {
+        Select(settings, range);
+        settings.Set(SettingsKeys.LastCustomRange, range.Raw);
+    }
+
+    /// <summary>自选日期的 From / To 一行，改动写进范围设置并通知页面刷新（Mac <c>CustomRangeRow</c>）。</summary>
+    public static Control Fields(AppSettings settings, CustomRange custom, Action changed) =>
+        new CustomRangeFields(custom, next =>
+        {
+            Edit(settings, next);
+            changed();
+        }) { Margin = new Thickness(0, 4, 0, 0) };
+
+    /// <summary>
+    /// 日历按钮：不在自选时点它，用上次的自选日期（没有就是最近 30 天）；已经在自选时点它不动。
+    /// 只有图标，tooltip 和无障碍名称都是 <c>timerange.custom</c>。
+    /// </summary>
+    public static Clickable CalendarButton(AppSettings settings, UsageReport report, TimeRange effective, Action changed)
+    {
+        var selected = effective == TimeRange.Custom;
+        var tip = L10n.Tr("timerange.custom");
+        var glyph = Icons.Calendar(11, selected ? Palette.Foreground : Palette.Secondary);
+        glyph.HorizontalAlignment = HorizontalAlignment.Center;
+        glyph.VerticalAlignment = VerticalAlignment.Center;
+        var face = new Border
+        {
+            CornerRadius = new CornerRadius(11),
+            Padding = new Thickness(7, 4),
+            Background = Palette.Tint(selected ? 0.16 : 0.05),
+            Child = glyph,
+        };
+        var button = new Clickable(face, () =>
+        {
+            if (selected) return;
+            var range = CustomRange.Parse(settings.Str(SettingsKeys.LastCustomRange, SettingsDefaults.LastCustomRange))
+                        ?? CustomRange.RecentMonth(report);
+            Select(settings, range);
+            changed();
+        }, tip, radius: 11)
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            HoverBrush = Palette.Tint(0.07),
+            PressedBrush = Palette.Tint(0.12),
+        };
+        AutomationProperties.SetName(button, tip);
+        return button;
+    }
+}
+
+/// <summary>
+/// 起止两个日期框，两端都含（Mac <c>CustomRangeFields</c>）：「From 〔日期〕 – To 〔日期〕」，一行放下、不折行。
+/// 日期框是紧凑的数字短日期（应用语言），From / To 只作为无障碍名称，不画出来（Mac 的 <c>labelsHidden()</c>）。
+/// 改起点时终点不会早于它，改终点时起点不会晚于它（<see cref="CustomRange.WithFirst"/> / <see cref="CustomRange.WithLast"/>）。
+/// 日期按报告时区的公历日处理，日期框本身只存一个零偏移的日期。
+/// </summary>
+public sealed class CustomRangeFields : StackPanel
+{
+    public CustomRangeFields(CustomRange range, Action<CustomRange> onChange)
+    {
+        Orientation = Orientation.Horizontal;
+        Spacing = 5;
+        Children.Add(Field(L10n.Tr("timerange.custom.from"), range.First, day => onChange(range.WithFirst(day))));
+        var dash = Ui.Text("–", 11, null, Palette.Secondary, maxLines: 1);
+        dash.VerticalAlignment = VerticalAlignment.Center;
+        Children.Add(dash);
+        Children.Add(Field(L10n.Tr("timerange.custom.to"), range.Last, day => onChange(range.WithLast(day))));
+    }
+
+    private static Control Field(string label, string day, Action<string> set)
+    {
+        var picker = DatePickerCulture.Create(L10n.CurrentLanguage, label, DayValue(day));
+        // 先写初值（Create 里已经写好）再挂事件；挂到树上时控件可能重新解析自己的文字并再次报告同一天，
+        // 那不是用户改动，所以只有真的换了一天才回调（否则会把当前范围当成「改过」写进设置）。
+        picker.SelectedDateChanged += (_, _) =>
+        {
+            if (picker.SelectedDate is not { } date) return;
+            var next = date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            if (next == day) return;
+            set(next);
+        };
+        picker.VerticalAlignment = VerticalAlignment.Center;
+        return picker;
+    }
+
+    private static DateTime? DayValue(string day)
+    {
+        var parsed = ReportDates.ParseDay(day);
+        return parsed is { } d ? d.ToDateTime(TimeOnly.MinValue) : null;
+    }
+}
+
 /// <summary>范围说明行：caption 字号、次要色、可折行。</summary>
 public sealed class RangeCaptionLine : Grid
 {

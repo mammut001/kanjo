@@ -438,6 +438,24 @@ public static class Fmt
     internal static string MonthDayText(DateTime local, string lang) =>
         local.ToString(MonthDayPattern(lang), CultureFor(lang));
 
+    /// <summary>"2026-10-22" → "Oct 22"（按语言的「月 + 日」，Mac 的 <c>MMMd</c>）；解析不了原样返回。</summary>
+    public static string ShortDay(string day, string? language = null)
+    {
+        var d = ReportDates.ParseDay(day);
+        if (d is null) return day;
+        return MonthDayText(d.Value.ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified), language ?? L10n.CurrentLanguage);
+    }
+
+    /// <summary>"2026-10-01" → "Oct"（按语言的月份，Mac 的 <c>MMM</c>）；解析不了原样返回。</summary>
+    public static string MonthOfDay(string day, string? language = null)
+    {
+        var d = ReportDates.ParseDay(day);
+        if (d is null) return day;
+        var lang = language ?? L10n.CurrentLanguage;
+        var pattern = lang.StartsWith("zh", StringComparison.Ordinal) || lang.StartsWith("ja", StringComparison.Ordinal) ? "M月" : "MMM";
+        return d.Value.ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified).ToString(pattern, CultureFor(lang));
+    }
+
     internal static string DayText(DateTime local, string lang) =>
         local.ToString(DayPattern(lang), CultureFor(lang));
 

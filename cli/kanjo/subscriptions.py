@@ -232,7 +232,8 @@ def _zone(name: str):
         from . import winsupport
         if winsupport.is_windows():
             # Windows has no system tz database; zoneinfo needs the tzdata package.
-            # Rather than fail the whole export, use the current UTC offset.
+            # Rather than fail the whole export, local_zone uses the OS clock for the
+            # machine's own zone and UTC (with a warning) for any other zone.
             from .sources.base import local_zone
             return local_zone(name)
         from .sources.base import _warn_fixed_offset
@@ -292,7 +293,7 @@ def _finish(plan, label, price, anchor, cycle_source, extra, source, now, tz_nam
 
 def _load(path: str):
     try:
-        with open(path, "r", encoding="utf-8") as handle:
+        with open(path, "r", encoding="utf-8-sig") as handle:  # tolerates a UTF-8 BOM
             data = json.load(handle)
         return data if isinstance(data, dict) else None
     except (OSError, ValueError):

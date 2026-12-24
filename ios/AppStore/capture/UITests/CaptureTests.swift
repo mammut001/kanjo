@@ -77,6 +77,8 @@ final class CaptureTests: XCTestCase {
         if !item.waitForExistence(timeout: 4) { dump("lang-menu", app); XCTFail("language item \(langName) not found") }
         item.tap()
         sleep(2)
+        // Re-picking the current language leaves the picker pushed: go back before tapping Done.
+        at(0.095, 171.0 / 1568).tap(); sleep(1)   // back chevron; empty space if already popped
         tapDone()
         sleep(1)
     }
@@ -137,7 +139,7 @@ final class CaptureTests: XCTestCase {
         sleep(1)
         XCUIDevice.shared.press(.home)
         sleep(1)
-        springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62)).press(forDuration: 1.4)
+        springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62)).press(forDuration: 2.5)
         sleep(2)
     }
 
@@ -201,6 +203,11 @@ final class CaptureTests: XCTestCase {
         shot("01c-project")
         back()
         sleep(1)
+        launchApp()
+        app.buttons["overview.recap"].tap()
+        sleep(2)
+        shot("06-recap")
+        back(); sleep(1)
         openQuotasTab(); sleep(2)
         shot("02-quotas")
         openOverviewTab(); sleep(2)
@@ -238,18 +245,21 @@ final class CaptureTests: XCTestCase {
         sync("sync-start")                         // on the Home Screen: the app itself stays light in dark mode
         launchApp()
         mark("start")
-        sleep(3)                                   // overview: the total
+        sleep(1)                                   // overview: the total
         mark("map")                                // markers sit right BEFORE each action; XCUITest adds ~1 s of lead time
-        drag(from: (0.5, 0.70), to: (0.5, 0.50), velocity: 160)   // scroll to the project map
+        drag(from: (0.5, 0.72), to: (0.5, 0.36), velocity: 260)   // scroll to the project map
         sleep(1)
         app.buttons.matching(NSPredicate(format: "label == 'PocketTimer' AND value != nil")).firstMatch.tap()
-        sleep(2)
+        sleep(1)
         back()
-        drag(from: (0.5, 0.50), to: (0.5, 0.69), velocity: 500, settle: 0.1)    // back to the top bar (no overscroll: that would trigger pull-to-refresh)
+        drag(from: (0.5, 0.40), to: (0.5, 0.76), velocity: 700, settle: 0.1)    // back to the top bar (no overscroll: that would trigger pull-to-refresh)
+        mark("recap")
+        app.buttons["overview.recap"].tap()
+        sleep(1)
+        back()
         mark("quotas")
         openQuotasTab(); sleep(1)
         drag(from: (0.5, 0.78), to: (0.5, 0.42), velocity: 200)
-        sleep(1)
         drag(from: (0.5, 0.42), to: (0.5, 0.76), velocity: 600, settle: 0.1)    // back to the top bar
         mark("order")
         openWidgetOrder()
@@ -257,7 +267,7 @@ final class CaptureTests: XCTestCase {
         tapDone()
         mark("widgets")
         XCUIDevice.shared.press(.home)
-        sleep(4)
+        sleep(3)
         mark("end")
         sync("sync-end")
     }

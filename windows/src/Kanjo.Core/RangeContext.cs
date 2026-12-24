@@ -10,6 +10,8 @@ public sealed class RangeContext
     public UsageReport Report { get; }
     public TimeRange Range { get; }
     public RangeSpec Spec { get; }
+    /// <summary>存储值是 <c>custom:…</c> 且日期合法时的自选日期；否则为 null。</summary>
+    public CustomRange? Custom { get; }
     public bool ResetAvailable { get; }
     public bool CycleAvailable { get; }
 
@@ -20,13 +22,18 @@ public sealed class RangeContext
         var reset = report.QuotaWindows?.Values.Any(
             q => ReportDates.ParseTimestamp(q.WeeklyResetsAt) is not null) == true;
         var cycle = report.Subscriptions is { Count: > 0 };
-        var wanted = TimeRanges.Parse(raw) ?? TimeRange.All;
+        // 自选日期先看（Mac RangeEngine.resolve 同此）；坏掉的 custom:… 落到「全部」。
+        var custom = CustomRange.Parse(raw);
+        var wanted = custom is not null ? TimeRange.Custom : TimeRanges.Parse(raw) ?? TimeRange.All;
         if (wanted == TimeRange.SinceReset && !reset) wanted = TimeRange.All;
         if (wanted == TimeRange.BillingCycle && !cycle) wanted = TimeRange.All;
         Range = wanted;
+        Custom = custom;
         ResetAvailable = reset;
         CycleAvailable = cycle;
-        Spec = RangeEngine.Spec(Range, report, now);
+        Spec = custom is not null
+            ? custom.Spec(RangeEngine.TimezoneOf(report))
+            : RangeEngine.Spec(Range, report, now);
     }
 
     public bool IsAll => Range == TimeRange.All;
@@ -128,6 +135,7 @@ public static class RangeCaptionBuilder
             case TimeRange.Days7:
             case TimeRange.Days30:
             case TimeRange.LastWeek:
+            case TimeRange.Custom:
                 return null;
 
             case TimeRange.SinceReset:

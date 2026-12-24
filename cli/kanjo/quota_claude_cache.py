@@ -61,7 +61,10 @@ def _percentage(value) -> Optional[float]:
 def _iso_utc(ts: Optional[float]) -> Optional[str]:
     if ts is None or not math.isfinite(ts):
         return None
-    return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    try:
+        return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    except (OverflowError, OSError, ValueError):  # e.g. year 10000 on Windows
+        return None
 
 
 def _parse_iso(text: Optional[str]) -> Optional[float]:
@@ -70,7 +73,7 @@ def _parse_iso(text: Optional[str]) -> Optional[float]:
     raw = text.strip().replace("Z", "+00:00")
     try:
         return datetime.fromisoformat(raw).timestamp()
-    except (ValueError, TypeError):
+    except (OverflowError, OSError, ValueError, TypeError):
         return None
 
 
@@ -123,6 +126,7 @@ def _decompress_payload(data: bytes) -> Optional[bytes]:
                     capture_output=True,
                     timeout=1,
                     check=False,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 )
                 if res.stdout:
                     return res.stdout
@@ -214,14 +218,22 @@ def _parse_usage_payload(payload: dict, now: float) -> Optional[dict]:
     if not weekly_active:
         return None
 
+    weekly_iso = _iso_utc(seven_reset)
+    if weekly_iso is None:
+        # A reset time we cannot format (out of range) makes the payload unusable here,
+        # so the caller falls through to the next source instead of failing.
+        return None
     sec_pct = _percentage(seven.get("utilization")) if isinstance(seven, dict) else None
     pri_pct = _percentage(five.get("utilization")) if five_active and isinstance(five, dict) else None
+    five_iso = _iso_utc(five_reset) if five_active else None
+    if five_iso is None:
+        pri_pct = None
 
     out = {
-        "weekly_resets_at": _iso_utc(seven_reset),
+        "weekly_resets_at": weekly_iso,
         "weekly_window_hours": 168,
         "weekly_used_percent": sec_pct,
-        "five_hour_resets_at": _iso_utc(five_reset) if five_active else None,
+        "five_hour_resets_at": five_iso,
         "five_hour_window_hours": 5,
         "five_hour_used_percent": pri_pct,
         "source": "live",

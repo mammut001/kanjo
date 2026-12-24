@@ -30,6 +30,18 @@ public static class SettingsKeys
     public const string PinnedProjects = "pinnedProjects";
     public const string PanelViewMode = "panelViewMode";
     public const string TimeRange = "timeRange";
+    /// <summary>上次用的自选日期（<see cref="CustomRange.Raw"/>）。</summary>
+    public const string LastCustomRange = "lastCustomRange";
+    /// <summary>年度账单：样式（dark / light / receipt）。</summary>
+    public const string RecapStyle = "recapStyle";
+    /// <summary>年度账单：显示前几个项目（1…10）。</summary>
+    public const string RecapTopCount = "recapTopCount";
+    public const string RecapMaskNames = "recapMaskNames";
+    /// <summary>年度账单：不算进账单的项目 id，换行分隔。</summary>
+    public const string RecapExcluded = "recapExcludedProjects";
+    /// <summary>年度账单：面板里隐藏、但用户勾进账单的项目 id，换行分隔。</summary>
+    public const string RecapIncludedHidden = "recapIncludedHiddenProjects";
+    public const string RecapExcludeUnassigned = "recapExcludeUnassigned";
     public const string RenewalNudgeDismissed = "renewalNudgeDismissed";
     public const string SubscriptionOrder = "subscriptionOrder";
     public const string CloudSyncEnabled = "cloudSyncEnabled";
@@ -76,6 +88,13 @@ public static class SettingsDefaults
     public const string PinnedProjects = "";
     public const string PanelViewMode = "projects";
     public const string TimeRange = "all";
+    public const string LastCustomRange = "";
+    public const string RecapStyle = "dark";
+    public const int RecapTopCount = 5;
+    public const bool RecapMaskNames = false;
+    public const string RecapExcluded = "";
+    public const string RecapIncludedHidden = "";
+    public const bool RecapExcludeUnassigned = false;
     public const string RenewalNudgeDismissed = "";
     public const string SubscriptionOrder = "";
     public const bool CloudSyncEnabled = false;

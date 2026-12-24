@@ -42,6 +42,9 @@ public static class SnapshotRunner
             // 截图可复现：相对日期与订阅账期倒计时都按报告时间算，而不是墙钟。
             ShortDate.ReferenceNow = services.Now;
 
+            // 年度账单是单独的窗口（Mac 的 RecapStudio），不在面板里。
+            if (route == "recap") return RunRecapWindow(services, outputPath, scale);
+
             if (DevRoutes.NeedsDisk(route)) LoadDiskReport(services, route);
 
             var resolved = ResolveRoute(route, services);
@@ -117,6 +120,46 @@ public static class SnapshotRunner
             // 进程内只出一次图；清掉显式覆盖，免得影响同一进程里的其它渲染。
             Appearance.Override = null;
         }
+    }
+
+    /// <summary>
+    /// `--route recap`：把年度账单窗口（左边选项、右边图）离屏画成 PNG。等后台算完图再截，超时 20 秒。
+    /// </summary>
+    private static int RunRecapWindow(AppServices services, string outputPath, double scale)
+    {
+        var view = new RecapStudioView(services);
+        var window = new Window
+        {
+            SystemDecorations = SystemDecorations.None,
+            Width = RecapStudioView.ViewSize.Width,
+            Height = RecapStudioView.ViewSize.Height,
+            Content = view,
+        };
+        window.Show();
+        var deadline = DateTime.UtcNow + LoadTimeout;
+        while (!view.IsReady && DateTime.UtcNow < deadline)
+        {
+            Dispatcher.UIThread.RunJobs();
+            Thread.Sleep(20);
+        }
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+
+        var pixelSize = new PixelSize(
+            (int)Math.Round(RecapStudioView.ViewSize.Width * scale),
+            (int)Math.Round(RecapStudioView.ViewSize.Height * scale));
+        using var bitmap = new RenderTargetBitmap(pixelSize, new Vector(96 * scale, 96 * scale));
+        bitmap.Render(view);
+
+        window.Content = null;
+        window.Close();
+
+        var dir = Path.GetDirectoryName(Path.GetFullPath(outputPath));
+        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+        bitmap.Save(outputPath);
+        Console.WriteLine($"snapshot: {outputPath} ({pixelSize.Width}×{pixelSize.Height}) route=recap");
+        return 0;
     }
 
     private static void LoadDiskReport(AppServices services, string route)

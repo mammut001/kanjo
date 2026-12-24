@@ -152,8 +152,25 @@ public sealed class ProjectDetailPage : ScrollPage, IRefreshablePage
             });
         // Mac 的详情页里胶囊条靠左。
         picker.HorizontalAlignment = HorizontalAlignment.Left;
-        picker.Margin = new Thickness(0, 4, 0, 2);
-        box.Children.Add(picker);
+        // 胶囊条和日历按钮同一行（Mac 同样）；自选时 From / To 另起一行。
+        var pickerRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(0, 4, 0, 2),
+            Children =
+            {
+                picker,
+                CustomRangeControls.CalendarButton(_services.Settings, Report, ctx.Range,
+                    () => _services.NotifyChanged()),
+            },
+        };
+        box.Children.Add(pickerRow);
+        if (ctx.Custom is { } custom)
+        {
+            box.Children.Add(CustomRangeControls.Fields(_services.Settings, custom, () => _services.NotifyChanged()));
+        }
 
         // 金额 + ⓘ（右侧 8 周热力条）
         var amountRow = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };

@@ -108,7 +108,7 @@ def _float_val(value) -> Optional[float]:
 
 def _read_json(path: str) -> Optional[dict]:
     try:
-        with open(path, "r", encoding="utf-8") as handle:
+        with open(path, "r", encoding="utf-8-sig") as handle:  # tolerates a UTF-8 BOM
             data = json.load(handle)
         return data if isinstance(data, dict) else None
     except (OSError, ValueError):

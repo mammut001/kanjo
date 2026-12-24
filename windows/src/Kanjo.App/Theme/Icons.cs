@@ -56,6 +56,11 @@ public static class Icons
         "M1.5,3 L10.5,3 L10.5,10.5 L1.5,10.5 Z M1.5,5.2 L10.5,5.2 M4,1.4 L4,3.8 M8,1.4 L8,3.8",
         size, brush, filled: false);
 
+    /// <summary>chart.bar.doc.horizontal（年度账单）：一张页，右上角折角，里面三根柱子。</summary>
+    public static Control Recap(double size = 12, IBrush? brush = null) => Glyph(
+        "M2,1 L7.5,1 L10.5,4 L10.5,11 L2,11 Z M7.5,1 L7.5,4 L10.5,4 M4.2,8.6 L4.2,6.8 M6.2,8.6 L6.2,5.2 M8.2,8.6 L8.2,7.2",
+        size, brush, filled: false);
+
     /// <summary>arrow.clockwise。</summary>
     public static Control Refresh(double size = 12, IBrush? brush = null) => Glyph(
         "M9.6,4.1 A4.3,4.3 0 1 1 6,1.7 L7.3,1.7 M5.6,0 L7.4,1.7 L5.6,3.4",

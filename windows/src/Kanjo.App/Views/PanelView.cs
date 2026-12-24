@@ -27,6 +27,7 @@ public sealed class PanelView : Grid
     private Clickable _refreshButton = null!;
     private TextBlock _statusText = null!;
     private Clickable? _shareButton;
+    private Clickable? _recapButton;
     private Panel? _shareGlyphs;
     private DispatcherTimer? _shareTimer;
     private int _shareEpoch;
@@ -226,7 +227,7 @@ public sealed class PanelView : Grid
         RebuildModeHeader();
         if (!page.TryRefresh()) return false;
         UpdateChrome();
-        if (_shareButton is not null) _shareButton.IsVisible = ShareButtonVisible();
+        UpdateShareButtons();
         return true;
     }
 
@@ -281,7 +282,7 @@ public sealed class PanelView : Grid
         UpdateChrome();
 
         // 底栏不随路由重建，分享按钮的显隐在这里切（总览 / Agent，且已经有报告）。
-        if (_shareButton is not null) _shareButton.IsVisible = ShareButtonVisible();
+        UpdateShareButtons();
 
         // 固定悬停卡（截图用）：内容建好后按 id 显示。
         if (HoverLayer.PinnedId is { } pinned && pinned.Contains(":hover:", StringComparison.Ordinal))
@@ -511,7 +512,7 @@ public sealed class PanelView : Grid
 
         var bar = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto,Auto,Auto"),
+            ColumnDefinitions = new ColumnDefinitions("Auto,Auto,Auto,*,Auto,Auto,Auto"),
             ColumnSpacing = 2,
         };
 
@@ -535,27 +536,33 @@ public sealed class PanelView : Grid
         _shareButton.IsVisible = ShareButtonVisible();
         bar.Children.Add(_shareButton);
 
+        // 年度账单（Mac 底栏的「chart.bar.doc.horizontal」）：和复制图片同一组，没有报告时不可点。
+        _recapButton = FooterButton(Icons.Recap(13, Palette.Secondary), () => RecapWindow.Show(_services),
+            L10n.Tr("menu.recap"), active: false, column: 2);
+        UpdateShareButtons();
+        bar.Children.Add(_recapButton);
+
         _statusText = Ui.Text("", 11, null, Palette.Secondary, maxLines: 1);
         _statusText.VerticalAlignment = VerticalAlignment.Center;
         _statusText.TextTrimming = TextTrimming.CharacterEllipsis;
         _statusText.Margin = new Thickness(2, 0, 4, 0);
         _statusText.HorizontalAlignment = HorizontalAlignment.Left;
-        Grid.SetColumn(_statusText, 2);
+        Grid.SetColumn(_statusText, 3);
         bar.Children.Add(_statusText);
 
         var disk = Route.Kind == AppRouteKind.Disk;
         var settings = Route.Kind == AppRouteKind.Settings;
         var diskButton = FooterButton(Icons.Disk(13, disk ? Palette.Link : Palette.Secondary),
-            ToggleDisk, L10n.Tr("menu.disk"), disk, 3);
+            ToggleDisk, L10n.Tr("menu.disk"), disk, 4);
         var gearButton = FooterButton(Icons.Gear(13, settings ? Palette.Link : Palette.Secondary),
-            ToggleSettings, L10n.Tr("menu.settings"), settings, 4);
+            ToggleSettings, L10n.Tr("menu.settings"), settings, 5);
         _diskCircle = (Border)diskButton.Child!;
         _diskCircle.Tag = disk;
         _gearCircle = (Border)gearButton.Child!;
         _gearCircle.Tag = settings;
         bar.Children.Add(diskButton);
         bar.Children.Add(gearButton);
-        bar.Children.Add(FooterButton(Icons.Power(13, Palette.Secondary), Quit, L10n.Tr("menu.quit"), false, 5));
+        bar.Children.Add(FooterButton(Icons.Power(13, Palette.Secondary), Quit, L10n.Tr("menu.quit"), false, 6));
 
         return new Border
         {
@@ -606,6 +613,17 @@ public sealed class PanelView : Grid
 
     /// <summary>只在总览和 Agent 页出现（和 Mac 底栏一样）。</summary>
     private bool ShareButtonVisible() => Route.Kind is AppRouteKind.Overview or AppRouteKind.Agents;
+
+    /// <summary>复制图片 / 年度账单两个按钮的显隐（总览和 Agent 页）；年度账单还要求已经有报告。</summary>
+    private void UpdateShareButtons()
+    {
+        if (_shareButton is not null) _shareButton.IsVisible = ShareButtonVisible();
+        if (_recapButton is not null)
+        {
+            _recapButton.IsVisible = ShareButtonVisible();
+            _recapButton.IsEnabled = _services.Report is not null;
+        }
+    }
 
     /// <summary>用当前时间范围和隐藏项目出一张分享图，放上剪贴板。成功后勾停留约 1.6 秒。</summary>
     private void CopyUsageImage()
