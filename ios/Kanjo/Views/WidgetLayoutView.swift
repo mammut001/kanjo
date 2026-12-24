@@ -33,6 +33,7 @@ struct WidgetLayoutView: View {
 
     private var listContent: some View {
         List {
+            Group {
             if agents.isEmpty {
                 Section {
                     Text(L10n.tr("ios.widget_layout.empty"))
@@ -63,7 +64,11 @@ struct WidgetLayoutView: View {
                     }
                 }
             }
+            }
+            .listRowBackground(ReceiptPalette.paper)
         }
+        .scrollContentBackground(.hidden)
+        .background(ReceiptPalette.desk)
         .environment(\.editMode, .constant(.active))
         .navigationTitle(L10n.tr("ios.widget_layout.title"))
         .navigationBarTitleDisplayMode(.inline)

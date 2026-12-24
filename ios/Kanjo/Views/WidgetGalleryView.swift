@@ -34,7 +34,7 @@ struct WidgetGalleryView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
             }
-            .background(Color(uiColor: .systemGroupedBackground))
+            .background(ReceiptPalette.desk)
             .navigationTitle("Widget Gallery")
             .navigationBarTitleDisplayMode(.inline)
         }
@@ -49,7 +49,7 @@ struct WidgetGalleryView: View {
                 .foregroundStyle(.secondary)
             framed(kind: kind, entry: entry)
                 .frame(width: kind.canvas.width, height: kind.canvas.height)
-                .background(kind.accessory ? Color.black : Color(uiColor: .systemBackground))
+                .background(kind.accessory ? Color.black : IOSPalette.widgetPaper)
                 .clipShape(shape)
                 .overlay(shape.stroke(Color.primary.opacity(0.15), lineWidth: 1))
         }

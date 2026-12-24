@@ -15,7 +15,14 @@ public enum SettingsKeys {
     public static let hiddenProjects = "hiddenProjects"      // 换行分隔的 project id（ProjectPrefs）
     public static let pinnedProjects = "pinnedProjects"      // 同上
     public static let panelViewMode = "panelViewMode"        // "projects" | "agents"；默认 projects
-    public static let timeRange = "timeRange"                // TimeRange.rawValue；默认 all
+    public static let timeRange = "timeRange"                // TimeRange.rawValue，或 CustomRange.raw；默认 all
+    public static let lastCustomRange = "lastCustomRange"    // 上次用的 CustomRange.raw
+    public static let recapStyle = "recapStyle"              // RecapStyle.rawValue；默认 dark
+    public static let recapTopCount = "recapTopCount"
+    public static let recapMaskNames = "recapMaskNames"
+    public static let recapExcluded = "recapExcludedProjects"   // 换行分隔的 project id
+    public static let recapIncludedHidden = "recapIncludedHiddenProjects" // 面板里隐藏、但用户勾进账单的 project id
+    public static let recapExcludeUnassigned = "recapExcludeUnassigned"
     public static let renewalNudgeDismissed = "renewalNudgeDismissed"
     public static let subscriptionOrder = "subscriptionOrder" // 逗号分隔的 agent id（SubscriptionOrder）
     public static let cloudSyncEnabled = "cloudSyncEnabled"

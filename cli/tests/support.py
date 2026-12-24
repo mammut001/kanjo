@@ -20,6 +20,10 @@ def ensure_test_data_dir():
     os.environ.setdefault("KANJO_NO_NETWORK", "1")
     # A developer who opted into agy switching on Windows must not have tests act on it.
     os.environ.pop("KANJO_AGY_WINDOWS_SWITCH", None)
+    # Agents' own relocation variables must not move the session roots tests scan.
+    # Tests that want a moved directory set it explicitly in their own env.
+    for var in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME"):
+        os.environ.pop(var, None)
     current = os.environ.get("KANJO_DATA_DIR", "")
     home = os.path.abspath(os.path.expanduser("~"))
     if current and not _under_home(current, home):

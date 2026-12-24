@@ -47,12 +47,12 @@ def roots() -> List[str]:
 def _find_usage_files(root: str) -> List[str]:
     candidates = []
     # ~/.qwen/usage/token-usage-*.jsonl
-    candidates.extend(glob.glob(os.path.join(root, "usage", "token-usage-*.jsonl")))
+    candidates.extend(glob.glob(os.path.join(glob.escape(root), "usage", "token-usage-*.jsonl")))
     # Direct token-usage-*.jsonl in root
-    candidates.extend(glob.glob(os.path.join(root, "token-usage-*.jsonl")))
+    candidates.extend(glob.glob(os.path.join(glob.escape(root), "token-usage-*.jsonl")))
     # Any token-usage-*.jsonl recursively
     if not candidates:
-        candidates.extend(glob.glob(os.path.join(root, "**", "token-usage-*.jsonl"), recursive=True))
+        candidates.extend(glob.glob(os.path.join(glob.escape(root), "**", "token-usage-*.jsonl"), recursive=True))
     return sorted(set(candidates))
 
 
@@ -107,9 +107,9 @@ def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]
 
         # 1. Discover per-session chat transcript files
         chat_patterns = [
-            os.path.join(root, "projects", "*", "chats", "*.jsonl"),
-            os.path.join(root, "*", "chats", "*.jsonl"),
-            os.path.join(root, "chats", "*.jsonl"),
+            os.path.join(glob.escape(root), "projects", "*", "chats", "*.jsonl"),
+            os.path.join(glob.escape(root), "*", "chats", "*.jsonl"),
+            os.path.join(glob.escape(root), "chats", "*.jsonl"),
         ]
         for pattern in chat_patterns:
             for path in sorted(glob.glob(pattern)):
@@ -137,7 +137,7 @@ def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]
                     # else branch below to leave them unbilled.
                     newest[sid] = u_path
                     # Check if a runtime.json file exists for this session
-                    r_candidates = glob.glob(os.path.join(root, "projects", "*", "chats", f"{sid}.runtime.json"))
+                    r_candidates = glob.glob(os.path.join(glob.escape(root), "projects", "*", "chats", f"{sid}.runtime.json"))
                     if r_candidates:
                         real = os.path.realpath(r_candidates[0])
                         if real not in seen:
@@ -197,7 +197,7 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
     if usage_sid is None and path.endswith(".jsonl") and not base_name.startswith("token-usage-"):
         chat_path = path
     else:
-        candidates = glob.glob(os.path.join(root, "projects", "*", "chats", f"{sid}.jsonl"))
+        candidates = glob.glob(os.path.join(glob.escape(root), "projects", "*", "chats", f"{sid}.jsonl"))
         if candidates:
             chat_path = candidates[0]
 
@@ -247,7 +247,7 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
 
     # 2. Fallbacks for cwd and branch from runtime.json or usage_record.jsonl
     if session.cwd is None:
-        runtime_files = glob.glob(os.path.join(root, "projects", "*", "chats", f"{sid}.runtime.json"))
+        runtime_files = glob.glob(os.path.join(glob.escape(root), "projects", "*", "chats", f"{sid}.runtime.json"))
         for rf in runtime_files:
             try:
                 with open(rf, "r", encoding="utf-8") as handle:

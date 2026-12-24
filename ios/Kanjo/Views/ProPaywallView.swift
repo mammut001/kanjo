@@ -34,7 +34,7 @@ struct ProPaywallView: View {
                 .padding(.top, 8)
                 .padding(.bottom, 28)
             }
-            .background(Color(uiColor: .systemGroupedBackground))
+            .background(ReceiptPalette.desk)
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

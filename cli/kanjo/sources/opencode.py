@@ -103,6 +103,9 @@ def _is_minimax_session(directory: Optional[str], session_id: str, mm_ids: Set[s
     if not directory:
         return False
     norm = directory.lower()
+    if winsupport.is_windows_path(directory):
+        # Windows directories use backslashes; compare them as "/" separated.
+        norm = norm.replace("\\", "/")
     return "/.minimax/" in norm or "/.mavis/" in norm or norm.endswith("/.minimax") or norm.endswith("/.mavis")
 
 

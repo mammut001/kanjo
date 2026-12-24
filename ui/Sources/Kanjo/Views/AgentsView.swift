@@ -162,6 +162,7 @@ struct AgentsView: View {
                     cycleAvailable: ctx.cycleAvailable
                 )
             }
+            CustomRangeRow(raw: $rangeRaw, report: report)
 
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -211,6 +212,11 @@ struct AgentsView: View {
                 }
             }
             .hoverTip(report.costNoteDisplayText)
+            .padding(.trailing, 36)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .topTrailing) {
+                CustomRangeButton(raw: $rangeRaw, effective: ctx.range, report: report)
+            }
 
             if let caption = ctx.caption {
                 RangeCaption(text: caption, help: ctx.captionHelp)

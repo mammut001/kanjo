@@ -24,6 +24,7 @@ from .export import (
     load_fast_family_report, save_fast_family_report, source_fingerprint
 )
 from .ledger import Ledger
+from .price_refresh import refresh_if_due
 from .publish import cmd_publish_usage
 from .report_family import cmd_report_family
 from .sources.base import AGENT_LABELS
@@ -65,6 +66,9 @@ def cmd_export(args) -> int:
             except Exception:
                 pass
     apply_family_cli_overrides(cfg, args)
+    # --reuse-within asks for a quick answer from the last export: no download first.
+    if not getattr(args, "reuse_within", None):
+        refresh_if_due(cfg)
 
     doc = None
     fp = None
@@ -199,6 +203,7 @@ def _table(rows: List[List[str]], align: str) -> str:
 
 def cmd_projects(args) -> int:
     cfg = _config(args)
+    refresh_if_due(cfg)
     doc = None
     fp = None
     use_cache = not getattr(args, "no_cache", False)

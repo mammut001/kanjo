@@ -19,8 +19,9 @@ struct UsageWidgetView: View {
             }
         }
         .widgetURL(WidgetSnapshotCache.overviewDeepLink)
+        .fontDesign(.monospaced)
         .containerBackground(for: .widget) {
-            Color(uiColor: .systemBackground)
+            IOSPalette.widgetPaper
         }
     }
 
@@ -44,7 +45,7 @@ struct UsageWidgetView: View {
                 .foregroundStyle(.secondary)
             Spacer(minLength: 2)
             Text(WidgetFormatting.todayAmountText(snapshot: snapshot, now: now))
-                .font(.system(size: 28, weight: .semibold, design: .rounded))
+                .font(.system(size: 28, weight: .semibold, design: .monospaced))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.55)

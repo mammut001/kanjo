@@ -63,10 +63,10 @@ def roots(agent: str = AGENT) -> List[str]:
 
 def _log_files(root: str) -> List[str]:
     patterns = (
-        os.path.join(root, "*", "window*", "renderer.log"),
-        os.path.join(root, "*", "renderer.log"),
-        os.path.join(root, "window*", "renderer.log"),
-        os.path.join(root, "renderer.log"),
+        os.path.join(glob.escape(root), "*", "window*", "renderer.log"),
+        os.path.join(glob.escape(root), "*", "renderer.log"),
+        os.path.join(glob.escape(root), "window*", "renderer.log"),
+        os.path.join(glob.escape(root), "renderer.log"),
     )
     found: List[str] = []
     for pattern in patterns:

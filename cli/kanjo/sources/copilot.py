@@ -18,11 +18,11 @@ from .base import (
     ParseError,
     Session,
     absolutize,
-    env_dirs,
     extract_paths,
     git_branch,
     open_sqlite_ro,
     parse_iso,
+    relocated_dirs,
     short_title,
 )
 
@@ -30,14 +30,15 @@ AGENT = "copilot"
 
 
 def roots() -> List[str]:
-    return env_dirs("KANJO_COPILOT_DIR", ["~/.copilot"])
+    # COPILOT_HOME replaces ~/.copilot; session-state/ sits directly under it.
+    return relocated_dirs("KANJO_COPILOT_DIR", ["~/.copilot"], "COPILOT_HOME", [""])
 
 
 def _parse_yaml_simple(path: str) -> Dict[str, str]:
     """Parse flat key-value pairs from workspace.yaml without external YAML library."""
     data: Dict[str, str] = {}
     try:
-        with open(path, "r", encoding="utf-8", errors="replace") as f:
+        with open(path, "r", encoding="utf-8-sig", errors="replace") as f:
             for line in f:
                 if ":" in line:
                     k, v = line.split(":", 1)
@@ -66,7 +67,7 @@ def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]
 
         has_state = False
         if state_dir and os.path.isdir(state_dir):
-            for path in sorted(glob.glob(os.path.join(state_dir, "*", "events.jsonl"))):
+            for path in sorted(glob.glob(os.path.join(glob.escape(state_dir), "*", "events.jsonl"))):
                 real = os.path.realpath(path)
                 if real not in seen:
                     seen.add(real)
@@ -89,7 +90,12 @@ def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]
                 except (ParseError, sqlite3.Error):
                     pass
 
-    return found
+    # With several roots (COPILOT_HOME plus the default) one session can be an
+    # events.jsonl in one and only a database row in another. The two use different
+    # message keys, so dedupe could not match them: the events file wins.
+    logged = {os.path.basename(os.path.dirname(path)) for path, _ in found if "::" not in path}
+    return [(path, parent) for path, parent in found
+            if "::" not in path or path.rsplit("::", 1)[1] not in logged]
 
 
 def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
@@ -128,7 +134,7 @@ def _parse_events_file(path: str, subagent_of: Optional[str] = None) -> Session:
     # Read events.jsonl
     events: List[dict] = []
     try:
-        with open(path, "r", encoding="utf-8", errors="replace") as f:
+        with open(path, "r", encoding="utf-8-sig", errors="replace") as f:
             for line in f:
                 stripped = line.strip()
                 if stripped:

@@ -63,7 +63,7 @@ def discover(dirs: Optional[List[str]] = None, agent: str = "workbuddy") -> List
     for root in search_roots:
         if not os.path.isdir(root):
             continue
-        candidates = glob.glob(os.path.join(root, "**", "*.jsonl"), recursive=True)
+        candidates = glob.glob(os.path.join(glob.escape(root), "**", "*.jsonl"), recursive=True)
         for path in sorted(candidates):
             real = os.path.realpath(path)
             if real not in seen:

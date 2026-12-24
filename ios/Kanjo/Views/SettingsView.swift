@@ -40,6 +40,7 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
+                Group {
                 proSection
                 if let report = loadedReport {
                     widgetsSection(report: report)
@@ -48,7 +49,11 @@ struct SettingsView: View {
                 languageSection
                 projectsSection
                 aboutSection
+                }
+                .listRowBackground(ReceiptPalette.paper)
             }
+            .scrollContentBackground(.hidden)
+            .background(ReceiptPalette.desk)
             .listStyle(.insetGrouped)
             .navigationTitle(L10n.tr("settings.title"))
             .navigationBarTitleDisplayMode(.inline)
@@ -209,6 +214,8 @@ struct SettingsView: View {
                 .monospacedDigit()
             Link(L10n.tr("ios.pro.privacy"), destination: ProEntitlement.privacyPolicyURL)
             Link(L10n.tr("ios.pro.terms"), destination: ProEntitlement.termsURL)
+            Link(L10n.tr("ios.support.review"), destination: SupportLinks.review)
+            Link(L10n.tr("ios.support.star"), destination: KanjoLinks.sourceCode)
             Link(L10n.tr("ios.settings.support"), destination: KanjoLinks.support)
             Link(L10n.tr("ios.settings.source_code"), destination: KanjoLinks.sourceCode)
         }

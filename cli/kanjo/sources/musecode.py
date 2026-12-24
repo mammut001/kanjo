@@ -46,7 +46,7 @@ def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]
         sessions_dir = os.path.join(root, "sessions")
         if not os.path.isdir(sessions_dir):
             continue
-        candidates = glob.glob(os.path.join(sessions_dir, "**", "session.jsonl"), recursive=True)
+        candidates = glob.glob(os.path.join(glob.escape(sessions_dir), "**", "session.jsonl"), recursive=True)
         for path in sorted(candidates):
             real = os.path.realpath(path)
             if real in seen:

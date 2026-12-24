@@ -4,16 +4,24 @@ Price data is reused from Tokei (https://github.com/cclank/tokei, MIT License):
 
 * ``pricing.json``            -- copy of Tokei's OpenRouter-derived catalog
                                  (Tokei commit 67bb6db, 2026-09-23).
-* ``pricing_overrides.json``  -- local corrections, aliases and newer API prices.
+* ``pricing_overrides.json``  -- shipped corrections, aliases and newer API prices.
 * ``BUILTIN_PRICES`` below    -- Tokei's ``_DEFAULT_PRICES`` (official API prices
                                  for models the catalog had not listed yet).
 
-Layering is the same as Tokei: builtin < pricing.json < overrides.
+* ``pricing_live.json``       -- weekly refresh from OpenRouter, in the data
+                                 directory (see ``price_refresh.py``).
+
+* the user's own ``pricing_overrides.json`` in Kanjo's config directory, same
+  format, never written by Kanjo.
+
+Layering: builtin < pricing.json < shipped overrides < pricing_live.json < the
+user's file. Tier and long-prompt multipliers are ours and apply to whichever
+price won.
 Prices are USD per 1M tokens.
 
 Resolution order for a model name (ATTRIBUTION.md section 7):
 
-1. alias from pricing_overrides.json, or the normalized id is in the catalog
+1. alias from an overrides file, or the normalized id is in the catalog
    -> exact price, ``estimated = False``;
 2. the closest known model: strip trailing variant suffixes
    (``gemini-3.8-flash-n`` -> ``gemini-3.8-flash``,
@@ -28,7 +36,10 @@ from __future__ import annotations
 import json
 import os
 import re
+from datetime import datetime
 from typing import Dict, Optional, Tuple
+
+from . import price_refresh
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _DATA_DIR = os.path.dirname(_HERE)
@@ -43,14 +54,14 @@ BUILTIN_PRICES = {
     "anthropic/claude-opus-4.8": {"in": 5.0, "out": 25.0, "cache_read": 0.5, "cache_write": 6.25},
     "anthropic/claude-sonnet-4.6": {"in": 3.0, "out": 15.0, "cache_read": 0.3, "cache_write": 3.75},
     "anthropic/claude-haiku-4.5": {"in": 1.0, "out": 5.0, "cache_read": 0.1, "cache_write": 1.25},
-    "openai/gpt-5.6-sol": {"in": 4.0, "out": 20.0, "cache_read": 0.4, "cache_write": 5.0},
+    "openai/gpt-5.6-sol": {"in": 5.5, "out": 33.0, "cache_read": 0.55, "cache_write": 6.875},
     "openai/gpt-5.6-terra": {"in": 2.0, "out": 12.0, "cache_read": 0.2, "cache_write": 2.5},
     "openai/gpt-5.6-luna": {"in": 0.2, "out": 1.2, "cache_read": 0.02, "cache_write": 0.25},
     "openai/gpt-5.5": {"in": 5.0, "out": 30.0, "cache_read": 0.5, "cache_write": 0.0},
     "openai/gpt-6-astra": {"in": 10.0, "out": 50.0, "cache_read": 1.0, "cache_write": 12.5},
     "openai/gpt-6-sol": {"in": 2.0, "out": 10.0, "cache_read": 0.2, "cache_write": 2.5},
     "openai/gpt-6.1-sol": {"in": 2.0, "out": 10.0, "cache_read": 0.1, "cache_write": 2.5},
-    "openai/gpt-6.1-terra": {"in": 2.0, "out": 12.0, "cache_read": 0.2, "cache_write": 2.5},
+    "openai/gpt-6.1-terra": {"in": 1.0, "out": 5.0, "cache_read": 0.05, "cache_write": 1.25},
     "openai/gpt-6-luna": {"in": 0.1, "out": 0.5, "cache_read": 0.01, "cache_write": 0.125},
     "qwen/qwen3.8-max": {"in": 2.0, "out": 6.0, "cache_read": 0.25, "cache_write": 2.5},
     "qwen/qwen3.7-max": {"in": 1.25, "out": 3.75, "cache_read": 0.25, "cache_write": 1.5625},
@@ -177,18 +188,61 @@ def _load_json(path):
         return {}
 
 
+def user_overrides_path() -> str:
+    from .winsupport import kanjo_config_dir
+    base = os.path.expanduser(os.environ.get("KANJO_CONFIG_DIR") or kanjo_config_dir())
+    return os.path.join(base, "pricing_overrides.json")
+
+
+def _user_overrides(path) -> Tuple[dict, dict]:
+    """(models, aliases) from the user's file; hand-written, so unusable values are skipped."""
+    doc = _load_json(path)
+    doc = doc if isinstance(doc, dict) else {}
+    models, aliases = doc.get("models"), doc.get("aliases")
+    prices = {}
+    for model_id, price in (models.items() if isinstance(models, dict) else ()):
+        if isinstance(price, dict):
+            fields = {k: price[k] for k in ZERO
+                      if isinstance(price.get(k), (int, float)) and not isinstance(price[k], bool)
+                      and 0 <= price[k] < float("inf")}
+            if fields:
+                prices[model_id.lower()] = fields
+    return prices, {k: v.lower() for k, v in (aliases.items() if isinstance(aliases, dict) else ())
+                    if isinstance(v, str)}
+
+
+def _catalog_time(doc) -> float:
+    """When the shipped catalog was taken, as epoch seconds (0 when unknown)."""
+    try:
+        return datetime.strptime(doc["_meta"]["updated_at"], "%Y-%m-%d %H:%M:%S%z").timestamp()
+    except (KeyError, TypeError, ValueError):
+        return 0.0
+
+
 class PriceBook:
-    def __init__(self, pricing_path=None, overrides_path=None):
+    def __init__(self, pricing_path=None, overrides_path=None, live_path=None, user_path=None):
         pricing_path = pricing_path or os.path.join(_DATA_DIR, "pricing.json")
         overrides_path = overrides_path or os.path.join(_DATA_DIR, "pricing_overrides.json")
-        catalog = _load_json(pricing_path).get("models", {}) or {}
+        shipped = _load_json(pricing_path)
+        catalog = shipped.get("models", {}) or {}
         overrides = _load_json(overrides_path) or {}
-        self.aliases = {str(k).lower(): v for k, v in (overrides.get("aliases") or {}).items()}
+        user_prices, user_aliases = _user_overrides(user_path or user_overrides_path())
+        self.aliases = {str(k).lower(): v for k, v in
+                        list((overrides.get("aliases") or {}).items()) + list(user_aliases.items())}
         self.prices: Dict[str, dict] = {}
-        for layer in (BUILTIN_PRICES, catalog, overrides.get("models") or {}):
+        live = price_refresh.load_live(live_path, newer_than=_catalog_time(shipped))
+        for layer in (BUILTIN_PRICES, catalog, overrides.get("models") or {}, live, user_prices):
             for model_id, price in layer.items():
                 if not isinstance(price, dict):
                     continue
+                if layer is live:
+                    price = price_refresh.accept(self.prices.get(model_id), price)
+                    if price is None:
+                        continue
+                if layer is not BUILTIN_PRICES and model_id.startswith("anthropic/") \
+                        and price.get("in") and "write1h" not in price:
+                    # Anthropic's 1h cache write is always 2x input: it must not stay at an older price.
+                    price = dict(price, write1h=price["in"] * 2)
                 merged = dict(self.prices.get(model_id, {}))
                 merged.update(price)
                 self.prices[model_id] = merged
@@ -533,3 +587,9 @@ def default_book():
     if _DEFAULT_BOOK is None:
         _DEFAULT_BOOK = PriceBook()
     return _DEFAULT_BOOK
+
+
+def reset_default_book():
+    """Drop the shared book so the next caller reads the price files again."""
+    global _DEFAULT_BOOK
+    _DEFAULT_BOOK = None

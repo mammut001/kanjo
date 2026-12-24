@@ -103,12 +103,13 @@ struct KanjoLockedWidgetView: View {
     var body: some View {
         content
             .widgetURL(ProEntitlement.proDeepLink)
+            .fontDesign(.monospaced)
             .containerBackground(for: .widget) {
                 switch family {
                 case .accessoryCircular, .accessoryRectangular, .accessoryInline:
                     Color.clear
                 default:
-                    Color(uiColor: .systemBackground)
+                    IOSPalette.widgetPaper
                 }
             }
             .accessibilityElement(children: .combine)
@@ -406,8 +407,9 @@ struct TodayWidgetView: View {
             }
         }
         .widgetURL(WidgetSnapshotCache.usageDeepLink)
+        .fontDesign(.monospaced)
         .containerBackground(for: .widget) {
-            Color(uiColor: .systemBackground)
+            IOSPalette.widgetPaper
         }
     }
 
@@ -484,7 +486,7 @@ struct TodayWidgetView: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(amountText)
-                .font(.system(size: isMedium ? 32 : 28, weight: .bold, design: .rounded))
+                .font(.system(size: isMedium ? 32 : 28, weight: .bold, design: .monospaced))
                 .monospacedDigit()
                 .foregroundStyle(stale && rendersInFullColor ? Color.secondary : Color.primary)
                 .opacity(stale && !rendersInFullColor ? 0.65 : 1)
@@ -602,8 +604,9 @@ struct QuotaWidgetView: View {
             }
         }
         .widgetURL(WidgetSnapshotCache.usageDeepLink)
+        .fontDesign(.monospaced)
         .containerBackground(for: .widget) {
-            Color(uiColor: .systemBackground)
+            IOSPalette.widgetPaper
         }
     }
 
@@ -680,7 +683,7 @@ struct QuotaWidgetView: View {
                 Spacer(minLength: 0)
 
                 Text(amountText)
-                    .font(.system(size: 28, weight: .bold, design: .rounded))
+                    .font(.system(size: 28, weight: .bold, design: .monospaced))
                     .monospacedDigit()
                     .foregroundStyle(stale && rendersInFullColor ? Color.secondary : Color.primary)
                     .opacity(stale && !rendersInFullColor ? 0.65 : 1)
@@ -944,6 +947,7 @@ struct QuotaRingWidgetView: View {
     var body: some View {
         content
             .widgetURL(WidgetSnapshotCache.usageDeepLink)
+            .fontDesign(.monospaced)
             .containerBackground(.fill.tertiary, for: .widget)
     }
 
@@ -967,7 +971,7 @@ struct QuotaRingWidgetView: View {
                     Text(WidgetSnapshot.shortAgentLabel(for: agent))
                 } currentValueLabel: {
                     Text("\(Int(remaining))%")
-                        .font(.system(.body, design: .rounded).weight(.semibold))
+                        .font(.system(.body, design: .monospaced).weight(.semibold))
                         .monospacedDigit()
                         .opacity(stale ? 0.6 : 1.0)
                 }
@@ -978,7 +982,7 @@ struct QuotaRingWidgetView: View {
                     Text(WidgetSnapshot.shortAgentLabel(for: agent))
                 } currentValueLabel: {
                     Text(L10n.tr("ios.widget.quota_reset"))
-                        .font(.system(size: 10, weight: .semibold, design: .rounded))
+                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
                         .minimumScaleFactor(0.6)
                         .lineLimit(1)
                 }
@@ -1024,6 +1028,7 @@ struct TodayQuotaRectangularWidgetView: View {
             }
         }
         .widgetURL(WidgetSnapshotCache.overviewDeepLink)
+        .fontDesign(.monospaced)
         .containerBackground(.fill.tertiary, for: .widget)
     }
 
@@ -1039,7 +1044,7 @@ struct TodayQuotaRectangularWidgetView: View {
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
                 Text(amountText)
-                    .font(.system(.headline, design: .rounded).weight(.bold))
+                    .font(.system(.headline, design: .monospaced).weight(.bold))
                     .monospacedDigit()
                     .opacity(stale ? 0.65 : 1.0)
                     .widgetAccentable(!rendersInFullColor)
@@ -1118,6 +1123,7 @@ struct TodayInlineWidgetView: View {
             }
         }
         .widgetURL(WidgetSnapshotCache.overviewDeepLink)
+        .fontDesign(.monospaced)
         .containerBackground(.fill.tertiary, for: .widget)
     }
 }

@@ -9,6 +9,7 @@
 - [ ] 打包脚本：`windows\scripts\build-release.ps1` 在 PowerShell 5.1 下跑通（需要 PATH 上有带 pip 的 `python`）。
 - [ ] 从上一个版本点「检查更新」升级到这一版，设置和订阅信息还在。
 - [ ] 安装目录里有 `THIRD_PARTY_NOTICES.md`。
+- [ ] 设置 → 通用 →「登录时打开 Kanjo」默认关；打开后注销再登录，Kanjo 自动启动；`regedit` 里 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\Kanjo` 指向安装目录的 `current\Kanjo.exe`（带引号）。在任务管理器「启动」里停用后，设置里显示为关；升级到新版后仍能自动启动；卸载后该值消失。
 
 ## 面板和界面
 
@@ -26,7 +27,7 @@
 ## 磁盘清理（会移动文件，先用临时目录试）
 
 - [ ] 在一个可清理的目录里建 junction 指向别处（`cmd /c mklink /J 链接 目标`），清理后**目标里的文件原样还在**。
-- [ ] 资源管理器回收一个内含 junction 的文件夹后，目标里的文件还在。
+- [x] 回收一个内含 junction 的文件夹后，目标里的文件还在（Windows Server 2022、NTFS 实测通过，走的是清理用的 `SHFileOperationW`）。
 - [ ] 清理时让其中一个文件处于打开状态：结果里如实列出哪些移走了。
 - [ ] 回收站放不下或在网络盘上时，系统会先询问，不会直接永久删除。
 

@@ -60,7 +60,7 @@ def _db_paths_for_root(root: str) -> List[str]:
         return [root]
     results: List[str] = []
     for pattern in ("mimocode.db", "data/mimocode.db", "mimocode-*.db", "data/mimocode-*.db", "*.db", "*.sqlite"):
-        for p in glob.glob(os.path.join(root, pattern)):
+        for p in glob.glob(os.path.join(glob.escape(root), pattern)):
             if os.path.isfile(p) and p not in results:
                 results.append(p)
     return results

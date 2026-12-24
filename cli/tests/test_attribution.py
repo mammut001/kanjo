@@ -267,10 +267,10 @@ class PricingTest(unittest.TestCase):
     def test_gpt_6_1_terra_priced(self):
         self.assertEqual(self.book.resolve("gpt-6.1-terra"), ("openai/gpt-6.1-terra", False))
         p = self.book.price("openai/gpt-6.1-terra")
-        self.assertEqual((p["in"], p["out"], p["cache_read"], p["cache_write"]), (2.0, 12.0, 0.2, 2.5))
+        self.assertEqual((p["in"], p["out"], p["cache_read"], p["cache_write"]), (1.0, 5.0, 0.05, 1.25))
         cost, est = self.book.cost("gpt-6.1-terra", None, 1_000_000, 1_000_000)
         self.assertFalse(est)
-        self.assertAlmostEqual(cost, 14.0)
+        self.assertAlmostEqual(cost, 6.0)
 
     def test_gemini_4_argon_trial_resolves_to_argon(self):
         argon = self.book.resolve("gemini-4-argon")
@@ -280,7 +280,7 @@ class PricingTest(unittest.TestCase):
         self.assertEqual(trial, ("google/gemini-4-argon", False))
         self.assertEqual(argon_s, ("google/gemini-4-argon", False))
         p = self.book.price("google/gemini-4-argon")
-        self.assertEqual((p["in"], p["out"], p["cache_read"]), (2.0, 10.0, 0.1))
+        self.assertEqual((p["in"], p["out"], p["cache_read"]), (4.0, 20.0, 0.2))
 
     def test_gemini_4_neon_prices(self):
         model_id = "google/gemini-4-neon"

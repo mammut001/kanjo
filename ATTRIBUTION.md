@@ -150,7 +150,7 @@ fork 的 remote 是 `github.com/<you>/tokei`，上游是 `github.com/cclank/toke
 ## 7. 成本计算
 
 - 每条 assistant 消息的 token 用量（输入、输出、缓存写、缓存读、思考）乘以该消息所用模型的单价。
-- 价格表优先复用 Tokei 的 `pricing.json`，本项目不自己维护价格。
+- 价格以 OpenRouter 的公开模型列表为准（每周查一次），自带的价格表复用 Tokei 的 `pricing.json`；用户自己写的 `pricing_overrides.json` 优先于两者。
 - 未知模型：按模型名关键词回退到同家族的最贵档位，并在输出中标记「估算」。
 - 所有输出带后缀说明：**API 等价成本，非实际订阅支出**。
 

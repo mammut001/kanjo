@@ -492,7 +492,7 @@ public struct Subscription: Codable, Equatable {
     }
 }
 
-public struct Tokens: Codable, Equatable {
+public struct Tokens: Codable, Equatable, Sendable {
     public var input: Int
     public var output: Int
     public var cacheRead: Int

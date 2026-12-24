@@ -6,8 +6,17 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Mac: **yearly recap image** (chart button in the panel footer). Tokens by type, API-price estimate, top projects, months, busiest day, most used agent and cache hit for a year or any dates, in a dark, light or receipt style. Projects can be left out of every number, and names can be masked.
+- Mac: **custom date range**: the calendar button in the panel takes a start and an end day, both included.
+- Model prices now follow OpenRouter: its public model list is checked about once a week and used over the prices Kanjo ships, so new models and price changes no longer wait for an update. A price in your own `~/.config/kanjo/pricing_overrides.json` always wins. The shipped prices for Gemini 4 Argon, GPT-6.1 Terra, GPT-5.6 Sol and Qwen3.7 Plus now match OpenRouter. Nothing about your usage is sent; `price_refresh = false` or `KANJO_NO_NETWORK=1` turns it off.
+- Windows: **Open Kanjo at login** in Settings → General, as on the Mac. It is off by default. When on, it writes `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\Kanjo` pointing at Velopack's `Update.exe --processStart Kanjo.exe` in the install root, so it keeps working after updates. If Task Manager's Startup tab disables Kanjo, the switch shows off. The row only appears in an installed build; uninstalling removes the entry.
+- Claude Code, Codex CLI and Copilot CLI sessions are now found when their data directory is moved with `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `COPILOT_HOME`. Kanjo reads the moved folder and the default one, so older history is kept, and a session present in both is counted once. `KANJO_*_DIR` overrides still win.
+
 ### Fixed
 
+- Windows: pinned and hidden projects are matched without regard to letter case, so they survive the change in how folder projects are spelled.
 - Windows: `publish-usage --file` with backslashes no longer pushes a new commit when nothing changed.
 - `kanjo usage` now says why it shows a snapshot when the interactive view is not available (stock Python on Windows has no curses).
 - Antigravity accounts can now be switched directly from the **Agents** detail card.
@@ -37,6 +46,22 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A malformed quota cache (for example `providers` stored as a list) no longer makes plan detection raise; the plan is treated as unknown.
 - Windows: `agy` installed as a `.cmd` or `.bat` shim is now found, in its install folder or on PATH. The shim runs with the same fixed arguments, never through a shell.
 - Windows: the `netstat` and `zstd` helper processes no longer open a console window, matching the `agy` and `gh` calls.
+- Windows: the background refresh timers (fallback refresh, file-event debounce, minimum interval) now measure time with a monotonic clock, so setting the wall clock back no longer stretches a 30-minute fallback to 90 minutes or a 1-minute file-event refresh to 61 minutes. Time spent asleep still counts after resume.
+- Windows: when the log watcher reports an error (for example a buffer overflow), Kanjo now refreshes once and rebuilds that folder's watcher, instead of silently dropping it until the next fallback refresh.
+- Windows: when a log folder is deleted and later recreated, Kanjo notices within about 10 seconds, rebuilds the watcher and refreshes, instead of waiting for the fallback timer.
+- Windows: a CLI command whose child process keeps the output pipe open after the command finished (for example a background process it started) no longer reports empty output as success. Kanjo keeps the output read so far and treats the run as failed, because the output may be cut short.
+- Windows: CLI commands started by Kanjo are placed in a job object that ends them when Kanjo is killed or crashes, so they no longer keep running in the background. The Updater and browser sign-in are not affected.
+- Windows: a client that connects to the single-instance pipe and does not finish its line no longer blocks later activation requests; the connection is dropped after one second.
+- Windows: one folder logged with different letter case (`c:\users\x\notes` and `C:\Users\X\notes`) is now one project, keyed by its on-disk spelling. A deleted folder logged under two casings is also one project. Existing folder projects may get a new id once (their pins and hidden flags in the app were stored under the old spelling), and the attribution cache is rebuilt for this.
+- Windows: `\\?\C:\...`, `\\?\UNC\...` and `\\localhost\C$\...` spellings of a folder, and SUBST drive paths, are recognised by the folder rule and by `[overrides]` and `exclude` in the config, the same as the plain path.
+- Windows: a scratchpad folder name that matches two sibling folders (for example `dup a` and `dup-a`, which both encode as `dup-a`) is no longer assigned to the first one; the session is left unattributed by that rule instead.
+- An empty entry in the config `exclude` list (`""` or only spaces) no longer excludes every session; it is ignored, and existing configs keep loading.
+- Windows: OpenCode sessions run inside MiniMax or Mavis are now excluded when their directory uses backslashes (`C:\Users\...\.minimax\...`); before, they were counted twice.
+- Pi sessions whose file starts with a UTF-8 byte-order mark keep their session id and working directory, instead of falling back to the file name.
+- Pi sessions with a multi-byte character cut off at the end of the file (an interrupted write) are no longer dropped; the complete lines are still counted.
+- Copilot CLI sessions whose `workspace.yaml` or `events.jsonl` starts with a byte-order mark keep their working directory, branch and first-message title.
+- Session folders whose path contains `[` or `]` (for example `C:\Users\me\data [old]`) are now scanned by every reader; before, they were silently skipped.
+- Windows: SQLite databases given as `\\?\C:\...`, `\\?\UNC\server\share\...` or `\\server\share\...` are opened directly through a correct URI, instead of falling back to a temporary copy.
 
 ## [0.6.24] - 2026-12-23
 

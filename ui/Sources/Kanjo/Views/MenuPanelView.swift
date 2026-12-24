@@ -106,7 +106,7 @@ private struct PanelPreparationKey: Equatable {
         self.rangeRaw = rangeRaw
         var resolved = RangeEngine.resolve(raw: rangeRaw, report: report, now: now).spec
         // Most ranges end at now; that moving endpoint does not invalidate PanelData.
-        if resolved.range != .lastWeek { resolved.end = nil }
+        if resolved.range != .lastWeek && resolved.range != .custom { resolved.end = nil }
         spec = resolved
     }
 }
@@ -431,6 +431,16 @@ struct MenuPanelView: View {
                 .buttonStyle(IconButtonStyle())
                 .accessibilityLabel(L10n.tr("menu.copy_usage_image"))
                 .hoverTip(L10n.tr("menu.copy_usage_image"))
+
+                Button {
+                    RecapWindowController.shared.show(store: store)
+                } label: {
+                    Image(systemName: "chart.bar.doc.horizontal")
+                }
+                .buttonStyle(IconButtonStyle())
+                .accessibilityLabel(L10n.tr("menu.recap"))
+                .hoverTip(L10n.tr("menu.recap"))
+                .disabled(store.report == nil)
             }
 
             Group {

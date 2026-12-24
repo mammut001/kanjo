@@ -81,6 +81,7 @@ class Config:
     exclude: List[str] = field(default_factory=list)
     dominant_threshold: float = DEFAULT_THRESHOLD
     no_network: bool = False
+    price_refresh: bool = True  # weekly public price check (price_refresh.py)
     # agent -> {"weekly_reset": str, "weekly_resets_at": epoch s, "weekly_window_hours": int, "five_hour_resets_at": epoch s | None}
     quota_windows: Dict[str, dict] = field(default_factory=dict)
     quota_origins: Dict[str, dict] = field(default_factory=dict)
@@ -109,9 +110,13 @@ class Config:
             return None
         best = None
         for prefix, target in self.overrides.items():
+            if not prefix.strip():
+                continue  # an empty key would match every path
             if _prefix_match(path, prefix) and (best is None or len(prefix) > len(best[0])):
                 best = (prefix, "override", target)
         for prefix in self.exclude:
+            if not prefix.strip():
+                continue  # an empty entry would exclude every session
             if _prefix_match(path, prefix) and (best is None or len(prefix) >= len(best[0])):
                 best = (prefix, "exclude", None)
         return (best[1], best[2]) if best else None
@@ -292,7 +297,9 @@ def from_dict(data: dict, source: Optional[str] = None) -> Config:
     exclude = flat.get("exclude") or []
     if isinstance(exclude, str):
         exclude = [exclude]
-    cfg.exclude = [_norm_prefix(str(p)) for p in exclude]
+    # Empty or blank entries are ignored: "" would match every session. Existing
+    # configs keep loading; the entry is simply not a rule.
+    cfg.exclude = [_norm_prefix(str(p)) for p in exclude if str(p).strip()]
     if "dominant_threshold" in flat:
         try:
             cfg.dominant_threshold = float(flat["dominant_threshold"])
@@ -302,6 +309,8 @@ def from_dict(data: dict, source: Optional[str] = None) -> Config:
         raise ConfigError("dominant_threshold must be in (0, 1]")
     if "no_network" in flat:
         cfg.no_network = bool(flat["no_network"])
+    if "price_refresh" in flat:
+        cfg.price_refresh = bool(flat["price_refresh"])
     if flat.get("quota_windows"):
         cfg.quota_windows = _quota_windows(flat["quota_windows"])
         cfg.quota_origins = {
