@@ -39,7 +39,13 @@ Set-Item -Path "Function:\cmdkey" -Value { Write-AuditCall "cmdkey" $args; $glob
 function Read-Host {
     param([string]$Prompt, [switch]$AsSecureString)
     Write-AuditCall "Read-Host" @($Prompt)
-    if ($Prompt -match "Paste Family Report Token") { return (ConvertTo-SecureString "audit-test-token" -AsPlainText -Force) }
+    if ($Prompt -match "Paste Family Report Token") {
+        # Built with .NET only: ConvertTo-SecureString needs a module that Windows
+        # PowerShell cannot load when it inherits PowerShell 7's PSModulePath (as on CI).
+        $secure = New-Object System.Security.SecureString
+        foreach ($c in "audit-test-token".ToCharArray()) { $secure.AppendChar($c) }
+        return $secure
+    }
     return ""
 }
 $promptArgs = @{}
@@ -130,6 +136,9 @@ class InstallFamilyWindowsTest(unittest.TestCase):
         env["AUDIT_CLI_ZIP"] = str(self.cli_zip)
         env["AUDIT_FAKE_PY"] = str(self.fake_python)
         env.pop("PYTHONPATH", None)
+        # Let powershell.exe build its own module path (names are case-insensitive).
+        for key in [k for k in env if k.upper() == "PSMODULEPATH"]:
+            del env[key]
         args = [self.powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(self.runner),
                 "-Script", str(INSTALLER)]
         if uninstall:
