@@ -254,6 +254,7 @@ cp -R ../cli/kanjo "$CLI/kanjo"
 find "$CLI" -name __pycache__ -type d -prune -exec rm -rf {} +
 find "$CLI" -name '*.pyc' -delete
 cp ../cli/pricing.json ../cli/pricing_overrides.json ../VERSION "$CLI/"
+cp ../THIRD_PARTY_NOTICES.md "$APP/Contents/Resources/"
 chmod 755 "$APP/Contents/MacOS/$APP_NAME"
 cp "$ICNS" "$APP/Contents/Resources/"
 # 示例数据：没装 CLI 时退回到它（DefaultPaths.sampleFixture 会在 .app 里找 sample.json）。

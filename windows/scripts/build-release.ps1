@@ -160,6 +160,7 @@ Get-ChildItem -Path (Join-Path $CliDir "kanjo") -Recurse -Include "__pycache__",
 Copy-Item -Path (Join-Path $Repo "cli\pricing.json"), (Join-Path $Repo "cli\pricing_overrides.json") -Destination $CliDir
 # Settings shows "Bundled CLI <version>" by reading cli/VERSION (same as the Mac bundle).
 Copy-Item -Path (Join-Path $Repo "VERSION") -Destination (Join-Path $CliDir "VERSION")
+Copy-Item -Path (Join-Path $Repo "THIRD_PARTY_NOTICES.md") -Destination $Out
 
 Write-Host "==> verify bundle layout" -ForegroundColor Cyan
 $required = @(

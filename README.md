@@ -466,7 +466,7 @@ The CLI and the apps are developed independently and meet only at the JSON in [C
 
 [Tokei](https://github.com/cclank/tokei) (時計, clock) watches your quotas and daily usage across 30+ tools. Kanjo (勘定, the bill) asks a different question: the total bill of one repo. They read the same logs and share a price table, nothing else; Kanjo fetches quotas itself and does not need Tokei installed. Use both.
 
-Parsers for workbuddy, workbuddy_ai, grok_bot, qoderwork, qodercli, qodercli_cn, zcode, kimicode, musecode, codebuddy, qoder_ide, hermes, openclaw, devin, mimocode, prime_agent, omp, deepseek_harness, and qwenwork are adapted from Tokei (MIT, github.com/cclank/tokei).
+Parsers for workbuddy, workbuddy_ai, grok_bot, qoderwork, qodercli, qodercli_cn, zcode, kimicode, musecode, codebuddy, qoder_ide, hermes, openclaw, devin, mimocode, prime_agent, omp, deepseek_harness, and qwenwork are adapted from Tokei (MIT, github.com/cclank/tokei). Full notices for Tokei and the bundled components are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## License
 
