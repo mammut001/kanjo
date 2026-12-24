@@ -117,6 +117,8 @@ struct RecapView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
+                    // 和用量分享图一样是 Pro 功能：可以预览，分享时未解锁弹付费墙。
+                    guard ProStore.shared.gate(.shareCard) else { return }
                     shareItem = render(card).map(ShareItem.init)
                 } label: {
                     Image(systemName: "square.and.arrow.up")
