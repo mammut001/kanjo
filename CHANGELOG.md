@@ -21,6 +21,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Quota: a cached provider reading no longer shows the used percentage of a window whose reset has passed. An ended weekly window rolls to its next reset, and an ended 5-hour window is cleared, the same as live data. The quota cache file itself is unchanged.
+- Windows: without the `tzdata` package, a billing cycle or subscription date in a zone other than the machine's no longer uses the machine's current UTC offset. The machine's own zone now follows daylight saving per date; any other zone uses UTC with a warning.
 - Windows: pinned and hidden projects are matched without regard to letter case, so they survive the change in how folder projects are spelled.
 - Windows: `publish-usage --file` with backslashes no longer pushes a new commit when nothing changed.
 - `kanjo usage` now says why it shows a snapshot when the interactive view is not available (stock Python on Windows has no curses).

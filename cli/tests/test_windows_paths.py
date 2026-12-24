@@ -273,6 +273,44 @@ class WindowsTimezoneTest(unittest.TestCase):
         tz = base.fixed_offset_tz("Etc/GMT+5")
         self.assertIsNotNone(datetime(2026, 1, 1, tzinfo=timezone.utc).astimezone(tz).utcoffset())
 
+    def test_other_zone_without_tzdata_is_not_the_machine_offset(self):
+        # The machine is at UTC+9 right now; a New York request must not inherit +9.
+        from datetime import timedelta
+
+        class MachineAtTokyo(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return datetime(2026, 7, 1, 12, tzinfo=timezone(timedelta(hours=9)))
+
+        with mock.patch("zoneinfo.ZoneInfo", side_effect=Exception("no tzdata")), \
+             mock.patch.object(base, "datetime", MachineAtTokyo), \
+             mock.patch.object(base, "local_timezone_name", return_value="Asia/Tokyo"):
+            tz = base.local_zone("America/New_York")
+        self.assertEqual(datetime(2026, 7, 1, 12, tzinfo=timezone.utc).astimezone(tz).utcoffset(),
+                         timedelta(0))
+
+    def test_machine_zone_without_tzdata_follows_dst(self):
+        # Without tzdata the machine's own zone must still follow its DST rules per instant.
+        from datetime import timedelta
+        from types import SimpleNamespace
+
+        def os_localtime(ts):
+            month = datetime.fromtimestamp(ts, timezone.utc).month
+            summer = 3 <= month <= 10  # America/New_York: EDT in summer, EST in winter
+            return SimpleNamespace(tm_gmtoff=-4 * 3600 if summer else -5 * 3600)
+
+        with mock.patch("zoneinfo.ZoneInfo", side_effect=Exception("no tzdata")), \
+             mock.patch.object(base, "local_timezone_name", return_value="America/New_York"), \
+             mock.patch("time.localtime", side_effect=os_localtime):
+            tz = base.local_zone("America/New_York")
+            # Read the offsets while the OS clock is still mocked: the zone asks the OS per instant.
+            winter = datetime(2026, 1, 15, 17, tzinfo=timezone.utc).astimezone(tz)
+            summer = datetime(2026, 7, 15, 16, tzinfo=timezone.utc).astimezone(tz)
+            winter_offset, summer_offset = winter.utcoffset(), summer.utcoffset()
+        self.assertEqual(winter_offset, timedelta(hours=-5))
+        self.assertEqual(summer_offset, timedelta(hours=-4))
+        self.assertEqual((winter.hour, summer.hour), (12, 12))
+
 
 class WindowsUnsupportedAgentsTest(unittest.TestCase):
     def test_unsupported_list_is_empty_off_windows(self):

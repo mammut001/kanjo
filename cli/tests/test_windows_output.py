@@ -82,10 +82,12 @@ sys.exit(rc)
 
     def test_timezone_fallback_warns_once(self):
         err = io.StringIO()
+        # A zone that is not the machine's: the machine's own zone is exact without tzdata.
         with mock.patch.object(base, "_fixed_offset_warned", False), \
              mock.patch("zoneinfo.ZoneInfo", side_effect=Exception("missing")), \
+             mock.patch.object(base, "local_timezone_name", return_value="Asia/Tokyo"), \
              mock.patch("sys.stderr", err):
-            base.local_zone("America/New_York")
-            base.local_zone("America/New_York")
+            base.local_zone("Europe/Berlin")
+            base.local_zone("Europe/Berlin")
         self.assertEqual(len(err.getvalue().splitlines()), 1)
         self.assertIn("fixed timezone offset", err.getvalue())

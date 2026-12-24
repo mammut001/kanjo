@@ -1594,6 +1594,68 @@ def _tagged(entries: dict, source: str) -> Dict[str, dict]:
     return out
 
 
+def _positive_hours(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value > 0
+
+
+def _aged_cached(providers: dict, now: float) -> dict:
+    """Cached provider payloads with the windows that already reset cleared.
+
+    Same rule as ``quota.quota_windows`` (the contract layer) and the live parsers: a window
+    whose reset has passed loses its used_percent; a weekly window with a known period rolls its
+    reset forward by whole periods; a 5-hour window, which has no next reset to show, loses its
+    reset too. Returns copies, so the cache file keeps the payloads as they were fetched.
+    """
+    out: Dict[str, object] = {}
+    for agent, entry in providers.items():
+        if not isinstance(entry, dict):
+            out[agent] = entry
+            continue
+        aged = dict(entry)
+        weekly = _timestamp(entry.get("weekly_resets_at"))
+        if weekly is not None and weekly <= now:
+            aged["weekly_used_percent"] = None
+            if "weekly_used" in aged:
+                # Absolute count from the ended period; must not outlive it.
+                aged["weekly_used"] = None
+            hours = entry.get("weekly_window_hours", 168)  # DEFAULT_WEEKLY_HOURS in quota.py
+            if _positive_hours(hours):
+                period = float(hours) * 3600
+                weekly += period * (math.floor((now - weekly) / period) + 1)
+            else:
+                weekly = None
+            aged["weekly_resets_at"] = _iso_utc(weekly)
+        five = _timestamp(entry.get("five_hour_resets_at"))
+        if five is not None and five <= now:
+            aged["five_hour_used_percent"] = None
+            aged["five_hour_resets_at"] = None
+        extras = entry.get("extra_windows")
+        if isinstance(extras, list):
+            aged_extras = []
+            for extra in extras:
+                if not isinstance(extra, dict):
+                    aged_extras.append(extra)
+                    continue
+                extra = dict(extra)
+                ts = _timestamp(extra.get("resets_at"))
+                if ts is not None and ts <= now:
+                    extra["used_percent"] = None
+                    if "used" in extra:
+                        # Absolute count from the ended period; must not outlive it.
+                        extra["used"] = None
+                    hours = extra.get("window_hours")
+                    if _positive_hours(hours) and hours != 5:
+                        period = float(hours) * 3600
+                        ts += period * (math.floor((now - ts) / period) + 1)
+                    else:
+                        ts = None
+                    extra["resets_at"] = _iso_utc(ts)
+                aged_extras.append(extra)
+            aged["extra_windows"] = aged_extras
+        out[agent] = aged
+    return out
+
+
 def fetch_all_quotas(now: Optional[float] = None, no_network: bool = False) -> Dict[str, dict]:
     """Fetch live quotas for all supported providers, respecting cache TTL and security rules.
 
@@ -1607,13 +1669,13 @@ def fetch_all_quotas(now: Optional[float] = None, no_network: bool = False) -> D
         if isinstance(fetched_at, (int, float)) and 0 <= now - float(fetched_at) < CACHE_TTL:
             providers = cached.get("providers")
             if isinstance(providers, dict) and providers:
-                return _tagged(providers, "cache")
+                return _tagged(_aged_cached(providers, now), "cache")
 
     if no_network or is_network_disabled():
         if cached:
             providers = cached.get("providers")
             if isinstance(providers, dict):
-                return _tagged(providers, "cache")
+                return _tagged(_aged_cached(providers, now), "cache")
         return {}
 
     results: Dict[str, dict] = {}
@@ -1668,5 +1730,5 @@ def fetch_all_quotas(now: Optional[float] = None, no_network: bool = False) -> D
     if cached:
         providers = cached.get("providers")
         if isinstance(providers, dict):
-            return _tagged(providers, "cache")
+            return _tagged(_aged_cached(providers, now), "cache")
     return {}
