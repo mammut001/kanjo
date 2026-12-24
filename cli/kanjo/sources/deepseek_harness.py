@@ -20,14 +20,14 @@ Lines contain event objects with event types:
 from __future__ import annotations
 
 import glob
-import io
 import json
 import os
-import shutil
-import subprocess
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from .. import winsupport
+from ..zstdio import open_zstd_text
+from ..zstdio import zstd_available as _zstd_available  # noqa: F401  (tests patch this name)
+from ..zstdio import zstd_executable as _zstd_executable  # noqa: F401
 from .base import (
     Message,
     ParseError,
@@ -43,90 +43,11 @@ RAW_SESSIONS_DIR = "~/.dsh/sessions"
 LEGACY_CACHE_DIR = "~/.tokei/cache/dsh-sessions"
 
 
-def _zstd_executable() -> Optional[str]:
-    for candidate in (shutil.which("zstd"), "/opt/homebrew/bin/zstd",
-                      "/usr/local/bin/zstd", "/usr/bin/zstd"):
-        if candidate and os.path.exists(candidate):
-            return candidate
-    return None
-
-
-def _zstd_available() -> bool:
-    """True when a zstd decoder is importable or installed (stdlib 3.14+, zstandard, CLI)."""
-    try:
-        import zstandard  # noqa: F401
-        return True
-    except Exception:
-        pass
-    try:
-        from compression import zstd  # noqa: F401  (Python 3.14+)
-        return True
-    except Exception:
-        pass
-    return _zstd_executable() is not None
-
-
-class _ZstdProcessStream:
-    """Context manager yielding text lines from ``zstd -dc``; closes the child on exit."""
-
-    def __init__(self, proc: subprocess.Popen):
-        self._proc = proc
-        self._text = io.TextIOWrapper(proc.stdout, encoding="utf-8", errors="ignore")
-
-    def __iter__(self):
-        return iter(self._text)
-
-    def __enter__(self):
-        return self._text
-
-    def __exit__(self, *exc):
-        try:
-            self._text.close()
-        finally:
-            if self._proc.poll() is None:
-                try:
-                    self._proc.terminate()
-                except OSError:
-                    pass
-            try:
-                self._proc.wait(timeout=2)
-            except Exception:
-                pass
-        return False
-
-
 def _open_session(path: str):
     """Context manager yielding the text lines of a ``.jsonl`` or ``.jsonl.zstd`` session."""
     if not path.endswith(".zstd"):
         return open(path, "r", encoding="utf-8", errors="ignore")
-    try:
-        import zstandard
-        source = open(path, "rb", buffering=0)
-        try:
-            reader = zstandard.ZstdDecompressor().stream_reader(source, read_across_frames=True)
-        except TypeError:  # older python-zstandard without read_across_frames
-            reader = zstandard.ZstdDecompressor().stream_reader(source)
-        return io.TextIOWrapper(io.BufferedReader(reader), encoding="utf-8", errors="ignore")
-    except Exception:
-        pass
-    try:
-        from compression import zstd as _zstd  # Python 3.14+
-        return io.TextIOWrapper(_zstd.open(path, "rb"), encoding="utf-8", errors="ignore")
-    except Exception:
-        pass
-    exe = _zstd_executable()
-    if exe:
-        try:
-            proc = subprocess.Popen(
-                [exe, "-dc", "--", path],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            )
-            return _ZstdProcessStream(proc)
-        except OSError:
-            pass
-    raise OSError("no zstd decoder available for %s" % path)
+    return open_zstd_text(path)
 
 
 def roots() -> List[str]:

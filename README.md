@@ -216,7 +216,7 @@ The full rules are in [ATTRIBUTION.md](ATTRIBUTION.md). The code implements them
 | Agent | Logs read | Attributed by |
 |---|---|---|
 | Claude Code | `~/.claude/projects/**/*.jsonl` | files touched, cwd, scratchpad path |
-| Codex CLI | `~/.codex/sessions/**/*.jsonl`, `~/.codex/archived_sessions/**` | files touched, cwd |
+| Codex CLI | `~/.codex/sessions/**/*.jsonl` (and `*.jsonl.zst`), `~/.codex/archived_sessions/**` | files touched, cwd |
 | Antigravity (CLI / App) | `~/.gemini/antigravity-cli/conversations/*.db`, `~/.gemini/antigravity/conversations/*.db` | files touched, workspace |
 | Grok CLI | `~/.grok/sessions/**` | files touched, cwd |
 | Qwen Code | `~/.qwen/chats/*.jsonl`, `~/.qwen/usage/token-usage-*.jsonl` | files touched, cwd |
@@ -649,7 +649,7 @@ CLI 现在也能在 Windows 上运行（Python 3.9+）：日志从 `%USERPROFILE
 | 工具 | 读取的日志 | 归属依据 |
 |---|---|---|
 | Claude Code | `~/.claude/projects/**/*.jsonl` | 碰过的文件、当前工作目录、scratchpad 路径 |
-| Codex CLI | `~/.codex/sessions/**/*.jsonl`、`~/.codex/archived_sessions/**` | 碰过的文件、当前工作目录 |
+| Codex CLI | `~/.codex/sessions/**/*.jsonl`（含 `*.jsonl.zst`）、`~/.codex/archived_sessions/**` | 碰过的文件、当前工作目录 |
 | Antigravity (CLI / App) | `~/.gemini/antigravity-cli/conversations/*.db`、`~/.gemini/antigravity/conversations/*.db` | 碰过的文件、工作区 |
 | Grok CLI | `~/.grok/sessions/**` | 碰过的文件、当前工作目录 |
 | Qwen Code | `~/.qwen/chats/*.jsonl`、`~/.qwen/usage/token-usage-*.jsonl` | 碰过的文件、当前工作目录 |

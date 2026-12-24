@@ -118,6 +118,25 @@ unzip -q "$TZ_TMP"/tzdata-*.whl -d "$PY_DIR/Lib/site-packages"
 rm -rf "$TZ_TMP"
 trap - EXIT
 
+# zstandard 0.26.0: pinned binary wheel for this arch (cp312). Reads Codex's *.jsonl.zst.
+# Keep the pin in sync with build-release.ps1.
+echo "==> bundle zstandard 0.26.0 ($PY_ARCH)"
+case "$PY_ARCH" in
+  amd64) ZSTD_PLAT="win_amd64" ;;
+  arm64) ZSTD_PLAT="win_arm64" ;;
+esac
+ZSTD_TMP="$(mktemp -d -t kanjo-zstd.XXXXXX)"
+trap 'rm -rf "$ZSTD_TMP"' EXIT
+python3 -m pip download --disable-pip-version-check --only-binary=:all: --no-deps \
+  --platform "$ZSTD_PLAT" --python-version 3.12 --implementation cp --abi cp312 \
+  --dest "$ZSTD_TMP" 'zstandard==0.26.0'
+ZSTD_WHL="$ZSTD_TMP/zstandard-0.26.0-cp312-cp312-$ZSTD_PLAT.whl"
+[[ -f "$ZSTD_WHL" ]] || { echo "no zstandard 0.26.0 cp312 $ZSTD_PLAT wheel downloaded" >&2; exit 1; }
+mkdir -p "$PY_DIR/Lib/site-packages"
+unzip -q "$ZSTD_WHL" -d "$PY_DIR/Lib/site-packages"
+rm -rf "$ZSTD_TMP"
+trap - EXIT
+
 # `._pth` is read relative to python.exe: `../cli` puts <appdir>\cli on sys.path so
 # `python.exe -m kanjo --version` works. `import site` stays commented out (not needed).
 PTH="$(find "$PY_DIR" -maxdepth 1 -name 'python*._pth' | head -n 1)"
@@ -145,6 +164,7 @@ for required in \
   "$OUT/Kanjo.exe" \
   "$PY_DIR/python.exe" \
   "$PY_DIR/Lib/site-packages/tzdata/zoneinfo/America/New_York" \
+  "$PY_DIR/Lib/site-packages/zstandard/__init__.py" \
   "$CLI_DIR/kanjo/__init__.py" \
   "$CLI_DIR/pricing.json" \
   "$CLI_DIR/pricing_overrides.json" \
@@ -153,6 +173,7 @@ for required in \
   [[ -f "$required" ]] || { echo "missing in bundle: $required" >&2; exit 1; }
 done
 grep -qx '\.\./cli' "$PTH" || { echo "$PTH does not list ../cli" >&2; exit 1; }
+grep -qx 'Lib/site-packages' "$PTH" || { echo "$PTH does not list Lib/site-packages" >&2; exit 1; }
 grep -qx 'import site' "$PTH" && echo "warning: $PTH enables 'import site' (not required)" >&2 || true
 
 echo "==> zip folder"
