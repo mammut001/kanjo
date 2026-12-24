@@ -29,7 +29,8 @@ PREVIEW_SIZE = (886, 1920)
 TARGET_MAX = 27.0   # seconds; App Store limit is 30
 CAPTION_WINDOWS = [  # (caption key, (marker, offset s), (marker, offset s)); markers sit before each action, XCUITest adds ~1 s lead
     ("overview", ("start", 0.3), ("map", 0.3)),
-    ("projects", ("map", 0.9), ("quotas", 0.9)),
+    ("projects", ("map", 0.9), ("recap", -0.9)),
+    ("recap", ("recap", -0.7), ("quotas", 0.1)),
     ("quotas", ("quotas", 1.5), ("order", 0.8)),
     ("order", ("order", 1.5), ("widgets", 0.4)),
     ("widgets", ("widgets", 0.9), ("end", -0.3)),
@@ -144,7 +145,7 @@ def make_preview(lang, out, max_mb=None):
     if not 0.7 <= rate <= 1.15:
         sys.exit("recording clock and wall clock disagree too much; re-run capture.sh --only video")
     marks = {k: v1 + (t - e1) * rate for k, t in wall.items()}   # in video time
-    for need in ("start", "map", "quotas", "order", "widgets", "end"):
+    for need in ("start", "map", "recap", "quotas", "order", "widgets", "end"):
         if need not in marks:
             sys.exit(f"marker '{need}' missing in {raw}")
     marks["end"] -= 0.5   # stay clear of the closing flash: the Home Screen starts darkening before it is detected
