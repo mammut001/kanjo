@@ -35,8 +35,9 @@ struct QuotasBoardWidgetView: View {
             }
         }
         .widgetURL(WidgetSnapshotCache.usageDeepLink)
+        .fontDesign(.monospaced)
         .containerBackground(for: .widget) {
-            Color(uiColor: .systemBackground)
+            IOSPalette.widgetPaper
         }
     }
 

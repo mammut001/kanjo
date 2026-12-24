@@ -71,6 +71,7 @@ struct RangeContext {
 }
 
 /// 紧凑的分段控件（自绘胶囊）：All · Today · 7d · 30d · Last week · Since reset · Cycle。
+/// 自选日期是旁边单独的 `CustomRangeButton`：这一排的七个名字在多数语言里已经占满面板宽度。
 /// 「Since reset」不可用时画成三级色、不可点，tooltip「No reset info」；
 /// 「Cycle」同理，tooltip「No subscription info」。
 struct RangePicker: View {
@@ -117,6 +118,88 @@ struct RangePicker: View {
             .buttonStyle(.plain)
             .hoverTip(r.longLabel)
         }
+    }
+}
+
+/// 切到自选日期的日历按钮；第一次用最近 30 天，之后记住上次选的。
+struct CustomRangeButton: View {
+    @Binding var raw: String
+    let effective: TimeRange
+    let report: UsageReport
+    @AppStorage(SettingsKeys.lastCustomRange, store: AppDefaults.store) private var lastCustomRaw = ""
+
+    var body: some View {
+        let selected = effective == .custom
+        Button {
+            guard !selected else { return }
+            let range = CustomRange(raw: lastCustomRaw) ?? .recentMonth(of: report)
+            withAnimation(.easeOut(duration: 0.15)) { raw = range.raw }
+        } label: {
+            Image(systemName: "calendar")
+                .font(.system(size: 11, weight: selected ? .semibold : .regular))
+                .padding(.horizontal, 7).padding(.vertical, 4)
+                .background(Capsule().fill(Color.primary.opacity(selected ? 0.16 : 0.05)))
+                .contentShape(Capsule())
+                .foregroundStyle(selected ? .primary : .secondary)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(L10n.tr("timerange.custom"))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .hoverTip(L10n.tr("timerange.custom"))
+    }
+}
+
+/// 选中自选日期时，范围控件下面的那一行。直接写在面板里：菜单栏面板上的弹出层会被压到面板后面。
+struct CustomRangeRow: View {
+    @Binding var raw: String
+    let report: UsageReport
+    @AppStorage(SettingsKeys.lastCustomRange, store: AppDefaults.store) private var lastCustomRaw = ""
+
+    var body: some View {
+        if let range = CustomRange(raw: raw) {
+            CustomRangeFields(range: range, timezone: RangeEngine.timezone(of: report)) { new in
+                raw = new.raw
+                lastCustomRaw = new.raw
+            }
+            .controlSize(.small)
+        }
+    }
+}
+
+/// 起止两个日期框，两端都含。
+struct CustomRangeFields: View {
+    let range: CustomRange
+    let timezone: TimeZone
+    let onChange: (CustomRange) -> Void
+
+    var body: some View {
+        let first = range.startDate(timezone: timezone), last = range.lastDate(timezone: timezone)
+        HStack(spacing: 6) {
+            field(L10n.tr("timerange.custom.from"), first) { onChange(CustomRange(from: $0, through: max($0, last), timezone: timezone)) }
+            Text(verbatim: "–").foregroundStyle(.secondary)
+            field(L10n.tr("timerange.custom.to"), last) { onChange(CustomRange(from: min(first, $0), through: $0, timezone: timezone)) }
+        }
+        .environment(\.timeZone, timezone)
+        .environment(\.calendar, RangeEngine.calendar(timezone: timezone))
+        .environment(\.locale, Locale(identifier: L10n.currentLanguage))
+    }
+
+    private func field(_ label: String, _ date: Date, set: @escaping (Date) -> Void) -> some View {
+        DatePicker(label, selection: Binding(get: { date }, set: set), displayedComponents: .date)
+            .datePickerStyle(.stepperField)
+            .labelsHidden()
+            .accessibilityLabel(label)
+            .fixedSize()
+    }
+}
+
+extension CustomRange {
+    /// 第一次选自选日期时的起点：最近 30 天。
+    static func recentMonth(of report: UsageReport) -> CustomRange {
+        let timezone = RangeEngine.timezone(of: report)
+        let now = ReportDates.parseTimestamp(report.generatedAt) ?? Date()
+        let start = RangeEngine.calendar(timezone: timezone).date(byAdding: .day, value: -29, to: now) ?? now
+        return CustomRange(from: start, through: now, timezone: timezone)
     }
 }
 

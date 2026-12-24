@@ -52,10 +52,7 @@ struct UsageQuotasView: View {
                     emptyCard
                 } else {
                     if !current.cards.isEmpty {
-                        statusCard(current)
-
                         SectionHeader(title: L10n.tr("ios.usage_sheet.section_plans"))
-                            .padding(.top, 8)
 
                         ForEach(current.cards) { card in
                             QuotaAgentCardView(card: card)
@@ -73,73 +70,7 @@ struct UsageQuotasView: View {
             .padding(.top, 12)
             .padding(.bottom, 24)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
-    }
-
-    /// 顶部状态卡：只回答一个问题——「现在哪一项最紧」。
-    /// 同步时间、账户码只在页脚出现一次；余额只在下方余额区出现一次。
-    private func statusCard(_ current: UsageQuotaBoard) -> some View {
-        let level = current.overallLevel
-        let tint = QuotaStyle.levelColor(level)
-        let extraLow = current.lowRowCount - (level == .normal ? 0 : 1)
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 7) {
-                Circle()
-                    .fill(tint)
-                    .frame(width: 8, height: 8)
-                Text(QuotaStyle.statusTitle(level))
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(level == .normal ? Color.primary : tint)
-                Spacer(minLength: 8)
-                if extraLow > 0 {
-                    Text(L10n.tr("ios.usage_sheet.more_low", extraLow))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                        .lineLimit(1)
-                }
-            }
-
-            if let lowest = current.lowestRemainingRow, let pct = lowest.row.remainingPercent {
-                HStack(alignment: .center, spacing: 14) {
-                    Text(QuotaStyle.percentText(pct))
-                        .font(.system(size: 44, weight: .semibold, design: .rounded))
-                        .foregroundStyle(level == .critical ? IOSPalette.bad : Color.primary)
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 6) {
-                            BrandMarkView(id: lowest.card.agent, size: 15)
-                            Text(verbatim: "\(lowest.card.title) · \(lowest.row.label)")
-                                .font(.subheadline.weight(.medium))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.85)
-                        }
-                        Text(lowestCaption(lowest.row))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.85)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .accessibilityElement(children: .combine)
-            }
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .kanjoCard()
-    }
-
-    private func lowestCaption(_ row: UsageQuotaBarRow) -> String {
-        var text = L10n.tr("ios.usage_sheet.lowest_remaining")
-        if let countdown = row.countdownText {
-            text += " · " + L10n.tr("ios.usage_sheet.resets_in", countdown)
-        }
-        return text
+        .background(ReceiptPalette.desk)
     }
 
     private var syncSummaryText: String {
@@ -193,7 +124,7 @@ struct UsageQuotasView: View {
                             .lineLimit(1)
                         Spacer(minLength: 8)
                         Text(Fmt.balance(item.balance, currency: item.currency))
-                            .font(.system(.subheadline, design: .rounded).weight(.semibold))
+                            .font(.system(.subheadline, design: .monospaced).weight(.semibold))
                             .monospacedDigit()
                             .lineLimit(1)
                     }
@@ -212,54 +143,6 @@ struct UsageQuotasView: View {
             .foregroundStyle(.tertiary)
             .frame(maxWidth: .infinity, alignment: .center)
             .padding(.top, 4)
-    }
-}
-
-/// 保留 Sheet 包装器（供深度链接或外部弹窗复用）。
-struct UsageQuotaSheetView: View {
-    let report: UsageReport
-    var deviceName: String? = nil
-    var accountCode: String? = nil
-    var store: SnapshotStore? = nil
-
-    @Environment(\.dismiss) private var dismiss
-    @State private var isRefreshing = false
-
-    var body: some View {
-        NavigationStack {
-            UsageQuotasView(report: report, deviceName: deviceName, accountCode: accountCode, store: store)
-                .refreshable { await triggerRefresh() }
-                .navigationTitle(L10n.tr("ios.usage_sheet.title"))
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    if store != nil {
-                        ToolbarItem(placement: .topBarLeading) {
-                            Button {
-                                Task { await triggerRefresh() }
-                            } label: {
-                                if isRefreshing {
-                                    ProgressView().controlSize(.small)
-                                } else {
-                                    Image(systemName: "arrow.clockwise")
-                                }
-                            }
-                            .disabled(isRefreshing)
-                            .accessibilityLabel(L10n.tr("ios.usage_sheet.refresh"))
-                        }
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button(L10n.tr("common.done")) { dismiss() }
-                            .fontWeight(.semibold)
-                    }
-                }
-        }
-    }
-
-    private func triggerRefresh() async {
-        guard let store, !isRefreshing else { return }
-        isRefreshing = true
-        await store.refresh()
-        isRefreshing = false
     }
 }
 
@@ -295,8 +178,9 @@ private struct QuotaAgentCardView: View {
                 }
             }
         }
-        .padding(16)
-        .kanjoCard()
+        .padding(.horizontal, 16)
+        .padding(.vertical, 20)
+        .background(ReceiptPalette.paper, in: TornPaper())
     }
 
     /// Antigravity 有两个独立额度池（Gemini / 第三方模型），中间用分隔线隔开。
@@ -335,7 +219,7 @@ private struct QuotaWindowLineView: View {
                             Spacer(minLength: 8)
                         }
                         Text(row.remainingPercent.map(QuotaStyle.remainingText) ?? "—")
-                            .font(.system(.body, design: .rounded).weight(.semibold))
+                            .font(.system(.body, design: .monospaced).weight(.semibold))
                             .foregroundStyle(row.isEnded ? Color.secondary : QuotaStyle.percentColor(row.level))
                             .monospacedDigit()
                             .fixedSize(horizontal: false, vertical: true)
@@ -359,7 +243,7 @@ private struct QuotaWindowLineView: View {
                     }
                     Spacer(minLength: 8)
                     Text(row.remainingPercent.map(QuotaStyle.remainingText) ?? "—")
-                        .font(.system(.body, design: .rounded).weight(.semibold))
+                        .font(.system(.body, design: .monospaced).weight(.semibold))
                         .foregroundStyle(row.isEnded ? Color.secondary : QuotaStyle.percentColor(row.level))
                         .monospacedDigit()
                         .lineLimit(1)
@@ -423,13 +307,6 @@ enum QuotaStyle {
         level == .critical ? IOSPalette.bad : Color.primary
     }
 
-    static func statusTitle(_ level: QuotaLevel) -> String {
-        switch level {
-        case .normal: return L10n.tr("ios.usage_sheet.all_healthy")
-        case .warning: return L10n.tr("ios.usage_sheet.status_warning")
-        case .critical: return L10n.tr("ios.usage_sheet.status_critical")
-        }
-    }
 }
 
 /// 剩余量进度条（整宽，自适应容器）。

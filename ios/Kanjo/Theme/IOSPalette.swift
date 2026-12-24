@@ -19,6 +19,8 @@ enum IOSPalette {
                 dark: InkContrast.inkHex(on: pair.dark))
     }
 
+    /// 小票纸色，小组件底色用（App 里同值见 `ReceiptPalette.paper`）。
+    static let widgetPaper = dynamic(light: 0xFFFDF7, dark: 0x25221B)
     static let neutral = dynamic(light: AgentColors.neutral.light, dark: AgentColors.neutral.dark)
     static let chartBar = dynamic(light: 0x8796B0, dark: 0x7E8EAA)
     static let good = dynamic(light: 0x2E7D4A, dark: 0x74C98F)

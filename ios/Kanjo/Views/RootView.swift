@@ -190,6 +190,8 @@ struct RootView: View {
         )) {
             ProPaywallView(pro: pro)
         }
+        // 放在 sheet 之后，弹出的页面也继承同一套小票样式。
+        .receiptSkin()
         .task {
             pro.start()
             if CommandLine.arguments.contains("-startTabQuotas") {
@@ -365,7 +367,7 @@ struct RootView: View {
                 .padding(.top, 8)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(uiColor: .systemGroupedBackground))
+            .background(ReceiptPalette.desk)
         case .loaded(let report):
             if onboardingDecision.screen == .connected {
                 ConnectedView(
@@ -386,12 +388,7 @@ struct RootView: View {
                     report: report,
                     deviceName: store.deviceName,
                     accountCode: store.accountCode,
-                    store: store,
-                    onOpenUsage: {
-                        withAnimation(.snappy(duration: 0.2)) {
-                            mainTabRaw = MainTab.quotas.rawValue
-                        }
-                    }
+                    store: store
                 )
                 .refreshable { await store.refresh() }
             }

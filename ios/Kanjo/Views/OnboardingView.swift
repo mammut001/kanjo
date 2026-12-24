@@ -68,7 +68,7 @@ struct OnboardingView: View {
             .padding(.bottom, 24)
             .frame(maxWidth: .infinity)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(ReceiptPalette.desk)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !dynamicTypeSize.isAccessibilitySize {
                 pinnedActionBar
@@ -295,7 +295,7 @@ struct OnboardingView: View {
                 .padding(.bottom, 12)
                 .frame(maxWidth: .infinity)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(ReceiptPalette.desk)
     }
 
     @ViewBuilder
@@ -565,7 +565,7 @@ struct ConnectedView: View {
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                         Text(Fmt.money(report.totals.cost, currency: report.currency))
-                            .font(.system(.largeTitle, design: .rounded).weight(.bold))
+                            .font(.system(.largeTitle, design: .monospaced).weight(.bold))
                             .monospacedDigit()
                             .lineLimit(1)
                             .minimumScaleFactor(0.6)
@@ -595,7 +595,7 @@ struct ConnectedView: View {
             .padding(.bottom, 24)
             .frame(maxWidth: .infinity)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(ReceiptPalette.desk)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !dynamicTypeSize.isAccessibilitySize {
                 VStack(spacing: 0) {
@@ -607,7 +607,7 @@ struct ConnectedView: View {
                         .padding(.bottom, 12)
                         .frame(maxWidth: .infinity)
                 }
-                .background(Color(uiColor: .systemGroupedBackground))
+                .background(ReceiptPalette.desk)
             }
         }
     }

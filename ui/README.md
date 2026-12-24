@@ -38,6 +38,8 @@ KANJO_DEFAULTS_SUITE=kanjo-test swift run Kanjo
 - Data loading waits for the report store (and disk store if the route needs it) to finish loading with a timeout of ~20 seconds.
 - `--snapshot-scale <number>` sets the render scale (defaults to `2`).
 - `--snapshot-appearance light|dark` forces light or dark appearance.
+- `--route recap` renders the yearly recap window instead of the panel.
+- `--share-image <out.png> --data <report.json> --recap dark|light|receipt [--recap-year 2026 | --recap-range 2026-03-01..2026-03-31] [--recap-mask]` writes the recap image itself.
 - **Scrollable routes**: In snapshot mode, scrollable routes (overview, settings, project routes, disk, and routes with scroll targets) render from the top, full content height (**TALL**, not clipped to the 620 pt panel height).
 
 `--defaults-suite <name>` (or env `KANJO_DEFAULTS_SUITE`): routes all settings reads and writes to `UserDefaults(suiteName: name)` instead of `UserDefaults.standard`.
@@ -117,6 +119,8 @@ Definitions follow CONTRACT.md §6.1; the engine is `KanjoCore/TimeRange.swift` 
   breakdown is hidden (only the total is known per day), and By model / By branch keep all-time numbers with an "All time" tag.
 - The menu bar amount follows the range too: the filtered total with a tiny prefix — `7d $…`, `30d $…`,
   `wk $…` (Last week), `rst $…` (Since reset), `cyc $…` (Billing cycle) — and the plain report total for All.
+- **Custom dates** — the calendar button; stored as `custom:YYYY-MM-DD..YYYY-MM-DD` (`KanjoCore/CustomRange.swift`),
+  both days included, cut in the report's `timezone`. An unreadable value falls back to All.
 - Settings → **Quota reset** lists each agent's next weekly reset, its window start and the source
   (`live` / `cache` / `manual` / `none`); reset times can be set by hand in Settings or in `~/.config/kanjo/attribution.toml`.
 

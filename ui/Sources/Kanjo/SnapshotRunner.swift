@@ -180,8 +180,9 @@ enum SnapshotRunner {
         // 给主线程状态一点微小时间稳定
         try? await Task.sleep(nanoseconds: 50_000_000)
 
-        // 解析路由
-        guard let resolved = DevRoute.resolve(rawRoute, report: ReportStore.shared.report) else {
+        // 解析路由。recap 是单独的窗口，不在面板里。
+        let isRecap = rawRoute == "recap"
+        guard let resolved = DevRoute.resolve(isRecap ? "overview" : rawRoute, report: ReportStore.shared.report) else {
             fputs("Error: Could not resolve route '\(rawRoute)'\n", stderr)
             exit(1)
         }
@@ -212,7 +213,9 @@ enum SnapshotRunner {
         )
 
         var view: AnyView = AnyView(
-            panel
+            Group {
+                if isRecap { RecapStudio().background(Color(nsColor: .windowBackgroundColor)) } else { panel }
+            }
                 .environment(\.isSnapshotMode, true)
                 .environmentObject(ReportStore.shared)
                 .environmentObject(DiskStore.shared)
@@ -227,7 +230,7 @@ enum SnapshotRunner {
             )
         }
 
-        let standardSize = MenuPanelView.size
+        let standardSize = isRecap ? RecapStudio.size : MenuPanelView.size
 
         let hosting = NSHostingView(rootView: view)
         if let app = effectiveAppearance {
@@ -267,7 +270,8 @@ enum SnapshotRunner {
             hosting.layoutSubtreeIfNeeded()
         }
 
-        try? await Task.sleep(nanoseconds: 50_000_000)
+        // 账单窗口要等后台算完数、画完预览图。
+        try? await Task.sleep(nanoseconds: isRecap ? 2_000_000_000 : 50_000_000)
         hosting.layoutSubtreeIfNeeded()
 
         let bounds = hosting.bounds

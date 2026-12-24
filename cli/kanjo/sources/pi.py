@@ -82,11 +82,11 @@ def discover(dirs: Optional[List[str]] = None, agent: str = "pi") -> List[Tuple[
         if not os.path.isdir(root):
             continue
         candidates = (
-            glob.glob(os.path.join(root, "*", "*.jsonl"))
-            + glob.glob(os.path.join(root, "*.jsonl"))
+            glob.glob(os.path.join(glob.escape(root), "*", "*.jsonl"))
+            + glob.glob(os.path.join(glob.escape(root), "*.jsonl"))
         )
         if not candidates:
-            candidates = glob.glob(os.path.join(root, "**", "*.jsonl"), recursive=True)
+            candidates = glob.glob(os.path.join(glob.escape(root), "**", "*.jsonl"), recursive=True)
         for path in sorted(candidates):
             real = os.path.realpath(path)
             if real not in seen:
@@ -119,7 +119,9 @@ def parse_file(path: str, subagent_of: Optional[str] = None, agent: str = "pi") 
     current_provider: Optional[str] = None
 
     try:
-        handle = open(path, "r", encoding="utf-8")
+        # utf-8-sig drops a byte-order mark; errors="replace" keeps a torn
+        # multi-byte character at EOF from discarding the whole session.
+        handle = open(path, "r", encoding="utf-8-sig", errors="replace")
     except OSError as exc:
         raise ParseError(str(exc))
 

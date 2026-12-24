@@ -180,9 +180,13 @@ struct ProjectDetailView: View {
                     Badge(text: L10n.tr("overview.badge.local"), help: L10n.tr("overview.badge.local_help"))
                 }
             }
-            RangePicker(raw: $rangeRaw, effective: ctx.range, resetAvailable: ctx.resetAvailable,
-                        cycleAvailable: ctx.cycleAvailable)
-                .padding(.top, 4).padding(.bottom, 2)
+            HStack(spacing: 6) {
+                RangePicker(raw: $rangeRaw, effective: ctx.range, resetAvailable: ctx.resetAvailable,
+                            cycleAvailable: ctx.cycleAvailable)
+                CustomRangeButton(raw: $rangeRaw, effective: ctx.range, report: report)
+            }
+            .padding(.top, 4).padding(.bottom, 2)
+            CustomRangeRow(raw: $rangeRaw, report: report)
             HStack(alignment: .bottom, spacing: 10) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     HeroAmount(value: Fmt.money(shown.cost, currency: cur), size: 30)

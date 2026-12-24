@@ -13,6 +13,7 @@ struct ByModelView: View {
 
     var body: some View {
         List {
+            Group {
             if models.isEmpty {
                 Text(L10n.tr("overview.models.no_usage_range"))
                     .font(.footnote)
@@ -29,7 +30,11 @@ struct ByModelView: View {
                     Text(L10n.tr("ios.updated", Fmt.timestamp(report.generatedAt)))
                 }
             }
+            }
+            .listRowBackground(ReceiptPalette.paper)
         }
+        .scrollContentBackground(.hidden)
+        .background(ReceiptPalette.desk)
         .listStyle(.insetGrouped)
         .navigationTitle(L10n.tr("ios.all_models"))
         .navigationBarTitleDisplayMode(.inline)

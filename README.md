@@ -115,7 +115,7 @@ Kanjo for Windows is a native tray app with the same pages, hover cards, share i
 - **A treemap of your repos by cost.** One glance tells you where the money went. Hover a tile for its per-agent cost and tokens.
 - **Total cost and this week's tokens** (since Monday) at the top, with the date span, project, session and token counts below.
 - **An 8-week burn strip per repo**, colored by agent, plus dots for the agents that worked on it.
-- **Time ranges**: all time, Today, 7 days, 30 days, last week, *since your last quota reset*, or *this billing cycle*.
+- **Time ranges**: all time, Today, 7 days, 30 days, last week, *since your last quota reset*, *this billing cycle*, or any start and end date you pick (the calendar button; both days count).
 - **By model**: tokens and cost per model across all repos, and a *Not in any project* section for sessions that could not be attributed or were excluded — so the total always reconciles.
 - **Hide and pin** repos you don't care about or care about most.
 
@@ -134,6 +134,7 @@ Kanjo for Windows is a native tray app with the same pages, hover cards, share i
 - **Subscription value for all agents.** Your plan's flat fee next to what this billing cycle's work would have cost on API billing, and the multiplier. Shows the top 3 rows with a "Show N more" toggle; drag rows to choose which 3 stay on top. Detected automatically for Claude, Codex, Grok and Antigravity, or set manually in Settings for any agent — **Remove** hides detected plans permanently (even across restarts), while **Reset** reverts manual overrides to auto-detection, and Antigravity accounts can be cleared individually.
 - **Quota on hover.** Hover a plan to see its 5-hour and weekly windows: how much is used and when each one resets (Antigravity also shows its Claude/GPT windows; Command Code has no quota bar).
 - **Standalone quota fetching.** Kanjo reads local agent logs and fetches quota itself with your local credentials (Antigravity via its local language server on 127.0.0.1, ChatGPT, Claude and Grok). Read-only, credentials stay in memory, nothing is uploaded, and `KANJO_NO_NETWORK=1` (or `no_network = true` in config) turns off all network requests. Offline, Kanjo falls back to its own local quota cache.
+- **Weekly price check.** About once a week Kanjo downloads OpenRouter's public model list (`openrouter.ai/api/v1/models`) and uses those prices over the ones it ships, so new models and price changes arrive without an app update. To set a price yourself, put it in `~/.config/kanjo/pricing_overrides.json`; yours always wins ([details](cli/README.md)). It is a plain download: no key, no account and nothing about your usage is sent. If it fails, the last good prices stay in use. `KANJO_NO_NETWORK=1` turns it off with everything else; `price_refresh = false` in the config turns off only this.
 
 <p align="center">
   <img src="docs/screenshots/quota-hover-claude.png" width="46%" alt="Quota card on hover: Claude Max 5-hour and weekly windows">
@@ -149,6 +150,7 @@ Kanjo for Windows is a native tray app with the same pages, hover cards, share i
 <summary><strong>Share a usage card</strong></summary>
 
 - **One click copies a share card** (the photo button in the panel footer): total cost, your projects as a mosaic, each agent with tokens, cost and value multiplier, and input / output / cache totals for the selected range. Paste it into a chat or a post. Mac and Windows render the same card.
+- **Yearly recap** (the chart button next to it): tokens used this year split into input, output and cache, the API-price estimate, your top projects, a bar per month, your busiest day, your most used agent and cache hit. Pick a year or any two dates and one of three styles: dark, light or a till receipt. Untick a project and it counts nowhere; mask names to show Project A, B, C instead. Copy the image or save it as a PNG. Mac only for now.
 
 <p align="center">
   <img src="docs/screenshots/share.png" width="640" alt="Share image: total, project mosaic, agents and token totals">
@@ -184,16 +186,17 @@ Kanjo for Windows is a native tray app with the same pages, hover cards, share i
 <details>
 <summary><strong>iPhone companion and widgets</strong></summary>
 
-[Kanjo for iPhone](https://apps.apple.com/app/id6845208563) is a free, read-only companion on the App Store: it shows the numbers your Mac works out across all time ranges (Today, 7d, 30d, Last week, Since reset, Billing cycle and All), including *Not in any project* reconciliation, sortable project session lists, long-press pin and hide, output speed & TTFT on Agents, usage share cards, and Home Screen / Lock Screen widgets, synced through your own iCloud. It needs Kanjo for Mac signed in to the same iCloud account.
+[Kanjo for iPhone](https://apps.apple.com/app/id6845208563) is a free, read-only companion on the App Store: it shows the numbers your Mac works out across all time ranges (Today, 7d, 30d, Last week, Since reset, Billing cycle and All), including *Not in any project* reconciliation, sortable project session lists, long-press pin and hide, output speed & TTFT on Agents, usage share cards, a shareable year recap, and Home Screen / Lock Screen widgets, synced through your own iCloud. It needs Kanjo for Mac signed in to the same iCloud account.
 
 <p align="center">
   <a href="docs/screenshots/ios-demo.mp4"><img src="docs/screenshots/ios-demo.gif" width="200" alt="Kanjo for iPhone: Quotas, Overview, widget order and widgets (click for the full-quality video)"></a>
 </p>
 <p align="center">
-  <img src="docs/screenshots/ios-quotas.png" width="23%" alt="Quotas tab: the lowest window first, then every plan">
-  <img src="docs/screenshots/ios-overview.png" width="23%" alt="Overview: cost, range menu, entries and projects">
-  <img src="docs/screenshots/ios-widget-order.png" width="23%" alt="Widget order: drag subscriptions into widget slots">
-  <img src="docs/screenshots/ios-widgets.png" width="23%" alt="Quotas Board widgets, medium and large">
+  <img src="docs/screenshots/ios-quotas.png" width="19%" alt="Quotas tab: every plan as a torn receipt">
+  <img src="docs/screenshots/ios-overview.png" width="19%" alt="Overview: total on a receipt, year recap and subscription value, projects">
+  <img src="docs/screenshots/ios-recap.png" width="19%" alt="Year recap in the receipt style, with sample data">
+  <img src="docs/screenshots/ios-widget-order.png" width="19%" alt="Widget order: drag subscriptions into widget slots">
+  <img src="docs/screenshots/ios-widgets.png" width="19%" alt="Quotas Board widgets, medium and large">
 </p>
 
 **Widget order.** Tap the widget button in the top bar to drag your subscriptions into the slots widgets fill from the top (Usage shows the first 3, Quotas Board the first 4, Quota (medium) the first 2), or switch one off to keep it out of widgets.
@@ -458,7 +461,7 @@ family-server/   optional self-hosted family usage server
 docs/screenshots README screenshots, rendered from ui/fixtures/sample.json
 ```
 
-The CLI and the apps are developed independently and meet only at the JSON in [CONTRACT.md](CONTRACT.md). Pricing comes from Tokei's `pricing.json` (MIT); models missing from the table are priced by their closest known relative and marked *estimated*.
+The CLI and the apps are developed independently and meet only at the JSON in [CONTRACT.md](CONTRACT.md). Prices follow OpenRouter's public model list, checked weekly, with Tokei's `pricing.json` (MIT) as the shipped table; models missing from the table are priced by their closest known relative and marked *estimated*.
 
 </details>
 
@@ -586,7 +589,7 @@ CLI 现在也能在 Windows 上运行（Python 3.9+）：日志从 `%USERPROFILE
 - **按花费的 treemap**：一眼看出钱去哪了。悬停色块可看各 agent 的花费和 token。
 - **总花费与本周 token**（从周一算起），下方是日期范围、项目数、会话数和 token 总量。
 - **每个 repo 一条 8 周燃烧热力条**，按 agent 分色，旁边的小圆点是参与过的 agent。
-- **时间范围**：全部、今天、7 天、30 天、上周、自上次额度重置以来、或本账期。
+- **时间范围**：全部、今天、7 天、30 天、上周、自上次额度重置以来、本账期，或自己选起止日期（日历按钮，两端都含）。
 - **按模型**：所有 repo 合计的各模型 token 与花费；「不属于任何项目」一栏列出无法归属或被排除的会话，总数始终对得上。
 - **隐藏与置顶**。
 
@@ -600,6 +603,7 @@ CLI 现在也能在 Windows 上运行（Python 3.9+）：日志从 `%USERPROFILE
 - **所有 agent 的订阅价值**：左边是你实际付的月费，右边是本账期的活按 API 计费要多少，以及倍数。默认展示前 3 行，可「展开其余 N 项」，也可拖拽决定哪 3 项排在前面。Claude、Codex、Grok 和 Antigravity 自动识别，其他 agent 可在设置中手动配置；**移除** 会写入墓碑标记彻底隐藏自动识别到的订阅，**重置** 仅清除手动覆盖恢复自动识别，Antigravity 也支持按单个账号清除。
 - **悬停看额度**：5 小时与每周窗口用了多少、什么时候重置（Antigravity 额外显示 Claude/GPT 窗口；Command Code 没有额度条）。
 - **完全独立取数**：直接读本机日志，并用本地凭据获取额度（Antigravity 走本地 127.0.0.1 语言服务、ChatGPT、Claude、Grok）。只读，凭据只留在内存，绝不上传；设 `KANJO_NO_NETWORK=1`（或配置里 `no_network = true`）可禁用全部联网；离线时回退到 Kanjo 自己的本地额度缓存。Antigravity 同时自动识别 `~/.gemini/antigravity-cli` 与 `~/.gemini/antigravity`。
+- **每周查一次价格**：大约每周下载一次 OpenRouter 的公开模型列表（`openrouter.ai/api/v1/models`），以它的价格为准，覆盖 App 自带的价格，新模型和调价不用等 App 更新。想自己定价，写在 `~/.config/kanjo/pricing_overrides.json` 里，你写的永远优先。只是普通下载：不用 key、不用账号，也不发送任何用量信息。下载失败就继续用上一份价格。`KANJO_NO_NETWORK=1` 会连它一起关掉；只想关这一项，在配置里写 `price_refresh = false`。
 
 **Agent 视图**
 
@@ -612,6 +616,7 @@ CLI 现在也能在 Windows 上运行（Python 3.9+）：日志从 `%USERPROFILE
 <summary><strong>分享用量卡片</strong></summary>
 
 - 面板底部的图片按钮一键复制分享卡片：总花费、项目马赛克、各 agent 的 token、花费和价值倍数，以及输入 / 输出 / 缓存合计。可以直接粘贴到聊天或帖子里。Mac 和 Windows 生成的是同一张卡片。
+- **年度账单**（旁边的图表按钮）：今年用掉的 token（输入、输出、缓存分开）、按 API 价的估算、用得最多的项目、每个月一根柱子、用得最多的一天、最常用的 agent 和缓存命中。可以选年份或任意起止日期，三种样式：深色、浅色、小票。没勾的项目哪里都不算；项目名可以打码成项目 A、B、C。可复制图片或存为 PNG。目前只有 Mac 版。
 
 <p align="center">
   <img src="docs/screenshots/share-zh.png" width="640" alt="分享图（中文界面）">

@@ -55,6 +55,8 @@ public struct PanelData: Equatable {
         return self.reportGeneratedAt == report.generatedAt &&
                self.rangeSpec.range == spec.range &&
                self.rangeSpec.start == spec.start &&
+               // 其他范围的 end 是「现在」，一直在动；自选范围的 end 是用户选的。
+               (spec.range != .custom || self.rangeSpec.end == spec.end) &&
                self.rangeSpec.agentStarts == spec.agentStarts &&
                self.rangeSpec.calendar.timeZone == spec.calendar.timeZone
     }

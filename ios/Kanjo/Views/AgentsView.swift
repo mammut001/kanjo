@@ -56,7 +56,7 @@ struct AgentsView: View {
             .padding(.top, 12)
             .padding(.bottom, 24)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(ReceiptPalette.desk)
         .navigationTitle(L10n.tr("ios.agents"))
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -66,7 +66,7 @@ struct AgentsView: View {
             RangeSegmentedPicker(selection: $range, report: report)
             if todayUnknown {
                 Text("—")
-                    .font(.system(size: 30, weight: .semibold, design: .rounded))
+                    .font(.system(size: 30, weight: .semibold, design: .monospaced))
                     .monospacedDigit()
                 Text(TodayStatus.noUpdateMessage(for: report))
                     .font(.footnote)
@@ -76,7 +76,7 @@ struct AgentsView: View {
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(Fmt.money(result.totalCost, currency: currency))
-                        .font(.system(size: 30, weight: .semibold, design: .rounded))
+                        .font(.system(size: 30, weight: .semibold, design: .monospaced))
                         .monospacedDigit()
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
@@ -178,7 +178,7 @@ private struct AgentDetailView: View {
             .padding(.top, 12)
             .padding(.bottom, 24)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(ReceiptPalette.desk)
         .navigationTitle(row.label)
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -225,7 +225,7 @@ private struct AgentDetailView: View {
                     .lineLimit(1)
             }
             Text(Fmt.tokens(value))
-                .font(.system(size: 14, weight: .medium, design: .rounded).monospacedDigit())
+                .font(.system(size: 14, weight: .medium, design: .monospaced).monospacedDigit())
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
         }
@@ -290,7 +290,7 @@ private struct AgentDetailView: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                     Text(speed)
-                        .font(.system(size: 15, weight: .medium, design: .rounded).monospacedDigit())
+                        .font(.system(size: 15, weight: .medium, design: .monospaced).monospacedDigit())
                         .foregroundStyle(perf?.tps == nil ? .tertiary : .primary)
                 }
                 VStack(alignment: .leading, spacing: 2) {
@@ -298,7 +298,7 @@ private struct AgentDetailView: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                     Text(ttft)
-                        .font(.system(size: 15, weight: .medium, design: .rounded).monospacedDigit())
+                        .font(.system(size: 15, weight: .medium, design: .monospaced).monospacedDigit())
                         .foregroundStyle(perf?.ttftMedian == nil ? .tertiary : .primary)
                 }
                 Spacer(minLength: 0)
