@@ -832,3 +832,5 @@
 "ios.receipt.sessions" = "Sessions";
 "ios.receipt.tokens" = "Tokens";
 "ios.receipt.credits" = "Credits";
+"ios.support.review" = "Rate on App Store";
+"ios.support.star" = "Star on GitHub";

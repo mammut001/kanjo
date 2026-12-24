@@ -255,6 +255,7 @@ struct OverviewView: View {
             .frame(height: 30)
             .opacity(0.75)
             .accessibilityHidden(true)
+            SupportLinks()
             RepositoryLink()
         }
     }
@@ -849,6 +850,32 @@ struct BucketDetailView: View {
 struct ShareItem: Identifiable {
     let id = UUID()
     let image: UIImage
+}
+
+/// 「给个好评」和「给个 Star」。只是打开链接，不弹窗、不拦功能。
+struct SupportLinks: View {
+    static let review = URL(string: "https://apps.apple.com/app/id6845208563?action=write-review")!
+
+    var body: some View {
+        HStack(spacing: 10) {
+            link("star.bubble", "ios.support.review", Self.review)
+                .accessibilityIdentifier("support.review")
+            link("star", "ios.support.star", KanjoLinks.sourceCode)
+                .accessibilityIdentifier("support.star")
+        }
+    }
+
+    private func link(_ symbol: String, _ key: String, _ url: URL) -> some View {
+        Link(destination: url) {
+            Label(L10n.tr(key), systemImage: symbol)
+                .font(.footnote.weight(.semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .padding(.horizontal, 10)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(ReceiptPalette.paper, in: RoundedRectangle(cornerRadius: 8))
+        }
+    }
 }
 
 /// 可点的仓库链接。

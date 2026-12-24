@@ -832,3 +832,5 @@
 "ios.receipt.sessions" = "सेशन";
 "ios.receipt.tokens" = "टोकन";
 "ios.receipt.credits" = "क्रेडिट";
+"ios.support.review" = "रेटिंग दें";
+"ios.support.star" = "GitHub पर स्टार दें";

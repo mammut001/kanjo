@@ -214,6 +214,8 @@ struct SettingsView: View {
                 .monospacedDigit()
             Link(L10n.tr("ios.pro.privacy"), destination: ProEntitlement.privacyPolicyURL)
             Link(L10n.tr("ios.pro.terms"), destination: ProEntitlement.termsURL)
+            Link(L10n.tr("ios.support.review"), destination: SupportLinks.review)
+            Link(L10n.tr("ios.support.star"), destination: KanjoLinks.sourceCode)
             Link(L10n.tr("ios.settings.support"), destination: KanjoLinks.support)
             Link(L10n.tr("ios.settings.source_code"), destination: KanjoLinks.sourceCode)
         }

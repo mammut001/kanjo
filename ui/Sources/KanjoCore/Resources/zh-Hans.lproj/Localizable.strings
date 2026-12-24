@@ -832,3 +832,5 @@
 "ios.receipt.sessions" = "会话";
 "ios.receipt.tokens" = "Token";
 "ios.receipt.credits" = "积分";
+"ios.support.review" = "给个好评";
+"ios.support.star" = "给个 Star";

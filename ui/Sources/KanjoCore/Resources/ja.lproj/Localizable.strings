@@ -832,3 +832,5 @@
 "ios.receipt.sessions" = "セッション";
 "ios.receipt.tokens" = "トークン";
 "ios.receipt.credits" = "クレジット";
+"ios.support.review" = "レビューを書く";
+"ios.support.star" = "GitHub でスター";
