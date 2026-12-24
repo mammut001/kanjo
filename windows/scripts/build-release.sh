@@ -139,6 +139,7 @@ find "$CLI_DIR/kanjo" -name '*.pyc' -delete 2>/dev/null || true
 cp "$REPO/cli/pricing.json" "$REPO/cli/pricing_overrides.json" "$CLI_DIR/"
 # Settings shows "Bundled CLI <version>" by reading cli/VERSION (same as the Mac bundle).
 cp "$REPO/VERSION" "$CLI_DIR/VERSION"
+cp "$REPO/THIRD_PARTY_NOTICES.md" "$OUT/"
 
 echo "==> verify bundle layout"
 for required in \

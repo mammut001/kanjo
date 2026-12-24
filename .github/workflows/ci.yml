@@ -93,7 +93,7 @@ jobs:
           New-Item -ItemType Directory -Path staging/kanjo -Force | Out-Null
           Copy-Item -Recurse -Path cli/kanjo/* -Destination staging/kanjo
           Get-ChildItem -Path staging/kanjo -Recurse -Include "__pycache__","*.pyc" | Remove-Item -Recurse -Force
-          Copy-Item -Path cli/pricing.json,cli/pricing_overrides.json -Destination staging/
+          Copy-Item -Path cli/pricing.json,cli/pricing_overrides.json,THIRD_PARTY_NOTICES.md -Destination staging/
           Compress-Archive -Path staging/* -DestinationPath kanjo-cli.zip -Force
           Remove-Item -Recurse -Force staging
       - name: Assert installer without -Server exits non-zero
