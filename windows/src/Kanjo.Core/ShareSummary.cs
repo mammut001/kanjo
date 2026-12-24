@@ -135,7 +135,7 @@ public sealed record ShareSummary(
                 totalThinking),
             top,
             mosaic,
-            ctx.Caption ?? ctx.Range.LongLabel(),
+            ctx.Custom?.Label() ?? ctx.Caption ?? ctx.Range.LongLabel(),
             report.Currency,
             ReportDates.ParseTimestamp(report.GeneratedAt) ?? moment);
     }
