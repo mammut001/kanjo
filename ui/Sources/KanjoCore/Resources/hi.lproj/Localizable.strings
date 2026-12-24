@@ -718,13 +718,8 @@
 "ios.usage_sheet.refresh" = "रिफ्रेश";
 "ios.tab.quotas" = "कोटा";
 "ios.tab.overview" = "ओवरव्यू";
-"ios.usage_sheet.all_healthy" = "सब ठीक";
 "ios.widget.quotas_board.name" = "कोटा और बैलेंस";
 "ios.widget.quotas_board.desc" = "सभी AI टूल के बचे कोटा और API बैलेंस एक नज़र में।";
-"ios.usage_sheet.lowest_remaining" = "सबसे कम बचा";
-"ios.usage_sheet.status_warning" = "कम बचा है";
-"ios.usage_sheet.status_critical" = "लगभग खत्म";
-"ios.usage_sheet.more_low" = "%d और कम बचे हैं";
 "ios.usage_sheet.resets_in" = "%@ में रीसेट";
 "ios.usage_sheet.section_plans" = "प्लान कोटा";
 

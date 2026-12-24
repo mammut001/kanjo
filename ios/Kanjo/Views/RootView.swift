@@ -386,12 +386,7 @@ struct RootView: View {
                     report: report,
                     deviceName: store.deviceName,
                     accountCode: store.accountCode,
-                    store: store,
-                    onOpenUsage: {
-                        withAnimation(.snappy(duration: 0.2)) {
-                            mainTabRaw = MainTab.quotas.rawValue
-                        }
-                    }
+                    store: store
                 )
                 .refreshable { await store.refresh() }
             }
