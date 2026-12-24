@@ -470,6 +470,22 @@ class ReportFamilyCommandTest(unittest.TestCase):
         req = mock_open.call_args[0][0]
         self.assertEqual(req.full_url, "http://192.168.1.10:8788/api/report")
 
+    def test_report_family_strips_byte_order_mark_from_token(self):
+        # A token stored from a PowerShell 5.1 pipe starts with U+FEFF; latin-1
+        # header encoding would fail on it, so the header must carry the bare token.
+        fake_resp = mock.MagicMock()
+        fake_resp.__enter__.return_value = fake_resp
+        fake_resp.read.return_value = json.dumps({"status": "ok", "received_at": "2026-11-09T19:00:00Z"}).encode("utf-8")
+
+        with mock.patch("urllib.request.urlopen", return_value=fake_resp) as mock_open:
+            code, out, err = self._run_cli(
+                "report-family", "--url", "http://192.168.1.10:8788",
+                extra_env={"KANJO_FAMILY_TOKEN": "\ufeffbom-token-456"},
+            )
+        self.assertEqual(code, 0, err)
+        req = mock_open.call_args[0][0]
+        self.assertEqual(req.unredirected_hdrs["Authorization"], "Bearer bom-token-456")
+
     def test_successful_report_to_local_server(self):
         # Start ephemeral local HTTP server on 127.0.0.1
         server = HTTPServer(("127.0.0.1", 0), MockFamilyServerHandler)

@@ -15,6 +15,20 @@ param(
 # Set strict mode and error preferences
 $ErrorActionPreference = "Stop"
 
+# Windows PowerShell 5.1 turns every stderr line of a native command into an error
+# record, and with "Stop" that throws even when the command exits 0 (and 2>$null does
+# not prevent it). Run native calls through this so only their exit code decides.
+function Invoke-NativeQuiet {
+    param([scriptblock]$Command)
+    $previousPreference = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        & $Command
+    } finally {
+        $ErrorActionPreference = $previousPreference
+    }
+}
+
 # Top notice about company IT policy (Chinese + English)
 Write-Host "============================================================" -ForegroundColor Cyan
 Write-Host "Kanjo 家庭用量上报安装程序 / Kanjo Family Usage Reporter Setup" -ForegroundColor Cyan
@@ -47,16 +61,24 @@ $Interactive = [Environment]::UserInteractive -and -not $NoPrompt
 if ($Uninstall) {
     Write-Host "`n正在卸载 Kanjo 家庭上报 / Uninstalling Kanjo Family Reporter..." -ForegroundColor Cyan
 
-    # 1. Remove scheduled task
+    # 1. Remove scheduled task. Unregister throws and schtasks exits non-zero when the task
+    # does not exist; only a success from one of them counts as removed.
+    $taskRemoved = $false
     try {
         if (Get-Command Unregister-ScheduledTask -ErrorAction SilentlyContinue) {
-            Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
+            Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction Stop
+            $taskRemoved = $true
         }
     } catch {}
     try {
-        & schtasks.exe /delete /tn "$TaskName" /f 2>$null | Out-Null
+        Invoke-NativeQuiet { & schtasks.exe /delete /tn "$TaskName" /f 2>$null } | Out-Null
+        if ($LASTEXITCODE -eq 0) { $taskRemoved = $true }
     } catch {}
-    Write-Host "  [✓] 计划任务已删除 (Scheduled task removed)"
+    if ($taskRemoved) {
+        Write-Host "  [✓] 计划任务已删除 (Scheduled task removed)"
+    } else {
+        Write-Host "  [!] 计划任务未删除 (Scheduled task not removed: it was not found, or it could not be deleted)" -ForegroundColor Yellow
+    }
 
     # 2. Clear stored credential from Credential Manager
     $pyForClear = if ($PythonExe -and (Test-Path $PythonExe)) {
@@ -67,17 +89,27 @@ if ($Uninstall) {
         (Get-Command python -ErrorAction SilentlyContinue).Source
     }
 
+    # The kanjo CLI's exit code decides when it ran. cmdkey is the fallback when it could not run.
+    $credCleared = $false
+    $clearRan = $false
     if ($pyForClear -and (Test-Path $CliDir)) {
         try {
             $env:PYTHONPATH = $CliDir
-            & $pyForClear -m kanjo family-token clear 2>$null | Out-Null
+            Invoke-NativeQuiet { & $pyForClear -m kanjo family-token clear 2>$null } | Out-Null
+            $clearRan = $true
+            $credCleared = ($LASTEXITCODE -eq 0)
         } catch {}
     }
     # Fallback deletion via cmdkey
     try {
-        & cmdkey /delete:KanjoFamilyReport 2>$null | Out-Null
+        Invoke-NativeQuiet { & cmdkey /delete:KanjoFamilyReport 2>$null } | Out-Null
+        if (-not $clearRan) { $credCleared = ($LASTEXITCODE -eq 0) }
     } catch {}
-    Write-Host "  [✓] 凭据已清理 (Credential cleared)"
+    if ($credCleared) {
+        Write-Host "  [✓] 凭据已清理 (Credential cleared)"
+    } else {
+        Write-Host "  [!] 凭据未能清理 (Credential not cleared): 请在 Windows 凭据管理器中删除 KanjoFamilyReport / remove KanjoFamilyReport in Windows Credential Manager." -ForegroundColor Yellow
+    }
 
     # 3. Remove install directory
     if (Test-Path $InstallDir) {
@@ -302,7 +334,7 @@ if (-not $SelectedPython) {
             $tokens = $cand.Split()
             $cmdName = $tokens[0]
             $cmdArgs = if ($tokens.Length -gt 1) { $tokens[1..($tokens.Length-1)] } else { @() }
-            $res = & $cmdName $cmdArgs -c "import sys; print(sys.executable if sys.version_info >= (3, 9) else '')" 2>$null
+            $res = Invoke-NativeQuiet { & $cmdName $cmdArgs -c "import sys; print(sys.executable if sys.version_info >= (3, 9) else '')" 2>$null }
             $exe = "$res".Trim()
             if ($exe -and (Test-Path $exe)) {
                 $SelectedPython = $exe
@@ -417,8 +449,9 @@ Write-Host "`n[3/5] 配置上报令牌 / Configuring report token..." -Foregroun
 $env:PYTHONPATH = $CliDir
 
 $tokenStatus = ""
+$tokenFailed = $false
 try {
-    $tokenStatus = & $SelectedPython -m kanjo family-token status 2>$null
+    $tokenStatus = Invoke-NativeQuiet { & $SelectedPython -m kanjo family-token status 2>$null }
 } catch {}
 
 $hasExistingToken = ($tokenStatus -match "set") -and (-not ($tokenStatus -match "not set"))
@@ -444,9 +477,16 @@ if ($needPrompt) {
             $plainToken = [System.Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
             [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
 
-            $res = $plainToken | & $SelectedPython -m kanjo family-token set 2>&1
+            $res = Invoke-NativeQuiet { $plainToken | & $SelectedPython -m kanjo family-token set 2>&1 }
+            $setExit = $LASTEXITCODE
             $plainToken = $null
-            Write-Host "  [✓] 令牌已存入 Windows 凭据管理器 (Saved to Credential Manager): $res"
+            if ($setExit -eq 0) {
+                Write-Host "  [✓] 令牌已存入 Windows 凭据管理器 (Saved to Credential Manager)"
+            } else {
+                $tokenFailed = $true
+                Write-Warning "  令牌未保存 / The token was not saved (exit $setExit): $res"
+                Write-Warning "  请稍后运行 / Retry later: python -m kanjo family-token set"
+            }
         } else {
             Write-Warning "  未输入令牌，可稍后运行: python -m kanjo family-token set"
         }
@@ -492,7 +532,7 @@ if ([string]::IsNullOrWhiteSpace($Agents)) {
     }
 }
 if (-not [string]::IsNullOrWhiteSpace($Agents)) {
-    & $SelectedPython -c "import sys; from kanjo.config import _validate_family_agents; _validate_family_agents(sys.argv[1])" "$Agents" 2>$null
+    Invoke-NativeQuiet { & $SelectedPython -c "import sys; from kanjo.config import _validate_family_agents; _validate_family_agents(sys.argv[1])" "$Agents" 2>$null } | Out-Null
     if ($LASTEXITCODE -ne 0) {
         Write-Error "无效的 -Agents 范围 (Invalid -Agents scope): $Agents"
         exit 1
@@ -525,7 +565,7 @@ if (-not $NoSchedule) {
     if (-not $scheduledOk) {
         try {
             $tr = "`"$PythonwExe`" $taskArgs"
-            $schOut = & schtasks.exe /create /tn "$TaskName" /tr "$tr" /sc minute /mo 30 /f 2>&1
+            $schOut = Invoke-NativeQuiet { & schtasks.exe /create /tn "$TaskName" /tr "$tr" /sc minute /mo 30 /f 2>&1 }
             if ($LASTEXITCODE -eq 0) {
                 $scheduledOk = $true
                 Write-Host "  [✓] 计划任务创建成功 (通过 schtasks.exe) / Scheduled task registered." -ForegroundColor Green
@@ -544,16 +584,26 @@ if (-not $NoSchedule) {
 # -----------------------------------------------------------------------------
 # 5. Immediate First Report
 # -----------------------------------------------------------------------------
-if (-not $SkipReport) {
+$reportFailed = $false
+if ($tokenFailed -and -not $SkipReport) {
+    Write-Host "`n[5/5] 跳过首次上报（令牌未保存）/ Skipping the first report: the token was not saved" -ForegroundColor Yellow
+} elseif (-not $SkipReport) {
     Write-Host "`n[5/5] 执行首次上报 / Performing immediate first report..." -ForegroundColor Cyan
     try {
         $reportArgs = @("-m", "kanjo", "report-family", "--url", $Server, "--member-label", $MemberLabel)
         if (-not [string]::IsNullOrWhiteSpace($Agents)) {
             $reportArgs += @("--agents", $Agents)
         }
-        $repOut = & $SelectedPython @reportArgs 2>&1
+        $repOut = Invoke-NativeQuiet { & $SelectedPython @reportArgs 2>&1 }
         Write-Host "  上报输出: $repOut"
+        # The report prints {"status": "sent"} on success; anything else is a failure
+        # even when the console shows only text.
+        if ($LASTEXITCODE -ne 0 -or -not ("$repOut" -match '"status":\s*"sent"')) {
+            $reportFailed = $true
+            Write-Warning "  首次上报未成功 / First report did not succeed. 计划任务会每 30 分钟重试 (the scheduled task retries every 30 minutes)."
+        }
     } catch {
+        $reportFailed = $true
         Write-Warning "  首次上报遇到问题: $_"
     }
 } else {
@@ -561,7 +611,14 @@ if (-not $SkipReport) {
 }
 
 Write-Host "`n============================================================" -ForegroundColor Green
-Write-Host "Kanjo 家庭上报安装成功！/ Installation completed successfully!" -ForegroundColor Green
+if ($tokenFailed) {
+    Write-Host "Kanjo 家庭上报已安装，但令牌未保存 / Installed, but the report token was not saved." -ForegroundColor Yellow
+    Write-Host "请运行 / Run: python -m kanjo family-token set" -ForegroundColor Yellow
+} elseif ($reportFailed) {
+    Write-Host "Kanjo 家庭上报已安装，但首次上报未成功 / Installed, but the first report did not succeed." -ForegroundColor Yellow
+} else {
+    Write-Host "Kanjo 家庭上报安装成功！/ Installation completed successfully!" -ForegroundColor Green
+}
 Write-Host "卸载方式 / To uninstall:" -ForegroundColor Cyan
 Write-Host "  powershell -ExecutionPolicy Bypass -NoProfile -File `"$PSCommandPath`" -Uninstall" -ForegroundColor Cyan
 Write-Host "============================================================" -ForegroundColor Green

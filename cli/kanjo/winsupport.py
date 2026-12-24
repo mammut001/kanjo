@@ -764,6 +764,49 @@ def _get_kernel32():
         return None
 
 
+ENABLE_VIRTUAL_TERMINAL_PROCESSING = 0x0004
+
+
+def enable_console_vt(stream=None):
+    """Turn on ANSI escape processing for the console behind ``stream`` (stdout by default).
+
+    A console without the flag (legacy conhost) prints ``ESC[...m`` as text, so
+    colour codes must not be written there. Returns a function that restores the
+    console mode, or ``None`` when the console cannot process escapes (the caller
+    should then write plain text). Windows only; ``None`` elsewhere.
+    """
+    if not is_windows():
+        return None
+    import msvcrt
+    stream = sys.stdout if stream is None else stream
+    kernel32 = _get_kernel32()
+    if kernel32 is None:
+        return None
+    try:
+        handle = msvcrt.get_osfhandle(stream.fileno())
+    except (AttributeError, OSError, ValueError):
+        return None
+    get_mode = kernel32.GetConsoleMode
+    get_mode.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    get_mode.restype = wintypes.BOOL
+    set_mode = kernel32.SetConsoleMode
+    set_mode.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    set_mode.restype = wintypes.BOOL
+    mode = wintypes.DWORD()
+    if not get_mode(handle, ctypes.byref(mode)):
+        return None
+    original = mode.value
+    if original & ENABLE_VIRTUAL_TERMINAL_PROCESSING:
+        return lambda: None
+    if not set_mode(handle, original | ENABLE_VIRTUAL_TERMINAL_PROCESSING):
+        return None
+
+    def restore() -> None:
+        set_mode(handle, original)
+
+    return restore
+
+
 def process_ids(image_name: str) -> Optional[List[int]]:
     """PIDs of the processes running ``image_name``; ``None`` when the list cannot be read."""
     kernel32 = _get_kernel32()

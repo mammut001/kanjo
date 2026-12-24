@@ -184,7 +184,9 @@ def cmd_report_family(args) -> int:
         output = {"status": "error", "message": "KANJO_FAMILY_TOKEN environment variable is not set"}
         print(json.dumps(output))
         return 1
-    token = token.strip()
+    # A BOM from a PowerShell 5.1 pipe may already be stored with the token
+    # (family-token set before this fix); it must not reach the header.
+    token = token.lstrip("\ufeff").strip()
 
     # 2. Validate URL (HTTPS or loopback / private LAN / Tailscale HTTP)
     raw_url = getattr(args, "url", "") or ""
