@@ -479,6 +479,35 @@ class AgyShimTest(_IsolatedTest):
             self.assertEqual(handle.read().strip(), "-p /usage --output-format text")
         self.assertEqual(result["weekly_used_percent"], 25.0)
 
+    def test_batch_command_line_quotes_the_path_and_refuses_unquotable_ones(self):
+        command = quota_fetch._batch_command_line(r"C:\R&D\agy\bin\agy.cmd", quota_fetch.AGY_USAGE_ARGS)
+        self.assertIn('"C:\\R&D\\agy\\bin\\agy.cmd" -p /usage --output-format text', command)
+        self.assertTrue(command.endswith('"'))
+        # cmd.exe expands %VAR% even inside quotes, so such a path must not be run.
+        self.assertIsNone(quota_fetch._batch_command_line(r"C:\R%D\agy.cmd", quota_fetch.AGY_USAGE_ARGS))
+
+    @unittest.skipUnless(os.name == "nt", "runs a real .cmd shim through cmd.exe")
+    def test_cmd_shim_in_folder_with_ampersand_runs_the_shim(self):
+        # "&" separates commands for cmd.exe. Without quotes, cmd runs "...\R" and then
+        # "D\agy\bin\agy.cmd -p ..." as separate commands, so the shim never runs.
+        local = self.path("R&D")  # no space: the path is passed to cmd.exe unquoted
+        bindir = os.path.join(local, "agy", "bin")
+        args_file = os.path.join(bindir, "args.txt")
+        shim_text = (
+            "@echo off\r\n"
+            "echo %* > \"%~dp0args.txt\"\r\n"
+            "echo Gemini Models\tWeekly Limit Remaining\t75%%\t2099-01-07T00:00:00Z\r\n"
+            "echo Gemini Models\tFive Hour Limit Remaining\t40%%\t2099-01-01T04:00:00Z\r\n"
+        )
+        _write(os.path.join(bindir, "agy.cmd"), shim_text)
+        with mock.patch("kanjo.winsupport.is_windows", return_value=True), \
+                mock.patch("kanjo.winsupport.local_app_data", return_value=local):
+            result = quota_fetch._fetch_antigravity_cli_quota(time.time(), 10)
+        self.assertTrue(os.path.exists(args_file), "the shim itself did not run")
+        with open(args_file, encoding="utf-8") as handle:
+            self.assertEqual(handle.read().strip(), "-p /usage --output-format text")
+        self.assertEqual(result["weekly_used_percent"], 25.0)
+
 
 # -----------------------------------------------------------------------------
 # Zstd CLI runs without a console window on Windows

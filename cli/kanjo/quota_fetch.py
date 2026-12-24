@@ -599,15 +599,41 @@ def _find_agy_executable() -> Optional[str]:
     return None
 
 
+AGY_USAGE_ARGS = ("-p", "/usage", "--output-format", "text")
+
+
+def _batch_command_line(executable: str, args) -> Optional[str]:
+    """Command line that runs a .cmd/.bat file through cmd.exe with its path quoted.
+
+    cmd.exe treats ``&``, ``|``, ``<``, ``>`` and ``^`` in an unquoted path as syntax, so a
+    folder such as ``C:\\R&D\\agy\\bin`` would run the wrong command. Inside double quotes
+    those are literal. ``/s`` makes cmd strip only the outer pair of quotes. ``%``, ``!``
+    and ``"`` cannot be protected by quoting, so such a path is refused (None).
+    ``args`` must be fixed constants; they are never built from user input.
+    """
+    if any(ch in executable for ch in '"%!\r\n'):
+        return None
+    comspec = os.environ.get("COMSPEC") or "cmd.exe"
+    inner = '"%s" %s' % (executable, subprocess.list2cmdline(list(args)))
+    return '"%s" /d /s /c "%s"' % (comspec, inner)
+
+
 def _fetch_antigravity_cli_quota(now: float, timeout: int) -> Optional[dict]:
     executable = _find_agy_executable()
     if executable is None:
         return None
     env = os.environ.copy()
     env.pop("KANJO_FAMILY_TOKEN", None)
+    if winsupport.is_windows() and os.path.splitext(executable)[1].lower() in (".cmd", ".bat"):
+        command = _batch_command_line(executable, AGY_USAGE_ARGS)
+        if command is None:
+            _debug_log("antigravity", "cli_error")
+            return None
+    else:
+        command = [executable, *AGY_USAGE_ARGS]
     try:
         result = subprocess.run(
-            [executable, "-p", "/usage", "--output-format", "text"],
+            command,
             cwd=os.path.expanduser("~"), stdin=subprocess.DEVNULL,
             capture_output=True, encoding="utf-8", errors="replace", env=env,
             timeout=timeout, check=True,
