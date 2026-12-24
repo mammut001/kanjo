@@ -253,12 +253,9 @@ public sealed class OverviewPage : ScrollPage, IRefreshablePage
                 _services.NotifyChanged();
             });
 
-        // Mac：标题和范围胶囊同一行，胶囊靠右；放不下时胶囊自己横向滚动。
-        var titleRow = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 8 };
-        titleRow.Children.Add(title);
-        Grid.SetColumn(picker, 1);
-        titleRow.Children.Add(picker);
-        box.Children.Add(titleRow);
+        // Mac：标题和范围胶囊同一行，胶囊靠右。德语等放不下时胶囊换到下一行，
+        // 鼠标用户不用横向滚动也能点到每一个。
+        box.Children.Add(new TrailingFitRow(title, picker, 8, 3));
 
         _total = Widgets.HeroAmount(Fmt.Money(filtered.Cost, report.Currency));
         _total.HorizontalAlignment = HorizontalAlignment.Left;

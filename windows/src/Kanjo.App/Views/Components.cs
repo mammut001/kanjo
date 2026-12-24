@@ -29,6 +29,71 @@ public interface IRefreshablePage
 }
 
 /// <summary>
+/// 前导内容 + 靠右的尾部内容：放得下就同一行；挤不下但尾部单独一行放得下时换行（仍靠右）。
+/// 连单独一行都放不下时保持同一行，由尾部自己处理（胶囊条横向滚动）。
+/// </summary>
+public sealed class TrailingFitRow : Panel
+{
+    private readonly Control _leading;
+    private readonly Control _trailing;
+    private readonly double _gap;
+    private readonly double _lineGap;
+    private bool _stacked;
+
+    public TrailingFitRow(Control leading, Control trailing, double gap, double lineGap)
+    {
+        _leading = leading;
+        _trailing = trailing;
+        _gap = gap;
+        _lineGap = lineGap;
+        Children.Add(leading);
+        Children.Add(trailing);
+    }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        var unbounded = new Size(double.PositiveInfinity, availableSize.Height);
+        _leading.Measure(unbounded);
+        _trailing.Measure(unbounded);
+        var lead = _leading.DesiredSize;
+        var tail = _trailing.DesiredSize;
+        var both = lead.Width + _gap + tail.Width;
+        _stacked = both > availableSize.Width && tail.Width <= availableSize.Width;
+        if (_stacked)
+            return new Size(Math.Max(lead.Width, tail.Width), lead.Height + _lineGap + tail.Height);
+
+        if (both > availableSize.Width)
+        {
+            // 尾部按剩下的宽度再量一次，让它知道自己的视口。
+            _trailing.Measure(new Size(Math.Max(0, availableSize.Width - lead.Width - _gap), availableSize.Height));
+            tail = _trailing.DesiredSize;
+            both = Math.Min(availableSize.Width, lead.Width + _gap + tail.Width);
+        }
+        return new Size(both, Math.Max(lead.Height, tail.Height));
+    }
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        var lead = _leading.DesiredSize;
+        var tail = _trailing.DesiredSize;
+        var room = _stacked ? finalSize.Width : Math.Max(0, finalSize.Width - lead.Width - _gap);
+        var tailWidth = Math.Min(tail.Width, room);
+        var x = finalSize.Width - tailWidth;
+        if (_stacked)
+        {
+            _leading.Arrange(new Rect(0, 0, Math.Min(lead.Width, finalSize.Width), lead.Height));
+            _trailing.Arrange(new Rect(x, lead.Height + _lineGap, tailWidth, tail.Height));
+        }
+        else
+        {
+            _leading.Arrange(new Rect(0, (finalSize.Height - lead.Height) / 2, lead.Width, lead.Height));
+            _trailing.Arrange(new Rect(x, (finalSize.Height - tail.Height) / 2, tailWidth, tail.Height));
+        }
+        return finalSize;
+    }
+}
+
+/// <summary>
 /// 范围选择器（Mac <c>RangePicker</c>）：All · Today · 7d · 30d · Last week · Since reset · Cycle。
 /// 紧凑的小胶囊：9.5pt，外圈前景色 6%，选中项一层 13% + 半粗正文色，没有描边和强调色；
 /// 不可用的范围是禁用色文字、不可点。

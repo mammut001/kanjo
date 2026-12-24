@@ -683,6 +683,26 @@ public sealed class LayoutTests : KanjoTestCase
         });
     }
 
+    /// <summary>标题和胶囊挤不进一行时胶囊换行；单独一行也放不下时仍留在标题行。</summary>
+    [Theory]
+    [InlineData(100, false)]
+    [InlineData(250, true)]
+    [InlineData(400, false)]
+    public void TestTrailingFitRowStacksOnlyWhenThatShowsTheWholeTrailing(double trailingWidth, bool stacked)
+    {
+        OnUi(() =>
+        {
+            var leading = new Border { Width = 90, Height = 14 };
+            var trailing = new Border { MaxWidth = trailingWidth, MinHeight = 20, Child = new Border { Width = trailingWidth } };
+            var row = new TrailingFitRow(leading, trailing, 8, 3) { Width = 308 };
+
+            row.Measure(new Size(308, double.PositiveInfinity));
+            row.Arrange(new Rect(row.DesiredSize));
+
+            Assert.Equal(stacked, trailing.Bounds.Y >= leading.Bounds.Bottom);
+        });
+    }
+
     /// <summary>图例每一项按内容排开，文字的排列宽度不小于期望宽度（不裁切）。</summary>
     [Fact]
     public void TestOverviewLegendLabelsAreNotClipped()
