@@ -691,6 +691,41 @@
 "share.projects" = "Projekte";
 "share.more_agents" = "+%d weitere";
 
+/* Usage recap */
+"timerange.custom" = "Eigener Zeitraum";
+"timerange.custom.from" = "Von";
+"timerange.custom.to" = "Bis";
+"menu.recap" = "Jahresrückblick als Bild erstellen";
+"recap.window_title" = "Nutzungsrückblick";
+"recap.title.year" = "Rückblick %@";
+"recap.title.range" = "Nutzungsrückblick";
+"recap.tokens_used" = "Verbrauchte Token";
+"recap.api_cost" = "Etwa %@ zu öffentlichen API-Preisen";
+"recap.api_cost_label" = "Geschätzt zu API-Preisen";
+"recap.records_start" = "Aufzeichnungen ab %@";
+"recap.top_projects" = "Top-Projekte";
+"recap.by_month" = "Token pro Monat";
+"recap.by_day" = "Token pro Tag";
+"recap.peak" = "Höchstwert %1$@: %2$@";
+"recap.busiest_day" = "Aktivster Tag";
+"recap.top_agent" = "Meistgenutzter Agent";
+"recap.agent_share" = "%@ der Token";
+"recap.cache_hit_note" = "der Eingabe aus dem Cache";
+"recap.plan" = "Aktueller Abrechnungszeitraum: %1$@ Abogebühren, %2$@ zu API-Preisen (%3$@)";
+"recap.masked_name" = "Projekt %@";
+"recap.style" = "Stil";
+"recap.style.receipt" = "Kassenbon";
+"recap.period" = "Zeitraum";
+"recap.projects" = "Projekte";
+"recap.projects_help" = "Nicht markierte Projekte fehlen in den Summen und im Bild. Im Panel ausgeblendete Projekte sind anfangs nicht markiert.";
+"recap.unassigned" = "Keinem Projekt zugeordnet";
+"recap.top_count" = "Top %d anzeigen";
+"recap.mask" = "Namen verbergen (Projekt A, B, C)";
+"recap.copy" = "Bild kopieren";
+"recap.copied" = "Kopiert";
+"recap.save" = "Als PNG sichern …";
+"recap.empty" = "Keine Nutzung in diesem Zeitraum.";
+
 "settings.tab.general" = "Allgemein";
 "settings.tab.subscriptions" = "Abonnements";
 "settings.tab.sync" = "Sync";

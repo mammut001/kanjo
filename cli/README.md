@@ -8,8 +8,9 @@ project rather than by day or by agent.
 - Rules: [`../ATTRIBUTION.md`](../ATTRIBUTION.md). The code implements them as written.
 - Output format: [`../CONTRACT.md`](../CONTRACT.md). This is the only interface to the UI.
 
-It needs Python 3.9+ and uses only the standard library. It never touches the
-network. `export`, `projects` and `doctor` only read logs. `disk clean` moves
+It needs Python 3.9+ and uses only the standard library. `export`, `projects` and `doctor` only read logs; the
+only network requests are the quota lookups and the weekly price check described
+below, and `KANJO_NO_NETWORK=1` turns both off. `disk clean` moves
 files into the Trash; it does not delete them.
 
 ## Install
@@ -354,9 +355,24 @@ not to reconcile an invoice. The UI must show this note and must not let it be h
 
 Pricing details:
 
-- Prices come from Tokei (https://github.com/cclank/tokei, MIT License). `pricing.json` and
-  `pricing_overrides.json` are verbatim copies, and Tokei's built-in official prices are
-  in `kanjo/pricing.py`. Layering is builtin < `pricing.json` < overrides.
+- Prices follow OpenRouter. The shipped table is Tokei's OpenRouter-derived `pricing.json`
+  (https://github.com/cclank/tokei, MIT License), plus Tokei's built-in prices in
+  `kanjo/pricing.py` and Kanjo's corrections in `pricing_overrides.json`. The weekly list
+  below goes over all of these. Layering is builtin < `pricing.json` < shipped
+  `pricing_overrides.json` < weekly list < your own file.
+- To set a price yourself, create `~/.config/kanjo/pricing_overrides.json`
+  (`%APPDATA%\kanjo` on Windows), in USD per 1M tokens. It always wins, and updates do not
+  touch it. Fields you leave out keep their current price:
+  `{"models": {"openai/gpt-5.6-sol": {"in": 4.0, "out": 20.0}}}`
+- OpenRouter does not list everything. Fast-tier and long-prompt multipliers are Kanjo's own
+  and apply to whichever price won; a cache price missing from the weekly list keeps its
+  shipped value.
+- The weekly list is OpenRouter's public model list (`https://openrouter.ai/api/v1/models`),
+  fetched by `export` and `projects` at most once every 7 days (24 hours after a failure)
+  with no key and no user data, and stored as `pricing_live.json` in the data directory.
+  A failed or odd-looking download leaves the last good list in place. A price more than
+  3x away from the shipped one is ignored, because some entries are third-party hosts'
+  prices. Turn it off with `price_refresh = false` in the config or `KANJO_NO_NETWORK=1`.
 - Each message is priced with its own model, counting input, output (thinking
   included), cache reads and cache writes. Claude 1-hour cache writes are priced at
   2× input.

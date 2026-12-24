@@ -39,6 +39,35 @@ enum ShareImageRunner {
         let store = AppDefaults.resolveStore(arguments: args + ["--snapshot"])
         let rangeRaw = args.firstIndex(of: "--share-range").flatMap { i in i + 1 < args.count ? args[i+1] : nil } ?? store.string(forKey: SettingsKeys.timeRange) ?? "all"
         
+        func value(_ flag: String) -> String? {
+            args.firstIndex(of: flag).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil }
+        }
+        if let styleRaw = value("--recap") {
+            guard let style = RecapStyle(rawValue: styleRaw) else {
+                fputs("Error: --recap must be dark, light or receipt\n", stderr)
+                exit(1)
+            }
+            var options: RecapOptions
+            if let raw = value("--recap-range") {
+                guard let range = CustomRange(raw: "custom:" + raw) else {
+                    fputs("Error: --recap-range must be YYYY-MM-DD..YYYY-MM-DD\n", stderr)
+                    exit(1)
+                }
+                options = RecapOptions(range: range)
+            } else {
+                options = RecapOptions(year: value("--recap-year").flatMap(Int.init) ?? UsageRecap.defaultYear(report: report))
+            }
+            options.maskNames = args.contains("--recap-mask")
+            if let recap = UsageRecap.build(report: report, options: options),
+               let image = RecapImage.render(recap: recap, style: style),
+               let png = ShareImageExporter.pngData(image), (try? png.write(to: outputPath)) != nil {
+                print("Rendered to \(outputPath.path)")
+                exit(0)
+            }
+            fputs("Error: No usage in this range, or the image could not be written\n", stderr)
+            exit(1)
+        }
+
         let now = ReportDates.parseTimestamp(report.generatedAt) ?? Date()
         let summary = ShareSummary.build(report: report, rangeRaw: rangeRaw, now: now)
         

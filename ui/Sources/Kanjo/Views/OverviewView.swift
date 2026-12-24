@@ -164,27 +164,24 @@ struct OverviewView: View {
             help.append(failed == 1 ? L10n.tr("overview.help.failed_log.singular", failed) : L10n.tr("overview.help.failed_log.plural", failed))
         }
         return VStack(alignment: .leading, spacing: 3) {
-            HStack(alignment: .center, spacing: 8) {
-                HStack(spacing: 4) {
-                    Text(L10n.tr("overview.total_cost"))
-                    if report.costNoteDisplayText != nil {
-                        Image(systemName: "info.circle")
-                            .font(.system(size: 10))
-                            .foregroundStyle(.secondary)
-                    }
+            // 多数语言里标题和七个范围名一行放不下；换到标题下面，免得把整个面板撑宽。
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: 8) {
+                    totalCostTitle
+                    Spacer(minLength: 4)
+                    rangePicker(ctx)
                 }
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .layoutPriority(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .hoverTip(report.costNoteDisplayText)
-                Spacer(minLength: 4)
-                RangePicker(raw: $rangeRaw, effective: ctx.range, resetAvailable: ctx.resetAvailable,
-                            cycleAvailable: ctx.cycleAvailable)
-                    .layoutPriority(0)
+                VStack(alignment: .leading, spacing: 5) {
+                    totalCostTitle
+                    rangePicker(ctx)
+                }
             }
-            HeroAmount(value: Fmt.money(f.cost, currency: cur)).contentTransition(.numericText())
+            CustomRangeRow(raw: $rangeRaw, report: report)
+            HStack(alignment: .top, spacing: 8) {
+                HeroAmount(value: Fmt.money(f.cost, currency: cur)).contentTransition(.numericText())
+                Spacer(minLength: 0)
+                CustomRangeButton(raw: $rangeRaw, effective: ctx.range, report: report).padding(.top, 4)
+            }
             if f.credits > 0 {
                 Text(L10n.tr("overview.credits_count", Fmt.credits(f.credits)))
                     .font(.system(size: 11)).foregroundStyle(.secondary).monospacedDigit()
@@ -237,6 +234,27 @@ struct OverviewView: View {
             }
         }
         .padding(.horizontal, Metrics.listInset)
+    }
+
+    private var totalCostTitle: some View {
+        HStack(spacing: 4) {
+            Text(L10n.tr("overview.total_cost"))
+            if report.costNoteDisplayText != nil {
+                Image(systemName: "info.circle")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .font(.system(size: 11))
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+        .fixedSize(horizontal: true, vertical: false)
+        .hoverTip(report.costNoteDisplayText)
+    }
+
+    private func rangePicker(_ ctx: RangeContext) -> some View {
+        RangePicker(raw: $rangeRaw, effective: ctx.range, resetAvailable: ctx.resetAvailable,
+                    cycleAvailable: ctx.cycleAvailable)
     }
 
     private func projectsSection(visible: [Project], hidden: [Project], idle: Int, isAll: Bool,

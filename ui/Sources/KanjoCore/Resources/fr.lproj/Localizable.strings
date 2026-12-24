@@ -691,6 +691,41 @@
 "share.projects" = "Projets";
 "share.more_agents" = "+%d autres";
 
+/* Usage recap */
+"timerange.custom" = "Dates au choix";
+"timerange.custom.from" = "Du";
+"timerange.custom.to" = "Au";
+"menu.recap" = "Créer l'image du bilan annuel";
+"recap.window_title" = "Bilan d'utilisation";
+"recap.title.year" = "Bilan %@";
+"recap.title.range" = "Bilan d'utilisation";
+"recap.tokens_used" = "Jetons utilisés";
+"recap.api_cost" = "Environ %@ aux tarifs API publics";
+"recap.api_cost_label" = "Coût estimé (tarifs API)";
+"recap.records_start" = "Données depuis le %@";
+"recap.top_projects" = "Projets principaux";
+"recap.by_month" = "Jetons par mois";
+"recap.by_day" = "Jetons par jour";
+"recap.peak" = "Pic %1$@ : %2$@";
+"recap.busiest_day" = "Jour le plus actif";
+"recap.top_agent" = "Agent le plus utilisé";
+"recap.agent_share" = "%@ des jetons";
+"recap.cache_hit_note" = "des entrées en cache";
+"recap.plan" = "Cycle en cours : %1$@ d'abonnements, %2$@ aux tarifs API (%3$@)";
+"recap.masked_name" = "Projet %@";
+"recap.style" = "Style";
+"recap.style.receipt" = "Ticket";
+"recap.period" = "Période";
+"recap.projects" = "Projets";
+"recap.projects_help" = "Les projets décochés ne comptent ni dans les totaux ni dans l'image. Ceux masqués dans le panneau sont décochés au départ.";
+"recap.unassigned" = "Hors projet";
+"recap.top_count" = "Afficher les %d premiers";
+"recap.mask" = "Masquer les noms (Projet A, B, C)";
+"recap.copy" = "Copier l'image";
+"recap.copied" = "Copié";
+"recap.save" = "Enregistrer en PNG…";
+"recap.empty" = "Aucune utilisation sur cette période.";
+
 "settings.tab.general" = "Général";
 "settings.tab.subscriptions" = "Abonnements";
 "settings.tab.sync" = "Synchro";

@@ -8,6 +8,9 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Mac: **yearly recap image** (chart button in the panel footer). Tokens by type, API-price estimate, top projects, months, busiest day, most used agent and cache hit for a year or any dates, in a dark, light or receipt style. Projects can be left out of every number, and names can be masked.
+- Mac: **custom date range**: the calendar button in the panel takes a start and an end day, both included.
+- Model prices now follow OpenRouter: its public model list is checked about once a week and used over the prices Kanjo ships, so new models and price changes no longer wait for an update. A price in your own `~/.config/kanjo/pricing_overrides.json` always wins. The shipped prices for Gemini 4 Argon, GPT-6.1 Terra, GPT-5.6 Sol and Qwen3.7 Plus now match OpenRouter. Nothing about your usage is sent; `price_refresh = false` or `KANJO_NO_NETWORK=1` turns it off.
 - Windows: **Open Kanjo at login** in Settings → General, as on the Mac. It is off by default. When on, it writes `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\Kanjo` pointing at Velopack's `Update.exe --processStart Kanjo.exe` in the install root, so it keeps working after updates. If Task Manager's Startup tab disables Kanjo, the switch shows off. The row only appears in an installed build; uninstalling removes the entry.
 - Claude Code, Codex CLI and Copilot CLI sessions are now found when their data directory is moved with `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `COPILOT_HOME`. Kanjo reads the moved folder and the default one, so older history is kept, and a session present in both is counted once. `KANJO_*_DIR` overrides still win.
 

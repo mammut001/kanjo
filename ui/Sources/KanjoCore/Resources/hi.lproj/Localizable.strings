@@ -691,6 +691,41 @@
 "share.projects" = "प्रोजेक्ट";
 "share.more_agents" = "+%d और";
 
+/* Usage recap */
+"timerange.custom" = "अपनी तारीखें";
+"timerange.custom.from" = "से";
+"timerange.custom.to" = "तक";
+"menu.recap" = "सालाना रीकैप इमेज बनाएं";
+"recap.window_title" = "उपयोग रीकैप";
+"recap.title.year" = "%@ रीकैप";
+"recap.title.range" = "उपयोग रीकैप";
+"recap.tokens_used" = "इस्तेमाल हुए टोकन";
+"recap.api_cost" = "सार्वजनिक API कीमतों पर लगभग %@";
+"recap.api_cost_label" = "API कीमतों पर अनुमानित लागत";
+"recap.records_start" = "रिकॉर्ड %@ से शुरू";
+"recap.top_projects" = "टॉप प्रोजेक्ट";
+"recap.by_month" = "महीने के हिसाब से टोकन";
+"recap.by_day" = "दिन के हिसाब से टोकन";
+"recap.peak" = "सबसे ज़्यादा %1$@: %2$@";
+"recap.busiest_day" = "सबसे व्यस्त दिन";
+"recap.top_agent" = "सबसे ज़्यादा इस्तेमाल एजेंट";
+"recap.agent_share" = "टोकन का %@";
+"recap.cache_hit_note" = "इनपुट कैश से";
+"recap.plan" = "यह बिलिंग साइकिल: प्लान फ़ीस %1$@, API कीमतों पर %2$@ (%3$@)";
+"recap.masked_name" = "प्रोजेक्ट %@";
+"recap.style" = "स्टाइल";
+"recap.style.receipt" = "रसीद";
+"recap.period" = "अवधि";
+"recap.projects" = "प्रोजेक्ट";
+"recap.projects_help" = "बिना चेक वाले प्रोजेक्ट न कुल में गिने जाते हैं, न इमेज में दिखते हैं। पैनल में छिपे प्रोजेक्ट शुरू में बिना चेक रहते हैं।";
+"recap.unassigned" = "किसी प्रोजेक्ट में नहीं";
+"recap.top_count" = "टॉप %d दिखाएं";
+"recap.mask" = "नाम छिपाएं (प्रोजेक्ट A, B, C)";
+"recap.copy" = "इमेज कॉपी करें";
+"recap.copied" = "कॉपी हो गई";
+"recap.save" = "PNG सेव करें…";
+"recap.empty" = "इस अवधि में कोई उपयोग नहीं।";
+
 "settings.tab.general" = "सामान्य";
 "settings.tab.subscriptions" = "सब्सक्रिप्शन";
 "settings.tab.sync" = "सिंक";
