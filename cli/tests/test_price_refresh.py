@@ -126,21 +126,45 @@ class DownloadTests(PriceRefreshCase):
 
 
 class LayeringTests(PriceRefreshCase):
-    def book(self, live, fetched_at=NOW, updated_at="2026-09-23 20:34:28+0800"):
+    def book(self, live, fetched_at=NOW, updated_at="2026-09-23 20:34:28+0800", user=None):
         shipped = self.write("pricing.json", {"_meta": {"updated_at": updated_at}, "models": {
             "acme/one-1": {"in": 1.0, "out": 2.0, "cache_read": 0.1, "cache_write": 0.0},
             "acme/two-1": {"in": 1.0, "out": 2.0, "cache_read": 0.1, "cache_write": 0.0}}})
         overrides = self.write("overrides.json", {"models": {"acme/two-1": {"in": 1.5, "out": 2.5}}})
         path = self.write("live.json", {"_meta": {"fetched_at": fetched_at}, "models": live})
-        return PriceBook(shipped, overrides, path)
+        return PriceBook(shipped, overrides, path, self.write("user.json", user or {}))
 
-    def test_new_and_changed_prices_apply_and_overrides_win(self):
+    def test_live_prices_win_over_everything_shipped(self):
         book = self.book({"acme/one-1": {"in": 0.5, "out": 1.5}, "acme/two-1": {"in": 0.9, "out": 1.9},
                           "acme/new-9": {"in": 3.0, "out": 9.0}})
         self.assertEqual(book.prices["acme/one-1"]["in"], 0.5)
         self.assertEqual(book.prices["acme/one-1"]["cache_read"], 0.1)  # left out is not free
-        self.assertEqual((book.prices["acme/two-1"]["in"], book.prices["acme/two-1"]["out"]), (1.5, 2.5))
+        self.assertEqual((book.prices["acme/two-1"]["in"], book.prices["acme/two-1"]["out"]), (0.9, 1.9))
         self.assertEqual(book.resolve("acme/new-9"), ("acme/new-9", False))
+
+    def test_the_users_own_price_wins_over_live(self):
+        book = self.book({"acme/one-1": {"in": 0.5, "out": 1.5}}, user={
+            "models": {"Acme/One-1": {"in": 7.0, "out": "free", "cache_read": -1}, "acme/two-1": 3},
+            "aliases": {"Mine": "acme/one-1", "bad": 5}})
+        price = book.prices["acme/one-1"]
+        self.assertEqual((price["in"], price["out"], price["cache_read"]), (7.0, 1.5, 0.1))
+        self.assertEqual(book.prices["acme/two-1"]["in"], 1.5)
+        self.assertEqual(book.resolve("mine"), ("acme/one-1", False))
+
+    def test_user_file_is_read_from_the_config_directory(self):
+        with mock.patch.dict(os.environ, {"KANJO_CONFIG_DIR": self.dir}):
+            self.write("pricing_overrides.json", {"models": {"openai/gpt-5.6-sol": {"in": 4.0}}})
+            self.assertEqual(PriceBook().price("openai/gpt-5.6-sol")["in"], 4.0)
+
+    def test_what_openrouter_leaves_out_follows_the_new_price(self):
+        path = self.write("live.json", {"_meta": {"fetched_at": NOW}, "models": {
+            "anthropic/claude-opus-5.6": {"in": 5.0, "out": 25.0},
+            "openai/gpt-6.2-sol": {"in": 3.0, "out": 15.0}}})
+        book = PriceBook(live_path=path)
+        opus = book.price("anthropic/claude-opus-5.6")
+        self.assertEqual((opus["write1h"], opus["cache_read"], opus["cache_write"]), (10.0, 0.2, 5.0))
+        self.assertEqual(book.price("anthropic/claude-opus-5.6-fast")["in"], 10.0)
+        self.assertEqual(book.price("openai/gpt-6.2-sol-ultrafast")["out"], 45.0)
 
     def test_a_large_jump_is_ignored(self):
         book = self.book({"acme/one-1": {"in": 0.06, "out": 0.2}})

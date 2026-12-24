@@ -355,9 +355,18 @@ not to reconcile an invoice. The UI must show this note and must not let it be h
 
 Pricing details:
 
-- Prices come from Tokei (https://github.com/cclank/tokei, MIT License). `pricing.json` and
-  `pricing_overrides.json` are verbatim copies, and Tokei's built-in official prices are
-  in `kanjo/pricing.py`. Layering is builtin < `pricing.json` < weekly list < overrides.
+- Prices follow OpenRouter. The shipped table is Tokei's OpenRouter-derived `pricing.json`
+  (https://github.com/cclank/tokei, MIT License), plus Tokei's built-in prices in
+  `kanjo/pricing.py` and Kanjo's corrections in `pricing_overrides.json`. The weekly list
+  below goes over all of these. Layering is builtin < `pricing.json` < shipped
+  `pricing_overrides.json` < weekly list < your own file.
+- To set a price yourself, create `~/.config/kanjo/pricing_overrides.json`
+  (`%APPDATA%\kanjo` on Windows), in USD per 1M tokens. It always wins, and updates do not
+  touch it. Fields you leave out keep their current price:
+  `{"models": {"openai/gpt-5.6-sol": {"in": 4.0, "out": 20.0}}}`
+- OpenRouter does not list everything. Fast-tier and long-prompt multipliers are Kanjo's own
+  and apply to whichever price won; a cache price missing from the weekly list keeps its
+  shipped value.
 - The weekly list is OpenRouter's public model list (`https://openrouter.ai/api/v1/models`),
   fetched by `export` and `projects` at most once every 7 days (24 hours after a failure)
   with no key and no user data, and stored as `pricing_live.json` in the data directory.

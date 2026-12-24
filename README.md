@@ -134,7 +134,7 @@ Kanjo for Windows is a native tray app with the same pages, hover cards, share i
 - **Subscription value for all agents.** Your plan's flat fee next to what this billing cycle's work would have cost on API billing, and the multiplier. Shows the top 3 rows with a "Show N more" toggle; drag rows to choose which 3 stay on top. Detected automatically for Claude, Codex, Grok and Antigravity, or set manually in Settings for any agent — **Remove** hides detected plans permanently (even across restarts), while **Reset** reverts manual overrides to auto-detection, and Antigravity accounts can be cleared individually.
 - **Quota on hover.** Hover a plan to see its 5-hour and weekly windows: how much is used and when each one resets (Antigravity also shows its Claude/GPT windows; Command Code has no quota bar).
 - **Standalone quota fetching.** Kanjo reads local agent logs and fetches quota itself with your local credentials (Antigravity via its local language server on 127.0.0.1, ChatGPT, Claude and Grok). Read-only, credentials stay in memory, nothing is uploaded, and `KANJO_NO_NETWORK=1` (or `no_network = true` in config) turns off all network requests. Offline, Kanjo falls back to its own local quota cache.
-- **Weekly price check.** About once a week Kanjo downloads OpenRouter's public model list (`openrouter.ai/api/v1/models`) so new models and changed prices are picked up without an app update. It is a plain download: no key, no account and nothing about your usage is sent. If it fails, the last good prices stay in use. `KANJO_NO_NETWORK=1` turns it off with everything else; `price_refresh = false` in the config turns off only this.
+- **Weekly price check.** About once a week Kanjo downloads OpenRouter's public model list (`openrouter.ai/api/v1/models`) and uses those prices over the ones it ships, so new models and price changes arrive without an app update. To set a price yourself, put it in `~/.config/kanjo/pricing_overrides.json`; yours always wins ([details](cli/README.md)). It is a plain download: no key, no account and nothing about your usage is sent. If it fails, the last good prices stay in use. `KANJO_NO_NETWORK=1` turns it off with everything else; `price_refresh = false` in the config turns off only this.
 
 <p align="center">
   <img src="docs/screenshots/quota-hover-claude.png" width="46%" alt="Quota card on hover: Claude Max 5-hour and weekly windows">
@@ -460,7 +460,7 @@ family-server/   optional self-hosted family usage server
 docs/screenshots README screenshots, rendered from ui/fixtures/sample.json
 ```
 
-The CLI and the apps are developed independently and meet only at the JSON in [CONTRACT.md](CONTRACT.md). Pricing comes from Tokei's `pricing.json` (MIT), topped up weekly from OpenRouter's public model list; models missing from the table are priced by their closest known relative and marked *estimated*.
+The CLI and the apps are developed independently and meet only at the JSON in [CONTRACT.md](CONTRACT.md). Prices follow OpenRouter's public model list, checked weekly, with Tokei's `pricing.json` (MIT) as the shipped table; models missing from the table are priced by their closest known relative and marked *estimated*.
 
 </details>
 
@@ -602,7 +602,7 @@ CLI 现在也能在 Windows 上运行（Python 3.9+）：日志从 `%USERPROFILE
 - **所有 agent 的订阅价值**：左边是你实际付的月费，右边是本账期的活按 API 计费要多少，以及倍数。默认展示前 3 行，可「展开其余 N 项」，也可拖拽决定哪 3 项排在前面。Claude、Codex、Grok 和 Antigravity 自动识别，其他 agent 可在设置中手动配置；**移除** 会写入墓碑标记彻底隐藏自动识别到的订阅，**重置** 仅清除手动覆盖恢复自动识别，Antigravity 也支持按单个账号清除。
 - **悬停看额度**：5 小时与每周窗口用了多少、什么时候重置（Antigravity 额外显示 Claude/GPT 窗口；Command Code 没有额度条）。
 - **完全独立取数**：直接读本机日志，并用本地凭据获取额度（Antigravity 走本地 127.0.0.1 语言服务、ChatGPT、Claude、Grok）。只读，凭据只留在内存，绝不上传；设 `KANJO_NO_NETWORK=1`（或配置里 `no_network = true`）可禁用全部联网；离线时回退到 Kanjo 自己的本地额度缓存。Antigravity 同时自动识别 `~/.gemini/antigravity-cli` 与 `~/.gemini/antigravity`。
-- **每周查一次价格**：大约每周下载一次 OpenRouter 的公开模型列表（`openrouter.ai/api/v1/models`），新模型和调价不用等 App 更新。只是普通下载：不用 key、不用账号，也不发送任何用量信息。下载失败就继续用上一份价格。`KANJO_NO_NETWORK=1` 会连它一起关掉；只想关这一项，在配置里写 `price_refresh = false`。
+- **每周查一次价格**：大约每周下载一次 OpenRouter 的公开模型列表（`openrouter.ai/api/v1/models`），以它的价格为准，覆盖 App 自带的价格，新模型和调价不用等 App 更新。想自己定价，写在 `~/.config/kanjo/pricing_overrides.json` 里，你写的永远优先。只是普通下载：不用 key、不用账号，也不发送任何用量信息。下载失败就继续用上一份价格。`KANJO_NO_NETWORK=1` 会连它一起关掉；只想关这一项，在配置里写 `price_refresh = false`。
 
 **Agent 视图**
 

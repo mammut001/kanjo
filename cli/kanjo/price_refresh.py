@@ -6,7 +6,8 @@ derived from. The request has no key, no cookie and no query string, and names
 nothing about this machine: no models in use, no token counts, no account.
 
 The result goes to ``pricing_live.json`` in the data directory. ``PriceBook``
-layers it above the shipped ``pricing.json`` and below ``pricing_overrides.json``.
+layers it above every shipped price and below the user's own ``pricing_overrides.json``.
+Prices OpenRouter does not list, or lists only in part, keep their shipped values.
 A failed or implausible download changes nothing: the last good file stays.
 
 ``KANJO_NO_NETWORK=1`` or ``no_network = true`` turns it off with every other
