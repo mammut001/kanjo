@@ -144,6 +144,7 @@ public final class ReportLoader {
                 updated.isStaleReport = false
                 updated.staleReportGeneratedAt = nil
                 updated.error = nil
+                updated.lastRefresh = Date()
                 if !quiet {
                     updated.isLoading = false
                     updated.loadingStartedAt = nil
@@ -166,9 +167,6 @@ public final class ReportLoader {
                 self.state = updated
             }
             guard gen == self.generation else { return }
-            var finished = self.state
-            finished.lastRefresh = Date()
-            self.state = finished
             let followUpAction = self.scheduler.onRefreshFinished()
             self.onFollowUpAction(followUpAction)
             if self.refreshAfterCurrent, !self.scheduler.isRefreshing {

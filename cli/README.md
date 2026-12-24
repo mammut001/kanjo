@@ -54,7 +54,7 @@ Only the JSON document goes to stdout. Status messages and invariant warnings go
 
 | agent | default location | override |
 |---|---|---|
-| Claude Code | `~/.claude/projects/<slug>/<session>.jsonl`, sub-agents in `<session>/subagents/*.jsonl` | `KANJO_CLAUDE_DIR` |
+| Claude Code | `~/.claude/projects/<slug>/<session>.jsonl`, sub-agents in `<session>/subagents/*.jsonl` and nested `agent-*.jsonl` (such as `subagents/workflows/wf_<id>/agent-<id>.jsonl`) | `KANJO_CLAUDE_DIR` |
 | Antigravity (CLI / App) | `~/.gemini/antigravity-cli/conversations/<id>.db`, `~/.gemini/antigravity/conversations/<id>.db` (SQLite + protobuf) | `KANJO_ANTIGRAVITY_DIR` |
 | Codex CLI / Desktop | `~/.codex/sessions/**/rollout-*.jsonl`, `~/.codex/archived_sessions/` | `KANJO_CODEX_DIR` |
 
@@ -382,7 +382,7 @@ See ATTRIBUTION.md for the normative version.
    `/tmp/claude-501/-Users-me-Documents-GitHub-repo/...` (`scratchpad`). If neither
    applies, the session lands in the **unattributed** bucket.
 4. **Sub-agents** follow their parent's decision, including its split ratio.
-   - Claude: `subagents/*.jsonl`.
+   - Claude: `subagents/*.jsonl` and nested `subagents/**/agent-*.jsonl` (such as `workflows/wf_<id>/agent-<id>.jsonl`).
    - Antigravity: conversations whose `root_cascade_id` is another conversation.
    - Codex: rollouts with `parent_thread_id`.
 

@@ -174,6 +174,115 @@ I0101 00:00:05.200000       1 server.go:2] New Year started
         self.assertEqual(idx.get_current_account(), "a@example.com")
 
 
+class AntigravityCurrentAccountSwitchRecordTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="kanjo-test-switch-rec-")
+        self.log_dir = os.path.join(self.tmp, "log")
+        os.makedirs(self.log_dir, exist_ok=True)
+        reset_account_index()
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+        reset_account_index()
+
+    def _write_record(self, payload):
+        path = os.path.join(self.tmp, "agy-slot-write.json")
+        with open(path, "w", encoding="utf-8") as f:
+            if isinstance(payload, str):
+                f.write(payload)
+            else:
+                json.dump(payload, f)
+
+    def _write_two_account_logs(self):
+        # Launch 1: alice login at 12:00:01, refresh at 12:30:00
+        write_log(os.path.join(self.log_dir, "cli-20261112_120000.log"), (
+            "I1112 12:00:01.000000 1 server_oauth.go:221] applyAuthResult: email=a@example.com\n"
+            "I1112 12:30:00.000000 1 browser.go:265] token refreshed, new expiry=2026-11-13 23:54:20 -0500\n"
+        ))
+        # Launch 2: bob login at 12:10:00 (earlier than alice's refresh)
+        write_log(os.path.join(self.log_dir, "cli-20261112_121000.log"), (
+            "I1112 12:10:00.000000 1 server_oauth.go:221] applyAuthResult: email=b@example.com\n"
+        ))
+        tz = local_zone()
+        return datetime(2026, 11, 12, 12, 30, 0, tzinfo=tz).timestamp()
+
+    def test_record_newer_than_events_wins(self):
+        refresh_ts = self._write_two_account_logs()
+        idx = AntigravityAccountIndex(dirs=[self.log_dir], cache_dir=self.tmp)
+        self.assertEqual(idx.get_current_account(), "a@example.com")
+
+        self._write_record({"sha256": "abc", "email": "B@Example.com", "written_at": refresh_ts + 10.0})
+        self.assertEqual(idx.get_current_account(), "b@example.com")
+
+    def test_later_refresh_wins_over_record(self):
+        refresh_ts = self._write_two_account_logs()
+        idx = AntigravityAccountIndex(dirs=[self.log_dir], cache_dir=self.tmp)
+        self._write_record({"sha256": "abc", "email": "b@example.com", "written_at": refresh_ts - 10.0})
+        self.assertEqual(idx.get_current_account(), "a@example.com")
+
+    def test_same_instant_disagreement_returns_none(self):
+        refresh_ts = self._write_two_account_logs()
+        idx = AntigravityAccountIndex(dirs=[self.log_dir], cache_dir=self.tmp)
+        self._write_record({"sha256": "abc", "email": "b@example.com", "written_at": refresh_ts})
+        self.assertIsNone(idx.get_current_account())
+
+        self._write_record({"sha256": "abc", "email": "a@example.com", "written_at": refresh_ts})
+        self.assertEqual(idx.get_current_account(), "a@example.com")
+
+    def test_unknown_malformed_and_future_records_ignored(self):
+        import time
+        refresh_ts = self._write_two_account_logs()
+        idx = AntigravityAccountIndex(dirs=[self.log_dir], cache_dir=self.tmp)
+        now = time.time()
+
+        bad_records = [
+            "{not json",
+            {"email": "b@example.com", "written_at": refresh_ts + 10.0},
+            {"sha256": "abc", "email": "b@example.com"},
+            {"sha256": "abc", "email": "b@example.com", "written_at": "9999999999"},
+            {"sha256": "abc", "email": "b@example.com", "written_at": True},
+            {"sha256": "abc", "email": "b@example.com", "written_at": 10 ** 400},
+            '{"sha256":"abc","email":"b@example.com","written_at":NaN}',
+            '{"sha256":"abc","email":"b@example.com","written_at":Infinity}',
+            '{"sha256":"abc","email":"b@example.com","written_at":-Infinity}',
+            {"sha256": "abc", "email": "b@example.com", "written_at": now + 120.0},
+            {"sha256": "abc", "email": "unknown@example.com", "written_at": refresh_ts + 10.0},
+        ]
+        for payload in bad_records:
+            with self.subTest(payload=payload):
+                self._write_record(payload)
+                self.assertEqual(idx.get_current_account(), "a@example.com")
+
+        # Within 60 s ahead is accepted.
+        self._write_record({"sha256": "abc", "email": "b@example.com", "written_at": now + 30.0})
+        self.assertEqual(idx.get_current_account(), "b@example.com")
+
+    def test_keyring_only_fallback_rule(self):
+        write_log(os.path.join(self.log_dir, "cli-20261112_120000.log"), (
+            "I1112 12:00:01.000000 1 auth.go:100] keyringAuth: loaded token\n"
+            "I1112 12:00:02.000000 1 server_oauth.go:221] applyAuthResult: email=a@example.com\n"
+        ))
+        write_log(os.path.join(self.log_dir, "cli-20261112_130000.log"), (
+            "I1112 13:00:01.000000 1 auth.go:100] keyringAuth: loaded token\n"
+            "I1112 13:00:02.000000 1 server_oauth.go:221] applyAuthResult: email=b@example.com\n"
+        ))
+        tz = local_zone()
+        latest_auth_ts = datetime(2026, 11, 12, 13, 0, 2, tzinfo=tz).timestamp()
+        idx = AntigravityAccountIndex(dirs=[self.log_dir], cache_dir=self.tmp)
+
+        # Older record does not override keyring-only fallback.
+        self._write_record({"sha256": "abc", "email": "a@example.com", "written_at": latest_auth_ts - 10.0})
+        self.assertEqual(idx.get_current_account(), "b@example.com")
+
+        # Same-instant disagreement returns None.
+        self._write_record({"sha256": "abc", "email": "a@example.com", "written_at": latest_auth_ts})
+        self.assertIsNone(idx.get_current_account())
+
+        # Newer record wins over keyring-only fallback.
+        self._write_record({"sha256": "abc", "email": "a@example.com", "written_at": latest_auth_ts + 10.0})
+        self.assertEqual(idx.get_current_account(), "a@example.com")
+
+
 class AntigravityAttributionRulesTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="kanjo-test-attr-")

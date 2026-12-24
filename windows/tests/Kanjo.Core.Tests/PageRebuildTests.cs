@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Reflection;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Threading;
@@ -474,5 +475,379 @@ public sealed class PageRebuildTests : KanjoTestCase
             Assert.Equal(PanelViewMode.Projects, services.PanelViewMode);
             Assert.IsType<OverviewPage>(panel.CurrentPage);
         });
+    }
+
+    private sealed class SwitchableDiskSource : IDiskSource
+    {
+        public Func<DiskReport> LoadFunc { get; set; } = () => throw new InvalidOperationException("not configured");
+
+        public DiskReport Load() => LoadFunc();
+
+        public CleanResult Clean(IReadOnlyList<string> ids, string? olderThan, bool confirmed,
+            IReadOnlyList<string>? onlyPaths = null) => throw new NotSupportedException();
+    }
+
+    private static AppServices NewLiveServices(IDiskSource? diskSource = null)
+    {
+        var settings = AppSettings.InMemory();
+        settings.Set(SettingsKeys.AppLanguage, "en");
+        L10n.Store = settings;
+        L10n.ResetCache();
+        return new AppServices(settings, ["--data", FixturePath], TempDir(),
+            new FakeBackgroundScheduler(), new FakeLogWatcherFactory(), new FakePowerMonitor(),
+            familyTokens: new InMemoryFamilyTokenStorage(),
+            diskSource: diskSource,
+            loadCliReport: _ => throw new InvalidOperationException("CLI must not run in test"));
+    }
+
+    private static DiskReport FreshDiskReport()
+    {
+        var root = DefaultPaths.RepoRoot ?? throw new InvalidOperationException("repo root unavailable");
+        var text = File.ReadAllText(Path.Combine(root, "ui", "fixtures", "disk-sample.json"));
+        var stamped = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+        text = text.Replace("\"generated_at\": \"2026-10-25T10:00:00Z\"",
+            "\"generated_at\": \"" + stamped + "\"", StringComparison.Ordinal);
+        return DiskDecoder.Decode(System.Text.Encoding.UTF8.GetBytes(text));
+    }
+
+    private static string FooterStatusText(PanelView panel)
+    {
+        var refreshButton = panel.GetVisualDescendants().OfType<Clickable>()
+            .First(c => ToolTip.GetTip(c) as string == L10n.Tr("menu.refresh_now"));
+        var left = Assert.IsAssignableFrom<Panel>(refreshButton.GetVisualParent());
+        return left.Children.OfType<TextBlock>().Single().Text ?? "";
+    }
+
+    [Fact]
+    public void TestFooterShowsLastRefreshTimeOutsideSnapshotMode()
+    {
+        OnUi(() =>
+        {
+            var overviewRefresh = new DateTimeOffset(2026, 6, 15, 8, 10, 0, TimeSpan.Zero);
+            var diskRefresh = new DateTimeOffset(2026, 6, 15, 9, 25, 0, TimeSpan.Zero);
+            var now = diskRefresh.AddMinutes(90);
+
+            var expectedOverview = L10n.TrL(null, "menu.updated_at", ShortDate.Clock(overviewRefresh));
+            var expectedDisk = L10n.TrL(null, "menu.updated_at", ShortDate.Clock(diskRefresh));
+            var currentClock = ShortDate.Clock(now);
+            Assert.NotEqual(expectedOverview, expectedDisk);
+            Assert.DoesNotContain(currentClock, expectedOverview);
+            Assert.DoesNotContain(currentClock, expectedDisk);
+
+            var diskSource = new SwitchableDiskSource { LoadFunc = FreshDiskReport };
+            var services = NewLiveServices(diskSource);
+            services.Clock = () => overviewRefresh;
+            services.Disk.Clock = () => diskRefresh;
+
+            services.LoadQuietly();
+            services.Disk.RefreshBlocking();
+            services.Clock = () => now;
+            services.Disk.Clock = () => now;
+
+            Assert.False(services.SnapshotMode);
+            Assert.Equal(overviewRefresh, services.LastRefresh);
+            Assert.Equal(diskRefresh, services.Disk.LastRefresh);
+
+            var panel = Show(services, AppRoute.Overview);
+            var overviewFooter = FooterStatusText(panel);
+            Assert.Equal(expectedOverview, overviewFooter);
+            Assert.DoesNotContain(currentClock, overviewFooter);
+
+            panel.Navigate(AppRoute.Disk);
+            Dispatcher.UIThread.RunJobs();
+            panel.UpdateLayout();
+
+            var diskFooter = FooterStatusText(panel);
+            Assert.Equal(expectedDisk, diskFooter);
+            Assert.DoesNotContain(currentClock, diskFooter);
+            Assert.NotEqual(expectedOverview, diskFooter);
+        });
+    }
+
+    [Fact]
+    public void TestDiskErrorBannerShownOverReportAndClearedOnSuccess()
+    {
+        OnUi(() =>
+        {
+            var report = FreshDiskReport();
+            var diskSource = new SwitchableDiskSource { LoadFunc = () => report };
+            var services = NewLiveServices(diskSource);
+            services.Disk.RefreshBlocking();
+
+            var panel = Show(services, AppRoute.Disk);
+            var page = Assert.IsType<DiskPage>(panel.CurrentPage);
+            var bannerTitle = L10n.Tr("menu.refresh_failed_banner");
+
+            var initialTexts = page.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
+            Assert.Contains(L10n.Tr("disk.by_agent").ToUpperInvariant(), initialTexts);
+            Assert.DoesNotContain(bannerTitle, initialTexts);
+
+            diskSource.LoadFunc = () => throw new InvalidOperationException("disk scan timed out");
+            services.Disk.RefreshBlocking();
+            Dispatcher.UIThread.RunJobs();
+            panel.UpdateLayout();
+
+            Assert.Same(page, panel.CurrentPage);
+            Assert.NotNull(services.Disk.Report);
+            Assert.Equal("disk scan timed out", services.Disk.Error);
+            var failedTexts = page.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
+            Assert.Contains(L10n.Tr("disk.by_agent").ToUpperInvariant(), failedTexts);
+            Assert.Contains(bannerTitle, failedTexts);
+            Assert.Contains("disk scan timed out", failedTexts);
+
+            diskSource.LoadFunc = () => report;
+            services.Disk.RefreshBlocking();
+            Dispatcher.UIThread.RunJobs();
+            panel.UpdateLayout();
+
+            Assert.Same(page, panel.CurrentPage);
+            Assert.Null(services.Disk.Error);
+            var recoveredTexts = page.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
+            Assert.Contains(L10n.Tr("disk.by_agent").ToUpperInvariant(), recoveredTexts);
+            Assert.DoesNotContain(bannerTitle, recoveredTexts);
+            Assert.DoesNotContain("disk scan timed out", recoveredTexts);
+        });
+    }
+
+    private static (double Top, double Bottom) VerticalSpan(Control control, Control ancestor)
+    {
+        var origin = control.TranslatePoint(default, ancestor);
+        Assert.NotNull(origin);
+        return (origin!.Value.Y, origin.Value.Y + control.Bounds.Height);
+    }
+
+    private static TextBlock DiskFooter(DiskPage page, DiskReport report)
+    {
+        var footerText = L10n.TrL(null, "overview.generated_footer",
+            Fmt.Timestamp(report.GeneratedAt), report.SchemaVersion);
+        return page.GetVisualDescendants().OfType<TextBlock>()
+            .Single(t => t.Text == footerText);
+    }
+
+    [Fact]
+    public void TestDiskPageScrollsAtPanelSizeAndFooterReachable()
+    {
+        OnUi(() =>
+        {
+            var report = FreshDiskReport();
+            var diskSource = new SwitchableDiskSource { LoadFunc = () => report };
+            var services = NewLiveServices(diskSource);
+            services.Disk.RefreshBlocking();
+
+            var panel = Show(services, AppRoute.Disk);
+            var page = Assert.IsType<DiskPage>(panel.CurrentPage);
+            panel.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            var scroll = page.GetVisualDescendants().OfType<ScrollPage>().Single();
+            Assert.True(scroll.Extent.Height > scroll.Viewport.Height,
+                $"extent={scroll.Extent.Height} viewport={scroll.Viewport.Height}");
+            var scrollSpan = VerticalSpan(scroll, page);
+            Assert.True(scrollSpan.Bottom <= page.Bounds.Height + 0.5,
+                $"scrollBottom={scrollSpan.Bottom} pageHeight={page.Bounds.Height}");
+
+            scroll.ScrollTo(double.MaxValue);
+            Dispatcher.UIThread.RunJobs();
+            panel.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(scroll.VerticalOffset > 0);
+            var footerSpan = VerticalSpan(DiskFooter(page, report), page);
+            Assert.True(footerSpan.Top >= scrollSpan.Top - 0.5 && footerSpan.Bottom <= scrollSpan.Bottom + 0.5,
+                $"footer=[{footerSpan.Top},{footerSpan.Bottom}] scroll=[{scrollSpan.Top},{scrollSpan.Bottom}]");
+            Assert.True(footerSpan.Bottom <= page.Bounds.Height + 0.5,
+                $"footerBottom={footerSpan.Bottom} pageHeight={page.Bounds.Height}");
+        });
+    }
+
+    [Fact]
+    public void TestDiskPageCleanBarAndErrorBannerDoNotOverlapAndStayInsidePage()
+    {
+        OnUi(() =>
+        {
+            var report = FreshDiskReport();
+            var diskSource = new SwitchableDiskSource { LoadFunc = () => report };
+            var services = NewLiveServices(diskSource);
+            services.Disk.RefreshBlocking();
+
+            var panel = Show(services, AppRoute.Disk with { Anchor = RouteAnchors.DiskExpanded });
+            var page = Assert.IsType<DiskPage>(panel.CurrentPage);
+            var box = page.GetVisualDescendants().OfType<CheckBox>().First(c => c.IsEnabled && c.Content is null);
+            box.IsChecked = true;
+            Dispatcher.UIThread.RunJobs();
+            panel.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.NotEmpty(page.Selected);
+            var scroll = page.GetVisualDescendants().OfType<ScrollPage>().Single();
+            var container = Assert.IsType<Grid>(scroll.GetVisualParent());
+            var cleanBar = container.Children.OfType<Control>().Single(c => Grid.GetRow(c) == 2);
+            var scrollSpan = VerticalSpan(scroll, page);
+            var cleanSpan = VerticalSpan(cleanBar, page);
+            Assert.True(scroll.Extent.Height > scroll.Viewport.Height,
+                $"extent={scroll.Extent.Height} viewport={scroll.Viewport.Height}");
+            Assert.True(cleanSpan.Top >= scrollSpan.Bottom - 0.5 && cleanSpan.Top >= -0.5 &&
+                        cleanSpan.Bottom <= page.Bounds.Height + 0.5,
+                $"clean=[{cleanSpan.Top},{cleanSpan.Bottom}] scrollBottom={scrollSpan.Bottom} pageHeight={page.Bounds.Height}");
+
+            diskSource.LoadFunc = () => throw new InvalidOperationException("disk scan timed out");
+            services.Disk.RefreshBlocking();
+            Dispatcher.UIThread.RunJobs();
+            panel.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Same(page, panel.CurrentPage);
+            Assert.Equal("disk scan timed out", services.Disk.Error);
+            scroll = page.GetVisualDescendants().OfType<ScrollPage>().Single();
+            container = Assert.IsType<Grid>(scroll.GetVisualParent());
+            var errorBlock = container.Children.OfType<Control>().Single(c => Grid.GetRow(c) == 0);
+            cleanBar = container.Children.OfType<Control>().Single(c => Grid.GetRow(c) == 2);
+
+            var errorSpan = VerticalSpan(errorBlock, page);
+            scrollSpan = VerticalSpan(scroll, page);
+            cleanSpan = VerticalSpan(cleanBar, page);
+            Assert.True(errorSpan.Top >= -0.5 && errorSpan.Bottom <= scrollSpan.Top + 0.5,
+                $"error=[{errorSpan.Top},{errorSpan.Bottom}] scrollTop={scrollSpan.Top}");
+            Assert.True(scrollSpan.Bottom <= cleanSpan.Top + 0.5 && cleanSpan.Bottom <= page.Bounds.Height + 0.5,
+                $"clean=[{cleanSpan.Top},{cleanSpan.Bottom}] scrollBottom={scrollSpan.Bottom} pageHeight={page.Bounds.Height}");
+            Assert.True(scroll.Extent.Height > scroll.Viewport.Height,
+                $"extent={scroll.Extent.Height} viewport={scroll.Viewport.Height}");
+
+            scroll.ScrollTo(double.MaxValue);
+            Dispatcher.UIThread.RunJobs();
+            panel.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            var footerSpan = VerticalSpan(DiskFooter(page, report), page);
+            Assert.True(footerSpan.Top >= scrollSpan.Top - 0.5 && footerSpan.Bottom <= scrollSpan.Bottom + 0.5,
+                $"footer=[{footerSpan.Top},{footerSpan.Bottom}] scroll=[{scrollSpan.Top},{scrollSpan.Bottom}]");
+            Assert.True(footerSpan.Bottom <= page.Bounds.Height + 0.5,
+                $"footerBottom={footerSpan.Bottom} pageHeight={page.Bounds.Height}");
+        });
+    }
+
+    [Fact]
+    public void TestDiskPageRebuildKeepsScrollOffset()
+    {
+        OnUi(() =>
+        {
+            var report = FreshDiskReport();
+            var diskSource = new SwitchableDiskSource { LoadFunc = () => report };
+            var services = NewLiveServices(diskSource);
+            services.Disk.RefreshBlocking();
+
+            var panel = Show(services, AppRoute.Disk);
+            var page = Assert.IsType<DiskPage>(panel.CurrentPage);
+            panel.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            var scroll = page.GetVisualDescendants().OfType<ScrollPage>().Single();
+            Assert.True(scroll.Extent.Height > scroll.Viewport.Height,
+                $"extent={scroll.Extent.Height} viewport={scroll.Viewport.Height}");
+            var target = Math.Min(120, scroll.Extent.Height - scroll.Viewport.Height);
+            Assert.True(target > 0);
+            scroll.ScrollTo(target);
+            Dispatcher.UIThread.RunJobs();
+            var offset = scroll.VerticalOffset;
+            Assert.Equal(target, offset, 1);
+
+            page.Rebuild();
+            Dispatcher.UIThread.RunJobs();
+            panel.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            var rebuiltScroll = page.GetVisualDescendants().OfType<ScrollPage>().Single();
+            Assert.Same(scroll, rebuiltScroll);
+            Assert.Equal(offset, rebuiltScroll.VerticalOffset, 1);
+
+            services.Disk.RefreshBlocking();
+            Dispatcher.UIThread.RunJobs();
+            panel.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            var refreshedScroll = page.GetVisualDescendants().OfType<ScrollPage>().Single();
+            Assert.Same(rebuiltScroll, refreshedScroll);
+            Assert.Equal(offset, refreshedScroll.VerticalOffset, 1);
+        });
+    }
+
+    [Fact]
+    public void TestDiskPageCheckBoxIsNotClippedAndUsesSlotSize()
+    {
+        OnUi(() =>
+        {
+            var services = NewServices(FreshDiskFile());
+            services.Disk.RefreshBlocking();
+            var panel = Show(services, AppRoute.Disk with { Anchor = RouteAnchors.DiskExpanded });
+            var page = Assert.IsType<DiskPage>(panel.CurrentPage);
+            panel.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            var check = page.GetVisualDescendants().OfType<CheckBox>().First(c => c.IsEnabled && c.Content is null);
+            var normalRect = check.GetVisualDescendants().OfType<Border>()
+                .Single(b => b.Name == "NormalRectangle");
+            Assert.True(normalRect.Bounds.Width > 0 && normalRect.Bounds.Height > 0);
+            var topLeft = normalRect.TranslatePoint(default, check);
+            var bottomRight = normalRect.TranslatePoint(
+                new Point(normalRect.Bounds.Width, normalRect.Bounds.Height), check);
+            Assert.NotNull(topLeft);
+            Assert.NotNull(bottomRight);
+            Assert.True(topLeft!.Value.X >= -0.01 && topLeft.Value.Y >= -0.01 &&
+                        bottomRight!.Value.X <= check.Bounds.Width + 0.01 &&
+                        bottomRight.Value.Y <= check.Bounds.Height + 0.01,
+                $"normalRect=[{topLeft},{bottomRight}] checkBounds={check.Bounds}");
+
+            var layoutWidth = check.Bounds.Width + check.Margin.Left + check.Margin.Right;
+            var layoutHeight = check.Bounds.Height + check.Margin.Top + check.Margin.Bottom;
+            Assert.Equal(16, layoutWidth, 1);
+            Assert.Equal(16, layoutHeight, 1);
+        });
+    }
+
+    [Fact]
+    public void TestDiskPageCleanButtonTextIsCentered()
+    {
+        OnUi(() =>
+        {
+            var services = NewServices(FreshDiskFile());
+            services.Disk.RefreshBlocking();
+            var panel = Show(services, AppRoute.Disk with { Anchor = RouteAnchors.DiskExpanded });
+            var page = Assert.IsType<DiskPage>(panel.CurrentPage);
+            var check = page.GetVisualDescendants().OfType<CheckBox>().First(c => c.IsEnabled && c.Content is null);
+            check.IsChecked = true;
+            Dispatcher.UIThread.RunJobs();
+            panel.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            var button = page.GetVisualDescendants().OfType<Button>()
+                .Single(b => ToolTip.GetTip(b) as string == WindowsL10n.Tr("disk.clean_help"));
+            AssertTextCenteredIn(button);
+
+            typeof(DiskPage).GetField("_checking", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(page, true);
+            page.Rebuild();
+            Dispatcher.UIThread.RunJobs();
+            panel.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            var disabled = page.GetVisualDescendants().OfType<Border>()
+                .Single(b => ToolTip.GetTip(b) as string == WindowsL10n.Tr("disk.clean_help"));
+            AssertTextCenteredIn(disabled);
+        });
+    }
+
+    private static void AssertTextCenteredIn(Control button)
+    {
+        var label = button.GetVisualDescendants().OfType<TextBlock>().Single();
+        var topLeft = label.TranslatePoint(default, button);
+        Assert.NotNull(topLeft);
+        var labelCenterX = topLeft!.Value.X + label.Bounds.Width / 2;
+        var labelCenterY = topLeft.Value.Y + label.Bounds.Height / 2;
+        var buttonCenterX = button.Bounds.Width / 2;
+        var buttonCenterY = button.Bounds.Height / 2;
+        Assert.True(Math.Abs(labelCenterX - buttonCenterX) < 1.5,
+            $"dx={Math.Abs(labelCenterX - buttonCenterX)} labelCenterX={labelCenterX} buttonCenterX={buttonCenterX}");
+        Assert.True(Math.Abs(labelCenterY - buttonCenterY) < 1.5,
+            $"dy={Math.Abs(labelCenterY - buttonCenterY)} labelCenterY={labelCenterY} buttonCenterY={buttonCenterY}");
     }
 }

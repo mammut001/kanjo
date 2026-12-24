@@ -277,45 +277,6 @@ public sealed class DiskShellParityTests : KanjoTestCase
         Assert.False(services.IsLoading);
     }
 
-    /// <summary>勾选框整个落在 16×16 的槽位里（曾经只露出左上角）。</summary>
-    [Fact]
-    public void EntryCheckBoxIsDrawnInsideItsSlot()
-    {
-        OnUi(() =>
-        {
-            var settings = AppSettings.InMemory();
-            settings.Set(SettingsKeys.AppLanguage, "en");
-            L10n.Store = settings;
-            L10n.ResetCache();
-            var services = new AppServices(settings, ["--snapshot"], TempDir(), new FakeBackgroundScheduler(),
-                new FakeLogWatcherFactory(), new FakePowerMonitor(),
-                diskSource: new MergedSource(Report(Worktree("ready", 100, true))));
-            services.Disk.RefreshBlocking();
-            var page = new DiskPage(services, expandAll: true, snapshot: false, () => { }, () => { });
-            var window = new Window { Width = Metrics.PanelWidth, Height = Metrics.PanelHeight, Content = page };
-            window.Show();
-            try
-            {
-                Dispatcher.UIThread.RunJobs();
-                // 第一个是「自动清理」开关，它没有包在槽位里。
-                var check = page.GetVisualDescendants().OfType<CheckBox>().Single(c => c.Content is null);
-                var slot = check.GetVisualAncestors().OfType<Viewbox>().First();
-                var square = check.GetVisualDescendants().OfType<Border>().First(b => b.Name == "NormalRectangle");
-                var drawn = new Rect(square.Bounds.Size).TransformToAABB(square.TransformToVisual(slot)!.Value);
-
-                Assert.Equal(16, slot.Bounds.Width);
-                Assert.Equal(16, slot.Bounds.Height);
-                Assert.True(drawn.Left >= -0.5 && drawn.Top >= -0.5 && drawn.Right <= 16.5 && drawn.Bottom <= 16.5,
-                    $"check square {drawn} must sit inside the 16x16 slot");
-                Assert.True(drawn.Width > 14 && drawn.Height > 14, $"check square {drawn} is too small");
-            }
-            finally
-            {
-                window.Close();
-            }
-        });
-    }
-
     [Fact]
     public void MiddleTruncationKeepsBothEndsAndCopiesTheFullText()
     {

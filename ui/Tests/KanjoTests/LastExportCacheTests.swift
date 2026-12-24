@@ -349,5 +349,53 @@ final class LastExportCacheTests: KanjoTestCase {
         XCTAssertFalse(loader.state.isLoading)
         XCTAssertEqual(cliFailures, 1)
         XCTAssertTrue(liveHookReports.isEmpty)
+        XCTAssertNil(loader.state.lastRefresh)
+    }
+
+    @MainActor
+    func testReportLoaderFirstFailureLeavesLastRefreshNilAndAdvancesScheduler() async {
+        let fakeSource = FakeUsageDataSource { throw FakeSourceError.boom }
+        let loader = ReportLoader(makeSource: { (fakeSource, "Fake CLI", true) })
+
+        XCTAssertNil(loader.state.lastRefresh)
+        XCTAssertNil(loader.scheduler.lastRefreshTime)
+
+        loader.refresh()
+        await loader.waitForRefresh()
+
+        XCTAssertNil(loader.state.lastRefresh)
+        XCTAssertEqual(loader.state.error, "boom")
+        XCTAssertNotNil(loader.scheduler.lastRefreshTime)
+    }
+
+    @MainActor
+    func testReportLoaderSuccessSetsLastRefreshAndLaterFailureKeepsOldValue() async throws {
+        let report = try ReportDecoder.decode(try sampleReportData())
+        var shouldFail = false
+        let fakeSource = FakeUsageDataSource {
+            if shouldFail { throw FakeSourceError.boom }
+            return report
+        }
+        let loader = ReportLoader(makeSource: { (fakeSource, "Fake CLI", true) })
+
+        loader.refresh()
+        await loader.waitForRefresh()
+
+        let firstRefresh = try XCTUnwrap(loader.state.lastRefresh)
+        let firstSchedulerTime = try XCTUnwrap(loader.scheduler.lastRefreshTime)
+        XCTAssertNil(loader.state.error)
+
+        // 确保时钟前进一点，方便确认失败后调度器时间推进而 lastRefresh 不变。
+        try await Task.sleep(nanoseconds: 20_000_000)
+
+        shouldFail = true
+        loader.refresh()
+        await loader.waitForRefresh()
+
+        XCTAssertEqual(loader.state.lastRefresh, firstRefresh)
+        XCTAssertEqual(loader.state.error, "boom")
+        XCTAssertEqual(loader.state.report, report)
+        let secondSchedulerTime = try XCTUnwrap(loader.scheduler.lastRefreshTime)
+        XCTAssertGreaterThan(secondSchedulerTime, firstSchedulerTime)
     }
 }

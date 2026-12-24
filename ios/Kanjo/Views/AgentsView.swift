@@ -22,31 +22,34 @@ struct AgentsView: View {
 
     var body: some View {
         let result = summary
+        let todayUnknown = TodayStatus.isUnknown(range: resolvedRange(range, in: report).range, report: report)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 22) {
-                header(result)
-                if result.rows.isEmpty {
-                    Text(L10n.tr("agents.empty"))
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(14)
-                        .kanjoCard()
-                } else {
-                    VStack(spacing: 0) {
-                        ForEach(Array(result.rows.enumerated()), id: \.element.id) { index, row in
-                            if index > 0 {
-                                Divider().padding(.horizontal, 14)
+                header(result, todayUnknown: todayUnknown)
+                if !todayUnknown {
+                    if result.rows.isEmpty {
+                        Text(L10n.tr("agents.empty"))
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(14)
+                            .kanjoCard()
+                    } else {
+                        VStack(spacing: 0) {
+                            ForEach(Array(result.rows.enumerated()), id: \.element.id) { index, row in
+                                if index > 0 {
+                                    Divider().padding(.horizontal, 14)
+                                }
+                                NavigationLink {
+                                    AgentDetailView(row: row, report: report, range: range)
+                                } label: {
+                                    AgentRowView(row: row, currency: currency)
+                                }
+                                .buttonStyle(.plain)
                             }
-                            NavigationLink {
-                                AgentDetailView(row: row, report: report, range: range)
-                            } label: {
-                                AgentRowView(row: row, currency: currency)
-                            }
-                            .buttonStyle(.plain)
                         }
+                        .kanjoCard()
                     }
-                    .kanjoCard()
                 }
             }
             .padding(.horizontal, 16)
@@ -58,26 +61,37 @@ struct AgentsView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private func header(_ result: AgentSummaryReport) -> some View {
+    private func header(_ result: AgentSummaryReport, todayUnknown: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             RangeSegmentedPicker(selection: $range, report: report)
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(Fmt.money(result.totalCost, currency: currency))
+            if todayUnknown {
+                Text("—")
                     .font(.system(size: 30, weight: .semibold, design: .rounded))
                     .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                Text(L10n.tr("overview.tokens_count", Fmt.tokens(result.totalTokens)))
+                Text(TodayStatus.noUpdateMessage(for: report))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
-                    .lineLimit(1)
-            }
-            if result.totalCredits > 0 {
-                Text(L10n.tr("overview.credits_count", Fmt.credits(result.totalCredits)))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(Fmt.money(result.totalCost, currency: currency))
+                        .font(.system(size: 30, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                    Text(L10n.tr("overview.tokens_count", Fmt.tokens(result.totalTokens)))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                }
+                if result.totalCredits > 0 {
+                    Text(L10n.tr("overview.credits_count", Fmt.credits(result.totalCredits)))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
             }
             RangeCaptionText(range: resolvedRange(range, in: report).range, report: report)
         }

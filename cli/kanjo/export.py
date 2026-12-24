@@ -1438,8 +1438,82 @@ def private_quota_windows(windows: dict, family: bool = False) -> dict:
     return result
 
 
-def mobile_session(session: dict) -> dict:
+def _collect_mobile_models(doc: dict) -> Set[str]:
+    raw_names: Set[str] = set()
+
+    def collect_agg(agg: dict, with_by_model: bool = False) -> None:
+        if not isinstance(agg, dict):
+            return
+        if with_by_model:
+            for row in agg.get("by_model") or ():
+                if isinstance(row, dict) and isinstance(row.get("model"), str):
+                    raw_names.add(row["model"])
+        for row in agg.get("by_model_by_day") or ():
+            if isinstance(row, dict) and isinstance(row.get("model"), str):
+                raw_names.add(row["model"])
+        for session in agg.get("sessions_detail") or ():
+            if isinstance(session, dict):
+                for m in session.get("models") or ():
+                    if isinstance(m, str):
+                        raw_names.add(m)
+
+    for project in doc.get("projects") or ():
+        collect_agg(project, with_by_model=True)
+    buckets = doc.get("buckets") or {}
+    for name in ("unattributed", "excluded"):
+        collect_agg(buckets.get(name))
+    for row in doc.get("perf_by_day") or ():
+        if isinstance(row, dict) and isinstance(row.get("model"), str):
+            raw_names.add(row["model"])
+    return raw_names
+
+
+def _mobile_model_map(doc: dict) -> Dict[str, str]:
+    """Build a deterministic path->stem map for one mobile document.
+
+    Non-path names stay byte-for-byte unchanged and reserve their spellings
+    first; colliding path-derived names receive ``" (2)"``, ``" (3)"``, ...
+    """
+    used: Set[str] = set()
+    paths: List[str] = []
+    for raw in sorted(_collect_mobile_models(doc)):
+        if _MODEL_FILE_RE.search(raw.strip()):
+            paths.append(raw)
+        else:
+            used.add(raw)
+    if not paths:
+        return {}
+    mapping: Dict[str, str] = {}
+    for raw in paths:
+        base = _model_file_name(raw) or "model"
+        candidate = base
+        n = 2
+        while candidate in used:
+            candidate = "%s (%d)" % (base, n)
+            n += 1
+        mapping[raw] = candidate
+        used.add(candidate)
+    return mapping
+
+
+def _map_model_rows(rows: list, model_map: Dict[str, str]) -> list:
+    if not model_map:
+        return rows
+    out = []
+    for row in rows:
+        if isinstance(row, dict) and isinstance(row.get("model"), str):
+            mapped = model_map.get(row["model"], row["model"])
+            if mapped != row["model"]:
+                row = dict(row, model=mapped)
+        out.append(row)
+    return out
+
+
+def mobile_session(session: dict, model_map: Optional[Dict[str, str]] = None) -> dict:
     """A session without anything that can identify a repo or a conversation."""
+    models = list(session.get("models") or [])
+    if model_map:
+        models = [model_map.get(m, m) if isinstance(m, str) else m for m in models]
     return {
         "agent": session["agent"],
         "started": session["started"],
@@ -1447,33 +1521,39 @@ def mobile_session(session: dict) -> dict:
         "cost": session["cost"],
         "credits": session.get("credits", 0.0),
         "tokens": {"total": session["tokens"]["total"]},
-        "models": list(session.get("models") or []),
+        "models": models,
     }
 
 
-def mobile_sessions(agg: dict) -> list:
-    return [mobile_session(s) for s in agg.get("sessions_detail", [])]
+def mobile_sessions(agg: dict, model_map: Optional[Dict[str, str]] = None) -> list:
+    return [mobile_session(s, model_map=model_map) for s in agg.get("sessions_detail", [])]
 
 
-def mobile_model_days(aggregate: dict, trimmed: dict) -> None:
+def mobile_model_days(aggregate: dict, trimmed: dict, model_map: Optional[Dict[str, str]] = None) -> None:
     if "by_model_by_day" not in aggregate:
         return
     keys = ("day", "agent", "model", "cost", "credits", "tokens", "estimated")
-    trimmed["by_model_by_day"] = [
-        {key: row[key] for key in keys if key in row}
-        for row in aggregate["by_model_by_day"]
-    ]
+    rows = []
+    for row in aggregate["by_model_by_day"]:
+        item = {key: row[key] for key in keys if key in row}
+        if model_map and isinstance(item.get("model"), str):
+            item["model"] = model_map.get(item["model"], item["model"])
+        rows.append(item)
+    trimmed["by_model_by_day"] = rows
 
 
 def mobile_document(doc: dict, hide_project_names: bool = False) -> dict:
     """Trim a full export document down to the CONTRACT.md section 11 phone snapshot."""
+    model_map = _mobile_model_map(doc)
     projects = []
     for index, project in enumerate(doc["projects"], 1):
         # credits 是后加的字段：复用旧版 export-last.json 时补 0。
         trimmed = {key: project[key] for key in MOBILE_PROJECT_KEYS if key in project}
+        if model_map and "by_model" in trimmed:
+            trimmed["by_model"] = _map_model_rows(trimmed["by_model"], model_map)
         trimmed["credits"] = project.get("credits", 0.0)
-        trimmed["sessions_detail"] = mobile_sessions(project)
-        mobile_model_days(project, trimmed)
+        trimmed["sessions_detail"] = mobile_sessions(project, model_map=model_map)
+        mobile_model_days(project, trimmed, model_map=model_map)
         trimmed["id"] = "project-%d" % index
         if hide_project_names:
             trimmed["name"] = "Project %d" % index
@@ -1487,8 +1567,8 @@ def mobile_document(doc: dict, hide_project_names: bool = False) -> dict:
     }
     for name in ("unattributed", "excluded"):
         mobile_buckets[name]["credits"] = buckets[name].get("credits", 0.0)
-        mobile_buckets[name]["sessions_detail"] = mobile_sessions(buckets[name])
-        mobile_model_days(buckets[name], mobile_buckets[name])
+        mobile_buckets[name]["sessions_detail"] = mobile_sessions(buckets[name], model_map=model_map)
+        mobile_model_days(buckets[name], mobile_buckets[name], model_map=model_map)
 
     mobile = {key: doc[key] for key in MOBILE_TOP_LEVEL_KEYS}
     mobile["quota_windows"] = private_quota_windows(mobile["quota_windows"])
@@ -1504,7 +1584,7 @@ def mobile_document(doc: dict, hide_project_names: bool = False) -> dict:
     mobile["buckets"] = mobile_buckets
     # perf_by_day 只有 day / agent / model / 计数，不含路径或账号；iPhone 的 Agents 详情靠它显示速度与 TTFT。
     if "perf_by_day" in doc:
-        mobile["perf_by_day"] = doc["perf_by_day"]
+        mobile["perf_by_day"] = _map_model_rows(doc["perf_by_day"], model_map)
     if doc.get("provider_balances"):
         cleaned_balances = balances.private_provider_balances(doc["provider_balances"])
         if cleaned_balances:
@@ -1732,6 +1812,14 @@ _MODEL_FILE_RE = re.compile(r"^(?:[/~\\]|[A-Za-z]:[/\\])|\\|\.(?:gguf|bin|safete
 _MODEL_FILE_EXT_RE = re.compile(r"\.(?:gguf|bin|safetensors)$", re.IGNORECASE)
 
 
+def _model_file_name(raw_model: str) -> Optional[str]:
+    """Return the file stem for a path-style model name, or ``None``."""
+    text = raw_model.strip()
+    if not _MODEL_FILE_RE.search(text):
+        return None
+    return _MODEL_FILE_EXT_RE.sub("", re.split(r"[/\\]", text)[-1]) or None
+
+
 def _public_model_name(raw_model: Optional[str], agent: str, prices: PriceBook) -> Optional[str]:
     if not raw_model or raw_model == "<synthetic>":
         return None
@@ -1740,8 +1828,7 @@ def _public_model_name(raw_model: Optional[str], agent: str, prices: PriceBook) 
         return strip_vendor_prefix(model_id)
     if _MODEL_FILE_RE.search(raw_model.strip()):
         # A local server reports the model file path: keep only the file name.
-        name = _MODEL_FILE_EXT_RE.sub("", re.split(r"[/\\]", raw_model.strip())[-1])
-        return name or None
+        return _model_file_name(raw_model)
     name = strip_vendor_prefix(raw_model)
     while True:
         m = _PUBLIC_SUMMARY_STRIP_SUFFIXES_RE.search(name)

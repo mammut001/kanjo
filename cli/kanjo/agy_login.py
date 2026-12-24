@@ -717,6 +717,7 @@ def _switch(
         if not target_bytes:
             return _no_saved_login()
         if backend.read_slot() == target_bytes:
+            _record_slot_write(target_bytes, target, cache_dir=cache_dir)
             quit_count = 0
             return _ok_result()
         if backend.strict:
@@ -754,6 +755,7 @@ def _switch(
     target_bytes = backend.read_saved(target)
     slot_bytes = backend.read_slot()
     if target_bytes and slot_bytes == target_bytes:
+        _record_slot_write(target_bytes, target, cache_dir=cache_dir)
         return _ok_result()
 
     # 2. refuse to overwrite a login that would be lost or that Kanjo cannot read

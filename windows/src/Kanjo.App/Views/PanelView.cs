@@ -849,8 +849,8 @@ public sealed class PanelView : Grid
 
     private string RefreshStatus(bool loading, DateTimeOffset? lastRefresh) =>
         loading ? L10n.Tr("menu.refreshing")
-        : lastRefresh is { } at
-            ? L10n.TrL(null, "menu.updated_at", ShortDate.Clock(SnapshotMode ? _services.Now : at))
+        : ShortDate.UpdatedAt(lastRefresh, _services.Now, SnapshotMode) is { } at
+            ? L10n.TrL(null, "menu.updated_at", ShortDate.Clock(at))
             : L10n.Tr("menu.not_refreshed_yet");
 
     /// <summary>截图用：内容建好后不依赖事件，直接重排并定位固定悬停卡。</summary>

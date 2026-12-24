@@ -122,6 +122,7 @@ struct UsageQuotasView: View {
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
                             .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                     }
                     Spacer(minLength: 0)
                 }
@@ -314,29 +315,57 @@ private struct QuotaAgentCardView: View {
 private struct QuotaWindowLineView: View {
     let agent: String
     let row: UsageQuotaBarRow
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(row.label)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(row.isEnded ? Color.secondary : Color.primary)
-                    .lineLimit(1)
-                    .layoutPriority(1)
-                if !row.isEnded, let countdown = row.countdownText {
-                    Text(L10n.tr("ios.usage_sheet.resets_in", countdown))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(row.label)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(row.isEnded ? Color.secondary : Color.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        if !row.isEnded, let countdown = row.countdownText {
+                            Text(L10n.tr("ios.usage_sheet.resets_in", countdown))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 8)
+                        }
+                        Text(row.remainingPercent.map(QuotaStyle.remainingText) ?? "—")
+                            .font(.system(.body, design: .rounded).weight(.semibold))
+                            .foregroundStyle(row.isEnded ? Color.secondary : QuotaStyle.percentColor(row.level))
+                            .monospacedDigit()
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(row.label)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(row.isEnded ? Color.secondary : Color.primary)
+                        .lineLimit(1)
+                        .layoutPriority(1)
+                    if !row.isEnded, let countdown = row.countdownText {
+                        Text(L10n.tr("ios.usage_sheet.resets_in", countdown))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                            .layoutPriority(0)
+                    }
+                    Spacer(minLength: 8)
+                    Text(row.remainingPercent.map(QuotaStyle.remainingText) ?? "—")
+                        .font(.system(.body, design: .rounded).weight(.semibold))
+                        .foregroundStyle(row.isEnded ? Color.secondary : QuotaStyle.percentColor(row.level))
                         .monospacedDigit()
                         .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .layoutPriority(2)
                 }
-                Spacer(minLength: 8)
-                Text(row.remainingPercent.map(QuotaStyle.percentText) ?? "—")
-                    .font(.system(.body, design: .rounded).weight(.semibold))
-                    .foregroundStyle(row.isEnded ? Color.secondary : QuotaStyle.percentColor(row.level))
-                    .monospacedDigit()
-                    .lineLimit(1)
             }
 
             if !row.isEnded {
@@ -351,7 +380,7 @@ private struct QuotaWindowLineView: View {
                         .font(.caption)
                         .foregroundStyle(row.level == .critical ? IOSPalette.bad : Color.secondary)
                         .monospacedDigit()
-                        .lineLimit(1)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                 }
             }
         }
@@ -363,6 +392,15 @@ private struct QuotaWindowLineView: View {
 enum QuotaStyle {
     static func percentText(_ pct: Double) -> String {
         String(format: "%.0f%%", pct)
+    }
+
+    static func remainingPercent(fromUsed used: Double?) -> Double? {
+        guard let used, used.isFinite else { return nil }
+        return max(0, min(100, (100 - used).rounded()))
+    }
+
+    static func remainingText(_ remainingPercent: Double) -> String {
+        L10n.tr("ios.quota.remaining_percent", percentText(remainingPercent))
     }
 
     static func levelColor(_ level: QuotaLevel) -> Color {

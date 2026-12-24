@@ -515,18 +515,9 @@ public sealed class DiskPage : Grid, ISnapshotPage
             // 磁盘行是「勾选若干条」的语义，所以仍然是 CheckBox（不是 ToggleSwitch）。
             var checkedNow = _selected.Contains(entry.Id);
             var locked = _checking || _applying || _pending is not null;
-            // Fluent 的方框是 20×20，模板把它放在 32 高的行中间。直接把控件压到 16×16 只会露出
-            // 左上角：按原始尺寸排版（上下各让掉 6 的空白），再整体缩进 16 的槽位。
-            var check = new CheckBox
-            {
-                IsChecked = checkedNow,
-                IsEnabled = !locked,
-                MinWidth = 0,
-                Padding = new Thickness(0),
-                Width = 20,
-                Height = 32,
-                Margin = new Thickness(0, -6),
-            };
+            var check = Ui.SmallCheckBox(checkedNow, !locked);
+            check.VerticalAlignment = VerticalAlignment.Center;
+            check.HorizontalAlignment = HorizontalAlignment.Center;
             check.IsCheckedChanged += (_, _) =>
             {
                 if (check.IsChecked == true) _selected.Add(entry.Id);
@@ -535,15 +526,8 @@ public sealed class DiskPage : Grid, ISnapshotPage
             };
             // 和 Mac 的隐藏标签一样只给读屏软件（「Clean <路径>」），不弹提示。
             AutomationProperties.SetName(check, L10n.TrL(null, "disk.clean_path", entry.Path));
-            var fitted = new Viewbox
-            {
-                Width = slot,
-                Height = slot,
-                VerticalAlignment = VerticalAlignment.Center,
-                Child = new Panel { Width = 20, Height = 20, Children = { check } },
-            };
-            Grid.SetColumn(fitted, 0);
-            top.Children.Add(fitted);
+            Grid.SetColumn(check, 0);
+            top.Children.Add(check);
         }
         else
         {
@@ -619,6 +603,17 @@ public sealed class DiskPage : Grid, ISnapshotPage
 
         var button = Ui.ProminentButton(title, DryRun, enabled: !_checking && !_applying && _pending is null);
         button.HorizontalAlignment = HorizontalAlignment.Stretch;
+        if (button is Button enabledButton)
+        {
+            enabledButton.HorizontalContentAlignment = HorizontalAlignment.Center;
+            enabledButton.VerticalContentAlignment = VerticalAlignment.Center;
+        }
+        else if (button is Border { Child: TextBlock label })
+        {
+            label.HorizontalAlignment = HorizontalAlignment.Center;
+            label.VerticalAlignment = VerticalAlignment.Center;
+            label.TextAlignment = TextAlignment.Center;
+        }
         if (_checking || _applying) button.Opacity = 0.6;
 
         var box = Ui.V(0);

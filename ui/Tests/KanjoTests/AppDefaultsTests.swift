@@ -29,6 +29,18 @@ final class AppDefaultsTests: XCTestCase {
         XCTAssertEqual(AppDefaults.suiteName(arguments: argsWithOtherFlags, environment: [:]), "kanjo-preview")
     }
 
+    func testWelcomeDefaultsToKanjoPreview() {
+        XCTAssertEqual(AppDefaults.suiteName(arguments: ["--welcome"], environment: [:]), "kanjo-preview")
+        XCTAssertEqual(
+            AppDefaults.suiteName(arguments: ["--welcome", "--defaults-suite", "explicit-welcome"], environment: [:]),
+            "explicit-welcome"
+        )
+        XCTAssertEqual(
+            AppDefaults.suiteName(arguments: ["--welcome"], environment: ["KANJO_DEFAULTS_SUITE": "env-welcome"]),
+            "env-welcome"
+        )
+    }
+
     func testSnapshotDefaultsToKanjoPreview() {
         let args = ["--snapshot", "out.png"]
         XCTAssertEqual(AppDefaults.suiteName(arguments: args, environment: [:]), "kanjo-preview")

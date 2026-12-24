@@ -16,13 +16,18 @@ struct SectionHeader: View {
 struct SampleBanner: View {
     var store: SnapshotStore?
 
+    private var realDataAvailable: Bool {
+        store?.realDataAvailable == true
+    }
+
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "sparkles")
-                .foregroundStyle(IOSPalette.agent("claude"))
-            Text(L10n.tr("ios.sample.banner"))
+            Image(systemName: realDataAvailable ? "checkmark.circle.fill" : "sparkles")
+                .foregroundStyle(realDataAvailable ? Color.accentColor : IOSPalette.agent("claude"))
+                .accessibilityHidden(true)
+            Text(L10n.tr(realDataAvailable ? "ios.sample.arrived" : "ios.sample.banner"))
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(realDataAvailable ? .primary : .secondary)
                 // 德语 / 西班牙语 / 印地语的提示更长，给三行，不再截成省略号。
                 .lineLimit(3)
                 .minimumScaleFactor(0.9)
@@ -30,12 +35,12 @@ struct SampleBanner: View {
             Button {
                 Task { await store?.exitSampleMode() }
             } label: {
-                Text(L10n.tr("ios.sample.exit"))
+                Text(L10n.tr(realDataAvailable ? "ios.sample.show_real" : "ios.sample.exit"))
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(realDataAvailable ? Color.white : Color.primary)
                     .padding(.horizontal, 12)
                     .frame(minHeight: 32)
-                    .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                    .background(realDataAvailable ? Color.accentColor : Color(uiColor: .tertiarySystemFill), in: Capsule())
             }
             .buttonStyle(.plain)
         }
@@ -64,6 +69,21 @@ extension View {
 func resolvedRange(_ range: TimeRange, in report: UsageReport) -> (range: TimeRange, spec: RangeSpec) {
     let resolved = RangeEngine.resolve(raw: range.rawValue, report: report, now: Date())
     return (resolved.range, resolved.spec)
+}
+
+/// 当范围解析为「今天」，但报告在自身时区里还没更新到今天时，界面不能把 $0.00 当成事实。
+enum TodayStatus {
+    static func isUnknown(range: TimeRange, report: UsageReport, now: Date = Date()) -> Bool {
+        range == .today && !WidgetSnapshot.isTodayKnown(
+            generatedAt: report.generatedAt,
+            timezone: RangeEngine.timezone(of: report),
+            now: now
+        )
+    }
+
+    static func noUpdateMessage(for report: UsageReport) -> String {
+        L10n.tr("ios.today.no_update", Fmt.timestamp(report.generatedAt))
+    }
 }
 
 /// 七个范围全部列出（和 Mac 一致）。没有对应数据的两段置灰、不可选。
@@ -188,48 +208,76 @@ struct AgentDots: View {
 struct QuotaBarRow: View {
     let row: QuotaRow
     let agent: String
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        if let percent = row.percent {
+        if let used = row.percent, let remaining = QuotaStyle.remainingPercent(fromUsed: used) {
             VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(row.title)
-                    Spacer(minLength: 8)
-                    Text(String(format: "%.0f%%", percent))
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
+                if dynamicTypeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(row.title)
+                            .fixedSize(horizontal: false, vertical: true)
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(row.detail)
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 8)
+                            Text(QuotaStyle.remainingText(remaining))
+                                .foregroundStyle(SubscriptionValue.level(used) == .critical ? IOSPalette.bad : Color.secondary)
+                                .monospacedDigit()
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .font(.caption)
+                } else {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(row.title)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                        Spacer(minLength: 8)
+                        Text(QuotaStyle.remainingText(remaining))
+                            .foregroundStyle(SubscriptionValue.level(used) == .critical ? IOSPalette.bad : Color.secondary)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .layoutPriority(2)
+                    }
+                    .font(.caption)
                 }
-                .font(.caption)
 
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
                         Capsule().fill(Color.primary.opacity(0.08))
                         Capsule()
-                            .fill(tint(for: percent))
+                            .fill(tint(for: used))
                             .frame(width: LayoutMath.barWidth(available: geo.size.width,
-                                                              fraction: percent / 100,
+                                                              fraction: remaining / 100,
                                                               minWidth: 0))
                     }
                 }
                 .frame(height: 6)
 
-                Text(row.detail)
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                    .lineLimit(1)
+                if !dynamicTypeSize.isAccessibilitySize {
+                    Text(row.detail)
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
             }
             .accessibilityElement(children: .combine)
         } else {
             Text("\(row.title) · \(row.detail)")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                 .accessibilityElement(children: .combine)
         }
     }
 
-    private func tint(for percent: Double) -> Color {
-        switch SubscriptionValue.level(percent) {
+    private func tint(for usedPercent: Double) -> Color {
+        switch SubscriptionValue.level(usedPercent) {
         case .normal: return IOSPalette.agent(agent)
         case .warning: return IOSPalette.quotaWarn
         case .critical: return IOSPalette.bad
@@ -332,50 +380,12 @@ struct ModelRowView: View {
     }
 }
 
-struct LanguageMenu: View {
-    @Binding var language: String
-    var pro: ProStore = .shared
+struct SendToMacShareLink<Label: View>: View {
+    @ViewBuilder let label: () -> Label
 
     var body: some View {
-        Menu {
-            // Kanjo Pro 状态与恢复购买。付费墙里也有同样的入口。
-            Section {
-                Button {
-                    pro.showsPaywall = true
-                } label: {
-                    if pro.isPro {
-                        Label(L10n.tr("ios.pro.menu.unlocked"), systemImage: "checkmark.seal")
-                    } else {
-                        Label(L10n.tr("ios.pro.menu.unlock"), systemImage: "lock")
-                    }
-                }
-                .accessibilityIdentifier("menu.pro")
-                Button {
-                    // 打开付费墙再恢复，结果（包括「没找到购买」）显示在付费墙里。
-                    pro.showsPaywall = true
-                    Task { await pro.restore() }
-                } label: {
-                    Label(L10n.tr("ios.pro.restore"), systemImage: "arrow.clockwise")
-                }
-                .accessibilityIdentifier("menu.restore")
-            }
-            Section {
-                ForEach(AppLanguage.allCases) { item in
-                    Button {
-                        language = item.rawValue
-                    } label: {
-                        if language == item.rawValue {
-                            Label(item.displayName, systemImage: "checkmark")
-                        } else {
-                            Text(item.displayName)
-                        }
-                    }
-                }
-            }
-        } label: {
-            Image(systemName: "globe")
-        }
-        .accessibilityLabel(L10n.tr("ios.language"))
+        ShareLink(item: KanjoLinks.desktopDownload, label: label)
+            .accessibilityLabel(L10n.tr("ios.empty.send_to_mac"))
     }
 }
 

@@ -34,6 +34,7 @@ struct OverviewView: View {
 
     var body: some View {
         let result = filtered
+        let todayUnknown = TodayStatus.isUnknown(range: resolved.range, report: report)
         let lists = ProjectPrefs.arrange(result.projects.filter(\.hasUsage), id: { $0.project.name },
                                          pinned: ProjectPrefs.parse(pinnedRaw),
                                          hidden: ProjectPrefs.parse(hiddenRaw))
@@ -49,19 +50,26 @@ struct OverviewView: View {
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                header(result)
+                header(result, todayUnknown: todayUnknown)
                 let refNow = AgentSummary.quotaReference(
                     report: report,
                     now: Date(),
                     isSnapshot: store?.isSampleMode == true
                 )
                 let usageBoard = UsageQuotaBoard.build(report: report, now: refNow)
-                entriesCard(usageBoard)
-                projectsSection(projects, hidden: lists.hidden)
-                modelsSection(result)
-                bucketsSection(result)
-                if resolved.range == .all {
-                    reconciliationSection
+                if !usageBoard.isEmpty, usageBoard.overallLevel != .normal {
+                    lowQuotaCard(usageBoard)
+                }
+                if !todayUnknown {
+                    projectsSection(projects, hidden: lists.hidden)
+                    modelsSection(result)
+                }
+                entriesCard
+                if !todayUnknown {
+                    bucketsSection(result)
+                    if resolved.range == .all {
+                        reconciliationSection
+                    }
                 }
                 footer
             }
@@ -78,15 +86,17 @@ struct OverviewView: View {
         }
     }
 
-    private func header(_ result: FilteredReport) -> some View {
+    private func header(_ result: FilteredReport, todayUnknown: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 4) {
                 RangeSegmentedPicker(selection: $range, report: report)
                 Spacer(minLength: 0)
-                headerButton("square.and.arrow.up", label: L10n.tr("menu.copy_usage_image")) {
-                    // 分享卡片是 Pro 功能：未解锁时弹付费墙。
-                    guard ProStore.shared.gate(.shareCard) else { return }
-                    shareItem = renderShareImage().map(ShareItem.init)
+                if !todayUnknown {
+                    headerButton("square.and.arrow.up", label: L10n.tr("menu.copy_usage_image")) {
+                        // 分享卡片是 Pro 功能：未解锁时弹付费墙。
+                        guard ProStore.shared.gate(.shareCard) else { return }
+                        shareItem = renderShareImage().map(ShareItem.init)
+                    }
                 }
                 if let note = report.costNoteDisplayText {
                     headerButton("info.circle", label: note) { showsCostNote = true }
@@ -102,12 +112,12 @@ struct OverviewView: View {
                 Text(L10n.tr("overview.total_cost"))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                Text(Fmt.money(result.cost, currency: currency))
+                Text(todayUnknown ? "—" : Fmt.money(result.cost, currency: currency))
                     .font(.system(size: 46, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.55)
-                if result.credits > 0 {
+                if !todayUnknown, result.credits > 0 {
                     Text(L10n.tr("overview.credits_count", Fmt.credits(result.credits)))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
@@ -115,7 +125,7 @@ struct OverviewView: View {
                 }
             }
             .accessibilityElement(children: .combine)
-            Text(summary(result))
+            Text(todayUnknown ? TodayStatus.noUpdateMessage(for: report) : summary(result))
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
@@ -140,28 +150,28 @@ struct OverviewView: View {
         .accessibilityLabel(label)
     }
 
-    /// 一张分组卡放三个二级入口：额度、订阅价值、Agents。
-    /// 以前是三张各自 44pt 高的卡，图标宽度不一，文字左边不齐；现在图标占固定列，行间用分隔线。
-    private func entriesCard(_ board: UsageQuotaBoard) -> some View {
+    /// 顶部已经有「额度」标签页，额度正常时不占位置；只有告急时单独一张卡片置顶提醒。
+    private func lowQuotaCard(_ board: UsageQuotaBoard) -> some View {
+        Button {
+            if let onOpenUsage {
+                onOpenUsage()
+            } else {
+                showsUsageSheet = true
+            }
+        } label: {
+            entryRow(symbol: "gauge.with.dots.needle.67percent",
+                     title: L10n.tr("ios.usage_sheet.overview_link"),
+                     trailing: AnyView(quotaHint(board)))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("overview.usageQuotas")
+        .kanjoCard()
+    }
+
+    /// 二级入口卡片：订阅价值、Agents。额度告急时已单独放在 header 下方。
+    private var entriesCard: some View {
         let hasSubscriptions = !(report.subscriptions ?? [:]).isEmpty
         return VStack(spacing: 0) {
-            // 顶部已经有「额度」标签页，额度正常时这里不再占一行；只有告急时才作为快捷入口出现。
-            if !board.isEmpty, board.overallLevel != .normal {
-                Button {
-                    if let onOpenUsage {
-                        onOpenUsage()
-                    } else {
-                        showsUsageSheet = true
-                    }
-                } label: {
-                    entryRow(symbol: "gauge.with.dots.needle.67percent",
-                             title: L10n.tr("ios.usage_sheet.overview_link"),
-                             trailing: AnyView(quotaHint(board)))
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("overview.usageQuotas")
-                Divider().padding(.leading, 52)
-            }
             if hasSubscriptions {
                 NavigationLink {
                     ScrollView {
@@ -201,6 +211,7 @@ struct OverviewView: View {
             Text(title)
                 .font(.subheadline.weight(.semibold))
                 .lineLimit(1)
+                .minimumScaleFactor(0.8)
             Spacer(minLength: 8)
             if let trailing { trailing }
             Image(systemName: "chevron.right")
@@ -225,13 +236,16 @@ struct OverviewView: View {
                         .frame(width: 6, height: 6)
                 }
                 BrandMarkView(id: lowest.card.agent, size: 14)
-                Text(QuotaStyle.percentText(pct))
+                Text(QuotaStyle.remainingText(pct))
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(level == .critical ? IOSPalette.bad : Color.secondary)
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .layoutPriority(2)
             }
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(lowest.card.title) \(lowest.row.label) \(QuotaStyle.percentText(pct))")
+            .accessibilityLabel("\(lowest.card.title) \(lowest.row.label) \(QuotaStyle.remainingText(pct))")
         }
     }
 
@@ -577,10 +591,11 @@ struct OverviewView: View {
     }
 }
 
-private struct AllProjectsView: View {
+struct AllProjectsView: View {
     let projects: [FilteredProject]
     let report: UsageReport
     let range: TimeRange
+    var title: String? = nil
     @State private var query = ""
     @AppStorage(SettingsKeys.hiddenProjects, store: AppDefaults.store) private var hiddenRaw = ""
     @AppStorage(SettingsKeys.pinnedProjects, store: AppDefaults.store) private var pinnedRaw = ""
@@ -621,7 +636,7 @@ private struct AllProjectsView: View {
         }
         .listStyle(.insetGrouped)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always))
-        .navigationTitle(L10n.tr("ios.all_projects"))
+        .navigationTitle(title ?? L10n.tr("ios.all_projects"))
         .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -737,15 +752,18 @@ struct BucketDetailView: View {
 
     var body: some View {
         let resolved = resolvedRange(range, in: report)
+        let todayUnknown = TodayStatus.isUnknown(range: resolved.range, report: report)
         let raw = kind == .unattributed ? report.buckets.unattributed : report.buckets.excluded
         let bucket = RangeEngine.filter(raw, range: resolved.spec)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 22) {
-                header(bucket, range: resolved.range)
-                VStack(alignment: .leading, spacing: 8) {
-                    SectionHeader(title: L10n.tr("project.section.sessions", bucket.sessionsDetail.count))
-                    SessionListView(sessions: bucket.sessionsDetail, currency: currency)
-                        .kanjoCard()
+                header(bucket, range: resolved.range, todayUnknown: todayUnknown)
+                if !todayUnknown {
+                    VStack(alignment: .leading, spacing: 8) {
+                        SectionHeader(title: L10n.tr("project.section.sessions", bucket.sessionsDetail.count))
+                        SessionListView(sessions: bucket.sessionsDetail, currency: currency)
+                            .kanjoCard()
+                    }
                 }
             }
             .padding(.horizontal, 16)
@@ -757,15 +775,21 @@ struct BucketDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private func header(_ bucket: FilteredBucket, range: TimeRange) -> some View {
+    private func header(_ bucket: FilteredBucket, range: TimeRange, todayUnknown: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             RangeSegmentedPicker(selection: $range, report: report)
-            Text(Fmt.money(bucket.cost, currency: currency))
+            Text(todayUnknown ? "—" : Fmt.money(bucket.cost, currency: currency))
                 .font(.system(size: 46, weight: .semibold, design: .rounded))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.55)
-            if bucket.credits > 0 {
+            if todayUnknown {
+                Text(TodayStatus.noUpdateMessage(for: report))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if bucket.credits > 0 {
                 Text(L10n.tr("overview.credits_count", Fmt.credits(bucket.credits)))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)

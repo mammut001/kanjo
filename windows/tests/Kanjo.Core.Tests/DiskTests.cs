@@ -585,4 +585,38 @@ public sealed class DiskCancellationTests
         Assert.False(store.IsLoading);
         Assert.Equal(2, source.Loads);
     }
+
+    private sealed class FailingSource(string message) : IDiskSource
+    {
+        public DiskReport Load() => throw new InvalidOperationException(message);
+
+        public CleanResult Clean(IReadOnlyList<string> ids, string? olderThan, bool confirmed, IReadOnlyList<string>? onlyPaths = null) =>
+            throw new NotSupportedException();
+    }
+
+    [Fact]
+    public void RefreshFailureDoesNotUpdateLastRefresh()
+    {
+        var report = new DiskReport(1, "2026-10-25T10:00:00Z", 0, 0, [], null, null, null);
+        IDiskSource current = new FailingSource("scan failed");
+        var store = new DiskStore(_ => (current, "fake"));
+
+        store.RefreshBlocking();
+        Assert.Null(store.LastRefresh);
+        Assert.Equal("scan failed", store.Error);
+
+        current = new CountingSource(report);
+        store.RefreshBlocking();
+        Assert.Null(store.Error);
+        var previous = store.LastRefresh;
+        Assert.NotNull(previous);
+
+        // Ensure the clock advances so writing a fresh timestamp on failure cannot pass by accident.
+        Assert.True(SpinWait.SpinUntil(() => DateTimeOffset.UtcNow > previous!.Value, TimeSpan.FromSeconds(1)));
+
+        current = new FailingSource("scan failed again");
+        store.RefreshBlocking();
+        Assert.Equal(previous, store.LastRefresh);
+        Assert.Equal("scan failed again", store.Error);
+    }
 }

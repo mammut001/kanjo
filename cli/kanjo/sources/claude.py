@@ -1,5 +1,7 @@
-"""Claude Code: ``~/.claude/projects/<slug>/<session>.jsonl`` and sub-agents in
-``~/.claude/projects/<slug>/<session>/subagents/*.jsonl``.
+"""Claude Code: ``~/.claude/projects/<slug>/<session>.jsonl``, sub-agents in
+``~/.claude/projects/<slug>/<session>/subagents/*.jsonl``, and nested workflow
+sub-agents in ``~/.claude/projects/<slug>/<session>/subagents/**/agent-*.jsonl``
+(e.g. ``subagents/workflows/wf_<id>/agent-<id>.jsonl``).
 
 Streaming writes one line per content block, all carrying the same
 ``message.id`` and the same ``usage``; the last line of a message id wins
@@ -82,14 +84,40 @@ def roots() -> List[str]:
 def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]]:
     """[(file, parent session id for sub-agents)]"""
     found = []
+    seen = set()
     for root in dirs if dirs is not None else roots():
         if not os.path.isdir(root):
             continue
         for path in sorted(glob.glob(os.path.join(root, "*", "*.jsonl"))):
-            found.append((path, None))
+            norm = os.path.normpath(path)
+            if norm not in seen:
+                seen.add(norm)
+                found.append((path, None))
         for path in sorted(glob.glob(os.path.join(root, "*", "*", "subagents", "*.jsonl"))):
-            parent = os.path.basename(os.path.dirname(os.path.dirname(path)))
-            found.append((path, parent))
+            norm = os.path.normpath(path)
+            if norm not in seen:
+                seen.add(norm)
+                parent = os.path.basename(os.path.dirname(os.path.dirname(path)))
+                found.append((path, parent))
+        for sub_dir in sorted(glob.glob(os.path.join(root, "*", "*", "subagents"))):
+            if not os.path.isdir(sub_dir):
+                continue
+            parent = os.path.basename(os.path.dirname(sub_dir))
+            nested = []
+            for dirpath, dirnames, filenames in os.walk(sub_dir):
+                dirnames.sort()
+                if dirpath == sub_dir:
+                    continue
+                for name in filenames:
+                    if name.startswith("agent-") and name.endswith(".jsonl"):
+                        full = os.path.join(dirpath, name)
+                        if os.path.isfile(full):
+                            nested.append(full)
+            for path in sorted(nested):
+                norm = os.path.normpath(path)
+                if norm not in seen:
+                    seen.add(norm)
+                    found.append((path, parent))
     return found
 
 

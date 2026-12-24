@@ -68,6 +68,7 @@ enum BackgroundRefreshManager {
 @main
 struct KanjoApp: App {
     @State private var store = SnapshotStore()
+    @State private var hasActivatedOnce = false
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -89,10 +90,19 @@ struct KanjoApp: App {
         }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .background {
+                hasActivatedOnce = true
                 BackgroundRefreshManager.schedule()
             } else if newPhase == .active, !ProStore.isRunningUnitTests {
+                #if DEBUG
+                if OnboardingDebugLaunch.parse() != nil { return }
+                #endif
                 // 回到前台时重新核对 Pro 资格（退款、家庭共享、离线期间的变化）。
                 Task { await ProStore.shared.refreshEntitlement() }
+                if hasActivatedOnce {
+                    Task { await store.checkForUpdates() }
+                } else {
+                    hasActivatedOnce = true
+                }
             }
         }
     }

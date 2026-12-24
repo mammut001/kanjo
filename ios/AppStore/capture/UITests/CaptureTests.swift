@@ -63,16 +63,22 @@ final class CaptureTests: XCTestCase {
         at(a.0, a.1).press(forDuration: hold, thenDragTo: at(b.0, b.1), withVelocity: XCUIGestureVelocity(velocity), thenHoldForDuration: settle)
     }
 
-    /// Language through the app's own globe menu (same preference the user changes).
+    /// Language through the app's own Settings screen (same preference the user changes).
     func chooseLanguageInApp() {
-        let globe = app.images["globe"]
-        XCTAssertTrue(globe.waitForExistence(timeout: 10))
-        globe.tap()
+        let settings = app.buttons["toolbar.settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        sleep(1)
+        let languageRow = app.buttons["settings.language"]
+        XCTAssertTrue(languageRow.waitForExistence(timeout: 4))
+        languageRow.tap()
         sleep(1)
         let item = app.buttons[langName]
         if !item.waitForExistence(timeout: 4) { dump("lang-menu", app); XCTFail("language item \(langName) not found") }
         item.tap()
         sleep(2)
+        tapDone()
+        sleep(1)
     }
 
     // MARK: scenes
@@ -81,7 +87,16 @@ final class CaptureTests: XCTestCase {
     func openQuotasTab() { tabs.element(boundBy: 0).tap() }
     func openOverviewTab() { tabs.element(boundBy: 1).tap() }
     func tapDone() { at(0.87, 171.0 / 1568).tap() }
-    func openWidgetOrder() { app.buttons["toolbar.widgetLayout"].tap(); sleep(2) }
+    func openWidgetOrder() {
+        let settings = app.buttons["toolbar.settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        sleep(1)
+        let widgetRow = app.buttons["settings.widgetLayout"]
+        XCTAssertTrue(widgetRow.waitForExistence(timeout: 4))
+        widgetRow.tap()
+        sleep(2)
+    }
     /// Cells of the Widget order list: header, the subscription rows, then "Reset to default" last.
     /// Looked up as elements, because the intro text wraps differently per language.
     var orderCells: XCUIElementQuery { app.collectionViews.cells }
@@ -189,7 +204,13 @@ final class CaptureTests: XCTestCase {
         openQuotasTab(); sleep(2)
         shot("02-quotas")
         openOverviewTab(); sleep(2)
-        app.buttons["overview.agents"].tap()
+        let agentsButton = app.buttons["overview.agents"]
+        for _ in 0..<8 {
+            if agentsButton.exists && agentsButton.isHittable { break }
+            drag(from: (0.5, 0.78), to: (0.5, 0.30), velocity: 600, settle: 0.2)
+        }
+        XCTAssertTrue(agentsButton.waitForExistence(timeout: 2) && agentsButton.isHittable, "overview.agents did not become hittable")
+        agentsButton.tap()
         sleep(2)
         shot("05-agents")
         back(); sleep(1)

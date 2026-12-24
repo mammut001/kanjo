@@ -205,6 +205,7 @@ final class SideCardController {
                 onClosed?()
             }
             naturalHeightsById.removeValue(forKey: previous.id)
+            AgyAccountSwitcher.shared.cardClosed()
         } else if let previous = activePayload, let next = payload, previous.contentKey != next.contentKey {
             naturalHeightsById.removeValue(forKey: previous.id)
         }
@@ -431,8 +432,11 @@ final class SideCardController {
     }
 
     private func hidePanelOnly(reason: String) {
-        if let activeId = activePayload?.id, panel?.isVisible == true {
-            Self.logger.info("hide id=\(activeId, privacy: .public) reason=\(reason, privacy: .public)")
+        if let activeId = activePayload?.id {
+            if panel?.isVisible == true {
+                Self.logger.info("hide id=\(activeId, privacy: .public) reason=\(reason, privacy: .public)")
+            }
+            AgyAccountSwitcher.shared.cardClosed()
         }
         scheduledSyncWork?.cancel()
         scheduledSyncWork = nil
@@ -462,7 +466,8 @@ final class SideCardController {
                     return
                 }
                 if (self.panel?.isVisible == true && self.panel?.frame.contains(NSEvent.mouseLocation) == true)
-                    || NSApp.modalWindow != nil {
+                    || NSApp.modalWindow != nil
+                    || AgyAccountSwitcher.shared.keepsCardOpen {
                     waitNs = 200_000_000
                     continue
                 }

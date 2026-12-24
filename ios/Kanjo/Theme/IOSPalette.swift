@@ -10,6 +10,15 @@ enum IOSPalette {
         return dynamic(light: pair.light, dark: pair.dark)
     }
 
+    static func ink(onAgent key: String) -> Color {
+        ink(on: AgentColors.pair(for: key))
+    }
+
+    static func ink(on pair: AgentColorPair) -> Color {
+        dynamic(light: InkContrast.inkHex(on: pair.light),
+                dark: InkContrast.inkHex(on: pair.dark))
+    }
+
     static let neutral = dynamic(light: AgentColors.neutral.light, dark: AgentColors.neutral.dark)
     static let chartBar = dynamic(light: 0x8796B0, dark: 0x7E8EAA)
     static let good = dynamic(light: 0x2E7D4A, dark: 0x74C98F)

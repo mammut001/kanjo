@@ -19,15 +19,18 @@ struct ProjectDetailView: View {
     var body: some View {
         let resolved = resolvedRange(range, in: report)
         let spec = resolved.spec
+        let todayUnknown = TodayStatus.isUnknown(range: resolved.range, report: report)
         let result = RangeEngine.filter(project, range: spec, fallbackAgent: OverviewView.fallbackAgent(project))
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 22) {
-                header(result, range: resolved.range)
-                tokensSection(result)
-                agentsSection(result)
-                modelsSection(ModelAggregation.aggregate(project: result, spec: spec))
-                dayChartSection(result)
-                sessionsSection(result)
+                header(result, range: resolved.range, todayUnknown: todayUnknown)
+                if !todayUnknown {
+                    tokensSection(result)
+                    agentsSection(result)
+                    modelsSection(ModelAggregation.aggregate(project: result, spec: spec))
+                    dayChartSection(result)
+                    sessionsSection(result)
+                }
             }
             .padding(.horizontal, 16)
             .padding(.top, 12)
@@ -38,7 +41,7 @@ struct ProjectDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private func header(_ result: FilteredProject, range: TimeRange) -> some View {
+    private func header(_ result: FilteredProject, range: TimeRange, todayUnknown: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(project.name)
                 .font(.title2.weight(.semibold))
@@ -47,7 +50,7 @@ struct ProjectDetailView: View {
             HStack(alignment: .bottom, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Text(Fmt.money(result.cost, currency: currency))
+                        Text(todayUnknown ? "—" : Fmt.money(result.cost, currency: currency))
                             .font(.system(size: 46, weight: .semibold, design: .rounded))
                             .monospacedDigit()
                             .lineLimit(1)
@@ -59,15 +62,17 @@ struct ProjectDetailView: View {
                                 .accessibilityLabel(note)
                         }
                     }
-                    Text(sessionSummary(result))
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                    if result.credits > 0 {
-                        Text(L10n.tr("overview.credits_count", Fmt.credits(result.credits)))
+                    if !todayUnknown {
+                        Text(sessionSummary(result))
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
+                        if result.credits > 0 {
+                            Text(L10n.tr("overview.credits_count", Fmt.credits(result.credits)))
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                        }
                     }
                 }
                 Spacer(minLength: 8)
@@ -78,6 +83,13 @@ struct ProjectDetailView: View {
                     ProjectHeatStrip(weeks: project.heatWeeks(endingOn: report.heatEndDate, timezone: RangeEngine.timezone(of: report)))
                 }
                 .padding(.bottom, 4)
+            }
+            if todayUnknown {
+                Text(TodayStatus.noUpdateMessage(for: report))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .fixedSize(horizontal: false, vertical: true)
             }
             RangeCaptionText(range: range, report: report)
         }

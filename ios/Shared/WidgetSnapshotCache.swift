@@ -97,11 +97,15 @@ enum WidgetSnapshotCache {
     }
 
     /// Refresh the timeline only when an updated snapshot was written.
-    static func writeIfChanged(report: UsageReport, deviceName: String?) throws -> Bool {
+    static func writeIfChanged(
+        report: UsageReport,
+        deviceName: String?,
+        allowOlder: Bool = false
+    ) throws -> Bool {
         guard let url = cacheFileURL() else { return false }
         let snapshot = WidgetSnapshot(report: report, deviceName: deviceName)
         let cached = read(from: url)
-        guard cached != snapshot, shouldReplaceCache(cached, with: snapshot) else { return false }
+        guard cached != snapshot, allowOlder || shouldReplaceCache(cached, with: snapshot) else { return false }
         try write(snapshot, to: url)
         return true
     }

@@ -208,3 +208,30 @@ class PricingCorrectness(unittest.TestCase):
         long_cost, long_est = self.book.cost('gpt-6.3-astra', 'codex', 200_001, 10_000, 72_000, 0)
         self.assertFalse(long_est)
         self.assertAlmostEqual(long_cost, (200_001 * 16.0 + 72_000 * 0.80 + 10_000 * 60.0) / 1e6)
+
+    def test_claude_56_sonnet_55_and_grok_47_prices(self):
+        from kanjo.pricing import BUILTIN_PRICES
+
+        cases = [
+            ('claude-opus-5-6', 'claude', 'anthropic/claude-opus-5.6',
+             {'in': 4.0, 'out': 20.0, 'cache_read': 0.20, 'cache_write': 5.0, 'write1h': 8.0}),
+            ('claude-sonnet-5-6', 'claude', 'anthropic/claude-sonnet-5.6',
+             {'in': 2.0, 'out': 10.0, 'cache_read': 0.10, 'cache_write': 2.5, 'write1h': 4.0}),
+            ('claude-sonnet-5-5', 'claude', 'anthropic/claude-sonnet-5.5',
+             {'in': 2.0, 'out': 10.0, 'cache_read': 0.10, 'cache_write': 2.5, 'write1h': 4.0}),
+            ('grok-4.7', 'grok', 'x-ai/grok-4.7',
+             {'in': 2.0, 'out': 6.0, 'cache_read': 0.5, 'cache_write': 0.0, 'write1h': 0.0}),
+        ]
+        for raw, agent, model_id, expected in cases:
+            with self.subTest(model=raw):
+                self.assertEqual(self.book.resolve(raw, agent), (model_id, False))
+                self.assertEqual(self.book.price(model_id), expected)
+                cost, est = self.book.cost(raw, agent, 1_000_000, 1_000_000, 1_000_000, 2_000_000, 1_000_000)
+                self.assertFalse(est)
+                exp_cost = (
+                    expected['in'] + expected['out'] + expected['cache_read']
+                    + expected['cache_write'] + expected['write1h']
+                )
+                self.assertAlmostEqual(cost, exp_cost)
+
+        self.assertEqual(BUILTIN_PRICES['anthropic/claude-sonnet-5.5']['cache_read'], 0.1)
