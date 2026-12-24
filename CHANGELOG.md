@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Windows: a cold `kanjo export` that matches project folders against many worktree and remote-hint paths is faster: Windows path comparisons are now cached instead of being recomputed for every table entry on every lookup (about 25% less time on a synthetic dataset of 4,700 session logs; the output is unchanged).
+
 ### Fixed
 
 - Windows: `publish-usage --file` with backslashes no longer pushes a new commit when nothing changed.
