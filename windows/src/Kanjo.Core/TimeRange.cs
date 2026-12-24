@@ -13,10 +13,13 @@ public enum TimeRange
     LastWeek,
     SinceReset,
     BillingCycle,
+    /// <summary>自选起止日期。日期不在枚举里，在存储值里（见 <see cref="CustomRange"/>）；只有枚举值时等于不设界。</summary>
+    Custom,
 }
 
 public static class TimeRanges
 {
+    /// <summary>固定范围（不含 <see cref="TimeRange.Custom"/>：它要带日期才有意义，由选择器单独画）。</summary>
     public static readonly IReadOnlyList<TimeRange> All =
     [
         TimeRange.All, TimeRange.Today, TimeRange.Days7, TimeRange.Days30,
@@ -31,6 +34,7 @@ public static class TimeRanges
         TimeRange.Days30 => "days30",
         TimeRange.LastWeek => "lastWeek",
         TimeRange.SinceReset => "sinceReset",
+        TimeRange.Custom => "custom",
         _ => "billingCycle",
     };
 
@@ -52,6 +56,7 @@ public static class TimeRanges
         TimeRange.Days30 => "timerange.days30.short",
         TimeRange.LastWeek => "timerange.lastWeek.short",
         TimeRange.SinceReset => "timerange.sinceReset.short",
+        TimeRange.Custom => "timerange.custom",
         _ => "timerange.billingCycle.short",
     });
 
@@ -71,6 +76,7 @@ public static class TimeRanges
         TimeRange.Days30 => "timerange.days30.long",
         TimeRange.LastWeek => "timerange.lastWeek.long",
         TimeRange.SinceReset => "timerange.sinceReset.long",
+        TimeRange.Custom => "timerange.custom",
         _ => "timerange.billingCycle.long",
     });
 }
@@ -376,6 +382,9 @@ public static class RangeEngine
                     Time.AtDay(timezone, thisMonday),
                     new Dictionary<string, DateTimeOffset>());
             }
+            case TimeRange.Custom:
+                // 日期由 CustomRange.Spec 给；只有枚举值时等于不设界（Mac 的 .custom 同此）。
+                return new RangeSpec(range, timezone, null, null, new Dictionary<string, DateTimeOffset>());
             case TimeRange.SinceReset:
             {
                 var starts = new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal);

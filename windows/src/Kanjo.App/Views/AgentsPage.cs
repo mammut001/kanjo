@@ -138,10 +138,22 @@ public sealed class AgentsPage : ScrollPage, ISnapshotPage, IRefreshablePage
         Grid.SetColumn(picker, 1);
         top.Children.Add(picker);
         box.Children.Add(top);
+        if (ctx.Custom is { } custom)
+        {
+            box.Children.Add(CustomRangeControls.Fields(_services.Settings, custom, () => _services.NotifyChanged()));
+        }
 
+        // 日历按钮在总额那一块的右上角（Mac 的 overlay）：总额让出右边一列。
         var metrics = HeaderMetrics(summary, currency);
         if (note is not null) ToolTip.SetTip(metrics, note);
-        box.Children.Add(metrics);
+        var totals = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        totals.Children.Add(metrics);
+        var calendar = CustomRangeControls.CalendarButton(_services.Settings, report, ctx.Range,
+            () => _services.NotifyChanged());
+        calendar.VerticalAlignment = VerticalAlignment.Top;
+        Grid.SetColumn(calendar, 1);
+        totals.Children.Add(calendar);
+        box.Children.Add(totals);
 
         if (ctx.CaptionResult is { } caption)
         {

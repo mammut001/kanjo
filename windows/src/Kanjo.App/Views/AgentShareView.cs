@@ -35,7 +35,8 @@ public sealed class AgentShareView : Border
             row = row with { ProjectShares = shares, OthersProjectShare = others };
         }
 
-        var rangeLabel = ctx.Caption ?? ctx.Range.LongLabel();
+        // 自选日期要显示起止日期（和 ShareSummary 一样）；只用 Caption / LongLabel 会变成「Custom」。
+        var rangeLabel = ctx.Custom?.Label() ?? ctx.Caption ?? ctx.Range.LongLabel();
         var updated = ReportDates.ParseTimestamp(report.GeneratedAt) ?? now;
         return () => new AgentShareView(report, row, rangeLabel, updated);
     }
