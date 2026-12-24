@@ -11,6 +11,9 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Antigravity accounts can now be switched directly from the **Agents** detail card.
 - The confirmation for running `agy` sessions now appears inside the card instead of a separate dialog, so it can no longer hide behind the panel.
 - After switching the Antigravity account, Kanjo now shows the new account as current right away (before, it kept showing the old one although the switch had worked).
+- Windows: when `settings.json` could not be read for a moment (another program had it open), Kanjo no longer saves over it with only the changed setting and wiping the rest; it retries, and merges your change into the file once it can be read again.
+- Windows: a setting change is no longer silently dropped when another program briefly holds `settings.json` open; Kanjo retries the save briefly and writes the change on the next successful save.
+- Windows: the panel opens in the corner next to the taskbar when the taskbar is at the top (top-right) or on the left (bottom-left), instead of always bottom-right.
 
 ## [0.6.24] - 2026-12-23
 
