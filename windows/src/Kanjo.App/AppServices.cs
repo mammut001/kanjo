@@ -114,6 +114,33 @@ public sealed class AppServices
         CloudSignIn = new CloudSignIn(CloudSync, registrar, openUrl, executablePath, clock);
     }
 
+    /// <summary>
+    /// 「登录时打开」（设置 → 通用）。构造函数给的是空壳（没有启动器，不显示这一行、不写注册表）；
+    /// 真正的 HKCU 读写只在 <see cref="Create"/> 里装上，测试碰不到用户的 Run 键。
+    /// </summary>
+    public LaunchAtLoginController LaunchAtLogin { get; private set; } = new(new NoStartupRegistry(), null);
+
+    /// <summary>换掉「登录时打开」用的注册表和启动器路径（<c>null</c> = 不是安装版，这一行不显示）。</summary>
+    public void UseLaunchAtLogin(IStartupRegistry registry, string? launcherPath) =>
+        LaunchAtLogin = new LaunchAtLoginController(registry, launcherPath);
+
+    private sealed class NoStartupRegistry : IStartupRegistry
+    {
+        public string? ReadRunValue() => null;
+
+        public void WriteRunValue(string command) => throw new InvalidOperationException("no startup registry");
+
+        public void DeleteRunValue()
+        {
+        }
+
+        public bool? ReadApproval() => null;
+
+        public void DeleteApproval()
+        {
+        }
+    }
+
     private sealed class NoUrlSchemes : IUrlSchemeRegistrar
     {
         public bool Register(string scheme, string executablePath) => false;
@@ -254,6 +281,9 @@ public sealed class AppServices
                 // 截图不读本机的 token：同样的参数在哪台机器上都出同一张图。
                 () => services.SnapshotMode ? null : CloudKitApiToken.Load(directory: settingsDirectory)),
             new WindowsUrlSchemeRegistrar(), OpenInBrowser, isPreview: preview);
+        // 预览 / 测试不找启动器：这一行不显示，也就不会写 Run 键。安装版才有 Update.exe。
+        services.UseLaunchAtLogin(new RegistryStartupStore(),
+            preview ? null : StartupLauncher.Find(DefaultPaths.AppDirectory));
         return services;
     }
 

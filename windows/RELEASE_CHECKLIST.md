@@ -9,6 +9,7 @@
 - [ ] 打包脚本：`windows\scripts\build-release.ps1` 在 PowerShell 5.1 下跑通（需要 PATH 上有带 pip 的 `python`）。
 - [ ] 从上一个版本点「检查更新」升级到这一版，设置和订阅信息还在。
 - [ ] 安装目录里有 `THIRD_PARTY_NOTICES.md`。
+- [ ] 设置 → 通用 →「登录时打开 Kanjo」默认关；打开后注销再登录，Kanjo 自动启动；`regedit` 里 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\Kanjo` 指向安装目录的 `current\Kanjo.exe`（带引号）。在任务管理器「启动」里停用后，设置里显示为关；升级到新版后仍能自动启动；卸载后该值消失。
 
 ## 面板和界面
 
