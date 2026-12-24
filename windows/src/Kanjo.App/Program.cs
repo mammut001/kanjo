@@ -28,7 +28,7 @@ public static class Program
             .SetAutoApplyOnStartup(false);
         if (OperatingSystem.IsWindows())
         {
-            // 卸载钩子：清掉可能存在的开机自启项（App 默认不写它，见 WindowsStartup；这里只是兜底）。
+            // 卸载钩子：清掉「登录时打开」登记的 Run 项（设置里打开过才有，见 WindowsStartup），免得登录时指向已删的目录。
             // 用户数据 %APPDATA%\Kanjo 和 %LOCALAPPDATA%\kanjo 一律保留，和 Mac 的 zap 规则一致。
             velopack = velopack.OnBeforeUninstallFastCallback(_ =>
             {

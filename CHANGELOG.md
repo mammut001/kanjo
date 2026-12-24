@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Windows: **Open Kanjo at login** in Settings → General, as on the Mac. It is off by default. When on, it writes `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\Kanjo` pointing at Velopack's `Update.exe --processStart Kanjo.exe` in the install root, so it keeps working after updates. If Task Manager's Startup tab disables Kanjo, the switch shows off. The row only appears in an installed build; uninstalling removes the entry.
+
 ### Fixed
 
 - Windows: `publish-usage --file` with backslashes no longer pushes a new commit when nothing changed.
