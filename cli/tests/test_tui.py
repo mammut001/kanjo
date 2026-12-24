@@ -1250,7 +1250,9 @@ class TUIi18nTest(unittest.TestCase):
         from kanjo.tui import i18n
         self.assertEqual(set(i18n._STRINGS["en"]), set(i18n._STRINGS["zh"]))
 
-    def test_resolve_lang_precedence(self):
+    # The Windows display language must not leak into these: pin it to "not Chinese".
+    @mock.patch("kanjo.tui.i18n._windows_ui_language", return_value=None)
+    def test_resolve_lang_precedence(self, _windows_ui):
         # Explicit option wins over everything.
         self.assertEqual(resolve_lang("en", environ={"LANG": "zh_CN.UTF-8"},
                                       app_language_value="zh-Hans"), "en")

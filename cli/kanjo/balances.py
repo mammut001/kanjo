@@ -28,6 +28,7 @@ from datetime import datetime, timezone
 from typing import Dict, List, Optional
 
 from . import winsupport
+from .atomic_io import replace_with_retry
 from .net import ssl_context
 
 CACHE_VERSION = 1
@@ -150,7 +151,7 @@ def _atomic_write_json(path: str, data: dict) -> None:
                 os.chmod(tmp, 0o600)
         except OSError:
             pass
-        os.replace(tmp, path)
+        replace_with_retry(tmp, path)
     except Exception:
         try:
             os.remove(tmp)

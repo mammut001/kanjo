@@ -241,6 +241,9 @@ def parse_toml_subset(text: str) -> dict:
 
 
 def _parse_text(text: str, path: str) -> dict:
+    # PowerShell 5.1 writes UTF-8 with a byte-order mark; json and tomllib reject it.
+    if text.startswith("\ufeff"):
+        text = text[1:]
     if path.endswith(".json"):
         try:
             return json.loads(text)
@@ -631,7 +634,7 @@ def default_config_paths() -> List[str]:
 
 def read_overrides(path: str) -> dict:
     try:
-        with open(path, "r", encoding="utf-8") as handle:
+        with open(path, "r", encoding="utf-8-sig") as handle:
             data = _parse_text(handle.read(), path)
     except FileNotFoundError:
         return {}
@@ -646,7 +649,7 @@ def load(path: Optional[str] = None, overrides: Optional[dict] = None) -> Config
     """Explicit ``path`` must exist; otherwise the default locations are optional."""
     primary, override_path = config_paths(path)
     if os.path.isfile(primary):
-        with open(primary, "r", encoding="utf-8") as handle:
+        with open(primary, "r", encoding="utf-8-sig") as handle:
             cfg = from_dict(_parse_text(handle.read(), primary), source=primary)
     elif path:
         raise ConfigError("config file not found: %s" % path)

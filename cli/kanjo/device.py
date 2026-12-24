@@ -14,6 +14,7 @@ import tempfile
 from typing import Dict, Optional
 
 from . import winsupport
+from .atomic_io import replace_with_retry
 
 _DEVICE_ID_RE = re.compile(r"^[0-9a-f]{16}$")
 _IOPLATFORM_UUID_RE = re.compile(r'"IOPlatformUUID"\s*=\s*"([^"]+)"')
@@ -128,7 +129,7 @@ def _fallback_device_id(config_dir: Optional[str] = None) -> str:
                 os.chmod(tmp, 0o600)
             except OSError:
                 pass
-        os.replace(tmp, path)
+        replace_with_retry(tmp, path)
     except OSError:
         pass
     finally:
