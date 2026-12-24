@@ -56,7 +56,7 @@ Only the JSON document goes to stdout. Status messages and invariant warnings go
 |---|---|---|
 | Claude Code | `~/.claude/projects/<slug>/<session>.jsonl`, sub-agents in `<session>/subagents/*.jsonl` and nested `agent-*.jsonl` (such as `subagents/workflows/wf_<id>/agent-<id>.jsonl`) | `KANJO_CLAUDE_DIR` |
 | Antigravity (CLI / App) | `~/.gemini/antigravity-cli/conversations/<id>.db`, `~/.gemini/antigravity/conversations/<id>.db` (SQLite + protobuf) | `KANJO_ANTIGRAVITY_DIR` |
-| Codex CLI / Desktop | `~/.codex/sessions/**/rollout-*.jsonl`, `~/.codex/archived_sessions/` | `KANJO_CODEX_DIR` |
+| Codex CLI / Desktop | `~/.codex/sessions/**/rollout-*.jsonl` (and `rollout-*.jsonl.zst`), `~/.codex/archived_sessions/` | `KANJO_CODEX_DIR` |
 
 Each override takes a list of directories separated by `:`.
 

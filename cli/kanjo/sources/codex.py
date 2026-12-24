@@ -1,5 +1,7 @@
 """Codex CLI / Codex Desktop: ``~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`` and
-``~/.codex/archived_sessions/rollout-*.jsonl``.
+``~/.codex/archived_sessions/rollout-*.jsonl``. Codex Desktop compresses old rollouts to
+``rollout-*.jsonl.zst``; those are read too, and a plain ``.jsonl`` next to a
+``.jsonl.zst`` of the same name wins.
 
 Each line is ``{"timestamp", "type", "payload"}``. Billing comes from
 ``event_msg/token_count`` (``info.last_token_usage`` per response;
@@ -26,6 +28,7 @@ import os
 import re
 from typing import List, Optional, Tuple
 
+from ..zstdio import open_zstd
 from .base import Message, ParseError, Session, absolutize, env_dirs, extract_paths, paths_from_args, parse_iso, short_title, unique
 
 AGENT = "codex"
@@ -60,7 +63,13 @@ def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]
     for root in dirs if dirs is not None else roots():
         if not os.path.isdir(root):
             continue
-        for path in sorted(glob.glob(os.path.join(root, "**", "rollout-*.jsonl"), recursive=True)):
+        paths = sorted(glob.glob(os.path.join(root, "**", "rollout-*.jsonl"), recursive=True))
+        for zst in sorted(glob.glob(os.path.join(root, "**", "rollout-*.jsonl.zst"), recursive=True)):
+            # Same session as its plain copy: keep only the plain file.
+            if os.path.isfile(zst[:-len(".zst")]):
+                continue
+            paths.append(zst)
+        for path in paths:
             real = os.path.realpath(path)
             if real not in seen:
                 seen.add(real)
@@ -121,8 +130,23 @@ def _tool_paths(payload, cwd) -> List[str]:
     return []
 
 
+def _raw_lines(handle, path: str):
+    """Byte lines of a rollout. A compressed rollout that fails to decode is a ParseError."""
+    try:
+        for raw in handle:
+            yield raw
+    except Exception as exc:
+        if not path.endswith(".zst"):
+            raise
+        raise ParseError("cannot decompress %s: %s" % (os.path.basename(path), exc))
+
+
 def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
-    stem = os.path.splitext(os.path.basename(path))[0]
+    compressed = path.endswith(".zst")
+    name = os.path.basename(path)
+    if compressed:
+        name = name[:-len(".zst")]
+    stem = os.path.splitext(name)[0]
     session = Session(id=stem, agent=AGENT, file=path)
     have_meta = False
     cwd = None
@@ -133,11 +157,11 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
     perf_first: Optional[int] = None
     good = bad = 0
     try:
-        handle = open(path, "rb")
+        handle = open_zstd(path) if compressed else open(path, "rb")
     except OSError as exc:
         raise ParseError(str(exc))
     with handle:
-        for raw in handle:
+        for raw in _raw_lines(handle, path):
             head = raw[:512]
             matched = False
             for marker in _MARKERS:
