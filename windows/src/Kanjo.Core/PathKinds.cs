@@ -83,7 +83,8 @@ public static class ProjectPrefs
     /// <summary>换行分隔 → 集合。忽略空行和首尾空白。</summary>
     public static HashSet<string> Parse(string raw)
     {
-        var set = new HashSet<string>(StringComparer.Ordinal);
+        // 不分大小写：Windows 上目录项目的 id 是路径，CLI 改用磁盘上的大小写后，旧的置顶 / 隐藏要继续认得。
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var line in SplitLines(raw))
         {
             var trimmed = line.Trim();
@@ -102,7 +103,7 @@ public static class ProjectPrefs
     /// <summary>在集合里加入 / 移除 id。</summary>
     public static HashSet<string> Toggle(string id, ISet<string> ids)
     {
-        var s = new HashSet<string>(ids, StringComparer.Ordinal);
+        var s = new HashSet<string>(ids, StringComparer.OrdinalIgnoreCase);
         if (!s.Remove(id)) s.Add(id);
         return s;
     }

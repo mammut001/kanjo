@@ -31,7 +31,7 @@ public sealed class AgentShareView : Border
         if (hiddenProjects is { Count: > 0 })
         {
             var (shares, others) = AgentSummary.BuildProjectShares(
-                agent, filtered.Projects, new HashSet<string>(hiddenProjects, StringComparer.Ordinal));
+                agent, filtered.Projects, new HashSet<string>(hiddenProjects, StringComparer.OrdinalIgnoreCase));
             row = row with { ProjectShares = shares, OthersProjectShare = others };
         }
 
