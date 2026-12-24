@@ -718,13 +718,8 @@
 "ios.usage_sheet.refresh" = "刷新";
 "ios.tab.quotas" = "额度";
 "ios.tab.overview" = "总览";
-"ios.usage_sheet.all_healthy" = "余量充足";
 "ios.widget.quotas_board.name" = "额度与余额";
 "ios.widget.quotas_board.desc" = "一屏查看所有 AI 工具剩余额度与服务商余额。";
-"ios.usage_sheet.lowest_remaining" = "剩余最少";
-"ios.usage_sheet.status_warning" = "偏低";
-"ios.usage_sheet.status_critical" = "快用完了";
-"ios.usage_sheet.more_low" = "另有 %d 项偏低";
 "ios.usage_sheet.resets_in" = "%@后重置";
 "ios.usage_sheet.section_plans" = "订阅额度";
 

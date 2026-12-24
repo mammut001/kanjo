@@ -32,6 +32,12 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Windows: `\\?\C:\...`, `\\?\UNC\...` and `\\localhost\C$\...` spellings of a folder, and SUBST drive paths, are recognised by the folder rule and by `[overrides]` and `exclude` in the config, the same as the plain path.
 - Windows: a scratchpad folder name that matches two sibling folders (for example `dup a` and `dup-a`, which both encode as `dup-a`) is no longer assigned to the first one; the session is left unattributed by that rule instead.
 - An empty entry in the config `exclude` list (`""` or only spaces) no longer excludes every session; it is ignored, and existing configs keep loading.
+- Windows: OpenCode sessions run inside MiniMax or Mavis are now excluded when their directory uses backslashes (`C:\Users\...\.minimax\...`); before, they were counted twice.
+- Pi sessions whose file starts with a UTF-8 byte-order mark keep their session id and working directory, instead of falling back to the file name.
+- Pi sessions with a multi-byte character cut off at the end of the file (an interrupted write) are no longer dropped; the complete lines are still counted.
+- Copilot CLI sessions whose `workspace.yaml` or `events.jsonl` starts with a byte-order mark keep their working directory, branch and first-message title.
+- Session folders whose path contains `[` or `]` (for example `C:\Users\me\data [old]`) are now scanned by every reader; before, they were silently skipped.
+- Windows: SQLite databases given as `\\?\C:\...`, `\\?\UNC\server\share\...` or `\\server\share\...` are opened directly through a correct URI, instead of falling back to a temporary copy.
 
 ## [0.6.24] - 2026-12-23
 
