@@ -1,4 +1,5 @@
 import KanjoCore
+import StoreKit
 import SwiftUI
 import UIKit
 
@@ -22,6 +23,7 @@ struct RecapView: View {
     @State private var customFrom = Date()
     @State private var customTo = Date()
     @State private var shareItem: ShareItem?
+    @Environment(\.requestReview) private var requestReview
 
     private var style: RecapStyle { RecapStyle(rawValue: styleRaw) ?? .receipt }
 
@@ -135,7 +137,7 @@ struct RecapView: View {
                 .accessibilityIdentifier("recap.share")
             }
         }
-        .sheet(item: $shareItem) { item in
+        .sheet(item: $shareItem, onDismiss: { ReviewPrompt.ask(requestReview) }) { item in
             ShareSheet(items: [item.image])
         }
         .onAppear {

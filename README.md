@@ -184,16 +184,17 @@ Kanjo for Windows is a native tray app with the same pages, hover cards, share i
 <details>
 <summary><strong>iPhone companion and widgets</strong></summary>
 
-[Kanjo for iPhone](https://apps.apple.com/app/id6845208563) is a free, read-only companion on the App Store: it shows the numbers your Mac works out across all time ranges (Today, 7d, 30d, Last week, Since reset, Billing cycle and All), including *Not in any project* reconciliation, sortable project session lists, long-press pin and hide, output speed & TTFT on Agents, usage share cards, and Home Screen / Lock Screen widgets, synced through your own iCloud. It needs Kanjo for Mac signed in to the same iCloud account.
+[Kanjo for iPhone](https://apps.apple.com/app/id6845208563) is a free, read-only companion on the App Store: it shows the numbers your Mac works out across all time ranges (Today, 7d, 30d, Last week, Since reset, Billing cycle and All), including *Not in any project* reconciliation, sortable project session lists, long-press pin and hide, output speed & TTFT on Agents, usage share cards, a shareable year recap, and Home Screen / Lock Screen widgets, synced through your own iCloud. It needs Kanjo for Mac signed in to the same iCloud account.
 
 <p align="center">
   <a href="docs/screenshots/ios-demo.mp4"><img src="docs/screenshots/ios-demo.gif" width="200" alt="Kanjo for iPhone: Quotas, Overview, widget order and widgets (click for the full-quality video)"></a>
 </p>
 <p align="center">
-  <img src="docs/screenshots/ios-quotas.png" width="23%" alt="Quotas tab: the lowest window first, then every plan">
-  <img src="docs/screenshots/ios-overview.png" width="23%" alt="Overview: cost, range menu, entries and projects">
-  <img src="docs/screenshots/ios-widget-order.png" width="23%" alt="Widget order: drag subscriptions into widget slots">
-  <img src="docs/screenshots/ios-widgets.png" width="23%" alt="Quotas Board widgets, medium and large">
+  <img src="docs/screenshots/ios-quotas.png" width="19%" alt="Quotas tab: every plan as a torn receipt">
+  <img src="docs/screenshots/ios-overview.png" width="19%" alt="Overview: total on a receipt, year recap and subscription value, projects">
+  <img src="docs/screenshots/ios-recap.png" width="19%" alt="Year recap in the receipt style, with sample data">
+  <img src="docs/screenshots/ios-widget-order.png" width="19%" alt="Widget order: drag subscriptions into widget slots">
+  <img src="docs/screenshots/ios-widgets.png" width="19%" alt="Quotas Board widgets, medium and large">
 </p>
 
 **Widget order.** Tap the widget button in the top bar to drag your subscriptions into the slots widgets fill from the top (Usage shows the first 3, Quotas Board the first 4, Quota (medium) the first 2), or switch one off to keep it out of widgets.

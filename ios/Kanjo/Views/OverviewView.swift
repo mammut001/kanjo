@@ -1,4 +1,5 @@
 import KanjoCore
+import StoreKit
 import SwiftUI
 import UIKit
 
@@ -878,6 +879,19 @@ struct SupportLinks: View {
     }
 }
 
+/// 分享完一次图之后请系统弹评分框。同一个版本只请求一次；弹不弹最终由系统决定。
+/// 苹果要求用系统的评分框，不能自己画。
+enum ReviewPrompt {
+    @MainActor
+    static func ask(_ requestReview: RequestReviewAction) {
+        let key = "ios.review.askedVersion"
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+        guard AppDefaults.store.string(forKey: key) != version else { return }
+        AppDefaults.store.set(version, forKey: key)
+        requestReview()
+    }
+}
+
 /// 可点的仓库链接。
 struct RepositoryLink: View {
     var body: some View {
@@ -897,6 +911,7 @@ struct SharePreviewView: View {
     let image: UIImage
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.requestReview) private var requestReview
     @State private var shareItem: ShareItem?
 
     var body: some View {
@@ -925,7 +940,7 @@ struct SharePreviewView: View {
                     .accessibilityIdentifier("share.preview.send")
                 }
             }
-            .sheet(item: $shareItem) { item in
+            .sheet(item: $shareItem, onDismiss: { ReviewPrompt.ask(requestReview) }) { item in
                 ShareSheet(items: [item.image])
             }
         }
