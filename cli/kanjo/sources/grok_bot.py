@@ -109,7 +109,7 @@ def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]
         cand_sub = os.path.join(root, "sand-client-persistence")
         if os.path.isdir(cand_sub):
             search_dir = cand_sub
-        for path in sorted(glob.glob(os.path.join(search_dir, "*.blob"))):
+        for path in sorted(glob.glob(os.path.join(glob.escape(search_dir), "*.blob"))):
             real = os.path.realpath(path)
             if real in seen:
                 continue
@@ -146,7 +146,7 @@ def _roster_rows(data: dict) -> List[dict]:
 
 def _find_roster_rows(directory: str) -> List[dict]:
     rows: List[dict] = []
-    for path in glob.glob(os.path.join(directory, "*.blob")):
+    for path in glob.glob(os.path.join(glob.escape(directory), "*.blob")):
         kind, blob_rows = _blob_info(path)
         if kind == "roster" and blob_rows:
             rows.extend(blob_rows)

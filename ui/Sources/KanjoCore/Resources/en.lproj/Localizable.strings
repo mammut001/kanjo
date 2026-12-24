@@ -718,13 +718,8 @@
 "ios.usage_sheet.refresh" = "Refresh";
 "ios.tab.quotas" = "Quotas";
 "ios.tab.overview" = "Overview";
-"ios.usage_sheet.all_healthy" = "All healthy";
 "ios.widget.quotas_board.name" = "Quotas & Balances";
 "ios.widget.quotas_board.desc" = "All AI tool remaining quotas and API balances at a glance.";
-"ios.usage_sheet.lowest_remaining" = "Lowest remaining";
-"ios.usage_sheet.status_warning" = "Running low";
-"ios.usage_sheet.status_critical" = "Almost out";
-"ios.usage_sheet.more_low" = "%d more running low";
 "ios.usage_sheet.resets_in" = "Resets in %@";
 "ios.usage_sheet.section_plans" = "Plan quotas";
 

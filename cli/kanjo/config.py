@@ -109,9 +109,13 @@ class Config:
             return None
         best = None
         for prefix, target in self.overrides.items():
+            if not prefix.strip():
+                continue  # an empty key would match every path
             if _prefix_match(path, prefix) and (best is None or len(prefix) > len(best[0])):
                 best = (prefix, "override", target)
         for prefix in self.exclude:
+            if not prefix.strip():
+                continue  # an empty entry would exclude every session
             if _prefix_match(path, prefix) and (best is None or len(prefix) >= len(best[0])):
                 best = (prefix, "exclude", None)
         return (best[1], best[2]) if best else None
@@ -292,7 +296,9 @@ def from_dict(data: dict, source: Optional[str] = None) -> Config:
     exclude = flat.get("exclude") or []
     if isinstance(exclude, str):
         exclude = [exclude]
-    cfg.exclude = [_norm_prefix(str(p)) for p in exclude]
+    # Empty or blank entries are ignored: "" would match every session. Existing
+    # configs keep loading; the entry is simply not a rule.
+    cfg.exclude = [_norm_prefix(str(p)) for p in exclude if str(p).strip()]
     if "dominant_threshold" in flat:
         try:
             cfg.dominant_threshold = float(flat["dominant_threshold"])

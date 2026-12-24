@@ -29,7 +29,7 @@ import re
 from typing import List, Optional, Tuple
 
 from ..zstdio import open_zstd
-from .base import Message, ParseError, Session, absolutize, env_dirs, extract_paths, paths_from_args, parse_iso, short_title, unique
+from .base import Message, ParseError, Session, absolutize, extract_paths, paths_from_args, parse_iso, relocated_dirs, short_title, unique
 
 AGENT = "codex"
 PATH_KEYS = {"workdir", "path", "file_path", "cwd", "paths", "dir", "directory", "working_directory"}
@@ -54,7 +54,9 @@ _ITEM_STARTED = re.compile(rb'"started_at_ms"\s*:\s*(\d+)')
 
 
 def roots() -> List[str]:
-    return env_dirs("KANJO_CODEX_DIR", ["~/.codex/sessions", "~/.codex/archived_sessions"])
+    # CODEX_HOME moves ~/.codex; sessions/ and archived_sessions/ sit directly under it.
+    return relocated_dirs("KANJO_CODEX_DIR", ["~/.codex/sessions", "~/.codex/archived_sessions"],
+                          "CODEX_HOME", ["sessions", "archived_sessions"])
 
 
 def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]]:
@@ -63,8 +65,8 @@ def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]
     for root in dirs if dirs is not None else roots():
         if not os.path.isdir(root):
             continue
-        paths = sorted(glob.glob(os.path.join(root, "**", "rollout-*.jsonl"), recursive=True))
-        for zst in sorted(glob.glob(os.path.join(root, "**", "rollout-*.jsonl.zst"), recursive=True)):
+        paths = sorted(glob.glob(os.path.join(glob.escape(root), "**", "rollout-*.jsonl"), recursive=True))
+        for zst in sorted(glob.glob(os.path.join(glob.escape(root), "**", "rollout-*.jsonl.zst"), recursive=True)):
             # Same session as its plain copy: keep only the plain file.
             if os.path.isfile(zst[:-len(".zst")]):
                 continue

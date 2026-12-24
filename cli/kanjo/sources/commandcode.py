@@ -49,8 +49,8 @@ def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]
         if not os.path.isdir(root):
             continue
         candidates = (
-            glob.glob(os.path.join(root, "*", "*.jsonl"))
-            + glob.glob(os.path.join(root, "*.jsonl"))
+            glob.glob(os.path.join(glob.escape(root), "*", "*.jsonl"))
+            + glob.glob(os.path.join(glob.escape(root), "*.jsonl"))
         )
         for path in sorted(candidates):
             if path.endswith(".checkpoints.jsonl"):

@@ -766,6 +766,41 @@ def env_dirs(var: str, defaults: List[str]) -> List[str]:
     return [winsupport.expanduser(p) for p in defaults]
 
 
+def relocated_dirs(override_var: str, defaults: List[str], home_var: str,
+                   home_subpaths: List[str]) -> List[str]:
+    """Session roots for an agent that can move its data directory.
+
+    ``override_var`` (a ``KANJO_*_DIR`` value) replaces everything, as in
+    ``env_dirs``. Otherwise the roots are the default locations plus the agent's own
+    relocation variable (``home_var``, e.g. ``CLAUDE_CONFIG_DIR``) joined with each
+    ``home_subpaths`` entry (``""`` means the directory itself). The default roots
+    stay in the list so history written before the move is still read. Roots that
+    resolve to the same real path (a junction, symlink or the same folder spelled
+    two ways) are kept once. An empty ``home_var`` counts as unset.
+    """
+    value = os.environ.get(override_var)
+    if value:
+        return [winsupport.expanduser(p) for p in split_path_list(value)]
+    if os.environ.get("KANJO_DATA_DIR"):
+        return []
+    candidates: List[str] = []
+    # Quotes survive `set VAR="..."` in cmd; a relative value would otherwise put
+    # relative paths into the ledger.
+    home = (os.environ.get(home_var) or "").strip().strip('"')
+    if home:
+        home = os.path.abspath(winsupport.expanduser(home))
+        candidates.extend(os.path.join(home, sub) if sub else home for sub in home_subpaths)
+    candidates.extend(winsupport.expanduser(p) for p in defaults)
+    out: List[str] = []
+    seen = set()
+    for path in candidates:
+        key = os.path.normcase(os.path.realpath(path))
+        if key not in seen:
+            seen.add(key)
+            out.append(path)
+    return out
+
+
 def platform_dirs(defaults: List[str], windows_defaults: Optional[List[str]] = None) -> List[str]:
     """Every default root for this platform, expanded.
 
@@ -847,8 +882,19 @@ def sqlite_uri_path(path: str) -> str:
     characters in either path must be escaped so SQLite opens the intended file.
     """
     from urllib.parse import quote
+    if path.startswith("\\\\?\\"):
+        # Extended-length spelling: \\?\C:\dir or \\?\UNC\server\share\dir. The
+        # prefix is not part of the file name, so strip it before building the URI.
+        rest = path[4:]
+        path = "\\\\" + rest[4:] if rest[:4].upper() == "UNC\\" else rest
     if winsupport.is_windows_path(path):
-        return "/" + quote(path.replace("\\", "/"), safe="/:")
+        posix = path.replace("\\", "/")
+        if posix.startswith("//"):
+            # UNC: file:////server/share/dir. SQLite only accepts an empty or
+            # "localhost" authority, so the server name stays in the path part,
+            # which then needs four slashes after "file:".
+            return "//" + quote(posix, safe="/:")
+        return "/" + quote(posix, safe="/:")
     if path.startswith("/"):
         # A POSIX path stays POSIX even on a Windows host (logs from another machine).
         return quote(posixpath.normpath(path), safe="/")
