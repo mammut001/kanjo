@@ -89,16 +89,65 @@ finally {
     Remove-Item -Force $PyZip -ErrorAction SilentlyContinue
 }
 
+# The embeddable Python has no time zone database, and Windows has none that zoneinfo
+# reads: without tzdata the CLI falls back to a fixed offset and misplaces DST days.
+# Same pin as build-release.sh.
+Write-Host "==> bundle tzdata 2025.2" -ForegroundColor Cyan
+$TzTmp = Join-Path ([System.IO.Path]::GetTempPath()) ("kanjo-tzdata-" + [guid]::NewGuid().ToString("N"))
+$SitePackages = Join-Path $PyDir "Lib\site-packages"
+try {
+    python -m pip download --disable-pip-version-check --only-binary=:all: --no-deps --dest $TzTmp "tzdata==2025.2"
+    if ($LASTEXITCODE -ne 0) { throw "pip download tzdata failed with $LASTEXITCODE (python with pip must be on PATH)" }
+    $Wheel = Get-ChildItem -Path $TzTmp -Filter "tzdata-*.whl" | Select-Object -First 1
+    if (-not $Wheel) { throw "no tzdata wheel in $TzTmp" }
+    New-Item -ItemType Directory -Path $SitePackages -Force | Out-Null
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [System.IO.Compression.ZipFile]::ExtractToDirectory($Wheel.FullName, $SitePackages)
+}
+finally {
+    Remove-Item -Recurse -Force $TzTmp -ErrorAction SilentlyContinue
+}
+
 # `._pth` is read relative to python.exe: `../cli` puts <appdir>\cli on sys.path so
 # `python.exe -m kanjo --version` works. `import site` stays commented out (not needed).
 $Pth = Get-ChildItem -Path $PyDir -Filter "python*._pth" | Select-Object -First 1
 if (-not $Pth) { throw "no python*._pth in $PyDir" }
 $PthLines = Get-Content -Path $Pth.FullName
+if ($PthLines -notcontains "Lib/site-packages") {
+    Add-Content -Path $Pth.FullName -Value "Lib/site-packages" -Encoding ASCII
+}
 if ($PthLines -notcontains "../cli") {
     Add-Content -Path $Pth.FullName -Value "../cli" -Encoding ASCII
 }
 if ($PthLines -contains "import site") {
     Write-Warning "$($Pth.Name) enables 'import site' (not required by the CLI)"
+}
+
+# Packages installed into Lib\site-packages are only importable if the ._pth lists it.
+$SitePkgs = Join-Path $PyDir "Lib\site-packages"
+if ((Get-Content -Path $Pth.FullName) -notcontains "Lib/site-packages") {
+    Add-Content -Path $Pth.FullName -Value "Lib/site-packages" -Encoding ASCII
+}
+
+# zstandard 0.26.0: pinned binary wheel for this arch (cp312, same as the bundled Python).
+# Reads Codex's compressed rollouts (*.jsonl.zst). Keep the pin in sync with build-release.sh.
+Write-Host "==> bundle zstandard 0.26.0 ($PyArch)" -ForegroundColor Cyan
+$ZstdPlat = if ($PyArch -eq "arm64") { "win_arm64" } else { "win_amd64" }
+$ZstdTmp = Join-Path ([System.IO.Path]::GetTempPath()) ("kanjo-zstd-" + [guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Path $ZstdTmp -Force | Out-Null
+try {
+    python -m pip download --disable-pip-version-check --only-binary=:all: --no-deps `
+        --platform $ZstdPlat --python-version 3.12 --implementation cp --abi cp312 `
+        --dest $ZstdTmp "zstandard==0.26.0"
+    if ($LASTEXITCODE -ne 0) { throw "pip download zstandard failed with $LASTEXITCODE" }
+    $ZstdWheel = Get-ChildItem -Path $ZstdTmp -Filter "zstandard-0.26.0-cp312-cp312-$ZstdPlat.whl" | Select-Object -First 1
+    if (-not $ZstdWheel) { throw "no zstandard 0.26.0 cp312 $ZstdPlat wheel was downloaded" }
+    New-Item -ItemType Directory -Path $SitePkgs -Force | Out-Null
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [System.IO.Compression.ZipFile]::ExtractToDirectory($ZstdWheel.FullName, $SitePkgs)
+}
+finally {
+    Remove-Item -Recurse -Force $ZstdTmp -ErrorAction SilentlyContinue
 }
 
 Write-Host "==> bundle CLI" -ForegroundColor Cyan
@@ -116,16 +165,19 @@ Write-Host "==> verify bundle layout" -ForegroundColor Cyan
 $required = @(
     (Join-Path $Out "Kanjo.exe"),
     (Join-Path $PyDir "python.exe"),
+    (Join-Path $PyDir "Lib\site-packages\tzdata\zoneinfo\America\New_York"),
     (Join-Path $CliDir "kanjo\__init__.py"),
     (Join-Path $CliDir "pricing.json"),
     (Join-Path $CliDir "pricing_overrides.json"),
     (Join-Path $CliDir "VERSION"),
-    (Join-Path $Out "sample.json")
+    (Join-Path $Out "sample.json"),
+    (Join-Path $SitePkgs "zstandard\__init__.py")
 )
 foreach ($item in $required) {
     if (-not (Test-Path $item)) { throw "missing in bundle: $item" }
 }
 if ((Get-Content -Path $Pth.FullName) -notcontains "../cli") { throw "$($Pth.Name) does not list ../cli" }
+if ((Get-Content -Path $Pth.FullName) -notcontains "Lib/site-packages") { throw "$($Pth.Name) does not list Lib/site-packages" }
 
 Write-Host "==> zip folder" -ForegroundColor Cyan
 $Zip = Join-Path $Dist "Kanjo-$Rid-$Version.zip"

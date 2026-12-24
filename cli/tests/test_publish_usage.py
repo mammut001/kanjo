@@ -147,6 +147,16 @@ class PublishUsageTest(unittest.TestCase):
         self.assertEqual(json.loads(out2.strip())["status"], "unchanged")
         self.assertEqual(self._head(self.bare_remote), sha1)
 
+    def test_second_publish_unchanged_with_native_path_separators(self):
+        args = ("publish-usage", "--repo", self.work_repo, "--file", os.path.join("src", "data", "usage.json"))
+        code1, _, err = self._run_cli(*args)
+        self.assertEqual(code1, 0, err)
+        sha1 = self._head(self.bare_remote)
+
+        _, out2, _ = self._run_cli(*args)
+        self.assertEqual(json.loads(out2.strip())["status"], "unchanged")
+        self.assertEqual(self._head(self.bare_remote), sha1)
+
     def test_publishes_while_another_branch_with_uncommitted_work_is_checked_out(self):
         subprocess.run(["git", "-C", self.work_repo, "checkout", "-b", "feature-x"], check=True, capture_output=True)
         with open(os.path.join(self.work_repo, "staged.txt"), "w", encoding="utf-8") as f:

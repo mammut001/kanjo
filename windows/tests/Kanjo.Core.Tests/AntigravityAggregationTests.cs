@@ -60,6 +60,32 @@ public sealed class AntigravityAggregationTests : KanjoTestCase
         Assert.Empty(remaining);
     }
 
+    /// <summary>仅靠配置存在的账号设为无套餐后会从报告里消失，它的 pending 也要跟着去掉（Mac 同款）。</summary>
+    [Fact]
+    public void TestRemainingPendingDropsAClearedAccountThatLeftTheReport()
+    {
+        var accounts = new[] { Account("Kept@test.com", new AntigravityAccountPlan("google_ai_pro", "Pro", 20)) };
+        var pending = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["cleared@test.com"] = "",
+            ["cleared-none@test.com"] = "none",
+            ["not-yet-reported@test.com"] = "google_ai_pro",
+            ["still-writing@test.com"] = "",
+            ["kept@test.com"] = "",
+        };
+        var busy = new HashSet<string>(StringComparer.Ordinal) { "Still-Writing@test.com" };
+
+        var remaining = AntigravityAggregation.RemainingPending(pending, accounts, busy);
+
+        Assert.Equal(
+            ["kept@test.com", "not-yet-reported@test.com", "still-writing@test.com"],
+            remaining.Keys.Order(StringComparer.Ordinal));
+        // 报告里一个账号都没有时同样处理。
+        Assert.Equal(
+            ["not-yet-reported@test.com", "still-writing@test.com"],
+            AntigravityAggregation.RemainingPending(pending, [], busy).Keys.Order(StringComparer.Ordinal));
+    }
+
     [Fact]
     public void TestApplyPendingMatchesLowercasePendingKey()
     {

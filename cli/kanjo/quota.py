@@ -12,6 +12,9 @@ Sources, per agent, highest priority first:
    - Codex: ChatGPT usage API (5h and weekly).
    - Claude: Anthropic OAuth usage API via Keychain credentials (5h and weekly).
    - Grok: Grok billing API via ``~/.grok/auth.json`` (weekly).
+3. Claude only, Windows only: Claude Desktop's ``plan-usage-history.json``. It has
+   percentages and no reset times, so it fills gaps in the entries above and, with
+   no other entry, yields a ``source: "desktop"`` one without ``weekly_resets_at``.
 
 Anything missing or malformed just leaves that agent out; this module never raises.
 
@@ -28,7 +31,7 @@ import math
 import time
 from typing import Dict, Optional, Tuple
 
-from .sources.base import iso_utc, local_timezone_name, local_zone
+from .sources.base import iso_utc, local_timezone_name, local_zone, parse_iso
 
 DEFAULT_WEEKLY_HOURS = 168
 
@@ -223,10 +226,83 @@ def quota_windows(manual: Optional[Dict[str, dict]] = None,
                                  five_hours=5 if spec.get("five_hour_resets_at") is not None else None)
         except (ValueError, OverflowError, OSError):
             continue
-    return {agent: out[agent] for agent in sorted(out) if has_weekly_reset(out[agent])}
+
+    # 3. Claude Desktop's own record of plan usage (Windows): percentages without
+    #    reset times. It fills what the sources above left blank.
+    try:
+        from .quota_claude_cache import read_claude_plan_history
+        seen = read_claude_plan_history(now)
+        if seen:
+            out["claude"] = with_plan_history(out.get("claude"), seen, _claude_cached_at())
+    except Exception:
+        pass
+    return {agent: out[agent] for agent in sorted(out) if is_publishable(out[agent])}
+
+
+def with_plan_history(entry: Optional[dict], seen: dict, cached_at: Optional[float] = None) -> dict:
+    """``entry`` completed from Claude Desktop's plan history (CONTRACT.md §2).
+
+    Without an entry the result is percent-only (``source: "desktop"``, no reset
+    times). A live entry is left alone. A manual entry, or a cached one, takes the
+    percentages read inside its current windows: into blanks, and over cached
+    values that are older than the reading.
+    """
+    if entry is None:
+        return {
+            "weekly_resets_at": None,
+            "weekly_window_hours": DEFAULT_WEEKLY_HOURS,
+            "weekly_used_percent": seen["weekly_used_percent"],
+            "five_hour_resets_at": None,
+            "five_hour_window_hours": 5,
+            "five_hour_used_percent": seen["five_hour_used_percent"],
+            "source": "desktop",
+            "observed_at": seen["observed_at"],
+        }
+    if entry.get("source") == "live":
+        return entry
+    taken = seen["observed_ts"]
+    newer = entry.get("source") == "cache" and cached_at is not None and taken > cached_at
+    merged = dict(entry)
+    for prefix, hours in (("weekly", entry.get("weekly_window_hours") or DEFAULT_WEEKLY_HOURS),
+                          ("five_hour", 5)):
+        key = prefix + "_used_percent"
+        value = seen[key]
+        reset = parse_iso(entry.get(prefix + "_resets_at"))
+        if value is None:
+            continue
+        if reset is None:
+            # A manual weekly time says nothing about the 5-hour window, so the
+            # recent reading stands on its own.
+            if prefix != "five_hour" or entry.get("source") != "manual":
+                continue
+            merged["five_hour_window_hours"] = 5
+        elif taken < reset - hours * 3600:
+            continue
+        if merged.get(key) is None or newer:
+            merged[key] = value
+            merged["observed_at"] = seen["observed_at"]
+    return merged
+
+
+def _claude_cached_at() -> Optional[float]:
+    """When the Claude entry in Kanjo's quota cache was fetched."""
+    try:
+        from .quota_fetch import load_quota_cache
+        value = ((load_quota_cache() or {}).get("provider_fetched_at") or {}).get("claude")
+        return float(value) if isinstance(value, (int, float)) else None
+    except Exception:
+        return None
 
 
 def has_weekly_reset(entry) -> bool:
-    """True when ``entry`` carries the required ISO ``weekly_resets_at`` (CONTRACT.md §2)."""
+    """True when ``entry`` carries an ISO ``weekly_resets_at`` (CONTRACT.md §2)."""
     return isinstance(entry, dict) and isinstance(entry.get("weekly_resets_at"), str) \
         and bool(entry["weekly_resets_at"])
+
+
+def is_publishable(entry) -> bool:
+    """CONTRACT.md §2: a local export entry needs ``weekly_resets_at``, except the
+    percent-only reading from Claude Desktop's plan history."""
+    return has_weekly_reset(entry) or (
+        isinstance(entry, dict) and entry.get("source") == "desktop"
+        and isinstance(entry.get("observed_at"), str))

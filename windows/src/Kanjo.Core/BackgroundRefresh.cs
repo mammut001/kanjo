@@ -85,10 +85,10 @@ public sealed class ThreadPoolBackgroundScheduler : IBackgroundScheduler
 /// <summary>
 /// 后台刷新的编排（Mac <c>ReportStore</c> 里 scheduler / timer / watcher / 电源事件那部分）：
 /// <list type="bullet">
-/// <item>文件变化 → <see cref="RefreshScheduler.OnFileEvent"/> → 防抖后要求后台刷新；</item>
+/// <item>文件变化 → <see cref="RefreshScheduler.OnFileEvent"/> → 按后台刷新间隔要求后台刷新；</item>
 /// <item>兜底定时器（设置里的「Fallback refresh interval」）→ <see cref="RefreshScheduler.OnFallbackTimerFired"/>；</item>
-/// <item>睡眠 / 唤醒 / 节电模式 → 暂停与补刷；</item>
-/// <item>面板打开 → 超过 120 秒没刷新就刷一次。</item>
+/// <item>睡眠 / 唤醒 / 节电模式 / 系统繁忙 → 暂停与补刷；</item>
+/// <item>面板打开 → 只有显示的是启动缓存旧报告（或从没刷过）才刷一次。</item>
 /// </list>
 /// 计时器、监听器、电源事件都从外面注入；真正的数据加载由 <see cref="RefreshRequested"/> 的订阅者完成。
 /// </summary>
@@ -105,18 +105,51 @@ public sealed class RefreshEngine : IDisposable
     private IBackgroundTimer? _scheduled;
     private long _scheduledGeneration;
     private IBackgroundTimer? _fallback;
+    private IBackgroundTimer? _busyCheck;
     private bool _disposed;
 
+    /// <summary>系统繁忙时每隔这么久再看一次（Mac 的 busyCheckTimer）。</summary>
+    public static readonly TimeSpan BusyRecheckInterval = TimeSpan.FromSeconds(60);
+
     public RefreshEngine(IBackgroundScheduler? timers = null, Func<DateTimeOffset>? clock = null,
-        int fallbackMinutes = RefreshScheduler.DefaultFallbackMinutes)
+        int fallbackMinutes = RefreshScheduler.DefaultFallbackMinutes, TimeSpan? backgroundInterval = null)
     {
         _timers = timers ?? ThreadPoolBackgroundScheduler.Shared;
         _clock = clock ?? (() => DateTimeOffset.UtcNow);
-        _scheduler = new RefreshScheduler(fallbackMinutes);
+        _scheduler = new RefreshScheduler(fallbackMinutes, backgroundInterval: backgroundInterval);
+    }
+
+    /// <summary>后台刷新前问一次「系统忙不忙」；null = 不检查。只在后台线程上调用。</summary>
+    public Func<bool>? SystemBusyProbe { get; set; }
+
+    public TimeSpan BackgroundInterval
+    {
+        get { lock (_lock) return _scheduler.BackgroundInterval; }
+    }
+
+    public bool IsSystemBusy
+    {
+        get { lock (_lock) return _scheduler.IsSystemBusy; }
+    }
+
+    /// <summary>设置页改了「Background refresh」：已排好的刷新按新间隔重排。</summary>
+    public void SetBackgroundInterval(TimeSpan interval)
+    {
+        lock (_lock)
+        {
+            if (_disposed) return;
+            var action = _scheduler.OnBackgroundIntervalChanged(interval, _clock());
+            // 设置页在 UI 线程上调这里：按新间隔已经到点的刷新也交给计时器（线程池），
+            // 不能在当前线程上跑繁忙探针和 CLI。
+            if (action.Kind == RefreshActionKind.ScheduleRefresh) ArmLocked(action.Delay);
+        }
     }
 
     /// <summary>需要开始一次刷新（<see cref="RefreshTrigger.UserInitiated"/> 来自托盘 / 面板按钮）。</summary>
     public event Action<RefreshTrigger>? RefreshRequested;
+
+    /// <summary>系统时区换了：订阅者重画显示时间的地方（在后台线程上触发）。</summary>
+    public event Action? TimeZoneChanged;
 
     public int FallbackMinutes
     {
@@ -176,6 +209,7 @@ public sealed class RefreshEngine : IDisposable
         power.WillSuspend += HandleWillSuspend;
         power.DidResume += HandleDidResume;
         power.LowPowerModeChanged += HandleLowPowerModeChanged;
+        power.TimeZoneChanged += HandleTimeZoneChanged;
         power.Start();
         // 轮询只在节电模式发生变化时通知。启动时已经开着的话，不读当前值就会一直当成没开。
         if (power.IsLowPowerMode) SetLowPowerMode(true);
@@ -263,14 +297,14 @@ public sealed class RefreshEngine : IDisposable
         Handle(action);
     }
 
-    /// <summary>面板打开：上次刷新超过 120 秒（或从没刷过）就刷一次。</summary>
-    public void OnPanelOpened()
+    /// <summary>面板打开：显示的是启动缓存旧报告（或从没刷过）才刷一次（Mac 的规则）。</summary>
+    public void OnPanelOpened(bool isStaleReport = false)
     {
         bool should;
         lock (_lock)
         {
             if (_disposed) return;
-            should = _scheduler.ShouldRefreshOnOpen(_clock());
+            should = _scheduler.ShouldRefreshOnOpen(isStaleReport);
             if (should) CancelScheduledLocked();
         }
         if (should) RefreshRequested?.Invoke(RefreshTrigger.Background);
@@ -331,6 +365,17 @@ public sealed class RefreshEngine : IDisposable
     private void HandleLowPowerModeChanged(object? sender, LowPowerModeEventArgs e) =>
         SetLowPowerMode(e.Enabled);
 
+    private void HandleTimeZoneChanged(object? sender, EventArgs e)
+    {
+        lock (_lock)
+        {
+            if (_disposed) return;
+        }
+        TimeZoneChanged?.Invoke();
+        // 报告里的日期是按旧时区分的桶（CLI 写的 timezone 字段），按文件变化的节奏重读一次。
+        OnFileEvent();
+    }
+
     private void OnFallbackTick()
     {
         RefreshAction action;
@@ -350,7 +395,52 @@ public sealed class RefreshEngine : IDisposable
             _scheduled = null;
             if (_scheduler.IsAsleep || _scheduler.IsLowPowerMode) return;
         }
+        RequestBackgroundRefresh();
+    }
+
+    /// <summary>后台刷新的唯一出口：系统正忙就推迟，每分钟再看一次。</summary>
+    private void RequestBackgroundRefresh()
+    {
+        // 这里马上就要刷新了，从忙变闲带出来的补刷动作不用再执行一遍。
+        CheckBusy(resume: false);
+        lock (_lock)
+        {
+            if (_disposed) return;
+            if (_scheduler.IsSystemBusy)
+            {
+                CancelScheduledLocked();
+                _scheduler.DeferForBusy();
+                return;
+            }
+        }
         RefreshRequested?.Invoke(RefreshTrigger.Background);
+    }
+
+    private void OnBusyCheckTick() => CheckBusy(resume: true);
+
+    /// <summary>问一次繁忙探针；<paramref name="resume"/> 时从忙变闲会补上推迟的刷新。</summary>
+    private void CheckBusy(bool resume)
+    {
+        if (SystemBusyProbe is not { } probe) return;
+        bool busy;
+        try
+        {
+            busy = probe();
+        }
+        catch (Exception)
+        {
+            busy = false;
+        }
+        RefreshAction action;
+        lock (_lock)
+        {
+            if (_disposed || busy == _scheduler.IsSystemBusy) return;
+            action = _scheduler.OnSystemBusyChanged(busy, _clock());
+            _busyCheck?.Dispose();
+            _busyCheck = busy ? _timers.SchedulePeriodic(BusyRecheckInterval, OnBusyCheckTick) : null;
+            if (!resume) return;
+        }
+        Handle(action);
     }
 
     private void Handle(RefreshAction action)
@@ -363,7 +453,7 @@ public sealed class RefreshEngine : IDisposable
                     if (_disposed) return;
                     CancelScheduledLocked();
                 }
-                RefreshRequested?.Invoke(RefreshTrigger.Background);
+                RequestBackgroundRefresh();
                 return;
             case RefreshActionKind.ScheduleRefresh:
                 ScheduleBackground(action.Delay);
@@ -382,16 +472,21 @@ public sealed class RefreshEngine : IDisposable
                 if (_disposed) return;
                 CancelScheduledLocked();
             }
-            RefreshRequested?.Invoke(RefreshTrigger.Background);
+            RequestBackgroundRefresh();
             return;
         }
         lock (_lock)
         {
             if (_disposed) return;
-            CancelScheduledLocked();
-            var generation = ++_scheduledGeneration;
-            _scheduled = _timers.ScheduleOnce(delay, () => OnScheduledTimer(generation));
+            ArmLocked(delay);
         }
+    }
+
+    private void ArmLocked(TimeSpan delay)
+    {
+        CancelScheduledLocked();
+        var generation = ++_scheduledGeneration;
+        _scheduled = _timers.ScheduleOnce(delay, () => OnScheduledTimer(generation));
     }
 
     private void CancelScheduledLocked()
@@ -412,6 +507,8 @@ public sealed class RefreshEngine : IDisposable
             CancelScheduledLocked();
             _fallback?.Dispose();
             _fallback = null;
+            _busyCheck?.Dispose();
+            _busyCheck = null;
             watcher = _watcher;
             _watcher = null;
             power = _power;
@@ -422,6 +519,7 @@ public sealed class RefreshEngine : IDisposable
         power.WillSuspend -= HandleWillSuspend;
         power.DidResume -= HandleDidResume;
         power.LowPowerModeChanged -= HandleLowPowerModeChanged;
+        power.TimeZoneChanged -= HandleTimeZoneChanged;
         power.Dispose();
     }
 }

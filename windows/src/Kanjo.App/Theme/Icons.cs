@@ -58,16 +58,24 @@ public static class Icons
 
     /// <summary>arrow.clockwise。</summary>
     public static Control Refresh(double size = 12, IBrush? brush = null) => Glyph(
-        "M9.6,4.1 A4.3,4.3 0 1 1 6,1.7 M6,1.7 L6,-0.4 M6,1.7 L8,1.7",
+        "M9.6,4.1 A4.3,4.3 0 1 1 6,1.7 L7.3,1.7 M5.6,0 L7.4,1.7 L5.6,3.4",
         size, brush, filled: false);
 
-    /// <summary>internaldrive：略带梯形的驱动器外壳 + 一条槽线 + 底部散热小格。</summary>
-    public static Control Disk(double size = 12, IBrush? brush = null) => Glyph(
-        "M2.4,1.9 L9.6,1.9 A1.25,1.25 0 0 1 10.85,3.15 L10.85,8.85 A1.25,1.25 0 0 1 9.6,10.1 " +
-        "L2.4,10.1 A1.25,1.25 0 0 1 1.15,8.85 L1.15,3.15 A1.25,1.25 0 0 1 2.4,1.9 Z " +
-        "M1.15,7.15 L10.85,7.15 " +
-        "M3.5,8.6 L3.5,8.65 M4.7,8.6 L4.7,8.65 M5.9,8.6 L5.9,8.65 M7.1,8.6 L7.1,8.65 M8.3,8.6 L8.3,8.65",
-        size, brush, filled: false);
+    /// <summary>internaldrive：上面是向里收的顶面，下面是圆角前面板，面板右半边一排细散热槽。</summary>
+    public static Control Disk(double size = 12, IBrush? brush = null) => new Grid
+    {
+        Width = size,
+        Height = size,
+        Children =
+        {
+            Glyph("M0.9,7.6 L2.6,2.9 C2.85,2.3 3.3,2 3.9,2 L8.1,2 C8.7,2 9.15,2.3 9.4,2.9 L11.1,7.6 " +
+                  "M2.4,6.4 L9.6,6.4 A1.5,1.5 0 0 1 11.1,7.9 L11.1,8.7 A1.5,1.5 0 0 1 9.6,10.2 " +
+                  "L2.4,10.2 A1.5,1.5 0 0 1 0.9,8.7 L0.9,7.9 A1.5,1.5 0 0 1 2.4,6.4 Z",
+                size, brush, filled: false).FillStretch(),
+            Glyph("M5,7.7 L5,8.9 M6.1,7.7 L6.1,8.9 M7.2,7.7 L7.2,8.9 M8.3,7.7 L8.3,8.9 M9.4,7.7 L9.4,8.9",
+                size, brush, filled: false, strokeThickness: 0.55).FillStretch(),
+        },
+    };
 
     /// <summary>gearshape：8 齿齿轮（齿尖与齿根都带圆角）+ 中心孔。</summary>
     public static Control Gear(double size = 12, IBrush? brush = null) => Glyph(
@@ -211,6 +219,12 @@ public static class Icons
     public static Control Close(double size = 9, IBrush? brush = null) => Glyph(
         "M3,3 L9,9 M9,3 L3,9", size, brush, filled: false, strokeThickness: 1.3);
 
+    /// <summary>trash：清掉一个账号的套餐。</summary>
+    public static Control Trash(double size = 10, IBrush? brush = null) => Glyph(
+        "M1.8,3 L10.2,3 M4.4,3 L4.4,1.6 L7.6,1.6 L7.6,3 M2.8,3 L3.5,10.8 L8.5,10.8 L9.2,3 " +
+        "M4.8,4.8 L5,9 M7.2,4.8 L7,9",
+        size, brush, filled: false);
+
     /// <summary>arrow.down.circle：更新横幅左侧的「下载」状态图标。</summary>
     public static Control UpdateArrow(double size = 14, IBrush? brush = null) => Glyph(
         "M6,1.6 L6,8.2 M3.4,5.8 L6,8.4 L8.6,5.8 M1.8,10.8 L10.2,10.8",
@@ -225,12 +239,43 @@ public static class Icons
         VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
     };
 
-    /// <summary>photo.on.rectangle：分享图按钮（相框 + 山 + 太阳）。</summary>
-    public static Control Photo(double size = 14, IBrush? brush = null) => Glyph(
-        "M1.4,2.7 L10.6,2.7 L10.6,9.7 L1.4,9.7 Z " +
-        "M2.1,8.3 L4.3,5.8 L5.9,7.3 L7.5,5.5 L10.1,8.3 " +
-        "M8.2,3.7 A0.65,0.65 0 1 0 8.2,5.0 A0.65,0.65 0 1 0 8.2,3.7",
-        size, brush, filled: false);
+    /// <summary>photo.on.rectangle：分享图按钮（后面一张卡片露出左上角，前面是带山和太阳的相框）。</summary>
+    public static Control Photo(double size = 14, IBrush? brush = null) => new Grid
+    {
+        Width = size,
+        Height = size,
+        Children =
+        {
+            Glyph("M3,8.2 L2,8.2 A1.1,1.1 0 0 1 0.9,7.1 L0.9,2.6 A1.1,1.1 0 0 1 2,1.5 L8,1.5 " +
+                  "A1.1,1.1 0 0 1 9.1,2.6 L9.1,3.8 " +
+                  "M4.1,3.8 L10,3.8 A1.1,1.1 0 0 1 11.1,4.9 L11.1,9.4 A1.1,1.1 0 0 1 10,10.5 L4.1,10.5 " +
+                  "A1.1,1.1 0 0 1 3,9.4 L3,4.9 A1.1,1.1 0 0 1 4.1,3.8 Z",
+                size, brush, filled: false).FillStretch(),
+            // 相框里的山和左上角的太阳是实心的。
+            Glyph("M3.4,10 L3.4,9.4 L5.8,7.2 L7.2,8.5 L8.6,7.3 L10.7,9.3 L10.7,10 Z " +
+                  "M5.3,5.1 A0.85,0.85 0 1 0 5.3,6.8 A0.85,0.85 0 1 0 5.3,5.1 Z",
+                size, brush, filled: true).FillStretch(),
+        },
+    };
+
+    /// <summary>arrow.triangle.merge：两支从下面汇成一条向上的箭头（已合并的工作树）。</summary>
+    public static Control Merge(double size = 11, IBrush? brush = null) => Glyph(
+        "M6,2 L6,5.4 C6,7.6 3.2,8 3.2,10.8 M6,5.4 C6,7.6 8.8,8 8.8,10.8 M3.8,3.6 L6,1.4 L8.2,3.6",
+        size, brush, filled: false, strokeThickness: 1.3);
+
+    /// <summary>xmark.octagon.fill：错误标题 / 错误提示用的实心八边形 + 白叉。</summary>
+    public static Control ErrorOctagon(double size = 12, IBrush? brush = null) => new Grid
+    {
+        Width = size,
+        Height = size,
+        Children =
+        {
+            Glyph("M3.8,0.6 L8.2,0.6 L11.4,3.8 L11.4,8.2 L8.2,11.4 L3.8,11.4 L0.6,8.2 L0.6,3.8 Z", size,
+                brush, filled: true).FillStretch(),
+            Glyph("M4.1,4.1 L7.9,7.9 M7.9,4.1 L4.1,7.9", size, Brushes.White, filled: false,
+                strokeThickness: 1.3).FillStretch(),
+        },
+    };
 
     /// <summary>checkmark：复制成功后短暂换上的勾。</summary>
     public static Control Check(double size = 14, IBrush? brush = null) => Glyph(

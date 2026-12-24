@@ -18,7 +18,11 @@ public sealed class ParseFailedRow : StackPanel
     private Avalonia.Controls.Shapes.Path _chevron = null!;
     private bool _expanded;
 
-    public ParseFailedRow(ParseFailedBucket bucket)
+    private readonly Action<bool>? _onToggle;
+
+    /// <param name="expanded">上一次的展开状态（页面重建时传回来）。</param>
+    /// <param name="onToggle">展开 / 收起后告诉页面记下来。</param>
+    public ParseFailedRow(ParseFailedBucket bucket, bool expanded = false, Action<bool>? onToggle = null)
     {
         _bucket = bucket;
         Orientation = Orientation.Vertical;
@@ -30,7 +34,7 @@ public sealed class ParseFailedRow : StackPanel
 
         if (bucket.Files.Count > 0)
         {
-            _chevron = (Avalonia.Controls.Shapes.Path)Icons.ChevronPath(down: false, size: 8, Palette.Secondary);
+            _chevron = (Avalonia.Controls.Shapes.Path)Icons.ChevronPath(down: false, size: 8, Palette.Tertiary);
             titleRow.Children.Add(new Viewbox
             {
                 Width = 8,
@@ -44,9 +48,10 @@ public sealed class ParseFailedRow : StackPanel
         var count = bucket.Sessions == 1
             ? L10n.TrL(null, "overview.count.session.singular", bucket.Sessions)
             : L10n.TrL(null, "overview.count.session.plural", bucket.Sessions);
-        var sessions = Ui.Text(count, 12, null, Palette.Secondary);
+        var sessions = Ui.Text(count, 10.5, null, Palette.Secondary);
         sessions.TextAlignment = TextAlignment.Right;
-        var dash = Ui.Text("—", 14, FontWeight.Medium, Palette.Secondary);
+        sessions.VerticalAlignment = VerticalAlignment.Center;
+        var dash = Ui.Text("—", 12, FontWeight.Medium, Palette.Secondary);
         dash.TextAlignment = TextAlignment.Right;
         dash.MinWidth = 52;
         ToolTip.SetTip(dash, L10n.Tr("overview.parse_failed_help"));
@@ -58,23 +63,34 @@ public sealed class ParseFailedRow : StackPanel
 
         var body = Ui.V(2);
         body.Children.Add(header);
-        body.Children.Add(Ui.Text(L10n.Tr("overview.parse_failed_desc"), 12, null, Palette.Secondary,
-            wrap: true, maxLines: 2));
-        body.Margin = new Thickness(Metrics.ContentInset, 7, Metrics.ContentInset, 7);
+        body.Children.Add(Ui.Text(L10n.Tr("overview.parse_failed_desc"), 10, null, Palette.Secondary,
+            wrap: true));
+        body.Margin = new Thickness(Metrics.ListInset, 7, Metrics.ListInset, 7);
 
-        var clickable = new Clickable(body, Toggle, radius: Metrics.RowRadius);
+        var clickable = new Clickable(body, () =>
+        {
+            Toggle();
+            // 用户刚点开的文件列表淡入；页面重建时恢复展开状态不重放。
+            if (_expanded) Motion.FadeIn(_files);
+        }, radius: Metrics.RowRadius);
         if (bucket.Files.Count == 0) clickable.IsEnabled = false;
+        else RowScale.Attach(clickable, includeHandled: true);
 
         Children.Add(clickable);
 
         var fileList = Ui.V(3);
-        fileList.Margin = new Thickness(Metrics.ContentInset, 0, Metrics.ContentInset, 8);
+        fileList.Margin = new Thickness(Metrics.ListInset, 0, Metrics.ListInset, 8);
         foreach (var file in bucket.Files)
         {
-            fileList.Children.Add(Ui.Text(file, 12, null, Palette.Secondary, wrap: true, mono: true));
+            // 日志路径可以选中复制（Mac: textSelection）。
+            fileList.Children.Add(Ui.Text(file, 9.5, null, Palette.Secondary, wrap: true, mono: true,
+                selectable: true));
         }
         _files.Children.Add(fileList);
         Children.Add(_files);
+
+        if (expanded && bucket.Files.Count > 0) Toggle();
+        _onToggle = onToggle;
     }
 
     private void Toggle()
@@ -85,6 +101,7 @@ public sealed class ParseFailedRow : StackPanel
         {
             _chevron.Data = Geometry.Parse(_expanded ? "M1.5,3.5 L4.5,6.5 L7.5,3.5" : "M3.5,1.5 L6.5,4.5 L3.5,7.5");
         }
+        _onToggle?.Invoke(_expanded);
     }
 
     /// <summary>测试 / 截图用：展开当前状态。</summary>

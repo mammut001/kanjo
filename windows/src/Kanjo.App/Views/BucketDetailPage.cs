@@ -11,20 +11,46 @@ namespace Kanjo.App.Views;
 /// 桶详情（ProjectDetailView.swift 里的 BucketDetailView）：Unattributed / Excluded。
 /// 桶没有 by_day，范围下按会话 started 过滤，金额是这些会话之和。
 /// </summary>
-public sealed class BucketDetailPage : ScrollPage
+public sealed class BucketDetailPage : ScrollPage, IRefreshablePage
 {
+    private readonly AppServices _services;
+    private readonly string _kind;
+    private readonly Action _onBack;
+    private readonly bool _snapshot;
+    private readonly SessionListState _sessionListState = new();
+
     public BucketDetailPage(AppServices services, string kind, UsageReport report, Action onBack,
         bool snapshot = false) : base(snapshot)
     {
+        _services = services;
+        _kind = kind;
+        _onBack = onBack;
+        _snapshot = snapshot;
+        Content = Build(report);
+    }
+
+    bool IRefreshablePage.TryRefresh()
+    {
+        if (_services.Report is not { } report) return false;
+        var keepOffset = !_snapshot ? TargetOffset : 0;
+        Content = Build(report);
+        if (keepOffset > 0) RestoreOffsetLater(keepOffset);
+        return true;
+    }
+
+    private Control Build(UsageReport report)
+    {
+        var services = _services;
+        var kind = _kind;
         var ctx = new RangeContext(report, services.Settings.GetString(SettingsKeys.TimeRange), services.Now);
         var raw = kind == "excluded" ? report.Buckets.Excluded : report.Buckets.Unattributed;
         var bucket = RangeEngine.Filter(raw, ctx.Spec);
         var currency = report.Currency;
 
-        var header = Ui.V(4);
+        var header = Ui.V(3);
         header.Children.Add(Ui.Text(
             kind == "excluded" ? L10n.Tr("overview.excluded") : L10n.Tr("overview.unattributed"),
-            Type.TitleSize, FontWeight.SemiBold, family: Type.Display));
+            15, FontWeight.SemiBold, family: Type.Display));
 
         var amountRow = Ui.H(4);
         amountRow.Children.Add(Widgets.HeroAmount(Fmt.Money(bucket.Cost, currency), 30));
@@ -33,14 +59,17 @@ public sealed class BucketDetailPage : ScrollPage
             var info = Icons.InfoCircle(10, Palette.Secondary);
             info.Margin = new Thickness(0, 4, 0, 0);
             amountRow.Children.Add(info);
-            ToolTip.SetTip(info, note);
+            // cost_note 挂在金额 + ⓘ 整行上（Mac 同样）。
+            amountRow.Background = Brushes.Transparent;
+            amountRow.HorizontalAlignment = HorizontalAlignment.Left;
+            ToolTip.SetTip(amountRow, note);
         }
         header.Children.Add(amountRow);
 
         if (bucket.Credits > 0)
         {
             var credits = Ui.Text(L10n.Tr("overview.credits_count", Fmt.Credits(bucket.Credits)),
-                Type.CaptionSize, null, Palette.Secondary, maxLines: 1);
+                11, null, Palette.Secondary, maxLines: 1);
             ToolTip.SetTip(credits, L10n.Tr("common.credits_help"));
             header.Children.Add(credits);
         }
@@ -48,7 +77,8 @@ public sealed class BucketDetailPage : ScrollPage
         var usageText = bucket.FirstActive is null
             ? L10n.Tr("project.no_usage")
             : ShortDate.Range(bucket.FirstActive, bucket.LastActive);
-        header.Children.Add(Ui.Text(ProjectSubtitleText.Make(ctx.Range, bucket.Sessions, usageText), 12, null, Palette.Secondary));
+        header.Children.Add(Ui.Text(ProjectSubtitleText.Make(ctx.Range, bucket.Sessions, usageText), 11, null,
+            Palette.Secondary, wrap: true));
 
         if (ctx.Caption is { } caption)
         {
@@ -60,24 +90,37 @@ public sealed class BucketDetailPage : ScrollPage
 
         var explanation = Ui.Text(
             SessionAttributionInfo.Explanation(kind == "excluded" ? "excluded" : "none",
-                report.Config.DominantThreshold), 12, null, Palette.Secondary, wrap: true);
+                report.Config.DominantThreshold), 10.5, null, Palette.Secondary, wrap: true);
         explanation.Margin = new Thickness(0, 8, 0, 0);
         header.Children.Add(explanation);
-        var headerCard = Chrome.Card(header, Metrics.RowInset, 14);
+        // Mac：头部不套卡片，只缩进 rowInset。
+        header.Margin = new Thickness(Metrics.RowInset, 0, Metrics.RowInset, 0);
 
-        var sessions = Chrome.LegacySection(L10n.TrL(null, "project.section.sessions",
+        var sessions = Chrome.Section(L10n.TrL(null, "project.section.sessions",
                 bucket.SessionsDetail.Count),
-            new SessionList(services, bucket.SessionsDetail, report.Config.DominantThreshold, currency));
+            new SessionList(services, bucket.SessionsDetail, report.Config.DominantThreshold, currency,
+                state: _sessionListState));
 
-        Content = DetailPage.Build(L10n.Tr("disk.navigation.overview"), onBack, [headerCard, sessions]);
+        return DetailPage.Build(L10n.Tr("disk.navigation.overview"), _onBack, [header, sessions]);
     }
 }
 
-/// <summary>加载页（InitialLoadingView）：转圈 + 「Loading…」，超过 3 秒再补一句首次扫描说明。</summary>
+/// <summary>
+/// 加载页（InitialLoadingView）：居中的转圈 + 「Loading…」，超过 3 秒再补一句首次扫描说明和已用秒数。
+/// <c>startedAt</c> 给了就按「加载开始时间」每秒走一次（没有开始时间时从本页出现算起）；
+/// 否则按固定的 <c>simulatedSeconds</c> 画一帧（<c>--route loading:N</c> / 截图）。
+/// </summary>
 public sealed class LoadingPage : Grid
 {
-    public LoadingPage(double simulatedSeconds = 0)
+    private readonly Func<DateTimeOffset?>? _startedAt;
+    private readonly DateTimeOffset _createdAt = DateTimeOffset.UtcNow;
+    private readonly StackPanel _hint = new() { Orientation = Orientation.Vertical, Spacing = 6 };
+    private readonly TextBlock _seconds;
+    private Avalonia.Threading.DispatcherTimer? _timer;
+
+    public LoadingPage(double simulatedSeconds = 0, Func<DateTimeOffset?>? startedAt = null)
     {
+        _startedAt = startedAt;
         // 内容区至少铺满面板高度减底栏，转圈垂直居中（和 Mac 的 Spacer 一样）。
         MinHeight = Metrics.PanelHeight - 110;
         HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -88,7 +131,6 @@ public sealed class LoadingPage : Grid
             Spacing = 12,
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Stretch,
-            Margin = new Thickness(Metrics.PagePadding, 0, Metrics.PagePadding, 0),
         };
 
         var spinner = new Spinner(16, Palette.Secondary)
@@ -96,24 +138,50 @@ public sealed class LoadingPage : Grid
             HorizontalAlignment = HorizontalAlignment.Center,
         };
         box.Children.Add(spinner);
-        var loading = Ui.Text(L10n.Tr("common.loading"), 12, FontWeight.Medium, Palette.Secondary);
+        var loading = Ui.Text(L10n.Tr("common.loading"), 11, FontWeight.Medium, Palette.Secondary);
         loading.TextAlignment = TextAlignment.Center;
         box.Children.Add(loading);
 
-        var elapsed = TimeSpan.FromSeconds(Math.Max(0, simulatedSeconds));
-        if (FirstScanHint.ShouldShow(false, elapsed))
-        {
-            var hint = new StackPanel { Orientation = Orientation.Vertical, Spacing = 6 };
-            var explanation = Ui.Text(FirstScanHint.Explanation(), 12, null, Palette.Secondary, wrap: true);
-            explanation.TextAlignment = TextAlignment.Center;
-            hint.Children.Add(explanation);
-            var seconds = Ui.Text(FirstScanHint.ElapsedText(elapsed), 12, null, Palette.Secondary);
-            seconds.TextAlignment = TextAlignment.Center;
-            hint.Children.Add(seconds);
-            hint.Margin = new Thickness(28, 0, 28, 0);
-            box.Children.Add(hint);
-        }
+        var explanation = Ui.Text(FirstScanHint.Explanation(), 11, null, Palette.Secondary, wrap: true);
+        explanation.TextAlignment = TextAlignment.Center;
+        _hint.Children.Add(explanation);
+        _seconds = Ui.Text("", 10.5, null, Palette.Secondary);
+        _seconds.TextAlignment = TextAlignment.Center;
+        _hint.Children.Add(_seconds);
+        _hint.Margin = new Thickness(28, 0, 28, 0);
+        box.Children.Add(_hint);
         Children.Add(box);
+
+        if (startedAt is null)
+        {
+            Show(TimeSpan.FromSeconds(Math.Max(0, simulatedSeconds)));
+            return;
+        }
+        Tick();
+        AttachedToVisualTree += (_, _) =>
+        {
+            _timer?.Stop();
+            _timer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            _timer.Tick += (_, _) => Tick();
+            _timer.Start();
+        };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            _timer?.Stop();
+            _timer = null;
+        };
+    }
+
+    private void Tick()
+    {
+        var elapsed = DateTimeOffset.UtcNow - (_startedAt?.Invoke() ?? _createdAt);
+        Show(elapsed > TimeSpan.Zero ? elapsed : TimeSpan.Zero);
+    }
+
+    private void Show(TimeSpan elapsed)
+    {
+        _hint.IsVisible = FirstScanHint.ShouldShow(false, elapsed);
+        _seconds.Text = FirstScanHint.ElapsedText(elapsed);
     }
 }
 
@@ -126,8 +194,9 @@ public static class ProjectActions
     /// <summary>Optional launch override for isolated hosts.</summary>
     public static Action<string, IReadOnlyList<string>>? LaunchOverride { get; set; }
 
-    /// <summary>一次启动请求（程序、参数、工作目录）。</summary>
-    public sealed record LaunchRequest(string File, IReadOnlyList<string> Arguments, string? WorkingDirectory);
+    /// <summary>一次启动请求（程序、参数、工作目录；<c>OwnWindow</c> = 控制台程序要开自己的可见窗口）。</summary>
+    public sealed record LaunchRequest(string File, IReadOnlyList<string> Arguments, string? WorkingDirectory,
+        bool OwnWindow = false);
 
     /// <summary>带工作目录的启动覆盖（测试 / 隔离宿主）；优先于 <see cref="LaunchOverride"/>。</summary>
     public static Action<LaunchRequest>? LaunchRequestOverride { get; set; }
@@ -149,7 +218,7 @@ public static class ProjectActions
     public static void OpenInTerminal(string path)
     {
         var command = TerminalCommand(path, OperatingSystem.IsWindows() && WhichOnPath("wt.exe") is not null);
-        Launch(command.File, command.Arguments, command.WorkingDirectory);
+        Launch(command.File, command.Arguments, command.WorkingDirectory, command.OwnWindow);
     }
 
     /// <summary>
@@ -159,7 +228,7 @@ public static class ProjectActions
     public static LaunchRequest TerminalCommand(string path, bool hasWindowsTerminal) =>
         hasWindowsTerminal
             ? new LaunchRequest("wt.exe", ["-d", "."], path)
-            : new LaunchRequest("powershell.exe", ["-NoExit"], path);
+            : new LaunchRequest("powershell.exe", ["-NoExit"], path, OwnWindow: true);
 
     /// <summary>在资源管理器里选中该项目路径。</summary>
     public static void ShowInExplorer(string path)
@@ -203,25 +272,46 @@ public static class ProjectActions
         }
     }
 
-    private static void Launch(string file, IReadOnlyList<string> args, string? workingDirectory = null)
+    private static void Launch(string file, IReadOnlyList<string> args, string? workingDirectory = null,
+        bool ownWindow = false)
     {
-        if (LaunchRequestOverride is { } request) { request(new LaunchRequest(file, args, workingDirectory)); return; }
+        if (LaunchRequestOverride is { } request)
+        {
+            request(new LaunchRequest(file, args, workingDirectory, ownWindow));
+            return;
+        }
         if (LaunchOverride is { } launch) { launch(file, args); return; }
         try
         {
-            var psi = new ProcessStartInfo(file)
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            };
-            if (workingDirectory is not null) psi.WorkingDirectory = workingDirectory;
-            foreach (var arg in args) psi.ArgumentList.Add(arg);
-            using var _ = Process.Start(psi);
+            using var _ = Process.Start(StartInfo(new LaunchRequest(file, args, workingDirectory, ownWindow)));
         }
         catch (Exception)
         {
             // 目标程序不存在时静默失败（和 Mac 的 best-effort 一致）。
         }
+    }
+
+    /// <summary>
+    /// 控制台程序（PowerShell）要自己的可见窗口：本程序没有控制台，<c>CreateNoWindow</c> 起的进程
+    /// 用户根本看不到，所以走 ShellExecute。ShellExecute 会先在工作目录里找不带路径的文件名，
+    /// 项目目录里不可信，这里换成系统目录下的全路径。
+    /// </summary>
+    public static ProcessStartInfo StartInfo(LaunchRequest request)
+    {
+        var file = request.File;
+        if (request.OwnWindow && file == "powershell.exe" && OperatingSystem.IsWindows())
+        {
+            file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),
+                "WindowsPowerShell", "v1.0", "powershell.exe");
+        }
+        var psi = new ProcessStartInfo(file)
+        {
+            UseShellExecute = request.OwnWindow,
+            CreateNoWindow = !request.OwnWindow,
+        };
+        if (request.WorkingDirectory is not null) psi.WorkingDirectory = request.WorkingDirectory;
+        foreach (var arg in request.Arguments) psi.ArgumentList.Add(arg);
+        return psi;
     }
 
     private static string? WhichOnPath(string name) => CliRunner.WhichOnPath(name);

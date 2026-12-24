@@ -43,17 +43,64 @@ public sealed class LayoutTests : KanjoTestCase
         return window;
     }
 
-    /// <summary>页面横向留白 12、卡片内边距 12：两者都不能再被调大，否则内容会被挤。</summary>
+    /// <summary>页面和分组的留白照 Mac 的 Metrics（14 / 10 / 16 / 8，节距 18）。</summary>
     [Fact]
-    public void TestGlobalHorizontalInsetIsTwelvePlusTwelve()
+    public void TestGlobalInsetsMatchTheMacMetrics()
     {
-        Assert.Equal(12, Metrics.PagePadding);
-        Assert.Equal(12, Metrics.RowInset);
+        Assert.Equal(14, Metrics.PagePadding);
+        Assert.Equal(10, Metrics.RowInset);
+        Assert.Equal(16, Metrics.ListInset);
+        Assert.Equal(8, Metrics.FlatPagePadding);
+        Assert.Equal(18, Metrics.SectionSpacing);
         Assert.True(Metrics.RowContentWidth >= 300, $"row content width = {Metrics.RowContentWidth}");
     }
 
+    /// <summary>0 花费的 agent / 0 字节的磁盘行不画最小宽度的「幽灵条」（Mac 的 LayoutMathTests 同名用例）。</summary>
+    [Fact]
+    public void TestZeroCostAndZeroBytesDoNotProduceGhostBars()
+    {
+        Assert.Equal(0, FractionBar.FilledWidth(200, 0));
+        Assert.Equal(0, FractionBar.FilledWidth(200, -1));
+        Assert.Equal(0, FractionBar.FilledWidth(200, double.NaN));
+        Assert.Equal(0, FractionBar.FilledWidth(200, double.PositiveInfinity));
+        Assert.Equal(0, FractionBar.FilledWidth(0, 0.5));
+        // 大于 0 的比例仍保留最小 3pt，且不超出可用宽度。
+        Assert.Equal(3, FractionBar.FilledWidth(200, 0.001));
+        Assert.Equal(100, FractionBar.FilledWidth(200, 0.5));
+        Assert.Equal(200, FractionBar.FilledWidth(200, 4));
+        Assert.Equal(2, FractionBar.FilledWidth(2, 0.1));
+    }
+
     /// <summary>
-    /// 概览 hero：标题独占一行；7 个范围胶囊全部存在、每个都完整（不折行、不切词），
+    /// 项目页 token 条：缓存读占绝大多数时，前面撑到 2pt 的段会把末段挤出条外，
+    /// 以前会排出负宽度，Avalonia 在布局里抛「Invalid Arrange rectangle」。
+    /// </summary>
+    [Theory]
+    [InlineData(340)]
+    [InlineData(40)]
+    [InlineData(3)]
+    public void TestTokenBarSurvivesACacheReadDominatedMix(double width)
+    {
+        OnUi(() =>
+        {
+            var tokens = new long[] { 2_000, 300_000, 99_000_000, 700_000 };
+            var total = (double)tokens.Sum();
+            var bar = new TokenBarControl(tokens
+                .Select((t, i) => (t / total, (IBrush)Brushes.Red, "", i.ToString()))
+                .ToList());
+
+            bar.Measure(new Size(width, 4));
+            bar.Arrange(new Rect(0, 0, width, 4));
+
+            // 布局取整最多多出 1pt。
+            Assert.All(bar.Children, c => Assert.True(c.Bounds.Right <= width + 1, $"right = {c.Bounds.Right}"));
+            // 放得下时每一段都看得见，末段不能被裁没。
+            if (width > 3) Assert.All(bar.Children, c => Assert.True(c.Bounds.Width >= 2, $"width = {c.Bounds.Width}"));
+        });
+    }
+
+    /// <summary>
+    /// 概览 hero：7 个范围胶囊全部存在、每个都完整（不折行、不切词），
     /// 放不下时靠横向滚动都能到达（不画滚动条）。
     /// </summary>
     [Fact]
@@ -68,16 +115,14 @@ public sealed class LayoutTests : KanjoTestCase
             Assert.True(picker.Bounds.Width > 0);
             Assert.NotNull(picker.PillsScroller);
 
-            var chips = picker.GetVisualDescendants().OfType<Border>()
-                .Where(b => b.Child is TextBlock { Text.Length: > 0 } tb && tb.FontSize == 11)
-                .ToList();
+            var chips = PillChips(picker);
             Assert.Equal(TimeRanges.All.Count, chips.Count);
 
             // 每个胶囊的文字都必须完整（宽度 >= 测量宽度，且没有被省略号）。
             foreach (var chip in chips)
             {
                 var text = (TextBlock)chip.Child!;
-                var measured = Kanjo.App.Type.MeasureWidth(text.Text!, 11);
+                var measured = Kanjo.App.Type.MeasureWidth(text.Text!, PillFontSize);
                 Assert.True(text.Bounds.Width >= measured - 0.5,
                     $"pill '{text.Text}' text width {text.Bounds.Width:F1} < measured {measured:F1}");
                 Assert.True(chip.Bounds.Width >= text.Bounds.Width,
@@ -125,9 +170,12 @@ public sealed class LayoutTests : KanjoTestCase
         });
     }
 
+    /// <summary>范围胶囊的字号（Mac 的紧凑分段 9.5pt）。</summary>
+    private const double PillFontSize = 9.5;
+
     private static List<Border> PillChips(RangePicker picker) =>
         picker.GetVisualDescendants().OfType<Border>()
-            .Where(b => b.Child is TextBlock { Text.Length: > 0 } tb && Math.Abs(tb.FontSize - 11) < 0.1)
+            .Where(b => b.Child is TextBlock { Text.Length: > 0 } tb && Math.Abs(tb.FontSize - PillFontSize) < 0.1)
             .ToList();
 
     private static void AssertEnglishPillsFitWhenLabelsFit(IReadOnlyList<Border> chips, ScrollViewer scroller) =>
@@ -161,9 +209,9 @@ public sealed class LayoutTests : KanjoTestCase
         }
     }
 
-    /// <summary>概览 hero 里的 "Total cost" 标签必须在胶囊那一行之上（不能挤在一起）。</summary>
+    /// <summary>"Total cost" 标签和范围胶囊在同一行（Mac 同样），标签在左、两者不重叠。</summary>
     [Fact]
-    public void TestOverviewTotalCostLabelIsOnItsOwnLine()
+    public void TestOverviewTotalCostLabelSharesTheRowWithThePicker()
     {
         OnUi(() =>
         {
@@ -175,10 +223,15 @@ public sealed class LayoutTests : KanjoTestCase
             var label = page.GetVisualDescendants().OfType<TextBlock>()
                 .First(t => t.Text == L10n.Tr("overview.total_cost"));
 
-            var pickerTop = picker.TranslatePoint(new Point(0, 0), page) ?? default;
-            var labelBottom = label.TranslatePoint(new Point(0, label.Bounds.Height), page) ?? default;
-            Assert.True(labelBottom.Y <= pickerTop.Y + 1,
-                $"total cost label bottom {labelBottom.Y:F1} must be above picker top {pickerTop.Y:F1}");
+            var pickerOrigin = picker.TranslatePoint(new Point(0, 0), page)!.Value;
+            var labelOrigin = label.TranslatePoint(new Point(0, 0), page)!.Value;
+            Assert.True(labelOrigin.Y < pickerOrigin.Y + picker.Bounds.Height &&
+                        pickerOrigin.Y < labelOrigin.Y + label.Bounds.Height,
+                $"label y {labelOrigin.Y:F1} and picker y {pickerOrigin.Y:F1} are not on one row");
+            Assert.True(labelOrigin.X + label.Bounds.Width <= pickerOrigin.X + 0.5,
+                $"total cost label right {labelOrigin.X + label.Bounds.Width:F1} overlaps picker at {pickerOrigin.X:F1}");
+            Assert.True(pickerOrigin.X + picker.Bounds.Width <= Metrics.PanelWidth - Metrics.ListInset + 0.5,
+                $"picker right {pickerOrigin.X + picker.Bounds.Width:F1} leaves the content column");
 
             window.Close();
         });
@@ -200,17 +253,18 @@ public sealed class LayoutTests : KanjoTestCase
             Assert.NotEmpty(strips);
 
             var subtitles = page.GetVisualDescendants().OfType<TextBlock>()
-                .Where(t => t.FontSize == 12 && t.TextWrapping == TextWrapping.NoWrap &&
-                            (t.Text?.Contains("sessions", StringComparison.Ordinal) ?? false))
+                .Where(t => t.FontSize == 10.5 && t.TextWrapping == TextWrapping.NoWrap &&
+                            (t.Text?.Contains(" tokens · active ", StringComparison.Ordinal) ?? false))
                 .ToList();
             Assert.NotEmpty(subtitles);
             foreach (var text in subtitles)
             {
-                // 最近活跃在最前面，可见宽度至少要容得下这一段。
+                // 文案和顺序和 Mac 一样（sessions · tokens · active），放不下时从末尾截断；
+                // 可见宽度至少要容得下第一段。（headless 字体每个字宽 10px，比真机宽得多。）
                 var head = text.Text!.Split(" · ", 2)[0];
-                var headWidth = Kanjo.App.Type.MeasureWidth(head, 12);
+                var headWidth = Kanjo.App.Type.MeasureWidth(head, 10.5);
                 Assert.True(text.Bounds.Width + 0.5 >= headWidth,
-                    $"subtitle '{text.Text}' hides last-active '{head}' ({text.Bounds.Width:F1} < {headWidth:F1})");
+                    $"subtitle '{text.Text}' hides '{head}' ({text.Bounds.Width:F1} < {headWidth:F1})");
             }
 
             foreach (var strip in strips)
@@ -230,9 +284,9 @@ public sealed class LayoutTests : KanjoTestCase
         });
     }
 
-    /// <summary>马赛克卡片横向铺满面板（出血），色块因此拿回原来的宽度。</summary>
+    /// <summary>马赛克和行内容左右对齐：离面板边缘各 16（Mac listInset）。</summary>
     [Fact]
-    public void TestTreemapCardBleedsToPanelEdges()
+    public void TestTreemapAlignsWithTheListInset()
     {
         OnUi(() =>
         {
@@ -243,12 +297,8 @@ public sealed class LayoutTests : KanjoTestCase
             var mosaic = page.GetVisualDescendants().OfType<MosaicView>().FirstOrDefault();
             Assert.NotNull(mosaic);
             var left = mosaic!.TranslatePoint(new Point(0, 0), page)!.Value.X;
-            Assert.True(left <= 2, $"mosaic left = {left:F1}");
-            Assert.True(left + mosaic.Bounds.Width >= Metrics.PanelWidth - 2,
-                $"mosaic right = {left + mosaic.Bounds.Width:F1}");
-            // 宽度必须够让 HabitGarden 这种方块继续显示标签（实测门槛 348）。
-            Assert.True(mosaic.Bounds.Width >= 348,
-                $"mosaic width = {mosaic.Bounds.Width:F1} (needs >= 348 for tile labels)");
+            Assert.Equal(Metrics.ListInset, left, 0.5);
+            Assert.Equal(Metrics.PanelWidth - Metrics.ListInset, left + mosaic.Bounds.Width, 0.5);
 
             window.Close();
         });
@@ -265,9 +315,9 @@ public sealed class LayoutTests : KanjoTestCase
 
             var mosaic = page.GetVisualDescendants().OfType<MosaicView>().First();
             var projects = page.GetVisualDescendants().OfType<TextBlock>()
-                .First(t => t.Text == L10n.Tr("settings.section.projects"));
+                .First(t => t.Text == Ui.SectionTitleText(L10n.Tr("settings.section.projects")));
             var subscription = page.GetVisualDescendants().OfType<TextBlock>()
-                .First(t => t.Text == L10n.Tr("overview.section.subscription_value"));
+                .First(t => t.Text == Ui.SectionTitleText(L10n.Tr("overview.section.subscription_value")));
 
             var mosaicY = mosaic.TranslatePoint(new Point(0, 0), page)!.Value.Y;
             var projectsY = projects.TranslatePoint(new Point(0, 0), page)!.Value.Y;
@@ -316,8 +366,11 @@ public sealed class LayoutTests : KanjoTestCase
     {
         OnUi(() =>
         {
-            var page = new SettingsPage(NewServices(), null, null, snapshot: false, onBack: () => { });
+            // 额度重置在 Subscriptions 分页，默认收在「Edit reset times」里。
+            var page = new SettingsPage(NewServices(), SettingsTab.Subscriptions.Anchor(), null, snapshot: false,
+                onBack: () => { });
             var window = Show(page);
+            TestWindows.OpenQuotaSettings(page, window);
 
             var rows = page.GetVisualDescendants().OfType<QuotaResetRow>().ToList();
             Assert.NotEmpty(rows);
@@ -361,12 +414,16 @@ public sealed class LayoutTests : KanjoTestCase
     {
         OnUi(() =>
         {
-            // 带着 anchor 打开设置页，保证订阅行处于展示形态（含 Edit 按钮）。
-            var page = new SettingsPage(NewServices(), null, "codex", snapshot: false, onBack: () => { });
+            // 带着 anchor 打开设置页，保证订阅行处于展开的展示形态（含 Edit 按钮）。
+            var page = new SettingsPage(NewServices(), SubscriptionSettingsRoute.Anchor("codex"), null,
+                snapshot: false, onBack: () => { });
             var window = Show(page);
 
             var rows = page.GetVisualDescendants().OfType<SubscriptionSettingsRow>().ToList();
             Assert.NotEmpty(rows);
+            // --data 下按钮是禁用外观（静态 Border），同样要量。
+            Assert.Contains(rows.Single(r => r.Agent == "codex").GetVisualDescendants().OfType<Control>(),
+                c => c is Button || c is Border { IsEnabled: false, Child: TextBlock });
 
             foreach (var row in rows)
             {
@@ -398,10 +455,12 @@ public sealed class LayoutTests : KanjoTestCase
     {
         OnUi(() =>
         {
-            var page = new SettingsPage(NewServices(), null, "codex", snapshot: false, onBack: () => { });
+            var page = new SettingsPage(NewServices(), SubscriptionSettingsRoute.Anchor("codex"), null,
+                snapshot: false, onBack: () => { });
             var window = Show(page);
 
-            var row = page.GetVisualDescendants().OfType<SubscriptionSettingsRow>().First();
+            // 订阅行默认收起，只有路由指到的那一行是展开的。
+            var row = page.GetVisualDescendants().OfType<SubscriptionSettingsRow>().Single(r => r.Agent == "codex");
             // 步进按钮是 30×30 的可点区域（原来的箭头是 26×22 且几乎看不见）。
             var spins = row.GetVisualDescendants().OfType<Clickable>()
                 .Where(c => Math.Abs(c.Bounds.Width - 30) < 0.5 && Math.Abs(c.Bounds.Height - 30) < 0.5)
@@ -428,7 +487,7 @@ public sealed class LayoutTests : KanjoTestCase
 
     /// <summary>
     /// 订阅行的禁用态规则（对齐 macOS 的 SubscriptionSettingsRow）：
-    /// Apply / Reset 需要「可以编辑」，Edit 只是打开本地编辑表单所以**始终可用**。
+    /// 不能编辑时 Apply / Reset / Edit / Remove 整排一起禁用。
     /// </summary>
     [Fact]
     public void TestSubscriptionButtonsFollowMacEnabledRules()
@@ -436,28 +495,26 @@ public sealed class LayoutTests : KanjoTestCase
         OnUi(() =>
         {
             // --data 覆盖 ⇒ CanEditSubscriptions = false（和 Mac 的 dataOverride != nil 一样）。
-            var page = new SettingsPage(NewServices(), null, "codex", snapshot: false, onBack: () => { });
+            var page = new SettingsPage(NewServices(), SubscriptionSettingsRoute.Anchor("codex"), null,
+                snapshot: false, onBack: () => { });
             var window = Show(page);
 
-            var row = page.GetVisualDescendants().OfType<SubscriptionSettingsRow>().First();
+            var row = page.GetVisualDescendants().OfType<SubscriptionSettingsRow>().Single(r => r.Agent == "codex");
             Control? Find(string label) => row.GetVisualDescendants().OfType<Control>()
                 .FirstOrDefault(c =>
                     (c is ContentControl cc && Equals(cc.Content, label)) ||
                     (c is Border { Child: TextBlock tb } && tb.Text == label));
 
-            // Edit 永远可用，而且用的是启用态样式（真正的 Button，不是灰掉的静态 Border）。
-            var edit = Find(L10n.Tr("settings.edit"));
-            Assert.NotNull(edit);
-            Assert.IsType<Button>(edit);
-            Assert.True(edit!.IsEnabled, "Edit only opens the local form, so it must stay enabled");
-            Assert.Equal(Palette.ForegroundColor, ((ISolidColorBrush)((Button)edit).Foreground!).Color);
-
-            // Apply / Reset 写配置，在不能编辑时是禁用外观。
-            foreach (var label in new[] { L10n.Tr("common.apply"), L10n.Tr("common.reset") })
+            foreach (var label in new[]
+                     {
+                         L10n.Tr("common.apply"), L10n.Tr("common.reset"), L10n.Tr("settings.edit"),
+                         L10n.Tr("settings.remove_subscription"),
+                     })
             {
                 var button = Find(label);
-                Assert.NotNull(button);
-                Assert.False(button!.IsEnabled, $"'{label}' must be disabled when subscriptions can't be edited");
+                Assert.True(button is not null, $"'{label}' is missing");
+                Assert.False(button!.IsEffectivelyEnabled,
+                    $"'{label}' must be disabled when subscriptions can't be edited");
             }
 
             window.Close();
@@ -496,7 +553,8 @@ public sealed class LayoutTests : KanjoTestCase
     }
 
     /// <summary>
-    /// 长套餐名不能压到右侧金额上。月费在说明行里，金额和倍数各自右对齐、各行对齐，中间没有单独的「·」。
+    /// 长套餐名不能压到右侧金额上。「· 月费」跟在套餐名后面，金额和倍数各自右对齐、各行对齐，
+    /// 金额和倍数中间是一个淡淡的「·」（Mac 同样）。
     /// </summary>
     [Fact]
     public void TestSubscriptionRowLongPlanDoesNotOverlapAmount()
@@ -516,7 +574,7 @@ public sealed class LayoutTests : KanjoTestCase
 
             // 订阅金额设了固定 Width；项目行的金额没有，不能混进来比右缘。
             var amounts = page.GetVisualDescendants().OfType<TextBlock>()
-                .Where(t => t.FontSize == 14 && t.FontWeight == FontWeight.Medium &&
+                .Where(t => t.FontSize == 12 && t.FontWeight == FontWeight.Medium &&
                             !double.IsNaN(t.Width) && t.Width > 0 &&
                             t.Text != null && t.Text.StartsWith('$'))
                 .ToList();
@@ -527,7 +585,7 @@ public sealed class LayoutTests : KanjoTestCase
                 .First(t => Math.Abs(t.Pos.Y - planPos.Y) < 14);
             Assert.True(planRight <= amount.Pos.X + 0.5,
                 $"plan right {planRight:F1} overlaps amount at {amount.Pos.X:F1} ('{amount.Block.Text}')");
-            var amountMeasured = Kanjo.App.Type.MeasureWidth(amount.Block.Text!, 14, FontWeight.Medium,
+            var amountMeasured = Kanjo.App.Type.MeasureWidth(amount.Block.Text!, 12, FontWeight.Medium,
                 Kanjo.App.Type.Rounded);
             Assert.True(amount.Block.Bounds.Width + 0.5 >= amountMeasured,
                 $"amount '{amount.Block.Text}' clipped");
@@ -535,16 +593,18 @@ public sealed class LayoutTests : KanjoTestCase
             Assert.True(amountRight <= Metrics.PanelWidth - Metrics.PagePadding + 1,
                 $"amount right {amountRight:F1} leaves the panel");
 
-            var captions = page.GetVisualDescendants().OfType<TextBlock>()
-                .Where(t => t.Text?.Contains("/mo", StringComparison.Ordinal) == true)
-                .Select(t => (Block: t, Pos: t.TranslatePoint(new Point(0, 0), page)!.Value))
-                .ToList();
-            Assert.Contains(captions, t => t.Pos.Y > planPos.Y && t.Block.Text!.Contains("$269.98/mo",
-                StringComparison.Ordinal));
+            // 月费和套餐名同一行（Mac 同样）：在套餐名右边、金额左边。
+            var price = page.GetVisualDescendants().OfType<TextBlock>()
+                .First(t => t.Text == "· $269.98/mo");
+            var pricePos = price.TranslatePoint(new Point(0, 0), page)!.Value;
+            Assert.True(Math.Abs(pricePos.Y - planPos.Y) < 14, $"price is not on the plan row ({pricePos.Y:F1})");
+            Assert.True(pricePos.X >= planRight - 0.5, $"price {pricePos.X:F1} overlaps plan {planRight:F1}");
+            Assert.True(pricePos.X + price.Bounds.Width <= amount.Pos.X + 0.5,
+                $"price right {pricePos.X + price.Bounds.Width:F1} overlaps amount at {amount.Pos.X:F1}");
             AssertSubscriptionCaptionDoesNotOrphan(page);
 
             var loneDots = page.GetVisualDescendants().OfType<TextBlock>().Where(t => t.Text == "·").ToList();
-            Assert.Empty(loneDots);
+            Assert.Equal(amounts.Count, loneDots.Count);
 
             static double Right(TextBlock block, Control root)
             {
@@ -557,7 +617,8 @@ public sealed class LayoutTests : KanjoTestCase
                 $"amount right edges {amountRights.Min():F1}…{amountRights.Max():F1}");
 
             var multiples = page.GetVisualDescendants().OfType<TextBlock>()
-                .Where(t => t.FontSize == 13 && t.FontWeight == FontWeight.Medium &&
+                .Where(t => t.FontSize == 11.5 && t.FontWeight == FontWeight.Medium &&
+                            !double.IsNaN(t.Width) &&
                             t.Text != null && (t.Text.EndsWith('×') || t.Text == "—"))
                 .ToList();
             Assert.Equal(amounts.Count, multiples.Count);
@@ -588,9 +649,7 @@ public sealed class LayoutTests : KanjoTestCase
             var window = Show(page);
 
             var picker = page.GetVisualDescendants().OfType<RangePicker>().First();
-            var chips = picker.GetVisualDescendants().OfType<Border>()
-                .Where(b => b.Child is TextBlock { Text.Length: > 0 } tb && tb.FontSize == 11)
-                .ToList();
+            var chips = PillChips(picker);
             Assert.Equal(TimeRanges.All.Count, chips.Count);
 
             var ys = chips.Select(c => c.Bounds.Y).ToList();
@@ -600,7 +659,7 @@ public sealed class LayoutTests : KanjoTestCase
             {
                 var text = (TextBlock)chip.Child!;
                 Assert.Equal(TextWrapping.NoWrap, text.TextWrapping);
-                var measured = Kanjo.App.Type.MeasureWidth(text.Text!, 11, text.FontWeight);
+                var measured = Kanjo.App.Type.MeasureWidth(text.Text!, PillFontSize, text.FontWeight);
                 Assert.True(text.Bounds.Width + 0.5 >= measured,
                     $"pill '{text.Text}' text width {text.Bounds.Width:F1} < measured {measured:F1}");
                 Assert.True(chip.Bounds.Right <= (picker.PillsScroller?.Extent.Width ?? 0) + 1,
@@ -621,6 +680,26 @@ public sealed class LayoutTests : KanjoTestCase
                 $"outside view {offset:F1}–{viewRight:F1}");
 
             window.Close();
+        });
+    }
+
+    /// <summary>标题和胶囊挤不进一行时胶囊换行；单独一行也放不下时仍留在标题行。</summary>
+    [Theory]
+    [InlineData(100, false)]
+    [InlineData(250, true)]
+    [InlineData(400, false)]
+    public void TestTrailingFitRowStacksOnlyWhenThatShowsTheWholeTrailing(double trailingWidth, bool stacked)
+    {
+        OnUi(() =>
+        {
+            var leading = new Border { Width = 90, Height = 14 };
+            var trailing = new Border { MaxWidth = trailingWidth, MinHeight = 20, Child = new Border { Width = trailingWidth } };
+            var row = new TrailingFitRow(leading, trailing, 8, 3) { Width = 308 };
+
+            row.Measure(new Size(308, double.PositiveInfinity));
+            row.Arrange(new Rect(row.DesiredSize));
+
+            Assert.Equal(stacked, trailing.Bounds.Y >= leading.Bounds.Bottom);
         });
     }
 
@@ -683,22 +762,24 @@ public sealed class LayoutTests : KanjoTestCase
     /// </summary>
     private static void AssertSubscriptionCaptionDoesNotOrphan(Control page)
     {
-        const string caption = "$269.98/mo · Last 30 days · set renewal day for exact cycle";
+        const string caption = "Last 30 days · set renewal day for exact cycle";
         var segments = caption.Split(" · ");
         var blocks = page.GetVisualDescendants().OfType<TextBlock>()
             .Select(block => (Block: block, Y: block.TranslatePoint(new Point(0, 0), page)?.Y ?? 0))
             .ToList();
-        var headY = blocks.Where(t => t.Block.Text?.Contains("$269.98/mo", StringComparison.Ordinal) == true)
+        var headY = blocks.Where(t => t.Block.Text?.StartsWith("Last 30 days", StringComparison.Ordinal) == true &&
+                                      caption.Contains(t.Block.Text, StringComparison.Ordinal))
             .Select(t => t.Y)
             .DefaultIfEmpty(double.NaN)
             .Min();
-        Assert.True(double.IsFinite(headY), "missing $269.98/mo caption");
+        Assert.True(double.IsFinite(headY), "missing the assumed cycle caption");
 
         var lines = new List<string>();
         foreach (var (block, y) in blocks.Where(t => Math.Abs(t.Y - headY) < 36).OrderBy(t => t.Y))
         {
             var text = block.Text ?? "";
-            if (text.Length == 0 || !caption.Contains(text, StringComparison.Ordinal)) continue;
+            // 单独的「·」是金额和倍数之间的分隔，不属于说明文字。
+            if (text.Length == 0 || text == "·" || !caption.Contains(text, StringComparison.Ordinal)) continue;
             if (block.TextLayout is { TextLines.Count: > 0 } layout)
             {
                 foreach (var line in layout.TextLines)

@@ -68,9 +68,14 @@ def _fetch(repo: str, branch: str) -> Optional[str]:
     return None
 
 
+def _tree_path(file_rel: str) -> str:
+    """``--file`` as git names it: forward slashes, whatever the user typed."""
+    return os.path.normpath(file_rel).replace(os.sep, "/")
+
+
 def _same_data(repo: str, base: str, file_rel: str, doc: dict) -> bool:
     """True if <base>:<file_rel> already holds ``doc`` (``generated_at`` aside)."""
-    res = _git(repo, "show", "%s:%s" % (base, file_rel))
+    res = _git(repo, "show", "%s:%s" % (base, _tree_path(file_rel)))
     if res.returncode != 0:
         return False
     try:
@@ -98,7 +103,7 @@ def _commit_on(repo: str, base: str, file_rel: str, payload: str, message: str):
     tmp = tempfile.mkdtemp(prefix="kanjo-publish-")
     try:
         env = dict(os.environ, GIT_INDEX_FILE=os.path.join(tmp, "index"))
-        path = os.path.normpath(file_rel).replace(os.sep, "/")
+        path = _tree_path(file_rel)
         for args in (("read-tree", base),
                      ("update-index", "--add", "--cacheinfo", "100644,%s,%s" % (blob_sha, path))):
             res = _git(repo, *args, env=env)

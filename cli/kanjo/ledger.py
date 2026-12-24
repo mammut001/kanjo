@@ -29,6 +29,7 @@ import uuid
 from typing import Dict, Iterable, List, Optional, Set, Tuple, Union
 
 from .cache import _dump_session, _load_session, _signature
+from .atomic_io import replace_with_retry
 from .sources.base import Session, iso_utc
 
 LEDGER_VERSION = 1
@@ -691,7 +692,7 @@ class Ledger:
                 handle.write(data)
                 handle.write("\n")
             del data
-            os.replace(tmp, self.path)
+            replace_with_retry(tmp, self.path)
             try:
                 if os.path.isfile(self.journal_path):
                     os.unlink(self.journal_path)
@@ -743,6 +744,6 @@ class Ledger:
             tmp = "%s.%d.part" % (self.meta_path, os.getpid())
             with open(tmp, "w", encoding="utf-8", opener=_private) as handle:
                 handle.write(json.dumps(meta, ensure_ascii=False, separators=(",", ":")))
-            os.replace(tmp, self.meta_path)
+            replace_with_retry(tmp, self.meta_path)
         except OSError:
             pass

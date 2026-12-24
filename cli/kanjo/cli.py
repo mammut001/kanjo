@@ -13,6 +13,7 @@ from typing import List, Optional
 from . import __version__, disk_cache, winsupport
 from .config import Config, ConfigError, apply_family_cli_overrides, family_scope, load as load_config, subscription_value
 from .config_cmd import cmd_config
+from .atomic_io import replace_with_retry
 from .device import build_device_info
 from .disk import clean as disk_clean, parse_older_than, report as disk_report
 from .export import (
@@ -56,7 +57,7 @@ def cmd_export(args) -> int:
         print("kanjo: --family-report cannot be combined with --mobile or --public-summary", file=sys.stderr)
         return 2
     cfg = _config(args)
-    if sys.platform == "darwin":
+    if sys.platform == "darwin" or winsupport.agy_switch_enabled():
         if not (os.environ.get("KANJO_DATA_DIR") and not os.environ.get("KANJO_AGY_LOGIN_SYNC")):
             try:
                 from .agy_login import sync
@@ -128,7 +129,14 @@ def cmd_export(args) -> int:
         try:
             with open(tmp, "wb") as handle:
                 handle.write(data)
-            os.replace(tmp, args.output)
+            replace_with_retry(tmp, args.output)
+        except OSError as exc:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            print("kanjo: cannot write %s: %s" % (args.output, " ".join(str(exc).splitlines())), file=sys.stderr)
+            return 1
         except Exception:
             try:
                 os.remove(tmp)
@@ -354,7 +362,7 @@ def cmd_agy_account(args) -> int:
     from . import agy_login
     backend = agy_login.get_backend()
     if backend is None and sys.platform != "darwin":
-        output = {"status": "error", "message": "only supported on macOS"}
+        output = {"status": "error", "message": agy_login.unavailable_message()}
         print(json.dumps(output))
         return 1
 
@@ -559,6 +567,9 @@ def cmd_usage(args) -> int:
     mouse = not getattr(args, "no_mouse", False)
 
     is_static = once or (not sys.stdout.isatty()) or (not HAVE_CURSES)
+    if not HAVE_CURSES and not once and sys.stdout.isatty():
+        print("kanjo: the interactive view needs curses, which this Python does not have; "
+              "showing a snapshot.", file=sys.stderr)
 
     use_cache = not getattr(args, "no_cache", False)
     data_path = getattr(args, "data", None)
@@ -568,7 +579,7 @@ def cmd_usage(args) -> int:
     current_account = None
 
     if data_path:
-        with open(data_path, "r", encoding="utf-8") as f:
+        with open(data_path, "r", encoding="utf-8-sig") as f:
             doc = json.load(f)
         if isinstance(doc.get("antigravity_accounts"), dict):
             antigravity_accounts_data = doc["antigravity_accounts"]

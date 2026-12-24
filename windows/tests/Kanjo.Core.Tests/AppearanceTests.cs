@@ -92,16 +92,15 @@ public sealed class AppearanceTests : KanjoTestCase
     [Fact]
     public void TestLabelsAreLocalizedInEveryLanguage()
     {
-        // 外观的标题、说明与三个选项都要有本地化文案（和别的设置标签同一套机制）。
+        // 外观的标题与三个选项用 Mac 共享的键（没有 Windows 覆盖，没有说明行），七种语言都要有。
         string[] keys =
         [
-            "settings.section.appearance", "settings.appearance", "settings.appearance.note",
+            "settings.appearance",
             "settings.appearance.dark", "settings.appearance.light", "settings.appearance.system",
         ];
         foreach (var key in keys)
         {
-            Assert.True(WindowsL10n.HasOverride(key), $"{key} should have a Windows translation");
-            foreach (var lang in new[] { "en", "zh-Hans", "fr" })
+            foreach (var lang in new[] { "en", "zh-Hans", "fr", "ja", "de", "es", "hi" })
             {
                 var text = WindowsL10n.TrL(lang, key);
                 Assert.False(string.IsNullOrWhiteSpace(text) || text == key, $"{key} missing for {lang}");
@@ -203,10 +202,12 @@ public sealed class AppearanceTests : KanjoTestCase
                 {
                     Flush();
                     Assert.Equal(Palette.BackgroundColor, ((ISolidColorBrush)panel.Background!).Color);
-                    Assert.Contains(CardColors(panel), c => c == Palette.CardColor);
+                    // 底栏和设置页的分组都是 Mac 的分组灰。
+                    Assert.Contains(CardColors(panel), c => c == Palette.GroupFillColor);
                     // 浅色下卡片是纯白。
                     Assert.Equal(Avalonia.Media.Colors.White, Palette.CardColor);
                     Assert.Contains(TextColors(panel), c => c == Palette.SecondaryColor);
+                    var lightInk = Palette.ForegroundColor;
 
                     Appearance.Force(AppearanceChoice.Dark);
                     Flush();
@@ -216,10 +217,12 @@ public sealed class AppearanceTests : KanjoTestCase
                     Assert.Equal(Palette.BackgroundColor, ((ISolidColorBrush)panel.Background!).Color);
                     // 卡片底换成了深色 #2B2B2B，且树里不再有浅色那套的白卡片 / 黑字。
                     Assert.Equal(Palette.CardColor, Avalonia.Media.Color.FromRgb(0x2B, 0x2B, 0x2B));
-                    Assert.Contains(CardColors(panel), c => c == Palette.CardColor);
+                    Assert.Contains(CardColors(panel), c => c == Palette.GroupFillColor);
                     Assert.DoesNotContain(CardColors(panel), c => c == Avalonia.Media.Colors.White);
                     Assert.Contains(TextColors(panel), c => c == Palette.SecondaryColor);
-                    Assert.DoesNotContain(TextColors(panel), c => c == Palette.ForegroundColor);
+                    // 浅色那套的正文墨色不能还留在树上（深色正文是白色，当前分页的标题就用它）。
+                    Assert.DoesNotContain(TextColors(panel), c => c == lightInk);
+                    Assert.Contains(TextColors(panel), c => c == Palette.ForegroundColor);
                 }
                 finally
                 {

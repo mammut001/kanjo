@@ -295,6 +295,27 @@ class RealDataIsolationTest(unittest.TestCase):
             after = source_fingerprint(dirs={"antigravity": []})
         self.assertNotEqual(before, after)
 
+    def test_source_fingerprint_tracks_the_system_timezone(self):
+        from kanjo import export
+
+        data = tempfile.mkdtemp(prefix="kanjo-fp-tz-")
+        self.addCleanup(shutil.rmtree, data, True)
+        env = {
+            "KANJO_DATA_DIR": os.path.join(data, "data"),
+            "KANJO_CACHE_DIR": os.path.join(data, "cache"),
+            "KANJO_CONFIG_DIR": os.path.join(data, "config"),
+            "KANJO_NO_NETWORK": "1",
+        }
+        for name in ("data", "cache", "config"):
+            os.makedirs(os.path.join(data, name))
+        with mock.patch.dict(os.environ, env, clear=True):
+            seen = []
+            for zone in ("Asia/Shanghai", "America/New_York", "Asia/Shanghai"):
+                with mock.patch.object(export, "local_timezone_name", return_value=zone):
+                    seen.append(export.source_fingerprint(dirs={"antigravity": []}))
+        self.assertNotEqual(seen[0], seen[1])
+        self.assertEqual(seen[0], seen[2])
+
     def test_quota_windows_preserves_weekly_count_fields_and_clears_expired(self):
         now = datetime(2026, 12, 15, 0, 0, tzinfo=timezone.utc).timestamp()
         with mock.patch("kanjo.quota_fetch.fetch_all_quotas", return_value={

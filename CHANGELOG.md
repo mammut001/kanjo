@@ -8,10 +8,25 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Windows: `publish-usage --file` with backslashes no longer pushes a new commit when nothing changed.
+- `kanjo usage` now says why it shows a snapshot when the interactive view is not available (stock Python on Windows has no curses).
 - Antigravity accounts can now be switched directly from the **Agents** detail card.
 - The confirmation for running `agy` sessions now appears inside the card instead of a separate dialog, so it can no longer hide behind the panel.
 - After switching the Antigravity account, Kanjo now shows the new account as current right away (before, it kept showing the old one although the switch had worked).
 - Windows without the `tzdata` package: `TZ=UTC` or `GMT` is no longer read as the machine's own offset.
+- Windows: config files saved with a UTF-8 byte-order mark (for example by PowerShell 5.1) no longer make every command fail with "Unexpected UTF-8 BOM"; `overrides.json`, `attribution.toml`/`.json` and the pricing override file accept it.
+- Windows: `kanjo export -o FILE` no longer crashes with a traceback when another program has FILE open; it retries briefly, then prints one line "kanjo: cannot write FILE: ..." and exits with 1. Other saves (ledger, config, balances, device id, network certificates, export caches) also retry a briefly locked file instead of failing.
+- Windows: `--lang auto` now follows the Windows display language when `LC_ALL`, `LC_MESSAGES` and `LANG` do not say Chinese, so a Chinese Windows install gets the Chinese interface.
+- Codex sessions that Codex Desktop compressed to `rollout-*.jsonl.zst` are now counted, so their usage and cost are no longer missing.
+- Codex requests made at the Fast or Ultrafast service tier are now priced at the tier's rate (for example twice the standard rate for `gpt-6.2-sol` Fast, three times for its Ultrafast) and listed as `-fast` or `-ultrafast` models.
+- Claude Code requests made in fast mode are now priced at the fast rate (twice the standard rate) and listed as their own model, such as `claude-opus-5-5-fast`.
+- Claude Code calls that are never written as messages (web fetch and search on Haiku, context compaction) are now counted, from the running totals in the session log. Web search fees are not included.
+- `kanjo disk clean` no longer follows Windows junctions: files behind a junction are neither measured, walked nor moved, so a junction's target outside the cleaned folder is never touched.
+- When a `kanjo disk clean` move of a whole folder fails part-way (for example a file in use), the result now lists the items that actually left and their bytes, instead of reporting nothing moved.
+- `kanjo disk clean` now refuses the profile and drive roots when they are given under another spelling (an 8.3 short name or a junction), not only by their exact path.
+- Windows: when `settings.json` could not be read for a moment (another program had it open), Kanjo no longer saves over it with only the changed setting and wiping the rest; it retries, and merges your change into the file once it can be read again.
+- Windows: a setting change is no longer silently dropped when another program briefly holds `settings.json` open; Kanjo retries the save briefly and writes the change on the next successful save.
+- Windows: the panel opens in the corner next to the taskbar when the taskbar is at the top (top-right) or on the left (bottom-left), instead of always bottom-right.
 
 ## [0.6.24] - 2026-12-23
 

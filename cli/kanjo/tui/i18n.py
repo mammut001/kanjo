@@ -142,6 +142,7 @@ _STRINGS: Dict[str, Dict[str, str]] = {
         "meter.usage": "usage {amount}",
         "meter.per_month": "{price}/mo",
         "meter.window_ended": "window ended",
+        "meter.observed": "as of {when}",
         "overview.quota.ended": "Window ended",
         "meter.reset.in_m": "resets in {minutes}m",
         "meter.reset.at": "resets {time}",
@@ -309,6 +310,7 @@ _STRINGS: Dict[str, Dict[str, str]] = {
         "meter.usage": "用量 {amount}",
         "meter.per_month": "{price}/月",
         "meter.window_ended": "窗口已结束",
+        "meter.observed": "截至 {when}",
         "overview.quota.ended": "窗口已结束",
         "meter.reset.in_m": "{minutes} 分钟后重置",
         "meter.reset.at": "今天 {time} 重置",
@@ -443,6 +445,23 @@ def _env_language(environ: Dict[str, str]) -> Optional[str]:
     return None
 
 
+def _windows_ui_language() -> Optional[str]:
+    """``"zh"`` when the Windows display language is Chinese, else ``None``.
+
+    ``GetUserDefaultUILanguage`` returns a LANGID; its low 10 bits are the primary
+    language, and 0x04 is LANG_CHINESE (Simplified, Traditional and Hong Kong alike).
+    Always ``None`` off Windows.
+    """
+    if sys.platform != "win32":
+        return None
+    try:
+        import ctypes
+        langid = int(ctypes.windll.kernel32.GetUserDefaultUILanguage())  # type: ignore[attr-defined]
+    except (AttributeError, OSError, ValueError, TypeError):
+        return None
+    return "zh" if (langid & 0x3FF) == 0x04 else None
+
+
 def resolve_lang(option: Optional[str] = "auto", environ: Optional[Dict[str, str]] = None,
                  app_language_value: Optional[str] = None) -> str:
     """Resolve ``auto`` / ``en`` / ``zh`` to a concrete language.
@@ -466,4 +485,13 @@ def resolve_lang(option: Optional[str] = "auto", environ: Optional[Dict[str, str
         if app_value != "system":
             return "en"
 
-    return _env_language(environ if environ is not None else os.environ) or "en"
+    environ = environ if environ is not None else os.environ
+    env_choice = _env_language(environ)
+    if env_choice:
+        return env_choice
+    # A locale the user set (not the neutral C/POSIX) outranks the system's.
+    chosen = next((v for v in (environ.get(n, "").strip().lower()
+                               for n in ("LC_ALL", "LC_MESSAGES", "LANG")) if v), "")
+    if chosen.split(".")[0] not in ("", "c", "posix"):
+        return "en"
+    return _windows_ui_language() or "en"

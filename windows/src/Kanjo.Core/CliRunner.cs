@@ -6,7 +6,10 @@ namespace Kanjo.Core;
 /// <summary>一次 CLI 调用的结果。</summary>
 public sealed record CliResult(int ExitCode, string Stdout, string Stderr, bool TimedOut, string FileName)
 {
-    public byte[] StdoutBytes => Encoding.UTF8.GetBytes(Stdout);
+    /// <summary>按字节收的 stdout（<c>binaryStdout</c>，这时 <see cref="Stdout"/> 是空串）。</summary>
+    public byte[]? RawStdout { get; init; }
+
+    public byte[] StdoutBytes => RawStdout ?? Encoding.UTF8.GetBytes(Stdout);
 }
 
 /// <summary>
@@ -23,7 +26,9 @@ public static class ProcessRunner
         TimeSpan? timeout = null,
         IReadOnlyDictionary<string, string>? extraEnvironment = null,
         string? stdinText = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? commandLine = null,
+        bool binaryStdout = false)
     {
         if (!string.IsNullOrEmpty(workingDirectory) && !Directory.Exists(workingDirectory))
         {
@@ -41,7 +46,9 @@ public static class ProcessRunner
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
         };
-        foreach (var arg in arguments) psi.ArgumentList.Add(arg);
+        // commandLine：原样的命令行（cmd /c 要自己控制引号），这时忽略 arguments。
+        if (commandLine is not null) psi.Arguments = commandLine;
+        else foreach (var arg in arguments) psi.ArgumentList.Add(arg);
 
         psi.Environment["PYTHONDONTWRITEBYTECODE"] = "1";
         psi.Environment["PYTHONIOENCODING"] = "utf-8";
@@ -71,7 +78,10 @@ public static class ProcessRunner
         {
             deadline.CancelAfter(timeout ?? TimeSpan.FromSeconds(300));
             using var registration = deadline.Token.Register(() => ProcessLifetime.Kill(process));
-            var stdoutTask = process.StandardOutput.ReadToEndAsync();
+            // 二进制输出（手机快照的 gzip）不能过文本解码，直接抄底层流。
+            var raw = binaryStdout ? new MemoryStream() : null;
+            var stdoutTask = raw is null ? process.StandardOutput.ReadToEndAsync() : Task.FromResult(string.Empty);
+            var rawTask = raw is null ? Task.CompletedTask : process.StandardOutput.BaseStream.CopyToAsync(raw);
             var stderrTask = process.StandardError.ReadToEndAsync();
             var inputTask = Task.Run(async () =>
             {
@@ -86,10 +96,13 @@ public static class ProcessRunner
                 }
             });
             process.WaitForExit();
-            Task.WaitAll([stdoutTask, stderrTask, inputTask], TimeSpan.FromSeconds(5));
+            Task.WaitAll([stdoutTask, rawTask, stderrTask, inputTask], TimeSpan.FromSeconds(5));
             cancellationToken.ThrowIfCancellationRequested();
             return new CliResult(deadline.IsCancellationRequested ? -1 : process.ExitCode,
-                SafeResult(stdoutTask), SafeResult(stderrTask), deadline.IsCancellationRequested, fileName);
+                SafeResult(stdoutTask), SafeResult(stderrTask), deadline.IsCancellationRequested, fileName)
+            {
+                RawStdout = raw is not null && rawTask.IsCompletedSuccessfully ? raw.ToArray() : null,
+            };
         }
     }
 
@@ -127,6 +140,17 @@ public sealed class CliRunner : IReportCommandRunner
     public string? WorkingDirectory { get; init; }
     public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(300);
     public IReadOnlyDictionary<string, string> Environment { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>
+    /// 设置里写的自定义导出命令（经 cmd /c 执行，其它子命令由它推导）；null = 内置 Python 直接执行。
+    /// 见 <see cref="CustomCliCommand"/>。
+    /// </summary>
+    public string? Command { get; init; }
+
+    /// <summary>自定义命令的工作目录（也用于描述文字）：配置的目录，否则解析到的 CLI 目录。</summary>
+    public string? CommandWorkingDirectory => string.IsNullOrWhiteSpace(WorkingDirectory)
+        ? DefaultPaths.ResolvedCliDirectory()
+        : DefaultPaths.ExpandTilde(WorkingDirectory.Trim());
 
     /// <summary>按查找顺序解析 Python。找不到时返回 null（调用方给出可读错误）。</summary>
     public static (string Executable, IReadOnlyList<string> Prefix)? ResolvePython(string? preferred = null)
@@ -183,6 +207,15 @@ public sealed class CliRunner : IReportCommandRunner
 
     public bool CanRun(out string error)
     {
+        // 自定义命令自带解释器：只要求工作目录（如果有）存在。
+        if (Command is not null)
+        {
+            var directory = CommandWorkingDirectory;
+            error = directory is null || Directory.Exists(directory)
+                ? string.Empty
+                : $"working directory does not exist: {directory}";
+            return error.Length == 0;
+        }
         if (PythonExecutable is null && ResolvePython() is null)
         {
             error = "Python not found: bundle <appdir>\\python\\python.exe, or install Python 3.";
@@ -198,8 +231,26 @@ public sealed class CliRunner : IReportCommandRunner
     }
 
     /// <summary>运行 `kanjo &lt;args...&gt;`。返回 stdout / stderr / 退出码。</summary>
-    public CliResult Run(IReadOnlyList<string> arguments, CancellationToken cancellationToken = default, string? stdinText = null)
+    public CliResult Run(IReadOnlyList<string> arguments, CancellationToken cancellationToken = default, string? stdinText = null) =>
+        Launch(arguments, Timeout, Environment, stdinText,
+            cancellationToken.CanBeCanceled ? cancellationToken : CancellationToken);
+
+    /// <summary>错误信息里显示的命令（和 Mac 一样，自定义命令显示实际执行的那一行）。</summary>
+    private string Display(IReadOnlyList<string> arguments) =>
+        Command is { } custom && CustomCliCommand.Line(custom, arguments) is { } line
+            ? line
+            : "python -m kanjo " + string.Join(" ", arguments);
+
+    /// <summary>所有子命令的唯一启动点：自定义命令经 shell，否则内置 Python `-m kanjo`。</summary>
+    private CliResult Launch(IReadOnlyList<string> arguments, TimeSpan timeout,
+        IReadOnlyDictionary<string, string> environment, string? stdinText, CancellationToken cancellationToken,
+        bool binaryStdout = false)
     {
+        if (Command is { } custom && CustomCliCommand.Line(custom, arguments) is { } line)
+        {
+            return CustomCliCommand.Run(line, CommandWorkingDirectory, timeout, environment, stdinText,
+                cancellationToken, binaryStdout);
+        }
         var python = PythonExecutable is null ? ResolvePython() : (PythonExecutable, PythonPrefixArguments);
         if (python is not { } py)
         {
@@ -212,13 +263,14 @@ public sealed class CliRunner : IReportCommandRunner
                 "Kanjo CLI directory not found: bundle <appdir>\\cli, repo cli/, or %LOCALAPPDATA%\\KanjoFamily\\cli.");
         }
         var fullArgs = py.Item2.Concat(["-m", DefaultModule]).Concat(arguments).ToList();
-        return ProcessRunner.Run(py.Item1, fullArgs, cwd, Timeout, Environment, stdinText: stdinText, cancellationToken: cancellationToken.CanBeCanceled ? cancellationToken : CancellationToken);
+        return ProcessRunner.Run(py.Item1, fullArgs, cwd, timeout, environment, stdinText, cancellationToken,
+            binaryStdout: binaryStdout);
     }
 
     /// <summary>运行并把失败 / 超时 / 空输出转成 <see cref="DataSourceError"/>。</summary>
     public CliResult RunChecked(IReadOnlyList<string> arguments, string emptyWhat = "Command output", CancellationToken cancellationToken = default, string? stdinText = null)
     {
-        var display = "python -m kanjo " + string.Join(" ", arguments);
+        var display = Display(arguments);
         var result = Run(arguments, cancellationToken, stdinText);
         if (result.TimedOut)
         {
@@ -241,6 +293,28 @@ public sealed class CliRunner : IReportCommandRunner
         return ReportDecoder.Decode(result.StdoutBytes);
     }
 
+    /// <summary>手机快照的导出参数（Mac 的 <c>CLIDataSource.mobileExportCommand</c>，顺序一致）。</summary>
+    public static List<string> MobileExportArguments(bool hideProjectNames)
+    {
+        var args = new List<string> { "export", "--mobile", "--gzip" };
+        if (hideProjectNames) args.Add("--hide-project-names");
+        args.AddRange(["--reuse-within", "300"]);
+        return args;
+    }
+
+    /// <summary>`export --mobile --gzip …`：返回 stdout 原始字节（gzip 过的快照 JSON）。</summary>
+    public byte[] ExportMobile(bool hideProjectNames, CancellationToken cancellationToken = default)
+    {
+        var args = MobileExportArguments(hideProjectNames);
+        var result = Launch(args, Timeout, Environment, null,
+            cancellationToken.CanBeCanceled ? cancellationToken : CancellationToken, binaryStdout: true);
+        if (result.TimedOut) throw DataSourceError.CommandTimedOut(Display(args), (int)Timeout.TotalSeconds);
+        if (result.ExitCode != 0) throw DataSourceError.CommandFailed(Display(args), result.ExitCode, result.Stderr);
+        return result.RawStdout is { Length: > 0 } bytes
+            ? bytes
+            : throw DataSourceError.EmptyInput("Mobile export output");
+    }
+
     public DiskReport Disk(bool rescan = false, TimeSpan? maxAge = null, CancellationToken cancellationToken = default)
     {
         var args = new List<string> { "disk", "--json" };
@@ -250,17 +324,20 @@ public sealed class CliRunner : IReportCommandRunner
         return DiskDecoder.Decode(result.StdoutBytes);
     }
 
-    public CleanResult DiskClean(IReadOnlyList<string> ids, string? olderThan, bool confirmed, IReadOnlyList<string>? onlyPaths = null)
+    public CleanResult DiskClean(IReadOnlyList<string> ids, string? olderThan, bool confirmed, IReadOnlyList<string>? onlyPaths = null,
+        bool mergedWorktrees = false)
     {
-        var args = DiskCleanArguments(ids, olderThan, confirmed, onlyPaths);
+        var args = DiskCleanArguments(ids, olderThan, confirmed, onlyPaths, mergedWorktrees);
         var result = RunChecked(args, stdinText: DiskCleanInput(onlyPaths));
         return DiskDecoder.DecodeClean(result.StdoutBytes);
     }
 
-    public static List<string> DiskCleanArguments(IReadOnlyList<string> ids, string? olderThan, bool confirmed, IReadOnlyList<string>? onlyPaths = null)
+    public static List<string> DiskCleanArguments(IReadOnlyList<string> ids, string? olderThan, bool confirmed, IReadOnlyList<string>? onlyPaths = null,
+        bool mergedWorktrees = false)
     {
         var args = new List<string> { "disk", "clean" };
         args.AddRange(ids);
+        if (mergedWorktrees) args.Add("--merged-worktrees");
         if (!string.IsNullOrEmpty(olderThan)) args.AddRange(["--older-than", olderThan]);
         if (onlyPaths is not null) args.AddRange(["--only-paths", "-"]);
         args.Add(confirmed ? "--yes" : "--dry-run");
@@ -299,26 +376,9 @@ public sealed class CliRunner : IReportCommandRunner
     public CliResult RunDetailed(IReadOnlyList<string> arguments, string emptyWhat, TimeSpan? timeout = null,
         IReadOnlyDictionary<string, string>? extraEnvironment = null)
     {
-        var python = PythonExecutable is null ? ResolvePython() : (PythonExecutable, PythonPrefixArguments);
-        if (python is not { } py)
-        {
-            throw DataSourceError.LaunchFailed("Python not found: bundle <appdir>\\python\\python.exe, or install Python 3.");
-        }
-        var cwd = ResolveCliDirectory(WorkingDirectory);
-        if (cwd is null)
-        {
-            throw DataSourceError.LaunchFailed(
-                "Kanjo CLI directory not found: bundle <appdir>\\cli, repo cli/, or %LOCALAPPDATA%\\KanjoFamily\\cli.");
-        }
-        var env = new Dictionary<string, string>(Environment, StringComparer.Ordinal);
-        if (extraEnvironment is not null)
-        {
-            foreach (var (key, value) in extraEnvironment) env[key] = value;
-        }
         var limit = timeout ?? Timeout;
-        var fullArgs = py.Item2.Concat(["-m", DefaultModule]).Concat(arguments).ToList();
-        var result = ProcessRunner.Run(py.Item1, fullArgs, cwd, limit, env, cancellationToken: CancellationToken);
-        var display = "python -m kanjo " + string.Join(" ", arguments);
+        var result = RunForReport(arguments, limit, extraEnvironment);
+        var display = Display(arguments);
         if (result.TimedOut) throw DataSourceError.CommandTimedOut(display, (int)limit.TotalSeconds);
         if (result.ExitCode != 0) throw DataSourceError.CommandFailed(display, result.ExitCode, result.Stderr);
         if (result.Stdout.Length == 0) throw DataSourceError.EmptyInput(emptyWhat);
@@ -371,23 +431,11 @@ public sealed class CliRunner : IReportCommandRunner
     private CliResult RunForReport(IReadOnlyList<string> arguments, TimeSpan timeout,
         IReadOnlyDictionary<string, string>? extraEnvironment = null)
     {
-        var python = PythonExecutable is null ? ResolvePython() : (PythonExecutable, PythonPrefixArguments);
-        if (python is not { } py)
-        {
-            throw DataSourceError.LaunchFailed("Python not found: bundle <appdir>\\python\\python.exe, or install Python 3.");
-        }
-        var cwd = ResolveCliDirectory(WorkingDirectory);
-        if (cwd is null)
-        {
-            throw DataSourceError.LaunchFailed(
-                "Kanjo CLI directory not found: bundle <appdir>\\cli, repo cli/, or %LOCALAPPDATA%\\KanjoFamily\\cli.");
-        }
         var env = new Dictionary<string, string>(Environment, StringComparer.Ordinal);
         if (extraEnvironment is not null)
         {
             foreach (var (key, value) in extraEnvironment) env[key] = value;
         }
-        var fullArgs = py.Item2.Concat(["-m", DefaultModule]).Concat(arguments).ToList();
-        return ProcessRunner.Run(py.Item1, fullArgs, cwd, timeout, env, cancellationToken: CancellationToken);
+        return Launch(arguments, timeout, env, null, CancellationToken);
     }
 }

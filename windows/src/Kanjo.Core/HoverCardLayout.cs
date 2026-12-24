@@ -27,7 +27,15 @@ public static class HoverCardLayout
     /// <summary>支持分别指定水平与垂直安全边距的布局计算。</summary>
     public static HoverPoint Origin(
         HoverRect anchor, HoverSize cardSize, HoverSize container,
-        double horizontalInset, double verticalInset, double gap = DefaultGap)
+        double horizontalInset, double verticalInset, double gap = DefaultGap) =>
+        Place(anchor, cardSize, container, horizontalInset, verticalInset, verticalInset, gap);
+
+    /// <summary>
+    /// 上下边距分别指定的版本：底栏上面的提示要让开底栏（Mac 的 <c>bottomInset</c>）。
+    /// </summary>
+    public static HoverPoint Place(
+        HoverRect anchor, HoverSize cardSize, HoverSize container,
+        double horizontalInset, double topInset, double bottomInset, double gap = DefaultGap)
     {
         // 水平方向：默认左对齐锚点，并限制在安全边距内
         var minX = horizontalInset;
@@ -36,11 +44,11 @@ public static class HoverCardLayout
 
         // 垂直方向：默认置于锚点下方 gap 处
         var yBelow = anchor.MaxY + gap;
-        var fitsBelow = yBelow + cardSize.Height <= container.Height - verticalInset;
+        var fitsBelow = yBelow + cardSize.Height <= container.Height - bottomInset;
 
         // 向上翻转：置于锚点上方 gap 处
         var yAbove = anchor.MinY - gap - cardSize.Height;
-        var fitsAbove = yAbove >= verticalInset;
+        var fitsAbove = yAbove >= topInset;
 
         double y;
         if (fitsBelow)
@@ -54,8 +62,8 @@ public static class HoverCardLayout
         else
         {
             // 当上下空间均不足时，尽可能居中/留在安全边距内
-            var minY = verticalInset;
-            var maxY = Math.Max(minY, container.Height - verticalInset - cardSize.Height);
+            var minY = topInset;
+            var maxY = Math.Max(minY, container.Height - bottomInset - cardSize.Height);
             y = Math.Min(Math.Max(yBelow, minY), maxY);
         }
         return new HoverPoint(x, y);

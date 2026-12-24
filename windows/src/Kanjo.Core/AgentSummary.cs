@@ -468,6 +468,34 @@ public static class AgentSummary
         return result;
     }
 
+    /// <summary>
+    /// 画条子用的段宽：<see cref="SegmentWidths"/> 把小段撑到最小宽度之后总宽可能超出轨道，
+    /// 超出的部分从最宽的段里扣掉（扣到最小宽度还不够就接着扣下一个最宽的），末尾的小段才不会被挤出条外。
+    /// </summary>
+    public static double[] FittedSegmentWidths(
+        double available,
+        IReadOnlyList<double> weights,
+        double gap = 1,
+        double minWidth = 2)
+    {
+        var widths = SegmentWidths(available, weights, gap, minWidth);
+        var visible = widths.Count(w => w > 0);
+        if (visible == 0) return widths;
+
+        var gaps = gap * (visible - 1);
+        var floor = Math.Min(minWidth, Math.Max(available - gaps, 0) / visible);
+        var excess = widths.Sum() + gaps - available;
+        for (var pass = 0; pass < visible && excess > 0; pass++)
+        {
+            var widest = Array.IndexOf(widths, widths.Max());
+            var take = Math.Min(excess, widths[widest] - floor);
+            if (take <= 0) break;
+            widths[widest] -= take;
+            excess -= take;
+        }
+        return widths;
+    }
+
     // MARK: - Helpers
 
     private static Dictionary<string, Tokens> ExactAllTimeBreakdowns(UsageReport report)

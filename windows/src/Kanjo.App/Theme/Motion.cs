@@ -3,21 +3,15 @@ using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
 using Avalonia.Controls;
-using Avalonia.Media;
 using Avalonia.Media.Transformation;
-using Avalonia.Styling;
 using Kanjo.Core;
 
 namespace Kanjo.App;
 
 /// <summary>
-/// 页面切换 / 面板弹出的动效。
-///
-/// 规则：
-/// - 页面切换 ≈150ms 淡入 + 8px 上滑（Fluent 的 PageSlide 节奏），只做一次、不改变布局尺寸，
-///   所以不会有跳动；切换期间旧内容先被替换，动画只作用在新内容上。
-/// - 面板从托盘弹出时淡入 + 12px 上滑（Windows 11 flyout 的手感）。
-/// - 「减少动画」：系统关掉动画（<see cref="AnimationsEnabled"/> 为 false）或 `--snapshot` 时一律不动。
+/// 动效。和 Mac 一样：换页和面板弹出都不做动画；顶部 Projects | Agents 切换、刚展开的内容 150ms 淡入，
+/// 用户改范围 / 隐藏项目 / 拖动订阅行后列表在 200ms 内滑到新位置、总额滑入。
+/// 「减少动画」：系统关掉动画（<see cref="AnimationsEnabled"/> 为 false）或 `--snapshot` 时一律不动。
 /// </summary>
 public static class Motion
 {
@@ -61,60 +55,72 @@ public static class Motion
         return true;
     }
 
-    private const double TransitionMilliseconds = 150;
-
-    /// <summary>把新内容装进宿主，并做一次「淡入 + 上滑」。不改变宿主的测量尺寸。</summary>
-    public static void SwapContent(Border host, Control content)
+    /// <summary>淡入（Mac 切换视图时的 <c>.easeOut(duration: 0.15)</c>），不位移、不改变布局。</summary>
+    public static void FadeIn(Control target)
     {
-        host.Child = content;
-        if (!AnimationsEnabled)
-        {
-            content.Opacity = 1;
-            content.RenderTransform = null;
-            return;
-        }
-        AnimateIn(content, Metrics.PageTransitionOffset, TransitionMilliseconds);
-    }
+        if (!AnimationsEnabled) return;
 
-    /// <summary>面板整体弹出（淡入 + 上滑）。</summary>
-    public static void AnimatePanelIn(Control panel)
-    {
-        if (!AnimationsEnabled)
-        {
-            panel.Opacity = 1;
-            panel.RenderTransform = null;
-            return;
-        }
-        AnimateIn(panel, Metrics.PanelTransitionOffset, TransitionMilliseconds);
-    }
-
-    /// <summary>淡入 + 竖直位移（正数 = 从下方滑上来）。</summary>
-    private static void AnimateIn(Control target, double offset, double milliseconds)
-    {
-        var duration = TimeSpan.FromMilliseconds(milliseconds);
-        var easing = new CubicEaseOut();
-
-        // 先清除旧过渡再设初值，避免面板再次弹出时初值本身反向过渡。
+        // 先清除旧过渡再设初值，避免初值本身反向过渡。
+        var previous = target.Transitions;
         target.Transitions = null;
         target.Opacity = 0;
-        target.RenderTransform = TransformOperations.Parse(
-            string.Create(CultureInfo.InvariantCulture, $"translateY({offset}px)"));
-
         target.Transitions = new Transitions
         {
-            new DoubleTransition { Property = Visual.OpacityProperty, Duration = duration, Easing = easing },
-            new TransformOperationsTransition
+            new DoubleTransition
             {
-                Property = Visual.RenderTransformProperty,
-                Duration = duration,
-                Easing = easing,
+                Property = Visual.OpacityProperty,
+                Duration = TimeSpan.FromMilliseconds(Metrics.TransitionMilliseconds),
+                Easing = new CubicEaseOut(),
             },
         };
-        // 下一帧再赋终值，过渡才会跑起来。
+        // 下一帧再赋终值，过渡才会跑起来；之后把控件原有的过渡还回去。
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
             target.Opacity = 1;
-            target.RenderTransform = TransformOperations.Parse("translateY(0px)");
+            Avalonia.Threading.DispatcherTimer.RunOnce(() => target.Transitions = previous,
+                TimeSpan.FromMilliseconds(Metrics.TransitionMilliseconds * 2));
+        }, Avalonia.Threading.DispatcherPriority.Render);
+    }
+
+    /// <summary>列表换位置的时长（Mac 的 <c>.easeOut(duration: 0.2)</c>）。</summary>
+    public const int MoveMilliseconds = 200;
+
+    /// <summary>
+    /// 从 <paramref name="offsetY"/> 处滑回原位（重排 / 增删行之后的过渡）。只改渲染位置，不改布局；
+    /// <paramref name="fade"/> 为 true 时同时淡入。用在没有别的 RenderTransform 的控件上。
+    /// </summary>
+    public static void SlideFrom(Control target, double offsetY, bool fade = false)
+    {
+        if (!AnimationsEnabled || (Math.Abs(offsetY) < 0.5 && !fade)) return;
+
+        var previous = target.Transitions;
+        target.Transitions = null;
+        target.RenderTransform = TransformOperations.Parse(
+            "translate(0px, " + offsetY.ToString("0.##", CultureInfo.InvariantCulture) + "px)");
+        if (fade) target.Opacity = 0;
+
+        var duration = TimeSpan.FromMilliseconds(MoveMilliseconds);
+        var transitions = new Transitions
+        {
+            new TransformOperationsTransition
+            {
+                Property = Visual.RenderTransformProperty, Duration = duration, Easing = new CubicEaseOut(),
+            },
+        };
+        if (fade)
+        {
+            transitions.Add(new DoubleTransition
+            {
+                Property = Visual.OpacityProperty, Duration = duration, Easing = new CubicEaseOut(),
+            });
+        }
+        target.Transitions = transitions;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            target.RenderTransform = TransformOperations.Parse("translate(0px, 0px)");
+            if (fade) target.Opacity = 1;
+            Avalonia.Threading.DispatcherTimer.RunOnce(() => target.Transitions = previous,
+                TimeSpan.FromMilliseconds(MoveMilliseconds * 2));
         }, Avalonia.Threading.DispatcherPriority.Render);
     }
 }

@@ -35,10 +35,15 @@ public sealed record DiskEntry(
     RoList<string> Blocked,
     string? Note,
     string RawKind,
-    string RawDeletable)
+    string RawDeletable,
+    bool? Merged = null,
+    string? MergedInto = null)
 {
     /// <summary>现在可以交给 `disk clean` 的条目。never 永久留下；blocked 非空时 CLI 会跳过。</summary>
     public bool IsReclaimable => Deletable != DiskDeletable.Never && Blocked.Count == 0;
+
+    /// <summary>分支已合并的 git worktree（<c>merged</c> 为 null 是未知或旧 CLI，不算）。</summary>
+    public bool IsMergedWorktree => Kind == DiskKind.Worktrees && Merged == true;
 
     public string KindRaw => RawKind;
 
@@ -60,7 +65,9 @@ public sealed record DiskEntry(
             J.List(J.ArrayOrNull(e, "blocked", path), J.Child(path, "blocked"), (i, p) => J.ToString(i, p)),
             J.StringOrNull(e, "note", path),
             rawKind,
-            rawDeletable);
+            rawDeletable,
+            J.BoolOrNull(e, "merged", path),
+            J.StringOrNull(e, "merged_into", path));
     }
 
     public static DiskKind ParseKind(string raw) => raw switch
@@ -168,7 +175,8 @@ public static class DiskBlock
         "not_merged" => L10n.Tr("disk.block.explanation.not_merged"),
         "worktree_remove_failed" => L10n.Tr("disk.block.explanation.worktree_remove_failed"),
         "nothing_to_move" => L10n.Tr("disk.block.explanation.nothing_to_move"),
-        "move_failed" => L10n.Tr("disk.block.explanation.move_failed"),
+        // Mac 的原句说「废纸篓」，Windows 上移到的是回收站。
+        "move_failed" => WindowsL10n.Tr("disk.block.explanation.move_failed"),
         "changed" => L10n.Tr("disk.block.explanation.changed"),
         "refused" => L10n.Tr("disk.block.explanation.refused"),
         _ => L10n.Tr("disk.block.explanation.default"),

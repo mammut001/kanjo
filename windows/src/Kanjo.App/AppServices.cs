@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using Kanjo.App.Views;
@@ -76,10 +77,63 @@ public sealed class AppServices
     public DateTimeOffset? LastRefresh { get; private set; }
     public string SourceDescription { get; private set; } = "";
 
+    /// <summary>当前这次「看得见的」加载从什么时候开始（首次加载页的计时用）。</summary>
+    public DateTimeOffset? LoadingStartedAt { get; private set; }
+
+    /// <summary>
+    /// CLI 上次完整导出的缓存，启动时先显示它。只有真正运行的应用才设置（见 <see cref="Create"/>），
+    /// 测试里为 null，不会读到用户的真实缓存。
+    /// </summary>
+    public LastExportCache? LastExport { get; init; }
+
+    /// <summary>手上的报告来自启动缓存，实时刷新还没成功过。</summary>
+    public bool IsStaleReport { get; private set; }
+    public string? StaleReportGeneratedAt { get; private set; }
+
     public ConfigDataSource Config { get; }
     public DiskStore Disk { get; }
     public FamilyReportStore Family { get; }
     public PublishStore Publish { get; }
+
+    /// <summary>
+    /// 手机快照上传（Mac 的 <c>CloudSyncStore.shared</c>）和 Windows 独有的「登录 iCloud」。构造函数给的是
+    /// 空壳：没有 API token、令牌只在内存里、开不了浏览器、不写注册表；真正的读写只在 <see cref="Create"/>
+    /// 里装上，测试碰不到用户的令牌和注册表。
+    /// </summary>
+    public CloudSyncStore CloudSync { get; private set; } = null!;
+    public CloudSignIn CloudSignIn { get; private set; } = null!;
+
+    /// <summary>换掉上传用的客户端和登录要用的两个系统动作。要在界面建出来之前调用。</summary>
+    public void UseCloudSync(CloudKitWebClient client, IUrlSchemeRegistrar registrar, Func<Uri, bool> openUrl,
+        Func<bool, byte[]>? export = null, bool isPreview = false, string? executablePath = null,
+        Func<DateTimeOffset>? clock = null)
+    {
+        CloudSignIn?.Dispose();
+        CloudSync = new CloudSyncStore(Settings, client, export ?? (hide => BuildRunner().ExportMobile(hide)),
+            isPreview, clock);
+        CloudSignIn = new CloudSignIn(CloudSync, registrar, openUrl, executablePath, clock);
+    }
+
+    private sealed class NoUrlSchemes : IUrlSchemeRegistrar
+    {
+        public bool Register(string scheme, string executablePath) => false;
+
+        public bool Unregister(string scheme) => false;
+    }
+
+    private static bool OpenInBrowser(Uri url)
+    {
+        if (url.Scheme != Uri.UriSchemeHttps) return false;
+        try
+        {
+            using var _ = Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true });
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
 
     /// <summary>
     /// 自动更新的状态（面板横幅 + 设置页 Updates 卡片）。默认是「没安装」的空壳，
@@ -108,9 +162,6 @@ public sealed class AppServices
     /// <summary>文件变化 / 兜底定时器 / 睡眠唤醒 / 节电模式 / 面板打开。</summary>
     public RefreshEngine Background { get; }
 
-    /// <summary>磁盘报告的延迟预取（第一次 15 秒，之后立即）。</summary>
-    public DiskPrefetcher DiskPrefetch { get; }
-
     /// <summary>磁盘报告缓存的目录（测试 / 隔离用）；null 表示 <c>%LOCALAPPDATA%\Kanjo</c>。</summary>
     public string? CacheDirectory { get; }
 
@@ -136,22 +187,39 @@ public sealed class AppServices
             // 后台回调切回 UI 线程（设置页预热档位表用）。
             CompletionDispatcher = DispatchAction,
         };
-        Disk = new DiskStore(diskSource is null ? MakeDiskSource : _ => (diskSource, "test"),
-            DiskDataOverride is null ? new DiskReportCache(cacheDirectory) : null);
+        Disk = new DiskStore(rescan =>
+            {
+                var (source, description) = diskSource is null ? MakeDiskSource(rescan) : (diskSource, "test");
+                return (new TrackedDiskSource(this, source), description);
+            },
+            DiskDataOverride is null ? new DiskReportCache(cacheDirectory) : null,
+            // 文件演示（--disk-data）和截图从不自动清理。
+            autoCleanMerged: DiskDataOverride is null && !SnapshotMode
+                ? () => settings.Bool(SettingsKeys.DiskAutoCleanMergedWorktrees, false)
+                : null);
         Family = new FamilyReportStore(settings, familyTokens ?? NewTokenStorage(), () => ReportRunnerOrNull(),
             NoNetworkReason);
         Publish = new PublishStore(settings, () => ReportRunnerOrNull(), NoNetworkReason);
+        UseCloudSync(new CloudKitWebClient(new InMemoryCloudKitTokenStorage(), () => null), new NoUrlSchemes(),
+            _ => false);
         // 磁盘扫描、家庭上报、发布进度都不走 Changed：那会把当前页拆掉重建。
         // 磁盘页和设置页各自订阅自己要看的事件；底栏只跟 Disk.Changed 改状态文字。
 
         var scheduler = timers ?? ThreadPoolBackgroundScheduler.Shared;
         Background = new RefreshEngine(scheduler, null,
-            settings.Int(SettingsKeys.RefreshMinutes, SettingsDefaults.RefreshMinutes));
+            settings.Int(SettingsKeys.RefreshMinutes, SettingsDefaults.RefreshMinutes),
+            BackgroundRefreshInterval.From(settings));
+        // 只有真正运行时才看系统忙不忙（测试注入假电源监视器，截图完全静止）。
+        if (powerMonitor is null && !SnapshotMode && OperatingSystem.IsWindows())
+        {
+            Background.SystemBusyProbe = SystemBusy.IsBusyNow;
+        }
         Background.RefreshRequested += OnRefreshRequested;
+        // 系统时区换了：面板和托盘马上按新时区重画。
+        Background.TimeZoneChanged += () => DispatchAction(NotifyChanged);
         // 截图模式完全静止：不挂系统事件、不起轮询（否则离屏渲染会去读真实电源状态）。
         Background.Attach(watcherFactory ?? new FileSystemLogWatcherFactory(),
             SnapshotMode ? NullPowerMonitor.Shared : powerMonitor ?? CreatePowerMonitor());
-        DiskPrefetch = new DiskPrefetcher(scheduler, () => Disk.Refresh());
         LogPathsFallback = logPathsFallback?.ToList();
     }
 
@@ -174,7 +242,42 @@ public sealed class AppServices
     {
         var settings = AppSettings.ForLaunch(arguments, AppSettings.ReadEnvironment(), settingsDirectory);
         FamilyReportMigration.Migrate(settings);
-        return new AppServices(settings, arguments, cacheDirectory);
+        CustomCliCommand.SetAsideStoredCommand(settings);
+        var services = new AppServices(settings, arguments, cacheDirectory) { LastExport = new LastExportCache() };
+        if (AgyAccountSwitcher.IsEnabled()) services.EnableAgySwitch();
+        // 预览（测试 suite / --window / 截图）和 Mac 一样不同步，也不碰真的登录令牌。
+        var preview = services.SnapshotMode ||
+                      AppSettings.SuiteName(arguments, AppSettings.ReadEnvironment()) is not null;
+        services.UseCloudSync(
+            new CloudKitWebClient(
+                preview ? new InMemoryCloudKitTokenStorage() : new DpapiCloudKitTokenStorage(cacheDirectory),
+                // 截图不读本机的 token：同样的参数在哪台机器上都出同一张图。
+                () => services.SnapshotMode ? null : CloudKitApiToken.Load(directory: settingsDirectory)),
+            new WindowsUrlSchemeRegistrar(), OpenInBrowser, isPreview: preview);
+        return services;
+    }
+
+    /// <summary>
+    /// Antigravity 账号切换；没开（<see cref="AgyAccountSwitcher.EnableVariable"/> 不是 1）时为 null，
+    /// 界面和行为与原来完全一样。和 <see cref="LastExport"/> 一样只在 <see cref="Create"/> 里打开，
+    /// 测试里要自己注入假的执行器。
+    /// </summary>
+    public AgyAccountSwitcher? AgySwitch { get; private set; }
+
+    public AgyAccountSwitcher EnableAgySwitch(Func<IReadOnlyList<string>, CliResult>? run = null,
+        Func<int?>? countRunning = null, Action<Action>? background = null)
+    {
+        // 子进程继承本进程的环境变量，CLI 那边的开关因此也是开着的。
+        run ??= arguments => BuildRunner(timeout: AgyAccountSwitcher.Timeout).Run(arguments);
+        background ??= work => Task.Run(work);
+        var switcher = new AgyAccountSwitcher(run, countRunning)
+        {
+            Background = background,
+            Dispatch = action => DispatchAction(action),
+        };
+        switcher.Switched += () => background(() => Refresh());
+        AgySwitch = switcher;
+        return switcher;
     }
 
     /// <summary>订阅卡是否展开（「Show N more」开关；批次 2 起是页面本地状态，保留给截图 / 兼容）。</summary>
@@ -184,6 +287,16 @@ public sealed class AppServices
     /// 额度钉选自动展开后用户点了「收起」的 agent；存在服务上，因为总览页会随 Changed 整页重建。
     /// </summary>
     public string? DismissedQuotaRouteAgent { get; set; }
+
+    /// <summary>
+    /// 面板收起后重新弹出：Mac 上放在视图 <c>@State</c> 里、这边为了熬过整页重建而记在服务上的状态
+    /// 这时一起丢掉（钉住的额度卡被关掉过、设置行上的写入错误）。
+    /// </summary>
+    public void ResetPageState()
+    {
+        DismissedQuotaRouteAgent = null;
+        lock (_configWriteErrors) _configWriteErrors.Clear();
+    }
 
     /// <summary>「+N more」模型的展开状态（总览页本地状态）。</summary>
     public bool ModelsExpanded { get; set; }
@@ -256,7 +369,8 @@ public sealed class AppServices
     {
         var (cost, tokens, range) = CurrentTotals();
         var currency = Report?.Currency ?? "USD";
-        return Core.TrayTooltip.Build(Report is not null, Error is not null, ShowAmount, Mode, cost, tokens, currency, range);
+        return Core.TrayTooltip.Build(Report is not null, Error is not null, ShowAmount, Mode, cost, tokens, currency, range,
+            showRange: Settings.Bool(SettingsKeys.ShowRangeInMenuBar, false));
     }
 
     public TrayStatus TrayStatus => Core.TrayTooltip.Status(Report is not null, Error is not null);
@@ -271,20 +385,26 @@ public sealed class AppServices
     /// </summary>
     public void Refresh(RefreshTrigger trigger)
     {
-        _ = trigger;
         Background.BeginRefresh();
-        DiskPrefetch.Cancel();
         int generation;
         CancellationTokenSource cancellation;
+        bool quiet;
         lock (_refreshLock)
         {
             _refreshCancellation?.Cancel();
             cancellation = new CancellationTokenSource();
             _refreshCancellation = cancellation;
             generation = ++_generation;
-            IsLoading = true;
+            // 后台刷新是静默的：底栏不变成「Refreshing…」、按钮不变灰（Mac 的 refresh(quiet: true)）。
+            // 首次加载、用户点刷新、打开面板触发的刷新，才显示加载中。
+            quiet = trigger == RefreshTrigger.Background && !_openingPanel && (Report is not null || Error is not null);
+            if (!quiet)
+            {
+                IsLoading = true;
+                LoadingStartedAt ??= DateTimeOffset.UtcNow;
+            }
         }
-        Changed?.Invoke();
+        if (!quiet) Changed?.Invoke();
 
         UsageReport? loaded = null;
         var superseded = false;
@@ -301,6 +421,8 @@ public sealed class AppServices
                 {
                     Report = loaded;
                     Error = null;
+                    IsStaleReport = false;
+                    StaleReportGeneratedAt = null;
                     LastRefresh = Clock();
                     ReconcilePendingAccountPlans(loaded);
                 }
@@ -324,6 +446,7 @@ public sealed class AppServices
                 if (!superseded)
                 {
                     IsLoading = false;
+                    LoadingStartedAt = null;
                 }
             }
             Changed?.Invoke();
@@ -332,11 +455,11 @@ public sealed class AppServices
         if (superseded) return;
         Background.EndRefresh();
 
-        // 磁盘预取 / 兜底监听重建：成功和失败都要（Mac 把 schedulePrefetch 放在共用尾部）。
-        AfterRefresh(loaded);
+        // 兜底监听重建：成功和失败都要。磁盘不在后台扫：和 Mac 一样只在打开磁盘页或用户要求时扫。
+        AfterRefresh();
         if (loaded is not null)
         {
-            // 发布 / 家庭上报只看成功加载的新报告。
+            // 上传 / 发布 / 家庭上报只看成功加载的新报告。
             Task.Run(() => ReportLoaded(loaded));
         }
     }
@@ -357,8 +480,22 @@ public sealed class AppServices
         }
     }
 
+    // 账号套餐的写入队列（Mac 的 WriteQueue + startWriteQueueIfNeeded）：同一时间只有一个写入任务。
+
+    private readonly object _planQueueLock = new();
+    /// <summary>还没开始写的选择：email → (写给 CLI 的值, plan key)。同一账号只留最后一次。</summary>
+    private readonly Dictionary<string, (string Plan, string Key)> _planQueue = new(StringComparer.Ordinal);
+    /// <summary>账号之间按首次入队的顺序写。</summary>
+    private readonly List<string> _planOrder = [];
+    private bool _planWriterRunning;
+    /// <summary>写入任务和整行移除不能交错。</summary>
+    private readonly object _planWriteGate = new();
+
+    /// <summary>队列空着满这么久才静默刷新一次（Mac 是 1 秒）。</summary>
+    public TimeSpan AccountPlanIdleDelay { get; set; } = TimeSpan.FromSeconds(1);
+
     /// <summary>
-    /// 记下选择并立刻更新 UI；后台写入 <c>antigravity_accounts.&lt;email&gt;.plan</c>。
+    /// 记下选择并立刻更新 UI；排队写入 <c>antigravity_accounts.&lt;email&gt;.plan</c>。
     /// <paramref name="plan"/> 为 null / "" / "none" 时写入显式 none。
     /// </summary>
     public void SetAntigravityAccountPlan(string email, string? plan)
@@ -368,33 +505,88 @@ public sealed class AppServices
         var key = AntigravityAggregation.NormalizedPlanKey(plan);
         lock (_pendingAntigravityAccountPlans) _pendingAntigravityAccountPlans[normEmail] = key;
         AccountPlanError = null;
-        var writePlan = key.Length == 0 ? "none" : key;
-        NotifyChanged();
-        Task.Run(() =>
+        bool startWriter;
+        lock (_planQueueLock)
         {
+            if (!_planQueue.ContainsKey(normEmail)) _planOrder.Add(normEmail);
+            _planQueue[normEmail] = (key.Length == 0 ? "none" : key, key);
+            // 入队就算「在写」：写完之前，刷新读回来的值不能把本地的选择核销掉。
             lock (_writingAntigravityEmails) _writingAntigravityEmails.Add(normEmail);
+            startWriter = !_planWriterRunning;
+            _planWriterRunning = true;
+        }
+        NotifyChanged();
+        if (startWriter) Task.Run(WriteAccountPlansAsync);
+    }
+
+    private async Task WriteAccountPlansAsync()
+    {
+        while (true)
+        {
+            if (WriteNextAccountPlan()) continue;
+            await Task.Delay(AccountPlanIdleDelay).ConfigureAwait(false);
+            lock (_planQueueLock)
+            {
+                if (_planOrder.Count > 0) continue;
+                _planWriterRunning = false;
+            }
+            // 静默刷新（Mac 的 refresh(quiet: true)）：面板不进加载状态，编辑按钮不变灰。
+            Refresh(RefreshTrigger.Background);
+            return;
+        }
+    }
+
+    /// <summary>从队头取一个写掉；队列空时返回 false。</summary>
+    private bool WriteNextAccountPlan()
+    {
+        lock (_planWriteGate)
+        {
+            string email;
+            (string Plan, string Key) write;
+            lock (_planQueueLock)
+            {
+                if (_planOrder.Count == 0) return false;
+                email = _planOrder[0];
+                _planOrder.RemoveAt(0);
+                write = _planQueue[email];
+                _planQueue.Remove(email);
+            }
             try
             {
-                Config.SetAntigravityAccountPlan(normEmail, writePlan);
-                Refresh();
+                Config.SetAntigravityAccountPlan(email, write.Plan);
             }
             catch (Exception e)
             {
-                lock (_pendingAntigravityAccountPlans)
+                // 写失败就撤回这次选择（后面又排了新选择的话以新的为准）。
+                lock (_planQueueLock)
                 {
-                    if (_pendingAntigravityAccountPlans.GetValueOrDefault(normEmail) == key)
+                    if (!_planQueue.ContainsKey(email))
                     {
-                        _pendingAntigravityAccountPlans.Remove(normEmail);
+                        lock (_pendingAntigravityAccountPlans)
+                        {
+                            if (_pendingAntigravityAccountPlans.GetValueOrDefault(email) == write.Key)
+                            {
+                                _pendingAntigravityAccountPlans.Remove(email);
+                            }
+                        }
                     }
                 }
                 AccountPlanError = e.Message;
             }
-            finally
-            {
-                lock (_writingAntigravityEmails) _writingAntigravityEmails.Remove(normEmail);
-                NotifyChanged();
-            }
-        });
+            ReleaseWritingAccount(email);
+        }
+        NotifyChanged();
+        return true;
+    }
+
+    /// <summary>这个账号写完了，而且没有排着的新选择：之后的刷新可以核销它。</summary>
+    private void ReleaseWritingAccount(string email)
+    {
+        lock (_planQueueLock)
+        {
+            if (_planQueue.ContainsKey(email)) return;
+            lock (_writingAntigravityEmails) _writingAntigravityEmails.Remove(email);
+        }
     }
 
     /// <summary>
@@ -416,29 +608,40 @@ public sealed class AppServices
             foreach (var e in normEmails) _pendingAntigravityAccountPlans[e] = "";
         }
         AccountPlanError = null;
-        lock (_writingAntigravityEmails)
+        lock (_planWriteGate)
         {
-            foreach (var e in normEmails) _writingAntigravityEmails.Add(e);
-        }
-        try
-        {
-            foreach (var e in normEmails)
+            lock (_planQueueLock)
             {
-                Config.SetAntigravityAccountPlan(e, "none");
+                // 排着还没写的旧选择作废，不然移除之后又会被写回去。
+                foreach (var e in normEmails)
+                {
+                    _planQueue.Remove(e);
+                    _planOrder.Remove(e);
+                }
+                lock (_writingAntigravityEmails)
+                {
+                    foreach (var e in normEmails) _writingAntigravityEmails.Add(e);
+                }
             }
-        }
-        finally
-        {
-            lock (_writingAntigravityEmails)
+            try
             {
-                foreach (var e in normEmails) _writingAntigravityEmails.Remove(e);
+                foreach (var e in normEmails)
+                {
+                    Config.SetAntigravityAccountPlan(e, "none");
+                }
+            }
+            finally
+            {
+                foreach (var e in normEmails) ReleaseWritingAccount(e);
             }
         }
     }
 
     private void ReconcilePendingAccountPlans(UsageReport? report)
     {
-        if (report?.AntigravityAccounts?.Accounts is not { } accounts) return;
+        if (report is null) return;
+        // 报告里一个 Antigravity 账号都没有时也要对账：最后一个仅靠配置存在的账号被清空后就是这样。
+        IReadOnlyList<AntigravityAccount> accounts = report.AntigravityAccounts?.Accounts ?? [];
         HashSet<string> busy;
         lock (_writingAntigravityEmails) busy = [.. _writingAntigravityEmails];
         lock (_pendingAntigravityAccountPlans)
@@ -458,14 +661,50 @@ public sealed class AppServices
     /// </summary>
     public void StartBackground()
     {
+        ShowLastExport();
         Refresh();
         Background.RestartFallbackTimer(
             Settings.Int(SettingsKeys.RefreshMinutes, SettingsDefaults.RefreshMinutes));
         SetupWatcher();
     }
 
+    /// <summary>
+    /// 启动时先把 CLI 上次导出的缓存显示出来（Mac 的 <c>startInitialLoad</c>），实时刷新随后替换它。
+    /// 只给 CLI 来源用：<c>--data</c> 和截图模式都不读。
+    /// </summary>
+    public void ShowLastExport()
+    {
+        if (LastExport is not { } cache) return;
+        var kind = SourceResolution.Resolve(Settings.GetString(SettingsKeys.SourceKind));
+        if (!LastExportCache.ShouldUse(kind, DataOverride is not null, SnapshotMode)) return;
+        if (cache.Load() is not { } cached) return;
+        lock (_refreshLock)
+        {
+            if (Report is not null) return;
+            Report = cached;
+            IsStaleReport = true;
+            StaleReportGeneratedAt = cached.GeneratedAt;
+        }
+        Changed?.Invoke();
+    }
+
+    /// <summary>引擎正在因为「面板打开」要求刷新（这一次是看得见的，Mac 的 <c>refresh(quiet: false)</c>）。</summary>
+    private volatile bool _openingPanel;
+
     /// <summary>面板每次打开（Mac 的 <c>MenuPanelView.onAppear</c> → <c>ReportStore.onPanelOpened</c>）。</summary>
-    public void OnPanelOpened() => Background.OnPanelOpened();
+    public void OnPanelOpened()
+    {
+        // 引擎只在「显示启动缓存旧报告」或「从没刷成过」时真的要求刷新；Mac 这两种都是看得见的刷新。
+        _openingPanel = true;
+        try
+        {
+            Background.OnPanelOpened(IsStaleReport);
+        }
+        finally
+        {
+            _openingPanel = false;
+        }
+    }
 
     /// <summary>托盘右键「Refresh」：用户主动刷新，取消待触发的防抖任务。</summary>
     public void RequestUserRefresh() => Background.RequestRefresh();
@@ -474,6 +713,9 @@ public sealed class AppServices
     public void RestartFallbackTimer() =>
         Background.RestartFallbackTimer(
             Settings.Int(SettingsKeys.RefreshMinutes, SettingsDefaults.RefreshMinutes));
+
+    /// <summary>设置里改了「Background refresh」（Mac 的 <c>applyBackgroundInterval</c>）。</summary>
+    public void ApplyBackgroundInterval() => Background.SetBackgroundInterval(BackgroundRefreshInterval.From(Settings));
 
     private void OnRefreshRequested(RefreshTrigger trigger) => Refresh(trigger);
 
@@ -519,18 +761,9 @@ public sealed class AppServices
     private bool UsesCliSource =>
         SourceResolution.Resolve(Settings.GetString(SettingsKeys.SourceKind)) == SourceKind.Cli;
 
-    /// <summary>用量刷新完成后：磁盘预取 + 监听器自愈。都放后台，不阻塞 UI。</summary>
-    private void AfterRefresh(UsageReport? report)
+    /// <summary>用量刷新完成后：监听器自愈。放后台，不阻塞 UI。</summary>
+    private void AfterRefresh()
     {
-        _ = report;
-        // 磁盘预取：启动后第一次等 15 秒（Mac 的 schedulePrefetch(delay: 15)），之后每次用量刷新完成立即预取；
-        // 已经有新鲜报告就不重复扫描（磁盘页 onAppear 的判断也是「缺报告或过期才刷」）。
-        // 扫描本身在 DiskStore 里串行排队，不会两个 disk 进程抢 CPU。
-        if (DiskDataOverride is null && (!Disk.HasReport || Disk.IsStale()))
-        {
-            DiskPrefetch.Schedule();
-        }
-
         // 监听器没建起来（目录还不存在 / CLI paths 当时失败）时，下一次刷新再试一次。
         if (RunsBackground && DataOverride is null && UsesCliSource && !Background.IsWatching)
         {
@@ -538,9 +771,27 @@ public sealed class AppServices
         }
     }
 
-    /// <summary>成功加载报告后：发布到网站 / 家庭上报（Mac 的 reportDidRefresh 调用点）。</summary>
+    /// <summary>
+    /// 把这份报告交给手机快照上传：开了、登录了、账户也确认过才会真的导出和上传
+    /// （<see cref="CloudSyncStore"/> 自己判断）。
+    /// </summary>
+    public async Task SyncToCloudAsync(UsageReport report)
+    {
+        try
+        {
+            await CloudSync.ReportDidRefreshAsync(report).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // 上传失败不影响用量。
+        }
+    }
+
+    /// <summary>成功加载报告后：手机快照 / 发布到网站 / 家庭上报（Mac 的 reportDidRefresh 调用点，顺序一致）。</summary>
     private void ReportLoaded(UsageReport report)
     {
+        // 导出和上传可能要几分钟，不等它。
+        _ = SyncToCloudAsync(report);
         try
         {
             Publish.ReportDidRefresh(report);
@@ -584,6 +835,11 @@ public sealed class AppServices
     private string DescribeCliSource()
     {
         var runner = BuildRunner();
+        if (runner.Command is { } custom)
+        {
+            var directory = runner.CommandWorkingDirectory;
+            return $"Command: {custom}" + (directory is null ? "" : $" (in {directory})");
+        }
         var python = runner.PythonExecutable ?? CliRunner.ResolvePython()?.Executable;
         var cwd = CliRunner.ResolveCliDirectory(runner.WorkingDirectory);
         var command = python is null ? "python -m kanjo export" : $"{Path.GetFileName(python)} -m kanjo export";
@@ -610,13 +866,15 @@ public sealed class AppServices
         return _loadCliReport?.Invoke(cancellationToken) ?? BuildRunner(cancellationToken).Export();
     }
 
-    public CliRunner BuildRunner(CancellationToken cancellationToken = default)
+    public CliRunner BuildRunner(CancellationToken cancellationToken = default, TimeSpan? timeout = null)
     {
         var configuredDir = Settings.Str(SettingsKeys.CliWorkingDirectory, SettingsDefaults.CliWorkingDirectory).Trim();
         return new CliRunner
         {
             WorkingDirectory = configuredDir.Length == 0 ? null : configuredDir,
+            Command = CustomCliCommand.Effective(Settings.GetString(SettingsKeys.CliCommand)),
             CancellationToken = cancellationToken,
+            Timeout = timeout ?? TimeSpan.FromSeconds(300),
         };
     }
 
@@ -661,10 +919,46 @@ public sealed class AppServices
             return (new FileDiskSource(file), $"File (--disk-data): {file}");
         }
         var runner = BuildRunner();
-        var shown = DiskCommand.Report("python -m kanjo export", rescan, TimeSpan.FromHours(6));
-        var cwd = CliRunner.ResolveCliDirectory(runner.WorkingDirectory);
+        var shown = DiskCommand.Report(runner.Command ?? "python -m kanjo export", rescan, TimeSpan.FromHours(6));
+        var cwd = runner.Command is null
+            ? CliRunner.ResolveCliDirectory(runner.WorkingDirectory)
+            : runner.CommandWorkingDirectory;
         var description = $"Command: {shown}" + (cwd is null ? "" : $" (in {cwd})");
         return (new CliCliDiskSource(runner, rescan), description);
+    }
+
+    private int _diskCleans;
+
+    /// <summary>有磁盘清理（含 dry-run）正在跑：这时不能把磁盘页换掉，结果会丢。</summary>
+    public bool IsDiskCleanRunning => Volatile.Read(ref _diskCleans) > 0;
+
+    private CleanResult CountDiskClean(Func<CleanResult> clean)
+    {
+        Interlocked.Increment(ref _diskCleans);
+        try
+        {
+            return clean();
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _diskCleans);
+        }
+    }
+
+    /// <summary>原样转给真正的数据源，只多记一下有没有清理在跑。</summary>
+    private sealed class TrackedDiskSource(AppServices owner, IDiskSource inner) : ICancellableDiskSource
+    {
+        public DiskReport Load() => inner.Load();
+
+        public DiskReport Load(CancellationToken cancellationToken) =>
+            inner is ICancellableDiskSource cancellable ? cancellable.Load(cancellationToken) : inner.Load();
+
+        public CleanResult Clean(IReadOnlyList<string> ids, string? olderThan, bool confirmed,
+            IReadOnlyList<string>? onlyPaths = null) =>
+            owner.CountDiskClean(() => inner.Clean(ids, olderThan, confirmed, onlyPaths));
+
+        public CleanResult CleanMergedWorktrees(bool confirmed, IReadOnlyList<string>? onlyPaths = null) =>
+            owner.CountDiskClean(() => inner.CleanMergedWorktrees(confirmed, onlyPaths));
     }
 
     public void NotifyChanged() => Changed?.Invoke();
@@ -694,10 +988,10 @@ public sealed class AppServices
         {
             // Mac 的 applySettings 顺序：restartTimer() → setupWatcher() → DiskStore.applySettings() → refresh()。
             RestartFallbackTimer();
+            ApplyBackgroundInterval();
             SetupWatcher();
         }
         Disk.ApplySettings();
-        DiskPrefetch.Cancel();
         Config.ResetCache();
         // 刷新可能跑 CLI（几秒）：放到后台，别卡住设置页。
         Task.Run(() => Refresh(RefreshTrigger.UserInitiated));
@@ -726,4 +1020,7 @@ public sealed class CliCliDiskSource : ICancellableDiskSource
 
     public CleanResult Clean(IReadOnlyList<string> ids, string? olderThan, bool confirmed, IReadOnlyList<string>? onlyPaths = null) =>
         _runner.DiskClean(ids, olderThan, confirmed, onlyPaths);
+
+    public CleanResult CleanMergedWorktrees(bool confirmed, IReadOnlyList<string>? onlyPaths = null) =>
+        _runner.DiskClean([], null, confirmed, onlyPaths, mergedWorktrees: true);
 }

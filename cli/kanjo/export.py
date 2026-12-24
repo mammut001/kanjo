@@ -20,8 +20,10 @@ from . import attribution as attr
 from . import balances
 from . import perf as perf_mod
 from . import quota
+from . import winsupport
 from .config import Config, default_config_paths, family_scope, normalize_family_agents
 from .cache import _cache_dir, _dump_session, _load_session, _signature, _FILE_LIKE, source_path
+from .atomic_io import replace_with_retry
 from .device import build_device_info
 from .ledger import Ledger, ScanScope, entry_key, marker_key
 from .subscriptions import subscriptions as load_subscriptions
@@ -138,6 +140,7 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
         stats[agent] = st
         scope.note_roots(agent, roots)
         for path, parent in module.discover(roots):
+            path = winsupport.openable_path(path)
             scope.note_path(agent, path)
             st.files += 1
             try:
@@ -670,7 +673,7 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
                  prices: Optional[PriceBook] = None, home: Optional[str] = None,
                  now: Optional[datetime] = None, scan_result: Optional[ScanResult] = None,
                  cache=None, repo_cache=None, fs_root: Optional[str] = None) -> dict:
-    if sys.platform == "darwin":
+    if sys.platform == "darwin" or winsupport.agy_switch_enabled():
         if not (os.environ.get("KANJO_DATA_DIR") and not os.environ.get("KANJO_AGY_LOGIN_SYNC")):
             try:
                 from .agy_login import sync
@@ -1629,6 +1632,8 @@ def source_fingerprint(dirs: Optional[Dict[str, List[str]]] = None,
                        config: Optional[Config] = None) -> str:
     """Stat fingerprint of all source log files/dbs + config files."""
     items = [("__export_layout__", "model-days-v3", 0)]
+    # Day buckets and report.timezone follow the system zone: a new zone needs a new export.
+    items.append(("__timezone__", local_timezone_name(), 0))
     if dirs is None or "antigravity" in dirs:
         # The record decides app accounts: note the current login first, then
         # fingerprint the file so a new line invalidates cached exports.
@@ -1646,6 +1651,7 @@ def source_fingerprint(dirs: Optional[Dict[str, List[str]]] = None,
     for agent, module in SOURCES.items():
         roots = dirs.get(agent, []) if dirs is not None else module.roots()
         for path, parent in module.discover(roots):
+            path = winsupport.openable_path(path)
             backing_files[source_path(path)].append((agent, path, parent))
     for path, sessions in backing_files.items():
         items.append((path, _signature(path), sorted(sessions, key=lambda s: (s[0], s[1], s[2] or ""))))
@@ -1677,6 +1683,12 @@ def source_fingerprint(dirs: Optional[Dict[str, List[str]]] = None,
     try:
         from .balances import balance_cache_path
         config_paths.append(balance_cache_path())
+    except Exception:
+        pass
+    try:
+        # A new plan-usage sample from Claude Desktop must show up at once.
+        from .quota_claude_cache import plan_history_paths
+        config_paths.extend(plan_history_paths())
     except Exception:
         pass
 
@@ -1714,7 +1726,8 @@ def source_fingerprint(dirs: Optional[Dict[str, List[str]]] = None,
         pass
 
     try:
-        if sys.platform == "darwin" and not (os.environ.get("KANJO_DATA_DIR") and not os.environ.get("KANJO_AGY_LOGIN_SYNC")):
+        if (sys.platform == "darwin" or winsupport.agy_switch_enabled()) and not (
+                os.environ.get("KANJO_DATA_DIR") and not os.environ.get("KANJO_AGY_LOGIN_SYNC")):
             from .agy_login import get_backend
             agy_be = get_backend()
             if agy_be is not None:
@@ -1737,7 +1750,7 @@ def _drop_unreset_quota_windows(doc: dict) -> None:
     windows = doc.get("quota_windows")
     if isinstance(windows, dict):
         doc["quota_windows"] = {agent: entry for agent, entry in windows.items()
-                                if quota.has_weekly_reset(entry)}
+                                if quota.is_publishable(entry)}
 
 
 def load_fast_export(fingerprint: Optional[str], directory: Optional[str] = None,
@@ -1781,7 +1794,7 @@ def save_fast_export(fingerprint: str, doc: dict, directory: Optional[str] = Non
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(data)
         del data
-        os.replace(tmp, path)
+        replace_with_retry(tmp, path)
     except OSError:
         pass
     finally:
@@ -2344,7 +2357,7 @@ def save_fast_public_summary(fingerprint: str, doc: dict, directory: Optional[st
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(data)
         del data
-        os.replace(tmp, path)
+        replace_with_retry(tmp, path)
     except OSError:
         pass
     finally:
@@ -2533,7 +2546,7 @@ def save_fast_family_report(fingerprint: str, doc: dict, directory: Optional[str
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(data)
         del data
-        os.replace(tmp, path)
+        replace_with_retry(tmp, path)
     except OSError:
         pass
     finally:

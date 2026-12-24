@@ -126,6 +126,31 @@ public sealed class RangeCaptionTests : KanjoTestCase
         Assert.Null(result.Help);
     }
 
+    // Mac 用模板 "MMMdHHmm"：日期和时刻之间有各语言自己的连接词，不是光一个空格。
+    [Theory]
+    [InlineData("en", "Oct 3 at 09:05")]
+    [InlineData("zh-Hans", "10月3日 09:05")]
+    [InlineData("ja", "10月3日 09:05")]
+    [InlineData("de", "3. Okt., 09:05")]
+    [InlineData("fr", "3 oct. à 09:05")]
+    [InlineData("es", "3 oct 09:05")]
+    [InlineData("hi", "3 अक्तू॰, 09:05")]
+    public void TestMonthDayTimeSeparatorPerLanguage(string language, string expected)
+    {
+        var actual = Fmt.MonthDayTime(Ts2("2026-10-03T09:05:00Z"), TimeZoneInfo.Utc, language);
+        // 西语、法语月份缩写带不带点随系统 ICU 版本变化。
+        if (language is "es" or "fr") Assert.Equal(expected.Replace(".", ""), actual.Replace(".", ""));
+        else Assert.Equal(expected, actual);
+    }
+
+    [Fact]
+    public void TestSinceResetCaptionJoinsDateAndTime()
+    {
+        var spec = SinceResetSpec(new Dictionary<string, DateTimeOffset> { ["claude"] = Ts2("2026-10-20T10:00:00Z") });
+        var result = RangeCaptionBuilder.Caption(TimeRange.SinceReset, spec, ["claude"], Labels, language: "en");
+        Assert.Equal("Since Claude reset Oct 20 at 18:00", result!.Text);
+    }
+
     private static readonly string[] ManyAgents =
         ["claude", "codex", "grok", "copilot", "minimax", "qwen", "commandcode", "opencode", "antigravity"];
 

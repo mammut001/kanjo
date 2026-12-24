@@ -28,7 +28,8 @@
 | `RefreshSchedulerTests.swift` | `RefreshSchedulerTests.cs` | 9 | 9 | |
 | `SubscriptionOrderTests.swift` | `SubscriptionOrderTests.cs` | 6 | 6 | |
 | `SubscriptionTests.swift` | `SubscriptionTests.cs` | 14 | 14 | |
-| `SyncFingerprintTests.swift` | `SyncFingerprintTests.cs` | 2 | 2 | |
+| `SnapshotRecordTests.swift` | `SnapshotRecordTests.cs` | 17 | 7 | gzip / 内容哈希 / 识别码 / 设备 ID / 导出参数；其余见下面的跳过表 |
+| `SyncFingerprintTests.swift` | `SyncFingerprintTests.cs` | 2 | 3 | 新增周次数与余额也进指纹 |
 | `TimeRangeTests.swift` | `TimeRangeTests.cs` | 23 | 23 | |
 | `TooltipBuilderTests.swift` | `TooltipBuilderTests.cs` | 11 | 11 | |
 | `TreemapTests.swift` | `TreemapTests.cs` | 12 | 12 | CGRect → `TreemapRect` |
@@ -45,31 +46,30 @@ C# 额外的文件（Swift 里没有对应测试文件的纯新增覆盖）：
 | `DiskSelectionTests.cs` | 磁盘可选条目、选择集与失效条目、清理计划分组（整条目 vs 子路径、最深的条目优先、报告顺序、Other 分组）、`DiskReportState` 状态机、Older than 档位与 caption、扫描时间文案、`DiskStore` 文件源拒绝清理 |
 | `SettingsValidationTests.cs` | 订阅编辑表单校验与字段计算（计划必填 / 价格必填 / 非法价格 / 已知档位用标价 / 覆盖价 / 自定义档位 / 续费日越界）、菜单标题、选择回填、`config` 参数顺序、agent 列表顺序、家庭范围文案、额度重置取值、Windows 专属文案覆盖（三语）、凭据存储假实现与 `ReportActivity` |
 | `RefreshEngineTests.cs` | 文件事件 → 防抖 / 最大等待 / 刷新中合并、兜底定时器取值与重排、睡眠 / 唤醒 / 节电模式、面板打开只在过期时刷、用户刷新取消待触发任务、监听器重建 |
-| `DiskPrefetchTests.cs` | 第一次预取等 15 秒、之后立即、取消与释放 |
 | `ReportStoresTests.cs` | 发布 / 家庭上报的命令行参数、令牌只走环境变量、`pushed` / `unchanged` / `sent` / `error` / 非 0 退出 / 超时的结果解析、状态文案与持久化、调度（退避与间隔）不满足时不发 |
 | `SingleInstanceTests.cs` | 主实例监听、第二实例发送激活、启动瞬间的激活请求补发、假传输层与命名（真实实现只验证名字生成与 Mutex 互斥） |
 | `LogWatchPathsTests.cs` | 只有 CLI 数据源且没有 `--data` 才监听、`paths --json` 跨 agent 去重（Windows 路径忽略大小写）、过滤不存在的目录 |
 | `FileSystemLogWatcherTests.cs` | 真实 `FileSystemWatcher`：缺失目录不建监听、写文件会触发回调、释放后不再触发 |
-| `AppServicesBackgroundTests.cs` | 后台接线：刷新保留上一份报告、磁盘预取（含 `--disk-data` 跳过）、文件来源 / `--data` 不挂监听、兜底定时器跟着设置、电源事件到达调度器、截图模式静止、`ApplySettings` 重排 |
+| `AppServicesBackgroundTests.cs` | 后台接线：刷新保留上一份报告、用量刷新不扫磁盘、启动读磁盘缓存、文件来源 / `--data` 不挂监听、兜底定时器跟着设置、电源事件到达调度器、截图模式静止、`ApplySettings` 重排 |
 | `ShareImageRenderTests.cs` | 分享图离屏渲染出非空 PNG（宽 1280、有像素），以及非 Windows 上剪贴板返回 false |
+| `CloudKitWebClientTests.cs` | CloudKit Web Services（假 `HttpMessageHandler`，`CloudKitFake.cs`）：请求形状、单次令牌换发与排队、错误归类、没有 API token 不发任何请求、DPAPI 令牌文件 |
+| `CloudSyncStoreTests.cs` | iCloud 同步状态机（Mac 的 `CloudSyncStore`）：开关、15 分钟节流、按内容去重、合并排队中的报告、限流退避、掉登录、账户识别码；Windows 多出的「确认账户码之后才导出和上传」、上传途中换账户就停 |
+| `MobileExportTests.cs` | 手机快照导出按字节收 stdout（内置与自定义命令）、真实 CLI 在临时目录里导出并解码 |
+| `CloudSignInTests.cs` | 浏览器登录：只认用户发起、没过期、没用过的回调，其它链接忽略；没有 API token / 预览模式不登录；注册、浏览器、网络失败的提示；回调启动参数；单实例管道带回调地址。注册表和浏览器是假的 |
+| `CloudSyncSettingsUiTests.cs` | 设置里的 iCloud 一节：没 token 只有说明；开关 → 登录 → 确认 → 上传 → 退出；刷新成功后只在确认过账户时上传 |
+
+iCloud 这几组全部对着假服务器（`CloudKitFake.cs`）跑，从没请求过 Apple；真实的回复形状没有验证过。
 
 ## 跳过的 Mac 专属用例
 
 | Swift 用例 | 原因 |
 |---|---|
 | `PythonCheckTests.testMissingToolsDiagnostic` | 检查 Xcode Command Line Tools（`xcode-select`）；Windows 版内置 Python，不需要这一步。对应的 Windows 行为（内置 Python → `py -3` → PATH）由 `CliRunnerTests.TestPythonLookupOrder` / `TestCliDirectoryLookupOrder` 覆盖。 |
-| `SnapshotRecordTests.testGzipDecompressesKnownPayload` | iCloud 快照用的 gzip 解压；Windows 没有 iCloud 同步（spec 第 3 节明确不做）。 |
-| `SnapshotRecordTests.testAccountCodeIsStableShortHex` | CloudKit 账号码，同上。 |
-| `SnapshotRecordTests.testLatestRecordNameConstant` | CloudKit record name，同上。 |
-| `SnapshotRecordTests.testMakeRecordUsesCustomRecordNameOrDefaultsToDeviceID` | CloudKit record 构造（`#if canImport(CloudKit)`），同上。 |
-| `SnapshotRecordTests.testGzipRejectsNonGzipData` | gzip，同上。 |
-| `SnapshotRecordTests.testContentHashIgnoresGeneratedAt` | gzip + 内容哈希，同上。 |
-| `SnapshotRecordTests.testFieldDictionaryRoundTrip` | CloudKit 字段字典，同上。 |
-| `SnapshotRecordTests.testParseRejectsMissingFields` | CloudKit 记录解析，同上。 |
-| `SnapshotRecordTests.testNewestPicksLatestGeneratedAt` / `testNewestTieBreaksDeterministically` | CloudKit 记录挑选，同上。 |
-| `SnapshotRecordTests.testDeviceIDIsStableAndPersisted` | 依赖 UserDefaults suite；设备 ID 属于批次 3 的云端同步。 |
+| `SnapshotRecordTests.testMakeRecordUsesCustomRecordNameOrDefaultsToDeviceID` | `CKRecord` 构造；Windows 走 CloudKit Web Services，两个记录名由 `CloudKitWebClientTests.SaveSnapshotRequestShapes` 覆盖。 |
+| `SnapshotRecordTests.testFieldDictionaryRoundTrip` / `testParseRejectsMissingFields` | 记录读取是手机端的事，Windows 只上传。 |
+| `SnapshotRecordTests.testNewestPicksLatestGeneratedAt` / `testNewestTieBreaksDeterministically` | 同上。 |
 | `SnapshotRecordTests.testMobileSnapshotDecodesWithoutFullExportFields` | **未跳过**：等价用例是 `DecodingTests.TestSlimMobileSessionsDecode` + `TestMissingSubscriptionsDecodesAsNil`（手机快照的字段缺失语义已在解码层覆盖）。 |
-| `SnapshotRecordTests.testSplitPayload*`（4 条） | CloudKit 分片上传，Windows 不做 iCloud。 |
+| `SnapshotRecordTests.testSplitPayload*`（4 条） | iCloud 键值存储（KVS）的分片；Web Services 写不了 KVS，Windows 没有这条通道。 |
 | `FamilyTokenKeychain`（`MockFamilyTokenStorage` 那部分） | macOS Keychain；Windows 版用凭据管理器（`WindowsCredentialFamilyTokenStorage`，非 Windows 开发运行退回内存实现）。等价的假实现用例是 `SettingsValidationTests.TestInMemoryTokenStorage` / `TestCredentialStorageFallsBackOffWindows`。 |
 | `RefreshSchedulerTests` 之外的 FSEvents / `NSWorkspace` 相关行为 | Mac 的 `LogWatcher` 直接包了 CoreServices 的 `FSEventStream`，没有单元测试；Windows 版把监听器抽象成 `ILogWatcherFactory`，`RefreshEngineTests` 用假实现验证防抖链路，`FileSystemLogWatcherTests` 用临时目录验证真实的 `FileSystemWatcher`。电源事件同理（`FakePowerMonitor` + `WindowsPowerMonitor.QueryLowPowerMode` 的守卫）。 |
 

@@ -108,6 +108,11 @@ public static class DevRoutes
         {
             case "settings": return AppRoute.Settings;
             case "settings-bottom": return AppRoute.Settings with { Anchor = RouteAnchors.SettingsBottom };
+            // 设置页的分页（和 Mac 的 DevRoute 一致）。
+            case "settings:general":
+            case "settings:subscriptions":
+            case "settings:sync":
+            case "settings:data": return AppRoute.Settings with { Anchor = raw };
             case "overview": return AppRoute.Overview;
             case "overview-bottom":
                 return report is null ? null : AppRoute.Overview with { Anchor = RouteAnchors.OverviewBottom };

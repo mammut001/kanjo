@@ -118,8 +118,25 @@ public sealed class UpdateCoordinatorTests : KanjoTestCase
         Assert.False(coordinator.HasReadyUpdate);
     }
 
+    /// <summary>和 Mac（Sparkle）一样：检查只告诉用户有新版本，不经同意不下载、不安装。</summary>
     [Fact]
-    public async Task TestAvailableUpdateDownloadsAndBecomesReady()
+    public async Task TestCheckOnlyOffersTheUpdate()
+    {
+        var manager = new FakeUpdateManager { Available = "0.5.3" };
+        using var coordinator = Make(manager);
+
+        var status = await RunToEnd(coordinator);
+
+        Assert.Equal(UpdateState.Available, status.State);
+        Assert.Equal("0.5.3", status.Version);
+        Assert.Equal(0, manager.DownloadCalls);
+        Assert.Equal(0, manager.RestartCalls);
+        Assert.False(coordinator.HasReadyUpdate);
+        Assert.True(UpdateStatusText.CheckEnabled(status));
+    }
+
+    [Fact]
+    public async Task TestAcceptedUpdateDownloadsAndRestarts()
     {
         var manager = new FakeUpdateManager { Available = "0.5.3" };
         var seen = new List<UpdateStatus>();
@@ -129,8 +146,11 @@ public sealed class UpdateCoordinatorTests : KanjoTestCase
             lock (seen) seen.Add(coordinator.Status);
         };
 
-        var status = await RunToEnd(coordinator);
+        await RunToEnd(coordinator);
+        await coordinator.InstallAsync();
+        var status = coordinator.Status;
 
+        Assert.Equal(1, manager.RestartCalls);
         Assert.Equal(UpdateState.Ready, status.State);
         Assert.Equal("0.5.3", status.Version);
         Assert.Equal(100, status.Progress);
@@ -168,7 +188,9 @@ public sealed class UpdateCoordinatorTests : KanjoTestCase
             }
         };
 
-        var status = await RunToEnd(coordinator);
+        await RunToEnd(coordinator);
+        await coordinator.InstallAsync();
+        var status = coordinator.Status;
 
         Assert.Equal(UpdateState.Ready, status.State);
         List<int> snapshot;
@@ -203,7 +225,9 @@ public sealed class UpdateCoordinatorTests : KanjoTestCase
             if (current.Progress == 100) hundreds++;
         };
 
-        var status = await RunToEnd(coordinator);
+        await RunToEnd(coordinator);
+        await coordinator.InstallAsync();
+        var status = coordinator.Status;
 
         Assert.Equal(UpdateState.Ready, status.State);
         Assert.Equal(1, zeros);
@@ -228,8 +252,7 @@ public sealed class UpdateCoordinatorTests : KanjoTestCase
         // 一句短消息（换行压平、长度受限），界面上不会撑爆卡片。
         Assert.DoesNotContain('\n', status.Error!);
         Assert.True(status.Error!.Length <= 120, status.Error);
-        Assert.True(UpdateStatusText.ButtonEnabled(status));
-        Assert.Equal("Check for updates", UpdateStatusText.Button(status));
+        Assert.True(UpdateStatusText.CheckEnabled(status));
 
         // 再点一次照样能检查（失败不是死状态）。
         manager.ThrowOnCheck = null;
@@ -245,11 +268,50 @@ public sealed class UpdateCoordinatorTests : KanjoTestCase
         var manager = new FakeUpdateManager { ThrowOnDownload = new IOException("The response ended prematurely.") };
         using var coordinator = Make(manager);
 
-        var status = await RunToEnd(coordinator, UpdateState.Failed);
+        await RunToEnd(coordinator);
+        await coordinator.InstallAsync();
+        var status = coordinator.Status;
 
         Assert.Equal(UpdateState.Failed, status.State);
+        // 版本号还在：横幅和设置页能重试这一版。
+        Assert.Equal("0.5.3", status.Version);
         Assert.False(coordinator.HasReadyUpdate);
         Assert.Equal(0, manager.RestartCalls);
+    }
+
+    /// <summary>「自动检查更新」关着时，定时器触发的检查什么都不做；手动检查照常。</summary>
+    [Fact]
+    public async Task TestAutomaticChecksSwitchGatesOnlyScheduledChecks()
+    {
+        var settings = AppSettings.InMemory();
+        settings.Set(SettingsKeys.AutomaticUpdateChecks, false);
+        var timers = new FakeBackgroundScheduler();
+        var manager = new FakeUpdateManager { Available = null };
+        using var coordinator = new UpdateCoordinator(manager, "0.5.2", timers, settings: settings);
+
+        coordinator.Start();
+        Assert.Single(timers.Entries).Fire();
+        Assert.Equal(0, manager.CheckCalls);
+
+        await coordinator.CheckNowAsync();
+        Assert.Equal(1, manager.CheckCalls);
+    }
+
+    /// <summary>上次检查时间记在设置里，重启后还在。</summary>
+    [Fact]
+    public async Task TestLastCheckSurvivesRestart()
+    {
+        var settings = AppSettings.InMemory();
+        using (var first = new UpdateCoordinator(new FakeUpdateManager { Available = null }, "0.5.2",
+                   new FakeBackgroundScheduler(), settings: settings))
+        {
+            await first.CheckNowAsync();
+            Assert.NotNull(first.Status.LastCheckedAt);
+        }
+
+        using var second = new UpdateCoordinator(new FakeUpdateManager(), "0.5.2", new FakeBackgroundScheduler(),
+            settings: settings);
+        Assert.NotNull(second.Status.LastCheckedAt);
     }
 
     /// <summary>并发点两次（定时器 + 用户按钮）只会跑一次，两个 Task 是同一个。</summary>
@@ -282,9 +344,8 @@ public sealed class UpdateCoordinatorTests : KanjoTestCase
     [Fact]
     public async Task TestRestartToUpdateCallsTheManager()
     {
-        var manager = new FakeUpdateManager { Available = "0.5.3" };
+        var manager = new FakeUpdateManager { Pending = "0.5.3" };
         using var coordinator = Make(manager);
-        await RunToEnd(coordinator);
 
         coordinator.RestartToUpdate();
         await manager.RestartCalled.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -345,7 +406,7 @@ public sealed class UpdateCoordinatorTests : KanjoTestCase
         Assert.Equal(UpdateState.NotInstalled, status.State);
         Assert.Equal("0.5.2", status.CurrentVersion);
         Assert.False(status.CanCheck);
-        Assert.False(UpdateStatusText.ButtonEnabled(status));
+        Assert.False(UpdateStatusText.CheckEnabled(status));
         Assert.Equal("Updates are only available in the installed version",
             UpdateStatusText.Description(status, "en"));
 
@@ -416,9 +477,9 @@ public sealed class UpdateCoordinatorTests : KanjoTestCase
         Assert.Equal(2, manager.CheckCalls);
     }
 
-    /// <summary>跑一次检查到状态稳定（Ready / UpToDate / Failed），返回最终状态。</summary>
+    /// <summary>跑一次检查到状态稳定（Available / UpToDate / Failed），返回最终状态。</summary>
     private static async Task<UpdateStatus> RunToEnd(UpdateCoordinator coordinator,
-        UpdateState expected = UpdateState.Ready)
+        UpdateState expected = UpdateState.Available)
     {
         await coordinator.CheckNowAsync();
         return await WaitFor(coordinator, expected);
