@@ -19,7 +19,7 @@ from typing import Dict, List, Optional, Set, Tuple
 
 from .. import winsupport
 from . import claude_side
-from .base import Message, ParseError, Session, env_dirs, paths_from_args, parse_iso, short_title, unique
+from .base import Message, ParseError, Session, paths_from_args, parse_iso, relocated_dirs, short_title, unique
 
 AGENT = "claude"
 PATH_KEYS = {"file_path", "path", "notebook_path", "filepath", "directory", "dir", "cwd",
@@ -80,7 +80,8 @@ def _request_start(parent: Optional[str], when: Dict[str, float],
 
 
 def roots() -> List[str]:
-    return env_dirs("KANJO_CLAUDE_DIR", ["~/.claude/projects"])
+    # CLAUDE_CONFIG_DIR moves ~/.claude; its sessions live in <dir>/projects.
+    return relocated_dirs("KANJO_CLAUDE_DIR", ["~/.claude/projects"], "CLAUDE_CONFIG_DIR", ["projects"])
 
 
 def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]]:

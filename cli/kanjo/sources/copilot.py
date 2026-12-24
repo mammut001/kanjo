@@ -18,11 +18,11 @@ from .base import (
     ParseError,
     Session,
     absolutize,
-    env_dirs,
     extract_paths,
     git_branch,
     open_sqlite_ro,
     parse_iso,
+    relocated_dirs,
     short_title,
 )
 
@@ -30,7 +30,8 @@ AGENT = "copilot"
 
 
 def roots() -> List[str]:
-    return env_dirs("KANJO_COPILOT_DIR", ["~/.copilot"])
+    # COPILOT_HOME replaces ~/.copilot; session-state/ sits directly under it.
+    return relocated_dirs("KANJO_COPILOT_DIR", ["~/.copilot"], "COPILOT_HOME", [""])
 
 
 def _parse_yaml_simple(path: str) -> Dict[str, str]:
