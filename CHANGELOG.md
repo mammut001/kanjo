@@ -6,6 +6,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.25] - 2026-12-24
+
 ### Added
 
 - Mac: **yearly recap image** (chart button in the panel footer). Tokens by type, API-price estimate, top projects, months, busiest day, most used agent and cache hit for a year or any dates, in a dark, light or receipt style. Projects can be left out of every number, and names can be masked.
