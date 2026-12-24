@@ -7,7 +7,7 @@ using Kanjo.Core;
 namespace Kanjo.App;
 
 /// <summary>
-/// 按比例填充的细条（无底轨）：宽度 = 可用宽度 × <see cref="Fraction"/>，最小 3pt。
+/// 按比例填充的细条（无底轨）：宽度 = 可用宽度 × <see cref="Fraction"/>，最小 3pt；比例为 0 时什么都不画。
 /// 自绘（不依赖子元素的测量结果），离屏渲染也稳定。
 /// </summary>
 public sealed class FractionBar : Control
@@ -33,10 +33,20 @@ public sealed class FractionBar : Control
         return new Size(width, _height);
     }
 
+    /// <summary>
+    /// 填充部分的宽度（Mac 的 <c>LayoutMath.barWidth</c>）：比例 ≤ 0 或不是有限数时为 0，
+    /// 0 花费 / 0 字节的行不留「幽灵条」；最小 3pt 只给大于 0 的比例。
+    /// </summary>
+    public static double FilledWidth(double available, double fraction)
+    {
+        if (!double.IsFinite(available) || available <= 0 || !double.IsFinite(fraction) || fraction <= 0) return 0;
+        return Math.Max(available * Math.Min(fraction, 1), Math.Min(3, available));
+    }
+
     public override void Render(DrawingContext context)
     {
-        var width = Bounds.Width <= 0 ? 200 : Bounds.Width;
-        var filled = Math.Max(Math.Min(width * Math.Clamp(Fraction, 0, 1), width), 3);
+        var filled = FilledWidth(Bounds.Width <= 0 ? 200 : Bounds.Width, Fraction);
+        if (filled <= 0) return;
         context.DrawRectangle(_brush, null,
             new RoundedRect(new Rect(0, 0, filled, _height), _height / 2));
     }
@@ -79,32 +89,56 @@ public sealed class QuotaBar : Control
     }
 }
 
-/// <summary>转圈（rescanning / 检查中）：一圈淡底 + 一段弧，静态绘制，离屏截图也能看到。</summary>
+/// <summary>
+/// 转圈（rescanning / 检查中 / 首次加载）：一段弧。正常运行时旋转（Mac 的 ProgressView），
+/// 截图 / headless 测试（<see cref="Motion.Snapshot"/>）静止绘制。
+/// </summary>
 public sealed class Spinner : Viewbox
 {
+    private Avalonia.Threading.DispatcherTimer? _timer;
+
     public Spinner(double size = 10, IBrush? brush = null)
     {
         Width = size;
         Height = size;
         Stretch = Stretch.Uniform;
-        Child = new Avalonia.Controls.Shapes.Path
+        var arc = new Avalonia.Controls.Shapes.Path
         {
             Data = Geometry.Parse("M6,1.2 A4.8,4.8 0 1 1 1.2,6"),
             Stroke = brush ?? Palette.Secondary,
             StrokeThickness = 1.6,
             StrokeLineCap = PenLineCap.Round,
         };
+        Child = arc;
+        // 固定 12×12，旋转中心才是圆心；截图里也固定，否则圆弧右下缺一截。
+        arc.Width = 12;
+        arc.Height = 12;
+        if (Motion.Snapshot) return;
+
+        var rotate = new RotateTransform();
+        arc.RenderTransform = rotate;
+        AttachedToVisualTree += (_, _) =>
+        {
+            _timer?.Stop();
+            _timer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
+            _timer.Tick += (_, _) => rotate.Angle = (rotate.Angle + 12) % 360;
+            _timer.Start();
+        };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            _timer?.Stop();
+            _timer = null;
+        };
     }
 }
 
 /// <summary>
-/// 卡片与分组的骨架（Windows 11 设置页的版式）：
-/// 分组标题（BodyStrong 14、正文色、句首大写）在上，下面是若干张卡片，
-/// 卡片之间 4px、分组之间 24px。卡片 = 圆角 8 + 1px 描边 + 16px 内边距。
+/// 分组的骨架（Mac 的 <c>PanelSection</c>）：小号全大写标题在上，内容直接放在页面上（扁平列表）
+/// 或放在一层淡底分组里（没有描边）。带描边的 <see cref="Card"/> 只给浮层（悬停卡、弹出层）用。
 /// </summary>
 public static class Chrome
 {
-    /// <summary>一张卡片：圆角 8、1px 描边、16px 内边距、白 / 深灰实底。</summary>
+    /// <summary>浮层卡片：圆角、1px 描边、白 / 深灰实底。</summary>
     public static Border Card(Control content, double paddingH = Metrics.RowInset,
         double paddingV = Metrics.CardPaddingV)
     {
@@ -118,17 +152,6 @@ public static class Chrome
             Padding = new Thickness(paddingH, paddingV, paddingH, paddingV),
         };
     }
-
-    /// <summary>没有内边距的卡片（行自己带内边距，用来做整行可点 / 可悬停）。</summary>
-    public static Border CardBare(Control content) => new()
-    {
-        Child = content,
-        Background = Palette.CardBackground,
-        BorderBrush = Palette.CardBorder,
-        BorderThickness = new Thickness(1),
-        CornerRadius = new CornerRadius(Metrics.GroupRadius),
-        ClipToBounds = true,
-    };
 
     /// <summary>悬停卡外观：实底 + 描边 + 阴影 + 圆角 8。</summary>
     public static Control HoverCardChrome(Control content)
@@ -147,36 +170,56 @@ public static class Chrome
         return stack;
     }
 
+    /// <summary>分组底：一层很淡的填充、圆角 10、没有描边（Mac <c>groupedBackground</c>）。</summary>
+    public static Border Group(Control content, double paddingH = Metrics.RowInset,
+        double paddingV = Metrics.CardPaddingV) => new()
+    {
+        Child = content,
+        Background = Palette.GroupFill,
+        CornerRadius = new CornerRadius(Metrics.GroupRadius),
+        Padding = new Thickness(paddingH, paddingV, paddingH, paddingV),
+    };
+
     /// <summary>
-    /// 一个分组：标题 + 一张卡片。`gap` 是卡片间距（默认 4）。
+    /// 一节的标题行：标题 …… 右侧附加内容。<paramref name="inset"/> 是左右缩进
+    /// （分组用 <see cref="Metrics.RowInset"/>，扁平列表用 <see cref="Metrics.ListInset"/>）。
     /// </summary>
-    public static Control Section(string title, Control content, Control? trailing = null)
+    public static Grid SectionHeader(string title, double inset, Control? trailing = null)
     {
         var titleRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         var label = Ui.SectionTitle(title);
-        label.VerticalAlignment = VerticalAlignment.Center;
+        label.VerticalAlignment = VerticalAlignment.Bottom;
+        label.TextTrimming = TextTrimming.CharacterEllipsis;
         Grid.SetColumn(label, 0);
         titleRow.Children.Add(label);
         if (trailing is not null)
         {
-            trailing.VerticalAlignment = VerticalAlignment.Center;
+            trailing.VerticalAlignment = VerticalAlignment.Bottom;
+            trailing.Margin = new Thickness(8, 0, 0, 0);
             Grid.SetColumn(trailing, 1);
             titleRow.Children.Add(trailing);
         }
-        titleRow.Margin = new Thickness(2, 0, 2, 8);
+        titleRow.Margin = new Thickness(inset, 0, inset, 0);
+        return titleRow;
+    }
 
-        var box = new StackPanel { Orientation = Orientation.Vertical };
-        box.Children.Add(titleRow);
-        box.Children.Add(Card(content));
+    /// <summary>分组节（Mac <c>PanelSection(inset: true)</c>）：标题 + 带内边距的淡底分组。</summary>
+    public static Control Section(string title, Control content, Control? trailing = null)
+    {
+        var box = new StackPanel { Orientation = Orientation.Vertical, Spacing = 6 };
+        box.Children.Add(SectionHeader(title, Metrics.RowInset, trailing));
+        box.Children.Add(Group(content));
         return box;
     }
 
-    /// <summary>兼容旧调用点（旧的 `fill` / `padding` 参数已无意义，一律画成卡片）。</summary>
-    public static Control LegacySection(string title, Control content, bool fill = true,
-        double padding = Metrics.RowInset, Control? trailing = null)
+    /// <summary>扁平节（Mac <c>PanelSection(flat: true)</c>）：没有分组底色，行直接放在页面上。</summary>
+    public static Control FlatSection(string title, Control content, Control? trailing = null)
     {
-        _ = fill;
-        _ = padding;
-        return Section(title, content, trailing);
+        var box = new StackPanel { Orientation = Orientation.Vertical, Spacing = 2 };
+        var header = SectionHeader(title, Metrics.ListInset, trailing);
+        header.Margin = new Thickness(Metrics.ListInset, 0, Metrics.ListInset, 2);
+        box.Children.Add(header);
+        box.Children.Add(content);
+        return box;
     }
 }

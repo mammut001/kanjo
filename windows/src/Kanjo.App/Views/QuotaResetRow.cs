@@ -21,9 +21,9 @@ public sealed class QuotaResetRow : StackPanel
 
     private readonly AppServices _services;
     private readonly string _agent;
-    private readonly string _displayLabel;
-    private readonly QuotaWindow? _quota;
-    private readonly TimeZoneInfo _timezone;
+    private string _displayLabel;
+    private QuotaWindow? _quota;
+    private TimeZoneInfo _timezone;
     private string _weekday;
     private string _time;
     private bool _saving;
@@ -41,6 +41,25 @@ public sealed class QuotaResetRow : StackPanel
 
         Orientation = Orientation.Vertical;
         Spacing = 4;
+        Build();
+    }
+
+    /// <summary>
+    /// 页面重建时用新报告刷新这一行（行实例保留，已经选好但还没 Apply 的星期 / 时刻不丢）。
+    /// 和 Mac 的 <c>onChange(of: quota)</c> 一样：只有这个 agent 的额度窗口变了才重读星期和时刻。
+    /// </summary>
+    public void Update(UsageReport report)
+    {
+        _timezone = RangeEngine.TimezoneOf(report);
+        QuotaWindow? quota = null;
+        report.QuotaWindows?.TryGetValue(_agent, out quota);
+        if (!Equals(quota, _quota))
+        {
+            _quota = quota;
+            (_weekday, _time) = QuotaResetValue.Parse(_quota, _timezone);
+        }
+        _displayLabel = report.AgentLabels().GetValueOrDefault(_agent)
+                        ?? AgentColors.DefaultLabels.GetValueOrDefault(_agent, _agent);
         Build();
     }
 
@@ -135,13 +154,16 @@ public sealed class QuotaResetRow : StackPanel
         Grid.SetColumn(buttons, 1);
         buttonRow.Children.Add(buttons);
         controls.Children.Add(buttonRow);
-        if (!CanEdit && _services.CanEditSubscriptions == false)
+        Control editor = controls;
+        if (!_services.CanEditSubscriptions)
         {
-            ToolTip.SetTip(controls, L10n.Tr("settings.renews_day_disabled_help"));
+            // 这时里面的控件全是禁用的，收不到指针：说明挂在外面这层启用着的透明底上。
+            editor = new Border { Background = Brushes.Transparent, Child = controls };
+            ToolTip.SetTip(editor, L10n.Tr("settings.renews_day_disabled_help"));
         }
         Children.Add(new Border
         {
-            Child = controls,
+            Child = editor,
             Padding = new Thickness(Metrics.RowInset, 0, Metrics.RowInset, 10),
         });
 
@@ -157,7 +179,7 @@ public sealed class QuotaResetRow : StackPanel
         {
             var block = Widgets.StatusBlock(true,
             [
-                Ui.Text(error, Type.CaptionSize, null, Palette.Bad, wrap: true),
+                Ui.Text(error, Type.CaptionSize, null, Palette.Bad, wrap: true, selectable: true),
             ]);
             block.Margin = new Thickness(Metrics.RowInset, 0, Metrics.RowInset, 10);
             Children.Add(block);

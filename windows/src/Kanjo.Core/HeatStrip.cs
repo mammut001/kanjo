@@ -165,7 +165,16 @@ public static class HeatStrip
         }
         var a = MonthDay(startLocal, lang);
         if (startLocal.Month != endLocal.Month) return $"{a}–{MonthDay(endLocal, lang)}";
-        return $"{a}–{endLocal.Day}";
+        return $"{a}–{DayOfMonth(endLocal, lang)}";
+    }
+
+    /// <summary>同月的结束日（Swift 的 <c>d</c> 模板）：中文、日文带「日」，其它语言只有数字。</summary>
+    private static string DayOfMonth(DateTime d, string lang)
+    {
+        var day = d.Day.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return lang.StartsWith("zh", StringComparison.Ordinal) || lang.StartsWith("ja", StringComparison.Ordinal)
+            ? day + "日"
+            : day;
     }
 
     private static string MonthDay(DateTime d, string lang) => Fmt.MonthDayText(d, lang);

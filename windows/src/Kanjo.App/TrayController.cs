@@ -25,6 +25,7 @@ public sealed class TrayController : IDisposable
     private readonly NativeMenuItem _restartToUpdate;
     private readonly NativeMenuItem _quit;
     private TrayStatus _trayStatus;
+    private bool _tokensIcon;
     private string _language;
     private PanelWindow? _panel;
     private bool _disposed;
@@ -34,10 +35,11 @@ public sealed class TrayController : IDisposable
         _services = services;
         _updates = updates;
         _trayStatus = _services.TrayStatus;
+        _tokensIcon = _services.Mode == MenuBarMode.Tokens;
         _language = _services.Language;
 
         _menu = new NativeMenu();
-        _openOverview = MenuItem(L10n.Tr("menu.back_to_overview"), () => ShowPanel());
+        _openOverview = MenuItem(WindowsL10n.Tr("tray.open_overview"), () => ShowPanel(AppRoute.Overview));
         _refreshNow = MenuItem(L10n.Tr("menu.refresh_now"), RefreshNow);
         _openSettings = MenuItem(L10n.Tr("menu.settings"), () => ShowPanel(AppRoute.Settings));
         _menu.Items.Add(_openOverview);
@@ -57,7 +59,7 @@ public sealed class TrayController : IDisposable
         _tray = new TrayIcon
         {
             ToolTipText = _services.TrayTooltipText(),
-            Icon = TrayIconFactory.Create(_trayStatus),
+            Icon = TrayIconFactory.Create(_trayStatus, _tokensIcon),
             Menu = _menu,
             IsVisible = true,
         };
@@ -101,7 +103,7 @@ public sealed class TrayController : IDisposable
         return item;
     }
 
-    /// <summary>每次报告 / 设置变化都更新 tooltip，状态变了才换图标，语言变了更新右键菜单标题。</summary>
+    /// <summary>每次报告 / 设置变化都更新 tooltip，状态或模式变了才换图标，语言变了更新右键菜单标题。</summary>
     private void UpdateTray()
     {
         void Apply()
@@ -115,10 +117,12 @@ public sealed class TrayController : IDisposable
             }
             _tray.ToolTipText = _services.TrayTooltipText();
             var status = _services.TrayStatus;
-            if (status != _trayStatus)
+            var tokens = _services.Mode == MenuBarMode.Tokens;
+            if (status != _trayStatus || tokens != _tokensIcon)
             {
                 _trayStatus = status;
-                _tray.Icon = TrayIconFactory.Create(status);
+                _tokensIcon = tokens;
+                _tray.Icon = TrayIconFactory.Create(status, tokens);
             }
         }
         if (Dispatcher.UIThread.CheckAccess()) Apply();
@@ -127,7 +131,7 @@ public sealed class TrayController : IDisposable
 
     private void UpdateMenuHeaders()
     {
-        _openOverview.Header = L10n.Tr("menu.back_to_overview");
+        _openOverview.Header = WindowsL10n.Tr("tray.open_overview");
         _refreshNow.Header = L10n.Tr("menu.refresh_now");
         _openSettings.Header = L10n.Tr("menu.settings");
         _restartToUpdate.Header = WindowsL10n.Tr("update.restart_to_install");
@@ -136,6 +140,12 @@ public sealed class TrayController : IDisposable
 
     private void TogglePanel()
     {
+        // 面板自己的文件选择框开着：收起的话对话框就没了主人，把对话框拉到前面就行。
+        if (_panel is { IsHeldOpen: true })
+        {
+            _panel.BringForward();
+            return;
+        }
         if (_panel is { IsVisible: true })
         {
             _panel.Hide();
@@ -154,6 +164,14 @@ public sealed class TrayController : IDisposable
 
     private void ShowPanel(AppRoute? route = null) => ShowPanelCore(route);
 
+    /// <summary>把面板弹到设置的同步页（iCloud 登录回调到了）。</summary>
+    public void ShowSyncSettings()
+    {
+        var route = AppRoute.Settings with { Anchor = SettingsTab.Sync.Anchor() };
+        if (Dispatcher.UIThread.CheckAccess()) ShowPanelCore(route);
+        else Dispatcher.UIThread.Post(() => ShowPanelCore(route));
+    }
+
     private void ShowPanelCore(AppRoute? route = null)
     {
         if (_panel is null)
@@ -163,6 +181,8 @@ public sealed class TrayController : IDisposable
             {
                 if (ReferenceEquals(_panel, created)) _panel = null;
             };
+            // 面板开着时每分钟走一次：金额的范围（今天 / 本周）跨天了，tooltip 也跟着变。
+            created.Panel.ClockTicked += UpdateTray;
             _panel = created;
             _panel.Show();
         }
@@ -170,10 +190,13 @@ public sealed class TrayController : IDisposable
         {
             if (route is not null && _panel.Panel.Route != route) _panel.Panel.Navigate(route);
             _panel.PlaceAboveTray();
+            // 收起过的面板重新弹出时，PanelView 换一个新的页面实例（Mac 的内容只在面板开着时存在）。
             _panel.Show();
-            _panel.Activate();
+            _panel.BringForward();
         }
-        // Mac 的 MenuPanelView.onAppear → ReportStore.onPanelOpened()（超过 120 秒才刷）。
+        // 金额按现在重算一遍（Mac 打开面板时的 prepare）。
+        UpdateTray();
+        // Mac 的 MenuPanelView.onAppear → ReportStore.onPanelOpened()（缓存过旧或有待办刷新才刷）。
         // 可能跑 CLI：放后台，别让面板弹出来的第一帧卡住。
         Task.Run(_services.OnPanelOpened);
     }

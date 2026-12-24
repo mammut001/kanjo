@@ -226,6 +226,23 @@ public sealed class FormattingTests : KanjoTestCase
         Assert.Equal("—", Fmt.Day(null));
     }
 
+    /// <summary>同一年的范围只在末尾写一次年份，往年也一样。</summary>
+    [Fact]
+    public void TestPastYearRangeWritesTheYearOnce()
+    {
+        var saved = Kanjo.App.ShortDate.ReferenceNow;
+        try
+        {
+            Kanjo.App.ShortDate.ReferenceNow = new DateTimeOffset(2026, 10, 22, 12, 0, 0, TimeSpan.Zero);
+            Assert.Equal("Jan 5 – Mar 7, 2024", Kanjo.App.ShortDate.Range("2024-01-05", "2024-03-07"));
+            Assert.Equal("Dec 30, 2024 – Jan 2, 2025", Kanjo.App.ShortDate.Range("2024-12-30", "2025-01-02"));
+        }
+        finally
+        {
+            Kanjo.App.ShortDate.ReferenceNow = saved;
+        }
+    }
+
     [Fact]
     public void TestAttributionExplanationUsesThreshold()
     {

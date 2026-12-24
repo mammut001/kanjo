@@ -1,11 +1,14 @@
-"""Fallback scanner for Claude Desktop Chromium HTTP cache.
+"""Fallbacks that read what the Claude Desktop app left on disk.
 
-Extracts live quota utilization (5-hour and 7-day windows) from cached
-Anthropic /usage API responses stored by the Claude Desktop app.
+* its Chromium HTTP cache: cached Anthropic /usage responses (5-hour and 7-day
+  utilization with reset times);
+* ``plan-usage-history.json`` (Windows): utilization samples without reset times,
+  for installs whose HTTP cache cannot be read.
 """
 
 from __future__ import annotations
 
+import glob
 import json
 import math
 import os
@@ -15,7 +18,7 @@ import subprocess
 import time
 import zlib
 from datetime import datetime, timezone
-from typing import Optional
+from typing import List, Optional
 
 DEFAULT_CLAUDE_CACHE_DIR = os.path.expanduser(
     os.path.join("~", "Library", "Application Support", "Claude", "Cache", "Cache_Data")
@@ -27,6 +30,9 @@ MAX_CACHE_FILE_SIZE = 2 * 1024 * 1024  # 2 MB
 MAX_CACHE_AGE_SECONDS = 7 * 86400       # 7 days
 ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
 GZIP_MAGIC = b"\x1f\x8b"
+PLAN_HISTORY_NAME = "plan-usage-history.json"
+MAX_PLAN_HISTORY_SIZE = 1024 * 1024
+FIVE_HOUR_SECONDS = 5 * 3600
 
 
 def default_cache_dir() -> str:
@@ -228,6 +234,78 @@ def _parse_usage_payload(payload: dict, now: float) -> Optional[dict]:
     except Exception:
         pass
     return out
+
+
+def plan_history_paths() -> List[str]:
+    """Claude Desktop's ``plan-usage-history.json`` candidates (Windows only).
+
+    The packaged (MSIX) app moved its user data to
+    ``%LOCALAPPDATA%\\Claude-Data\\<package>``; earlier packaged and classic installs
+    keep it in a ``Claude`` folder. Empty on other platforms (macOS reads live usage
+    through the Keychain) and under the ``KANJO_DATA_DIR`` test isolation.
+    ``KANJO_CLAUDE_USAGE_HISTORY`` names one file instead.
+    """
+    explicit = os.environ.get("KANJO_CLAUDE_USAGE_HISTORY")
+    if explicit:
+        return [os.path.expanduser(explicit)]
+    if os.environ.get("KANJO_DATA_DIR"):
+        return []
+    from . import winsupport
+    if not winsupport.is_windows():
+        return []
+    local = glob.escape(winsupport.local_app_data() or "")
+    patterns = [
+        winsupport.join(local, "Claude-Data", "*", PLAN_HISTORY_NAME),
+        winsupport.join(local, "Packages", "Claude_*", "LocalCache", "Roaming", "Claude",
+                        PLAN_HISTORY_NAME),
+        winsupport.join(glob.escape(winsupport.app_support_dir("Claude")), PLAN_HISTORY_NAME),
+    ]
+    return [path for pattern in patterns for path in sorted(glob.glob(pattern))]
+
+
+def read_claude_plan_history(now: float, paths: Optional[List[str]] = None) -> Optional[dict]:
+    """The newest plan-usage reading Claude Desktop recorded, or None.
+
+    A sample is ``{"t": <epoch ms>, "u": {"fh": <5-hour %>, "sd": <7-day %>}}``. The
+    file carries no reset times, so the result is percentages and when they were
+    read. A 5-hour figure older than five hours describes a window that is over, and
+    a reading older than a week says nothing about the current one. Never raises.
+    """
+    best = None
+    for path in paths if paths is not None else plan_history_paths():
+        try:
+            if os.path.getsize(path) > MAX_PLAN_HISTORY_SIZE:
+                continue
+            with open(path, "r", encoding="utf-8") as handle:
+                samples = json.load(handle).get("samples")
+        except (OSError, ValueError, AttributeError, RecursionError):
+            continue
+        for sample in samples if isinstance(samples, list) else []:
+            if not isinstance(sample, dict):
+                continue
+            stamp, used = sample.get("t"), sample.get("u")
+            if isinstance(stamp, bool) or not isinstance(stamp, (int, float)) or not isinstance(used, dict):
+                continue
+            if not 0 < stamp < 1e14:  # also rules out NaN and infinities
+                continue
+            seen_at = stamp / 1000.0
+            if seen_at > now + 300 or now - seen_at > MAX_CACHE_AGE_SECONDS:
+                continue
+            weekly = _percentage(used.get("sd"))
+            five = _percentage(used.get("fh")) if now - seen_at < FIVE_HOUR_SECONDS else None
+            if weekly is None and five is None:
+                continue
+            if best is None or seen_at > best[0]:
+                best = (seen_at, weekly, five)
+    if best is None:
+        return None
+    seen_at, weekly, five = best
+    return {
+        "observed_ts": seen_at,
+        "observed_at": _iso_utc(seen_at),
+        "weekly_used_percent": weekly,
+        "five_hour_used_percent": five,
+    }
 
 
 def scan_claude_desktop_cache(now: float, cache_dir: Optional[str] = None) -> Optional[dict]:

@@ -20,6 +20,7 @@ from . import attribution as attr
 from . import balances
 from . import perf as perf_mod
 from . import quota
+from . import winsupport
 from .config import Config, default_config_paths, family_scope, normalize_family_agents
 from .cache import _cache_dir, _dump_session, _load_session, _signature, _FILE_LIKE, source_path
 from .device import build_device_info
@@ -670,7 +671,7 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
                  prices: Optional[PriceBook] = None, home: Optional[str] = None,
                  now: Optional[datetime] = None, scan_result: Optional[ScanResult] = None,
                  cache=None, repo_cache=None, fs_root: Optional[str] = None) -> dict:
-    if sys.platform == "darwin":
+    if sys.platform == "darwin" or winsupport.agy_switch_enabled():
         if not (os.environ.get("KANJO_DATA_DIR") and not os.environ.get("KANJO_AGY_LOGIN_SYNC")):
             try:
                 from .agy_login import sync
@@ -1629,6 +1630,8 @@ def source_fingerprint(dirs: Optional[Dict[str, List[str]]] = None,
                        config: Optional[Config] = None) -> str:
     """Stat fingerprint of all source log files/dbs + config files."""
     items = [("__export_layout__", "model-days-v3", 0)]
+    # Day buckets and report.timezone follow the system zone: a new zone needs a new export.
+    items.append(("__timezone__", local_timezone_name(), 0))
     if dirs is None or "antigravity" in dirs:
         # The record decides app accounts: note the current login first, then
         # fingerprint the file so a new line invalidates cached exports.
@@ -1679,6 +1682,12 @@ def source_fingerprint(dirs: Optional[Dict[str, List[str]]] = None,
         config_paths.append(balance_cache_path())
     except Exception:
         pass
+    try:
+        # A new plan-usage sample from Claude Desktop must show up at once.
+        from .quota_claude_cache import plan_history_paths
+        config_paths.extend(plan_history_paths())
+    except Exception:
+        pass
 
     for cp in sorted(set(config_paths)):
         try:
@@ -1714,7 +1723,8 @@ def source_fingerprint(dirs: Optional[Dict[str, List[str]]] = None,
         pass
 
     try:
-        if sys.platform == "darwin" and not (os.environ.get("KANJO_DATA_DIR") and not os.environ.get("KANJO_AGY_LOGIN_SYNC")):
+        if (sys.platform == "darwin" or winsupport.agy_switch_enabled()) and not (
+                os.environ.get("KANJO_DATA_DIR") and not os.environ.get("KANJO_AGY_LOGIN_SYNC")):
             from .agy_login import get_backend
             agy_be = get_backend()
             if agy_be is not None:
@@ -1737,7 +1747,7 @@ def _drop_unreset_quota_windows(doc: dict) -> None:
     windows = doc.get("quota_windows")
     if isinstance(windows, dict):
         doc["quota_windows"] = {agent: entry for agent, entry in windows.items()
-                                if quota.has_weekly_reset(entry)}
+                                if quota.is_publishable(entry)}
 
 
 def load_fast_export(fingerprint: Optional[str], directory: Optional[str] = None,

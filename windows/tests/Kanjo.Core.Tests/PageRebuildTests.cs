@@ -129,7 +129,8 @@ public sealed class PageRebuildTests : KanjoTestCase
             services.Disk.RefreshBlocking();
             var panel = Show(services, AppRoute.Disk with { Anchor = RouteAnchors.DiskExpanded });
             var page = Assert.IsType<DiskPage>(panel.CurrentPage);
-            var box = page.GetVisualDescendants().OfType<CheckBox>().First(c => c.IsEnabled);
+            // 条目的勾选框没有文字（带文字的是「自动清理已合并的工作树」开关）。
+            var box = page.GetVisualDescendants().OfType<CheckBox>().First(c => c.IsEnabled && c.Content is null);
             box.IsChecked = true;
             Dispatcher.UIThread.RunJobs();
             var selected = page.Selected.ToList();
@@ -153,12 +154,12 @@ public sealed class PageRebuildTests : KanjoTestCase
         {
             var services = NewServices();
             services.LoadQuietly();
-            var panel = Show(services, AppRoute.Settings);
+            var panel = Show(services, AppRoute.Settings with { Anchor = SettingsTab.Data.Anchor() });
             var page = Assert.IsType<SettingsPage>(panel.CurrentPage);
             page.UpdateLayout();
-            page.ScrollTo(300);
+            page.Scroller.ScrollTo(100);
             Dispatcher.UIThread.RunJobs();
-            var offset = page.VerticalOffset;
+            var offset = page.Scroller.VerticalOffset;
             Assert.True(offset > 0);
             var count = SettingsPage.ConstructionCount;
 
@@ -169,7 +170,7 @@ public sealed class PageRebuildTests : KanjoTestCase
 
             Assert.Same(page, panel.CurrentPage);
             Assert.Equal(count, SettingsPage.ConstructionCount);
-            Assert.Equal(offset, page.VerticalOffset, 1);
+            Assert.Equal(offset, page.Scroller.VerticalOffset, 1);
         });
     }
 
@@ -249,6 +250,7 @@ public sealed class PageRebuildTests : KanjoTestCase
             };
 
             var before = OverviewPage.ConstructionCount;
+            var page = panel.CurrentPage;
             click();
 
             var deadline = DateTime.UtcNow.AddSeconds(5);
@@ -272,7 +274,9 @@ public sealed class PageRebuildTests : KanjoTestCase
             lock (gate) total = seen;
             // 一次刷新开始、结束各通知一次。按钮自己不再多通知一次。
             Assert.Equal(2, total);
-            Assert.Equal(before + total, OverviewPage.ConstructionCount);
+            // 两次通知都在原页面上重画：展开状态、排序和滚动位置不丢（Mac 的 @State）。
+            Assert.Same(page, panel.CurrentPage);
+            Assert.Equal(before, OverviewPage.ConstructionCount);
         });
     }
 
@@ -449,7 +453,7 @@ public sealed class PageRebuildTests : KanjoTestCase
             Assert.Contains("Qoder IDE", texts);
             Assert.Contains(L10n.TrL(null, "overview.credits_count", Fmt.Credits(42.5)), texts);
 
-            // 点击某一行原地展开详情（不重新构造 AgentsPage）
+            // 点击某一行把详情卡钉在面板旁边（不重新构造 AgentsPage，页面里不内联展开）
             var agentsCount = AgentsPage.ConstructionCount;
             var agyLabel = services.Report!.AgentLabels()["antigravity"];
             Activate(FindClickableText(agentsPage, agyLabel));
@@ -458,10 +462,11 @@ public sealed class PageRebuildTests : KanjoTestCase
             Assert.Same(agentsPage, panel.CurrentPage);
             Assert.Equal(agentsCount, AgentsPage.ConstructionCount);
             Assert.Equal("antigravity", agentsPage.ExpandedAgent);
-            var expandedTexts = agentsPage.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
-            Assert.Contains(L10n.Tr("agents.detail.by_account"), expandedTexts);
-            Assert.Contains(L10n.Tr("agents.detail.models"), expandedTexts);
-            Assert.Contains(L10n.Tr("agents.detail.where_money_went"), expandedTexts);
+            var cardTexts = panel.Hover.SideCardContent!.GetVisualDescendants().OfType<TextBlock>()
+                .Select(t => t.Text).ToList();
+            Assert.Contains(L10n.Tr("agents.detail.by_account").ToUpperInvariant(), cardTexts);
+            Assert.Contains(L10n.Tr("agents.detail.models").ToUpperInvariant(), cardTexts);
+            Assert.Contains(L10n.Tr("agents.detail.where_money_went").ToUpperInvariant(), cardTexts);
 
             // 切回 Projects → OverviewPage
             services.SetPanelViewMode(PanelViewMode.Projects);
@@ -509,7 +514,7 @@ public sealed class PageRebuildTests : KanjoTestCase
     {
         var refreshButton = panel.GetVisualDescendants().OfType<Clickable>()
             .First(c => ToolTip.GetTip(c) as string == L10n.Tr("menu.refresh_now"));
-        var left = Assert.IsType<StackPanel>(refreshButton.GetVisualParent());
+        var left = Assert.IsAssignableFrom<Panel>(refreshButton.GetVisualParent());
         return left.Children.OfType<TextBlock>().Single().Text ?? "";
     }
 
@@ -574,7 +579,7 @@ public sealed class PageRebuildTests : KanjoTestCase
             var bannerTitle = L10n.Tr("menu.refresh_failed_banner");
 
             var initialTexts = page.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
-            Assert.Contains(L10n.Tr("disk.by_agent"), initialTexts);
+            Assert.Contains(L10n.Tr("disk.by_agent").ToUpperInvariant(), initialTexts);
             Assert.DoesNotContain(bannerTitle, initialTexts);
 
             diskSource.LoadFunc = () => throw new InvalidOperationException("disk scan timed out");
@@ -586,7 +591,7 @@ public sealed class PageRebuildTests : KanjoTestCase
             Assert.NotNull(services.Disk.Report);
             Assert.Equal("disk scan timed out", services.Disk.Error);
             var failedTexts = page.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
-            Assert.Contains(L10n.Tr("disk.by_agent"), failedTexts);
+            Assert.Contains(L10n.Tr("disk.by_agent").ToUpperInvariant(), failedTexts);
             Assert.Contains(bannerTitle, failedTexts);
             Assert.Contains("disk scan timed out", failedTexts);
 
@@ -598,7 +603,7 @@ public sealed class PageRebuildTests : KanjoTestCase
             Assert.Same(page, panel.CurrentPage);
             Assert.Null(services.Disk.Error);
             var recoveredTexts = page.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
-            Assert.Contains(L10n.Tr("disk.by_agent"), recoveredTexts);
+            Assert.Contains(L10n.Tr("disk.by_agent").ToUpperInvariant(), recoveredTexts);
             Assert.DoesNotContain(bannerTitle, recoveredTexts);
             Assert.DoesNotContain("disk scan timed out", recoveredTexts);
         });
@@ -667,7 +672,7 @@ public sealed class PageRebuildTests : KanjoTestCase
 
             var panel = Show(services, AppRoute.Disk with { Anchor = RouteAnchors.DiskExpanded });
             var page = Assert.IsType<DiskPage>(panel.CurrentPage);
-            var box = page.GetVisualDescendants().OfType<CheckBox>().First(c => c.IsEnabled);
+            var box = page.GetVisualDescendants().OfType<CheckBox>().First(c => c.IsEnabled && c.Content is null);
             box.IsChecked = true;
             Dispatcher.UIThread.RunJobs();
             panel.UpdateLayout();
@@ -752,7 +757,7 @@ public sealed class PageRebuildTests : KanjoTestCase
             Dispatcher.UIThread.RunJobs();
 
             var rebuiltScroll = page.GetVisualDescendants().OfType<ScrollPage>().Single();
-            Assert.NotSame(scroll, rebuiltScroll);
+            Assert.Same(scroll, rebuiltScroll);
             Assert.Equal(offset, rebuiltScroll.VerticalOffset, 1);
 
             services.Disk.RefreshBlocking();
@@ -761,7 +766,7 @@ public sealed class PageRebuildTests : KanjoTestCase
             Dispatcher.UIThread.RunJobs();
 
             var refreshedScroll = page.GetVisualDescendants().OfType<ScrollPage>().Single();
-            Assert.NotSame(rebuiltScroll, refreshedScroll);
+            Assert.Same(rebuiltScroll, refreshedScroll);
             Assert.Equal(offset, refreshedScroll.VerticalOffset, 1);
         });
     }
@@ -778,7 +783,7 @@ public sealed class PageRebuildTests : KanjoTestCase
             panel.UpdateLayout();
             Dispatcher.UIThread.RunJobs();
 
-            var check = page.GetVisualDescendants().OfType<CheckBox>().First(c => c.IsEnabled);
+            var check = page.GetVisualDescendants().OfType<CheckBox>().First(c => c.IsEnabled && c.Content is null);
             var normalRect = check.GetVisualDescendants().OfType<Border>()
                 .Single(b => b.Name == "NormalRectangle");
             Assert.True(normalRect.Bounds.Width > 0 && normalRect.Bounds.Height > 0);
@@ -808,7 +813,7 @@ public sealed class PageRebuildTests : KanjoTestCase
             services.Disk.RefreshBlocking();
             var panel = Show(services, AppRoute.Disk with { Anchor = RouteAnchors.DiskExpanded });
             var page = Assert.IsType<DiskPage>(panel.CurrentPage);
-            var check = page.GetVisualDescendants().OfType<CheckBox>().First(c => c.IsEnabled);
+            var check = page.GetVisualDescendants().OfType<CheckBox>().First(c => c.IsEnabled && c.Content is null);
             check.IsChecked = true;
             Dispatcher.UIThread.RunJobs();
             panel.UpdateLayout();

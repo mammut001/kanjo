@@ -80,6 +80,7 @@ public static class AntigravityAggregation
 
     /// <summary>
     /// 新报告到达后仍需保留的 pending：报告已显示所选套餐的账号去掉；
+    /// 仅靠配置存在的账号在设为 <c>none</c>（清空）后会从新报告里消失，此时若不在 <paramref name="busy"/> 中也一并去掉；
     /// <paramref name="busy"/> 里的账号（还有写入排队或正在写）一律保留，免得旧报告把较新的选择冲掉。
     /// pending / busy 可能是小写 key（CLI 规范），账号邮箱大小写不一，按小写比对。
     /// </summary>
@@ -88,19 +89,22 @@ public static class AntigravityAggregation
         IReadOnlyList<AntigravityAccount> accounts,
         IReadOnlySet<string>? busy = null)
     {
-        if (pending.Count == 0) return new Dictionary<string, string>(pending, StringComparer.Ordinal);
         var remaining = new Dictionary<string, string>(pending, StringComparer.Ordinal);
-        var busySet = busy ?? new HashSet<string>(StringComparer.Ordinal);
-        foreach (var acc in accounts)
+        if (pending.Count == 0) return remaining;
+        var byEmail = new Dictionary<string, AntigravityAccount>(StringComparer.Ordinal);
+        foreach (var acc in accounts) byEmail.TryAdd(acc.Email.ToLowerInvariant(), acc);
+        var busyLower = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var email in busy ?? new HashSet<string>()) busyLower.Add(email.ToLowerInvariant());
+
+        foreach (var (email, wanted) in pending)
         {
-            var normEmail = acc.Email.ToLowerInvariant();
-            if (busySet.Contains(normEmail) || busySet.Contains(acc.Email)) continue;
-            if (!TryPending(pending, acc.Email, out var wanted)) continue;
-            if (NormalizedPlanKey(acc.Plan?.Plan) == NormalizedPlanKey(wanted))
-            {
-                remaining.Remove(normEmail);
-                remaining.Remove(acc.Email);
-            }
+            var normEmail = email.ToLowerInvariant();
+            if (busyLower.Contains(normEmail)) continue;
+            var wantedKey = NormalizedPlanKey(wanted);
+            var done = byEmail.TryGetValue(normEmail, out var acc)
+                ? NormalizedPlanKey(acc.Plan?.Plan) == wantedKey
+                : wantedKey.Length == 0;
+            if (done) remaining.Remove(email);
         }
         return remaining;
     }

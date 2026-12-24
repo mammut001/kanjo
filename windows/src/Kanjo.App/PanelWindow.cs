@@ -9,7 +9,7 @@ using Kanjo.Core;
 namespace Kanjo.App;
 
 /// <summary>
-/// 面板窗口：无边框、不在任务栏显示、失焦自动隐藏。
+/// 面板窗口：无边框、不在任务栏显示、失焦自动隐藏（开着自己的系统对话框时除外，见 <see cref="HoldOpen"/>）。
 /// 托盘点击时把它放在托盘图标上方（屏幕右下角）。
 ///
 /// 表面：Windows 11 有 Mica 就用 Mica（窗口背景透明，由系统画材质）；
@@ -20,10 +20,15 @@ public sealed class PanelWindow : Window
 {
     private readonly PanelView _panel;
     private readonly Border _surface;
+    private readonly bool _taskbar;
     private long _lastDeactivatedTicks = long.MinValue;
+    private int _holds;
 
     public PanelWindow(AppServices services, bool taskbar = false, AppRoute? route = null)
     {
+        _taskbar = taskbar;
+        FindDialog = OwnDialog;
+        FocusPanel = Activate;
         SystemDecorations = SystemDecorations.None;
         CanResize = false;
         ShowInTaskbar = taskbar;
@@ -66,15 +71,8 @@ public sealed class PanelWindow : Window
         };
 
         // 强调色按钮只在活动窗口里是蓝的：面板弹出时算活动窗口，收起 / 失焦算非活动。
-        Deactivated += (_, _) =>
-        {
-            WindowActivation.SetActive(false);
-            if (!taskbar && IsVisible)
-            {
-                _lastDeactivatedTicks = Environment.TickCount64;
-                Hide();
-            }
-        };
+        Activated += (_, _) => WindowActivation.SetActive(true);
+        Deactivated += (_, _) => OnFocusLost();
         KeyDown += (_, e) =>
         {
             if (_panel.FindDiskPage()?.HandleKey(e.Key) == true) e.Handled = true;
@@ -82,6 +80,73 @@ public sealed class PanelWindow : Window
     }
 
     public PanelView Panel => _panel;
+
+    /// <summary>失焦：面板收起（<c>--window</c> 预览和开着自己的系统对话框时除外）。</summary>
+    public void OnFocusLost()
+    {
+        WindowActivation.SetActive(false);
+        if (_taskbar || !IsVisible || IsHeldOpen) return;
+        _lastDeactivatedTicks = Environment.TickCount64;
+        Hide();
+    }
+
+    /// <summary>自己弹出的系统对话框还开着。</summary>
+    public bool IsHeldOpen => _holds > 0;
+
+    /// <summary>
+    /// 托盘点击 / 托盘菜单 / 第二次启动时把面板拉到前面。开着自己的系统对话框时面板是禁用的，
+    /// 激活它只会把键盘焦点从对话框上拿走，这时改为把对话框拉到前面。
+    /// </summary>
+    public void BringForward()
+    {
+        var dialog = IsHeldOpen ? FindDialog() : IntPtr.Zero;
+        if (dialog != IntPtr.Zero) FocusDialog(dialog);
+        else FocusPanel();
+    }
+
+    /// <summary><see cref="BringForward"/> 找对话框（没有时返回 0）。测试里换掉。</summary>
+    public Func<IntPtr> FindDialog { get; set; }
+
+    /// <summary><see cref="BringForward"/> 把对话框拉到前面。测试里换掉。</summary>
+    public Action<IntPtr> FocusDialog { get; set; } = dialog => SetForegroundWindow(dialog);
+
+    /// <summary><see cref="BringForward"/> 激活面板自己。测试里换掉。</summary>
+    public Action FocusPanel { get; set; }
+
+    private IntPtr OwnDialog() =>
+        OperatingSystem.IsWindows() && TryGetPlatformHandle()?.Handle is { } handle ? ModalPopup(handle) : IntPtr.Zero;
+
+    /// <summary><paramref name="owner"/> 名下还能操作的弹窗（模态对话框）；没有时返回 0。仅 Windows。</summary>
+    public static IntPtr ModalPopup(IntPtr owner)
+    {
+        const uint gwEnabledPopup = 6;
+        var popup = GetWindow(owner, gwEnabledPopup);
+        // 没有弹窗时 GetWindow 返回 owner 自己。
+        return popup == owner ? IntPtr.Zero : popup;
+    }
+
+    /// <summary>
+    /// 打开系统对话框（设置页的文件 / 目录选择框）前调用：对话框一出来面板就失焦，这期间不收起。
+    /// 释放返回值时把面板重新激活，之后点到别处照常收起。
+    /// </summary>
+    public IDisposable HoldOpen()
+    {
+        _holds++;
+        return new Hold(this);
+    }
+
+    private sealed class Hold(PanelWindow window) : IDisposable
+    {
+        private bool _released;
+
+        public void Dispose()
+        {
+            if (_released) return;
+            _released = true;
+            window._holds--;
+            if (window._holds == 0 && window.IsVisible) window.Activate();
+        }
+    }
 
     /// <summary>窗口是否刚因失焦被自动隐藏（用于托盘点击防抖：避免点图标收起时又立刻弹开）。</summary>
     public bool WasRecentlyDismissed(long debounceMilliseconds = 250)
@@ -114,13 +179,13 @@ public sealed class PanelWindow : Window
         WindowActivation.SetActive(true);
         if (ShowInTaskbar) return;
         PlaceAboveTray();
-        // Windows 11 的 flyout 手感：淡入 + 12px 上滑（「减少动画」时不动）。
-        Motion.AnimatePanelIn(_surface);
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
+        // 重新弹出时页面会整页重建（PanelView 盯着 IsVisible）：要在那之前就算活动窗口。
+        if (change.Property == IsVisibleProperty && change.NewValue is true) WindowActivation.SetActive(true);
         // Mica 真的套上了：把不透明的那层底去掉，让系统材质露出来。
         if (change.Property == TopLevel.ActualTransparencyLevelProperty &&
             ActualTransparencyLevel == WindowTransparencyLevel.Mica)
@@ -178,4 +243,10 @@ public sealed class PanelWindow : Window
 
     [DllImport("user32.dll")]
     private static extern bool GetCursorPos(out NativePoint point);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindow(IntPtr window, uint command);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr window);
 }

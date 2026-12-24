@@ -72,6 +72,12 @@ public class ScrollPage : ScrollViewer
     /// <summary>当前滚动位置（0 起）。</summary>
     public double VerticalOffset => Offset.Y;
 
+    /// <summary>
+    /// 重画页面内容时应该保住的位置：上一次还没来得及恢复的位置优先
+    /// （两次刷新之间可能还没布局过）。
+    /// </summary>
+    public double TargetOffset => _pendingOffset ?? Offset.Y;
+
     private void OnWheelTunneled(object? sender, PointerWheelEventArgs e)
     {
         if (e.Handled) return;

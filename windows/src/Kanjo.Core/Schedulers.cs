@@ -20,16 +20,21 @@ public readonly record struct RefreshAction(RefreshActionKind Kind, TimeSpan Del
 }
 
 /// <summary>
-/// 纯调度决策引擎：防抖、最小间隔、刷新中合并、兜底定时器、睡眠/唤醒、节电模式。
+/// 纯调度决策引擎：文件事件、后台刷新间隔、刷新中合并、兜底定时器、睡眠/唤醒、节电模式、系统繁忙。
 /// 对应 Mac 版 `RefreshScheduler`。
 /// </summary>
 public sealed class RefreshScheduler
 {
     public const int DefaultFallbackMinutes = 30;
     public const int MinimumFallbackMinutes = 15;
-    public static readonly TimeSpan DebounceInterval = TimeSpan.FromSeconds(60);
-    public static readonly TimeSpan MinimumRefreshInterval = TimeSpan.FromSeconds(120);
-    public static readonly TimeSpan MaxDebounceWait = TimeSpan.FromSeconds(180);
+    /// <summary>第一个未处理的文件事件至少过这么久才刷新。</summary>
+    public static readonly TimeSpan FileEventDelay = TimeSpan.FromSeconds(5);
+    /// <summary>后台刷新间隔的默认值（设置里的「Background refresh」，1 分钟）。</summary>
+    public static readonly TimeSpan DefaultBackgroundInterval = TimeSpan.FromSeconds(60);
+
+    /// <summary>两次后台刷新之间的最小间隔。</summary>
+    public TimeSpan BackgroundInterval { get; private set; } = DefaultBackgroundInterval;
+    public bool IsSystemBusy { get; private set; }
 
     public DateTimeOffset? LastRefreshTime { get; private set; }
     public DateTimeOffset? LastEventTime { get; private set; }
@@ -43,10 +48,29 @@ public sealed class RefreshScheduler
     public bool HasScheduledRefresh { get; private set; }
     public int FallbackMinutes { get; set; }
 
-    public RefreshScheduler(int fallbackMinutes = DefaultFallbackMinutes, DateTimeOffset? lastRefreshTime = null)
+    public RefreshScheduler(int fallbackMinutes = DefaultFallbackMinutes, DateTimeOffset? lastRefreshTime = null,
+        TimeSpan? backgroundInterval = null)
     {
         FallbackMinutes = MigrateFallbackMinutes(fallbackMinutes);
         LastRefreshTime = lastRefreshTime;
+        BackgroundInterval = backgroundInterval ?? DefaultBackgroundInterval;
+    }
+
+    /// <summary>设置里改了后台刷新间隔：已排好的刷新按新间隔重排（Mac <c>onBackgroundIntervalChanged</c>）。</summary>
+    public RefreshAction OnBackgroundIntervalChanged(TimeSpan interval, DateTimeOffset? at = null)
+    {
+        BackgroundInterval = interval;
+        return HasScheduledRefresh
+            ? ScheduleFileEventRefresh(at ?? DateTimeOffset.UtcNow, LastRefreshTime)
+            : RefreshAction.None;
+    }
+
+    private RefreshAction ScheduleFileEventRefresh(DateTimeOffset date, DateTimeOffset? minIntervalAnchor)
+    {
+        var eventTarget = (FirstUnhandledEventTime ?? date) + FileEventDelay;
+        var minIntervalTarget = (minIntervalAnchor ?? DateTimeOffset.MinValue) + BackgroundInterval;
+        var scheduledTarget = eventTarget > minIntervalTarget ? eventTarget : minIntervalTarget;
+        return Scheduled(scheduledTarget - date);
     }
 
     public static int MigrateFallbackMinutes(int stored)
@@ -62,7 +86,7 @@ public sealed class RefreshScheduler
         var date = at ?? DateTimeOffset.UtcNow;
         LastEventTime = date;
         FirstUnhandledEventTime ??= date;
-        if (IsAsleep || IsLowPowerMode)
+        if (IsAsleep || IsLowPowerMode || IsSystemBusy)
         {
             PendingWakeRefresh = true;
             return RefreshAction.None;
@@ -72,14 +96,9 @@ public sealed class RefreshScheduler
             HasPendingEventWhileRefreshing = true;
             return RefreshAction.None;
         }
-        var firstEvent = FirstUnhandledEventTime ?? date;
-        var deadline = firstEvent + MaxDebounceWait;
-        var debounceTarget = date + DebounceInterval;
-        var effectiveTarget = debounceTarget < deadline ? debounceTarget : deadline;
-        var minIntervalTarget = (LastRefreshTime ?? DateTimeOffset.MinValue) + MinimumRefreshInterval;
-        var scheduledTarget = effectiveTarget > minIntervalTarget ? effectiveTarget : minIntervalTarget;
-        var delay = scheduledTarget - date;
-        return Scheduled(delay);
+        // 已经排好的刷新不因为后续事件往后推。
+        if (HasScheduledRefresh) return RefreshAction.None;
+        return ScheduleFileEventRefresh(date, LastRefreshTime);
     }
 
     public void OnRefreshStarted(DateTimeOffset? at = null)
@@ -98,35 +117,23 @@ public sealed class RefreshScheduler
         var followUp = HasPendingEventWhileRefreshing;
         HasPendingEventWhileRefreshing = false;
 
-        if (IsAsleep || IsLowPowerMode)
+        if (IsAsleep || IsLowPowerMode || IsSystemBusy)
         {
-            // 结果已经过时，但要等唤醒 / 退出节电才能再刷（Mac 同款）。
+            // 结果已经过时，但要等唤醒 / 退出节电 / 空下来才能再刷（Mac 同款）。
             if (followUp) PendingWakeRefresh = true;
             return RefreshAction.None;
         }
 
         PendingWakeRefresh = false;
-        if (followUp)
-        {
-            var firstEvent = FirstUnhandledEventTime ?? (LastEventTime ?? date);
-            var deadline = firstEvent + MaxDebounceWait;
-            var debounceTarget = (LastEventTime ?? date) + DebounceInterval;
-            var effectiveTarget = debounceTarget < deadline ? debounceTarget : deadline;
-            var minIntervalTarget = date + MinimumRefreshInterval;
-            var scheduledTarget = effectiveTarget > minIntervalTarget ? effectiveTarget : minIntervalTarget;
-            var delay = scheduledTarget - date;
-            return Scheduled(delay);
-        }
-        return RefreshAction.None;
+        return followUp ? ScheduleFileEventRefresh(date, date) : RefreshAction.None;
     }
 
-    /// <summary>面板打开时：上次刷新超过 120 秒或从未刷新就立刻刷新。</summary>
-    public bool ShouldRefreshOnOpen(DateTimeOffset? at = null)
-    {
-        if (IsRefreshing) return false;
-        if (LastRefreshTime is not { } last) return true;
-        return (at ?? DateTimeOffset.UtcNow) - last > MinimumRefreshInterval;
-    }
+    /// <summary>
+    /// 面板打开时（Mac <c>shouldRefreshOnOpen</c>）：只有显示的还是启动缓存里的旧报告（或从没刷成过），
+    /// 且没有刷新在跑，才立刻刷新；平时打开面板看到的就是后台刷好的结果。
+    /// </summary>
+    public bool ShouldRefreshOnOpen(bool isStaleReport = false) =>
+        !IsRefreshing && (isStaleReport || LastRefreshTime is null);
 
     /// <summary>系统将要睡眠：引擎会取消已挂的计时器，这里记住唤醒后要补刷（Mac <c>onSleep</c>）。</summary>
     public void OnSleep()
@@ -139,8 +146,27 @@ public sealed class RefreshScheduler
     {
         var date = at ?? DateTimeOffset.UtcNow;
         IsAsleep = false;
+        if (IsSystemBusy)
+        {
+            PendingWakeRefresh = true;
+            return RefreshAction.None;
+        }
         if (IsLowPowerMode) return RefreshAction.None;
         return ResumeIfIdle(date);
+    }
+
+    /// <summary>系统繁忙状态变化（Mac <c>onSystemBusyChanged</c>）：空下来后补上推迟的刷新。</summary>
+    public RefreshAction OnSystemBusyChanged(bool busy, DateTimeOffset? at = null)
+    {
+        IsSystemBusy = busy;
+        return busy ? RefreshAction.None : ResumeIfIdle(at ?? DateTimeOffset.UtcNow);
+    }
+
+    /// <summary>到点要刷新时系统正忙：记下来，空下来再刷（Mac <c>deferForBusy</c>）。</summary>
+    public void DeferForBusy()
+    {
+        PendingWakeRefresh = true;
+        HasScheduledRefresh = false;
     }
 
     /// <summary>节电模式开关：打开时把已挂的刷新转成恢复后补刷（引擎负责取消计时器）。</summary>
@@ -162,11 +188,11 @@ public sealed class RefreshScheduler
         HasScheduledRefresh = false;
     }
 
-    /// <summary>睡眠、节电都解除后补上推迟的刷新；正在刷新时把补刷留给 <see cref="OnRefreshFinished"/>。</summary>
+    /// <summary>睡眠、节电、繁忙都解除后补上推迟的刷新；正在刷新时把补刷留给 <see cref="OnRefreshFinished"/>。</summary>
     private RefreshAction ResumeIfIdle(DateTimeOffset date)
     {
         if (!PendingWakeRefresh && !HasPendingEventWhileRefreshing) return RefreshAction.None;
-        if (IsAsleep || IsLowPowerMode)
+        if (IsAsleep || IsLowPowerMode || IsSystemBusy)
         {
             PendingWakeRefresh = true;
             return RefreshAction.None;
@@ -179,7 +205,7 @@ public sealed class RefreshScheduler
         }
         PendingWakeRefresh = false;
         HasPendingEventWhileRefreshing = false;
-        var minIntervalTarget = (LastRefreshTime ?? DateTimeOffset.MinValue) + MinimumRefreshInterval;
+        var minIntervalTarget = (LastRefreshTime ?? DateTimeOffset.MinValue) + BackgroundInterval;
         if (date >= minIntervalTarget) return RefreshAction.RefreshNow;
         return Scheduled(minIntervalTarget - date);
     }
@@ -194,7 +220,7 @@ public sealed class RefreshScheduler
     {
         var date = at ?? DateTimeOffset.UtcNow;
         if (FallbackMinutes <= 0) return RefreshAction.None;
-        if (IsAsleep || IsLowPowerMode)
+        if (IsAsleep || IsLowPowerMode || IsSystemBusy)
         {
             PendingWakeRefresh = true;
             return RefreshAction.None;
@@ -582,9 +608,11 @@ public static class FamilyReportStatus
             if (lang.StartsWith("hi", StringComparison.Ordinal)) return future ? "कुछ ही देर में" : "अभी-अभी";
             return future ? "in a moment" : "just now";
         }
+        // 7–29 天按周说（Mac 的 RelativeDateTimeFormatter 有「周」这一档）。
         var (value, unit) = span.TotalMinutes < 60 ? ((int)span.TotalMinutes, "minute")
             : span.TotalHours < 24 ? ((int)span.TotalHours, "hour")
-            : span.TotalDays < 30 ? ((int)span.TotalDays, "day")
+            : span.TotalDays < 7 ? ((int)span.TotalDays, "day")
+            : span.TotalDays < 30 ? ((int)(span.TotalDays / 7), "week")
             : span.TotalDays < 365 ? ((int)(span.TotalDays / 30), "month")
             : ((int)(span.TotalDays / 365), "year");
         var num = value.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -593,7 +621,7 @@ public static class FamilyReportStatus
         {
             var names = new Dictionary<string, string>
             {
-                ["minute"] = "分钟", ["hour"] = "小时", ["day"] = "天", ["month"] = "个月", ["year"] = "年",
+                ["minute"] = "分钟", ["hour"] = "小时", ["day"] = "天", ["week"] = "周", ["month"] = "个月", ["year"] = "年",
             };
             return future ? $"{num} {names[unit]}后" : $"{num} {names[unit]}前";
         }
@@ -601,16 +629,18 @@ public static class FamilyReportStatus
         {
             var names = new Dictionary<string, string>
             {
-                ["minute"] = "minute", ["hour"] = "heure", ["day"] = "jour", ["month"] = "mois", ["year"] = "an",
+                ["minute"] = "minute", ["hour"] = "heure", ["day"] = "jour", ["week"] = "semaine",
+                ["month"] = "mois", ["year"] = "an",
             };
-            var plural = value > 1 && unit is not "mois" ? "s" : "";
+            // 「mois」单复数同形。
+            var plural = value > 1 && unit is not "month" ? "s" : "";
             return future ? $"dans {num} {names[unit]}{plural}" : $"il y a {num} {names[unit]}{plural}";
         }
         if (lang.StartsWith("ja", StringComparison.Ordinal))
         {
             var names = new Dictionary<string, string>
             {
-                ["minute"] = "分", ["hour"] = "時間", ["day"] = "日", ["month"] = "か月", ["year"] = "年",
+                ["minute"] = "分", ["hour"] = "時間", ["day"] = "日", ["week"] = "週間", ["month"] = "か月", ["year"] = "年",
             };
             return future ? $"{num}{names[unit]}後" : $"{num}{names[unit]}前";
         }
@@ -619,7 +649,8 @@ public static class FamilyReportStatus
             var names = new Dictionary<string, (string One, string Many)>
             {
                 ["minute"] = ("Minute", "Minuten"), ["hour"] = ("Stunde", "Stunden"),
-                ["day"] = ("Tag", "Tagen"), ["month"] = ("Monat", "Monaten"), ["year"] = ("Jahr", "Jahren"),
+                ["day"] = ("Tag", "Tagen"), ["week"] = ("Woche", "Wochen"), ["month"] = ("Monat", "Monaten"),
+                ["year"] = ("Jahr", "Jahren"),
             };
             var word = value == 1 ? names[unit].One : names[unit].Many;
             return future ? $"in {num} {word}" : $"vor {num} {word}";
@@ -629,7 +660,8 @@ public static class FamilyReportStatus
             var names = new Dictionary<string, (string One, string Many)>
             {
                 ["minute"] = ("minuto", "minutos"), ["hour"] = ("hora", "horas"),
-                ["day"] = ("día", "días"), ["month"] = ("mes", "meses"), ["year"] = ("año", "años"),
+                ["day"] = ("día", "días"), ["week"] = ("semana", "semanas"), ["month"] = ("mes", "meses"),
+                ["year"] = ("año", "años"),
             };
             var word = value == 1 ? names[unit].One : names[unit].Many;
             return future ? $"en {num} {word}" : $"hace {num} {word}";
@@ -639,7 +671,8 @@ public static class FamilyReportStatus
             var names = new Dictionary<string, (string One, string Many)>
             {
                 ["minute"] = ("मिनट", "मिनट"), ["hour"] = ("घंटा", "घंटे"),
-                ["day"] = ("दिन", "दिन"), ["month"] = ("महीना", "महीने"), ["year"] = ("साल", "साल"),
+                ["day"] = ("दिन", "दिन"), ["week"] = ("सप्ताह", "सप्ताह"), ["month"] = ("महीना", "महीने"),
+                ["year"] = ("साल", "साल"),
             };
             var word = value == 1 ? names[unit].One : names[unit].Many;
             return future ? $"{num} {word} में" : $"{num} {word} पहले";
@@ -776,6 +809,10 @@ public static class SyncFingerprint
         {
             var window = windows[agent];
             parts.Add($"{agent}.weekly:{Percent(window.WeeklyUsedPercent)}");
+            if (window.WeeklyUsed is { } used && window.WeeklyLimit is { } limit)
+            {
+                parts.Add($"{agent}.weekly_count:{Rounded(used)}/{Rounded(limit)}");
+            }
             parts.Add($"{agent}.five:{Percent(window.FiveHourUsedPercent)}");
             var extras = (window.ExtraWindows ?? []).OrderBy(e => e.Id, StringComparer.Ordinal);
             foreach (var extra in extras)
@@ -783,33 +820,47 @@ public static class SyncFingerprint
                 parts.Add($"{agent}.{extra.Id}:{Percent(extra.UsedPercent)}");
             }
         }
+        // Mac 的 ProviderBalance.id 是「provider-currency」。
+        foreach (var (id, balance) in (report.ProviderBalances ?? [])
+                     .Select(b => (Id: $"{b.Provider}-{b.Currency}", b.Balance))
+                     .OrderBy(b => b.Id, StringComparer.Ordinal))
+        {
+            parts.Add($"bal.{id}:{Rounded(balance * 100)}");
+        }
         return string.Join("|", parts);
     }
 
-    private static string Percent(double? value) =>
-        value is { } v ? ((long)Math.Round(v, MidpointRounding.AwayFromZero)).ToString(System.Globalization.CultureInfo.InvariantCulture) : "-";
+    private static string Percent(double? value) => value is { } v ? Rounded(v) : "-";
+
+    private static string Rounded(double value) =>
+        ((long)Math.Round(value, MidpointRounding.AwayFromZero)).ToString(System.Globalization.CultureInfo.InvariantCulture);
 }
 
 /// <summary>菜单栏（Windows 上是托盘 tooltip）文本生成器：纯逻辑，方便测试。</summary>
 public static class MenuBarText
 {
-    /// <summary>金额：金额优先，固定窗口显示后缀（如 `$3,057 · 30d`）；其他范围无后缀。</summary>
-    public static string Make(double cost, string currency, TimeRange range)
+    /// <summary>金额：金额优先，开启 <paramref name="showRange"/> 且为固定窗口时显示后缀（如 `$3,057 · 30d`）。</summary>
+    public static string Make(double cost, string currency, TimeRange range, bool showRange = true)
     {
         var amount = Fmt.MenuBarMoney(cost, currency);
-        var suffix = range.MenuBarSuffix();
+        var suffix = showRange ? range.MenuBarSuffix() : null;
         return string.IsNullOrEmpty(suffix) ? amount : $"{amount} · {suffix}";
     }
 
-    /// <summary>Token：数字带 `tok` 单位，固定窗口显示后缀（如 `23.5B tok · 30d`）；其他范围无后缀。</summary>
-    public static string Make(long tokens, TimeRange range, string? language = null)
+    /// <summary>Token：紧凑数字，可选带 `tok` 单位与时间范围后缀（如 `23.5B tok · 30d`）。</summary>
+    public static string Make(long tokens, TimeRange range, string? language = null, bool includeUnit = true,
+        bool showRange = true)
     {
-        var formatted = (language is null ? Fmt.MenuBarTokens(tokens) : Fmt.MenuBarTokens(tokens, language)) + " tok";
-        var suffix = range.MenuBarSuffix();
+        var formatted = language is null ? Fmt.MenuBarTokens(tokens) : Fmt.MenuBarTokens(tokens, language);
+        if (includeUnit) formatted += " tok";
+        var suffix = showRange ? range.MenuBarSuffix() : null;
         return string.IsNullOrEmpty(suffix) ? formatted : $"{formatted} · {suffix}";
     }
 
     /// <summary>统一入口，支持按模式格式化。</summary>
-    public static string Make(MenuBarMode mode, double cost, long tokens, string currency, TimeRange range, string? language = null) =>
-        mode == MenuBarMode.Tokens ? Make(tokens, range, language) : Make(cost, currency, range);
+    public static string Make(MenuBarMode mode, double cost, long tokens, string currency, TimeRange range,
+        string? language = null, bool includeUnit = true, bool showRange = true) =>
+        mode == MenuBarMode.Tokens
+            ? Make(tokens, range, language, includeUnit, showRange)
+            : Make(cost, currency, range, showRange);
 }

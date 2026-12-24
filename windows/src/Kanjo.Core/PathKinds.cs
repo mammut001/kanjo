@@ -136,7 +136,8 @@ public sealed record SubscriptionRow(
     double Usage,
     double? Multiplier,
     bool ExtraUsageEnabled,
-    SubscriptionAccount? Account)
+    SubscriptionAccount? Account,
+    int? AccountsPriced = null)
 {
     public string Id => Agent;
 }

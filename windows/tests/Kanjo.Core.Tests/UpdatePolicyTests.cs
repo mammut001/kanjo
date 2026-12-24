@@ -57,12 +57,10 @@ public sealed class UpdatePolicyTests : KanjoTestCase
     }
 
     [Fact]
-    public void TestAutoApplyOnStartup()
+    public void TestReleaseNotesUrlPointsAtThatTag()
     {
-        Assert.True(UpdatePolicy.ShouldAutoApplyOnStartup(Tray, isDebugBuild: false));
-        Assert.False(UpdatePolicy.ShouldAutoApplyOnStartup(Tray, isDebugBuild: true));
-        Assert.False(UpdatePolicy.ShouldAutoApplyOnStartup(["--snapshot", "a.png"], isDebugBuild: false));
-        Assert.False(UpdatePolicy.ShouldAutoApplyOnStartup(["--window"], isDebugBuild: false));
+        Assert.Equal("https://github.com/mammut001/kanjo/releases/tag/v0.5.3",
+            UpdatePolicy.ReleaseNotesUrl("0.5.3"));
     }
 
     /// <summary>30 秒后第一次检查，之后每 6 小时；发布源是 GitHub 仓库。</summary>
