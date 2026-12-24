@@ -150,10 +150,11 @@ Kanjo for Windows is a native tray app with the same pages, hover cards, share i
 <summary><strong>Share a usage card</strong></summary>
 
 - **One click copies a share card** (the photo button in the panel footer): total cost, your projects as a mosaic, each agent with tokens, cost and value multiplier, and input / output / cache totals for the selected range. Paste it into a chat or a post. Mac and Windows render the same card.
-- **Yearly recap** (the chart button next to it): tokens used this year split into input, output and cache, the API-price estimate, your top projects, a bar per month, your busiest day, your most used agent and cache hit. Pick a year or any two dates and one of three styles: dark, light or a till receipt. Untick a project and it counts nowhere; mask names to show Project A, B, C instead. Copy the image or save it as a PNG. Mac only for now.
+- **Yearly recap** (the chart button next to it): tokens used this year split into input, output and cache, the API-price estimate, your top projects, a bar per month, your busiest day, your most used agent and cache hit. Pick a year or any two dates and one of three styles: dark, light or a till receipt. Untick a project and it counts nowhere; mask names to show Project A, B, C instead. Copy the image or save it as a PNG. Mac and Windows.
 
 <p align="center">
   <img src="docs/screenshots/share.png" width="640" alt="Share image: total, project mosaic, agents and token totals">
+  <img src="docs/screenshots/recap.png" width="360" alt="Yearly recap in the receipt style, with sample data">
 </p>
 
 </details>
@@ -616,10 +617,11 @@ CLI 现在也能在 Windows 上运行（Python 3.9+）：日志从 `%USERPROFILE
 <summary><strong>分享用量卡片</strong></summary>
 
 - 面板底部的图片按钮一键复制分享卡片：总花费、项目马赛克、各 agent 的 token、花费和价值倍数，以及输入 / 输出 / 缓存合计。可以直接粘贴到聊天或帖子里。Mac 和 Windows 生成的是同一张卡片。
-- **年度账单**（旁边的图表按钮）：今年用掉的 token（输入、输出、缓存分开）、按 API 价的估算、用得最多的项目、每个月一根柱子、用得最多的一天、最常用的 agent 和缓存命中。可以选年份或任意起止日期，三种样式：深色、浅色、小票。没勾的项目哪里都不算；项目名可以打码成项目 A、B、C。可复制图片或存为 PNG。目前只有 Mac 版。
+- **年度账单**（旁边的图表按钮）：今年用掉的 token（输入、输出、缓存分开）、按 API 价的估算、用得最多的项目、每个月一根柱子、用得最多的一天、最常用的 agent 和缓存命中。可以选年份或任意起止日期，三种样式：深色、浅色、小票。没勾的项目哪里都不算；项目名可以打码成项目 A、B、C。可复制图片或存为 PNG。Mac 和 Windows 都有。
 
 <p align="center">
   <img src="docs/screenshots/share-zh.png" width="640" alt="分享图（中文界面）">
+  <img src="docs/screenshots/recap-zh.png" width="360" alt="年度账单（小票样式，示例数据）">
 </p>
 
 </details>
