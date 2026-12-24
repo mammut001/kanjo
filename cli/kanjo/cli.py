@@ -567,6 +567,9 @@ def cmd_usage(args) -> int:
     mouse = not getattr(args, "no_mouse", False)
 
     is_static = once or (not sys.stdout.isatty()) or (not HAVE_CURSES)
+    if not HAVE_CURSES and not once and sys.stdout.isatty():
+        print("kanjo: the interactive view needs curses, which this Python does not have; "
+              "showing a snapshot.", file=sys.stderr)
 
     use_cache = not getattr(args, "no_cache", False)
     data_path = getattr(args, "data", None)
