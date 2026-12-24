@@ -13,6 +13,9 @@ struct OverviewView: View {
     @State private var showsHidden = false
     @State private var showsUsageSheet = false
     @State private var shareItem: ShareItem?
+    #if DEBUG
+    @State private var showsRecap = false
+    #endif
     @AppStorage(SettingsKeys.hiddenProjects, store: AppDefaults.store) private var hiddenRaw = ""
     @AppStorage(SettingsKeys.pinnedProjects, store: AppDefaults.store) private var pinnedRaw = ""
 
@@ -84,6 +87,14 @@ struct OverviewView: View {
         .sheet(isPresented: $showsUsageSheet) {
             UsageQuotaSheetView(report: report, deviceName: deviceName, store: store)
         }
+        #if DEBUG
+        .navigationDestination(isPresented: $showsRecap) {
+            RecapView(report: report, isSample: store?.isSampleMode == true)
+        }
+        .onAppear {
+            if CommandLine.arguments.contains("-startRecap") { showsRecap = true }
+        }
+        #endif
     }
 
     private func header(_ result: FilteredReport, todayUnknown: Bool) -> some View {
@@ -172,6 +183,14 @@ struct OverviewView: View {
     private var entriesCard: some View {
         let hasSubscriptions = !(report.subscriptions ?? [:]).isEmpty
         return VStack(spacing: 0) {
+            NavigationLink {
+                RecapView(report: report, isSample: store?.isSampleMode == true)
+            } label: {
+                entryRow(symbol: "gift", title: L10n.tr("ios.recap.title"), trailing: nil)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("overview.recap")
+            Divider().padding(.leading, 52)
             if hasSubscriptions {
                 NavigationLink {
                     ScrollView {
