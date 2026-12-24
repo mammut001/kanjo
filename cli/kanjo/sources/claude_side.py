@@ -52,8 +52,13 @@ def _base_model(name: str) -> str:
     return name.split("[", 1)[0].strip()
 
 
+def _standard(name: str) -> str:
+    """Drops the ``-fast`` mark the parser adds: totals are kept per model, not per speed."""
+    return name[:-len("-fast")] if name.endswith("-fast") else name
+
+
 def _model_key(name: str) -> str:
-    return _base_model(name).lower().replace(".", "-")
+    return _standard(_base_model(name)).lower().replace(".", "-")
 
 
 def read_snapshot(raw: bytes, at: Optional[float]) -> Optional[Snapshot]:
@@ -180,7 +185,7 @@ def side_messages(path: str, snapshots: List[Snapshot], messages: List[Message],
         spelling: Dict[str, str] = {}
         anchor: Optional[Message] = None
         for message in logged.values():
-            spelling.setdefault(_model_key(message.model), message.model)
+            spelling.setdefault(_model_key(message.model), _standard(message.model))
             if message.ts <= snapshot.at and (anchor is None or message.ts > anchor.ts):
                 anchor = message
             if not since < message.ts <= snapshot.at:

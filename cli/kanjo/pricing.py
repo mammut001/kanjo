@@ -62,6 +62,17 @@ BUILTIN_PRICES = {
     "tencent/hy3": {"in": 0.14, "out": 0.58, "cache_read": 0.035, "cache_write": 0.0},
 }
 
+# Claude fast mode (``usage.speed == "fast"``, logged here as ``<model>-fast``)
+# bills every token class at this multiple of the standard rate.
+# https://platform.claude.com/docs/en/build-with-claude/fast-mode
+FAST_MODE_MULTIPLIER = 2.0
+FAST_MODE_MODELS = (
+    "anthropic/claude-fable-5.2",
+    "anthropic/claude-opus-5.6",
+    "anthropic/claude-opus-5.5",
+    "anthropic/claude-opus-5",
+)
+
 # (prompt token limit, input/cache multiplier, output multiplier).
 LONG_PROMPT_TIERS = {
     "anthropic/claude-haiku-5.5": (100_000, 5.0, 5.0),
@@ -159,6 +170,13 @@ class PriceBook:
                 merged = dict(self.prices.get(model_id, {}))
                 merged.update(price)
                 self.prices[model_id] = merged
+        for model_id in FAST_MODE_MODELS:
+            base = self.prices.get(model_id)
+            if base:
+                fast = {k: v * FAST_MODE_MULTIPLIER for k, v in base.items()
+                        if k in ("in", "out", "cache_read", "cache_write", "write1h")}
+                fast.update(self.prices.get(model_id + "-fast", {}))
+                self.prices[model_id + "-fast"] = fast
         self._lines = None
         self._cache: Dict[Tuple[str, str], Tuple[Optional[str], bool]] = {}
         self._price_cache: Dict[str, dict] = {}
@@ -303,6 +321,13 @@ class PriceBook:
             return None, False
         if not raw or raw.lower() == "unknown":
             return AGENT_DEFAULT.get(agent or "", GLOBAL_DEFAULT), True
+
+        low_raw = raw.lower()
+        if low_raw.startswith("claude") and low_raw.endswith("-fast"):
+            base_id, estimated = self.resolve(raw[:-len("-fast")], agent)
+            if base_id and self.known(base_id + "-fast"):
+                return base_id + "-fast", estimated
+            return base_id, True
 
         # Preserve catalog entries with meaningful dated/variant names first.
         direct = self.aliases.get(raw.lower()) or self.normalize(raw)
