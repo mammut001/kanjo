@@ -8,7 +8,10 @@ Price data is reused from Tokei (https://github.com/cclank/tokei, MIT License):
 * ``BUILTIN_PRICES`` below    -- Tokei's ``_DEFAULT_PRICES`` (official API prices
                                  for models the catalog had not listed yet).
 
-Layering is the same as Tokei: builtin < pricing.json < overrides.
+* ``pricing_live.json``       -- weekly refresh from OpenRouter, in the data
+                                 directory (see ``price_refresh.py``).
+
+Layering: builtin < pricing.json < pricing_live.json < overrides.
 Prices are USD per 1M tokens.
 
 Resolution order for a model name (ATTRIBUTION.md section 7):
@@ -28,7 +31,10 @@ from __future__ import annotations
 import json
 import os
 import re
+from datetime import datetime
 from typing import Dict, Optional, Tuple
+
+from . import price_refresh
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _DATA_DIR = os.path.dirname(_HERE)
@@ -177,18 +183,32 @@ def _load_json(path):
         return {}
 
 
+def _catalog_time(doc) -> float:
+    """When the shipped catalog was taken, as epoch seconds (0 when unknown)."""
+    try:
+        return datetime.strptime(doc["_meta"]["updated_at"], "%Y-%m-%d %H:%M:%S%z").timestamp()
+    except (KeyError, TypeError, ValueError):
+        return 0.0
+
+
 class PriceBook:
-    def __init__(self, pricing_path=None, overrides_path=None):
+    def __init__(self, pricing_path=None, overrides_path=None, live_path=None):
         pricing_path = pricing_path or os.path.join(_DATA_DIR, "pricing.json")
         overrides_path = overrides_path or os.path.join(_DATA_DIR, "pricing_overrides.json")
-        catalog = _load_json(pricing_path).get("models", {}) or {}
+        shipped = _load_json(pricing_path)
+        catalog = shipped.get("models", {}) or {}
         overrides = _load_json(overrides_path) or {}
         self.aliases = {str(k).lower(): v for k, v in (overrides.get("aliases") or {}).items()}
         self.prices: Dict[str, dict] = {}
-        for layer in (BUILTIN_PRICES, catalog, overrides.get("models") or {}):
+        live = price_refresh.load_live(live_path, newer_than=_catalog_time(shipped))
+        for layer in (BUILTIN_PRICES, catalog, live, overrides.get("models") or {}):
             for model_id, price in layer.items():
                 if not isinstance(price, dict):
                     continue
+                if layer is live:
+                    price = price_refresh.accept(self.prices.get(model_id), price)
+                    if price is None:
+                        continue
                 merged = dict(self.prices.get(model_id, {}))
                 merged.update(price)
                 self.prices[model_id] = merged
@@ -533,3 +553,9 @@ def default_book():
     if _DEFAULT_BOOK is None:
         _DEFAULT_BOOK = PriceBook()
     return _DEFAULT_BOOK
+
+
+def reset_default_book():
+    """Drop the shared book so the next caller reads the price files again."""
+    global _DEFAULT_BOOK
+    _DEFAULT_BOOK = None

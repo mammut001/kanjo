@@ -47,7 +47,7 @@ public enum RangeCaptionBuilder {
         let mdt = templateFormatter("MMMdHHmm", cal, language: lang)
 
         switch range {
-        case .all, .today, .days7, .days30, .lastWeek:
+        case .all, .today, .days7, .days30, .lastWeek, .custom:
             return nil
         case .sinceReset:
             let withReset = agentOrder.filter { spec.agentStarts[$0] != nil }

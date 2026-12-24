@@ -6,6 +6,13 @@ import Foundation
 
 public enum TimeRange: String, CaseIterable, Identifiable {
     case all, today, days7, days30, lastWeek, sinceReset, billingCycle
+    /// 自选起止日期。日期不在枚举里，在存储值里（见 `CustomRange`）。
+    case custom
+
+    /// 固定范围。`custom` 要带日期才有意义，由选择器单独画，不在这份列表里（iOS 菜单、parity dump 也用它）。
+    public static var allCases: [TimeRange] {
+        [.all, .today, .days7, .days30, .lastWeek, .sinceReset, .billingCycle]
+    }
 
     public var id: String { rawValue }
 
@@ -19,6 +26,7 @@ public enum TimeRange: String, CaseIterable, Identifiable {
         case .lastWeek: return L10n.tr("timerange.lastWeek.short")
         case .sinceReset: return L10n.tr("timerange.sinceReset.short")
         case .billingCycle: return L10n.tr("timerange.billingCycle.short")
+        case .custom: return L10n.tr("timerange.custom")
         }
     }
 
@@ -29,7 +37,7 @@ public enum TimeRange: String, CaseIterable, Identifiable {
             return L10n.tr("timerange.today.suffix")
         case .days7, .days30:
             return shortLabel
-        case .all, .lastWeek, .sinceReset, .billingCycle:
+        case .all, .lastWeek, .sinceReset, .billingCycle, .custom:
             return nil
         }
     }
@@ -48,6 +56,7 @@ public enum TimeRange: String, CaseIterable, Identifiable {
         case .lastWeek: return L10n.tr("timerange.lastWeek.long")
         case .sinceReset: return L10n.tr("timerange.sinceReset.long")
         case .billingCycle: return L10n.tr("timerange.billingCycle.long")
+        case .custom: return L10n.tr("timerange.custom")
         }
     }
 }
@@ -260,9 +269,13 @@ public enum RangeEngine {
     public static func resolve(raw: String, report: UsageReport, now: Date) -> (range: TimeRange, spec: RangeSpec, resetAvailable: Bool, cycleAvailable: Bool) {
         let reset = !(report.quotaWindows ?? [:]).isEmpty
         let cycle = !(report.subscriptions ?? [:]).isEmpty
+        if let custom = CustomRange(raw: raw) {
+            return (.custom, custom.spec(timezone: timezone(of: report)), reset, cycle)
+        }
         let wanted = TimeRange(rawValue: raw) ?? .all
         let range: TimeRange
         switch wanted {
+        case .custom: range = .all  // 没带日期（或日期坏了）
         case .sinceReset where !reset: range = .all
         case .billingCycle where !cycle: range = .all
         default: range = wanted
@@ -307,6 +320,9 @@ public enum RangeEngine {
                 if let s = ReportDates.parseTimestamp(sub.cycleStart) { starts[agent] = s }
             }
             return RangeSpec(range: .billingCycle, calendar: cal, end: now, agentStarts: starts)
+        case .custom:
+            // 日期由 `CustomRange.spec` 给；只有枚举值时等于不设界。
+            return RangeSpec(range: .custom, calendar: cal)
         }
     }
 

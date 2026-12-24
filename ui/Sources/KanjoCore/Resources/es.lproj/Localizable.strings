@@ -691,6 +691,41 @@
 "share.projects" = "Proyectos";
 "share.more_agents" = "+%d más";
 
+/* Usage recap */
+"timerange.custom" = "Fechas a elegir";
+"timerange.custom.from" = "Desde";
+"timerange.custom.to" = "Hasta";
+"menu.recap" = "Crear imagen del resumen anual";
+"recap.window_title" = "Resumen de uso";
+"recap.title.year" = "Resumen de %@";
+"recap.title.range" = "Resumen de uso";
+"recap.tokens_used" = "Tokens usados";
+"recap.api_cost" = "Unos %@ a precios públicos de API";
+"recap.api_cost_label" = "Coste est. a precios de API";
+"recap.records_start" = "Registros desde el %@";
+"recap.top_projects" = "Proyectos principales";
+"recap.by_month" = "Tokens por mes";
+"recap.by_day" = "Tokens por día";
+"recap.peak" = "Pico %1$@: %2$@";
+"recap.busiest_day" = "Día más activo";
+"recap.top_agent" = "Agente más usado";
+"recap.agent_share" = "%@ de los tokens";
+"recap.cache_hit_note" = "de la entrada en caché";
+"recap.plan" = "Ciclo actual: %1$@ en suscripciones, %2$@ a precios de API (%3$@)";
+"recap.masked_name" = "Proyecto %@";
+"recap.style" = "Estilo";
+"recap.style.receipt" = "Recibo";
+"recap.period" = "Periodo";
+"recap.projects" = "Proyectos";
+"recap.projects_help" = "Los proyectos sin marcar no cuentan en los totales ni en la imagen. Los ocultos en el panel empiezan sin marcar.";
+"recap.unassigned" = "Sin proyecto";
+"recap.top_count" = "Mostrar los %d primeros";
+"recap.mask" = "Ocultar nombres (Proyecto A, B, C)";
+"recap.copy" = "Copiar imagen";
+"recap.copied" = "Copiado";
+"recap.save" = "Guardar PNG…";
+"recap.empty" = "Sin uso en este periodo.";
+
 "settings.tab.general" = "General";
 "settings.tab.subscriptions" = "Suscripciones";
 "settings.tab.sync" = "Sincronización";

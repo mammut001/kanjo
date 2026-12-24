@@ -691,6 +691,41 @@
 "share.projects" = "プロジェクト";
 "share.more_agents" = "ほか%d件";
 
+/* Usage recap */
+"timerange.custom" = "日付を指定";
+"timerange.custom.from" = "開始日";
+"timerange.custom.to" = "終了日";
+"menu.recap" = "年間まとめ画像を作成";
+"recap.window_title" = "利用まとめ";
+"recap.title.year" = "%@年まとめ";
+"recap.title.range" = "利用まとめ";
+"recap.tokens_used" = "使用トークン";
+"recap.api_cost" = "公開API価格で約%@";
+"recap.api_cost_label" = "API価格での推定額";
+"recap.records_start" = "記録は%@から";
+"recap.top_projects" = "上位プロジェクト";
+"recap.by_month" = "月別トークン";
+"recap.by_day" = "日別トークン";
+"recap.peak" = "最多 %1$@：%2$@";
+"recap.busiest_day" = "最も使った日";
+"recap.top_agent" = "最も使ったエージェント";
+"recap.agent_share" = "トークンの%@";
+"recap.cache_hit_note" = "の入力がキャッシュ";
+"recap.plan" = "今の請求サイクル：定額 %1$@、API価格で %2$@（%3$@）";
+"recap.masked_name" = "プロジェクト%@";
+"recap.style" = "スタイル";
+"recap.style.receipt" = "レシート";
+"recap.period" = "期間";
+"recap.projects" = "プロジェクト";
+"recap.projects_help" = "チェックを外したプロジェクトは合計にも画像にも入りません。パネルで非表示のものは最初から外れています。";
+"recap.unassigned" = "プロジェクトなし";
+"recap.top_count" = "上位%d件を表示";
+"recap.mask" = "名前を伏せる（プロジェクトA、B、C）";
+"recap.copy" = "画像をコピー";
+"recap.copied" = "コピーしました";
+"recap.save" = "PNGを保存…";
+"recap.empty" = "この期間の利用はありません。";
+
 "settings.tab.general" = "一般";
 "settings.tab.subscriptions" = "サブスクリプション";
 "settings.tab.sync" = "同期";

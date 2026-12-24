@@ -691,6 +691,41 @@
 "share.projects" = "Projects";
 "share.more_agents" = "+%d more";
 
+/* Usage recap */
+"timerange.custom" = "Custom dates";
+"timerange.custom.from" = "From";
+"timerange.custom.to" = "To";
+"menu.recap" = "Make a yearly recap image";
+"recap.window_title" = "Usage recap";
+"recap.title.year" = "%@ recap";
+"recap.title.range" = "Usage recap";
+"recap.tokens_used" = "Tokens used";
+"recap.api_cost" = "About %@ at public API prices";
+"recap.api_cost_label" = "Est. cost at API prices";
+"recap.records_start" = "Records start %@";
+"recap.top_projects" = "Top projects";
+"recap.by_month" = "Tokens by month";
+"recap.by_day" = "Tokens by day";
+"recap.peak" = "Peak %1$@: %2$@";
+"recap.busiest_day" = "Busiest day";
+"recap.top_agent" = "Most used agent";
+"recap.agent_share" = "%@ of tokens";
+"recap.cache_hit_note" = "of input from cache";
+"recap.plan" = "This billing cycle: %1$@ in plan fees, %2$@ at API prices (%3$@)";
+"recap.masked_name" = "Project %@";
+"recap.style" = "Style";
+"recap.style.receipt" = "Receipt";
+"recap.period" = "Period";
+"recap.projects" = "Projects";
+"recap.projects_help" = "Unchecked projects count in neither the totals nor the image. Projects hidden in the panel start unchecked.";
+"recap.unassigned" = "Not in any project";
+"recap.top_count" = "Show top %d";
+"recap.mask" = "Mask names (Project A, B, C)";
+"recap.copy" = "Copy image";
+"recap.copied" = "Copied";
+"recap.save" = "Save PNG…";
+"recap.empty" = "No usage in this period.";
+
 "settings.tab.general" = "General";
 "settings.tab.subscriptions" = "Subscriptions";
 "settings.tab.sync" = "Sync";

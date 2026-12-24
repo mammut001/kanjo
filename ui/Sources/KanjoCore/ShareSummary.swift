@@ -127,7 +127,7 @@ public struct ShareSummary: Equatable {
             totals: totals,
             topProjects: Array(topProjects),
             mosaicProjects: mosaicProjects,
-            rangeLabel: RangeCaptionBuilder.caption(for: resolved.range, report: report, now: now)?.text ?? resolved.range.longLabel,
+            rangeLabel: CustomRange(raw: rangeRaw)?.label() ?? RangeCaptionBuilder.caption(for: resolved.range, report: report, now: now)?.text ?? resolved.range.longLabel,
             currency: report.currency,
             updated: ReportDates.parseTimestamp(report.generatedAt) ?? now
         )

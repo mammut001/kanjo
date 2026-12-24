@@ -28,6 +28,7 @@ from .device import build_device_info
 from .ledger import Ledger, ScanScope, entry_key, marker_key
 from .subscriptions import subscriptions as load_subscriptions
 from .identity import Resolver, ScratchpadDecoder
+from .price_refresh import live_pricing_path
 from .pricing import PriceBook, apply_long_prompt_tier, default_book
 from .providers import provider_for, PROVIDER_LABELS, strip_vendor_prefix
 from .sources import (
@@ -1672,6 +1673,7 @@ def source_fingerprint(dirs: Optional[Dict[str, List[str]]] = None,
 
     pricing_ov = os.path.join(os.path.dirname(os.path.dirname(__file__)), "pricing_overrides.json")
     config_paths.append(pricing_ov)
+    config_paths.append(live_pricing_path())
     try:
         from .quota_fetch import antigravity_account_quota_path, quota_cache_path
         config_paths.append(antigravity_account_quota_path())
