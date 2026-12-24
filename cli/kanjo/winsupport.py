@@ -267,6 +267,37 @@ def abspath(path: str) -> str:
     return os.path.abspath(path)
 
 
+def extended_path(path: str) -> str:
+    """The ``\\\\?\\`` spelling of an absolute Windows path, which is not
+    limited to MAX_PATH. Returned unchanged when it already is one."""
+    if path.startswith("\\\\?\\"):
+        return path
+    full = ntpath.abspath(path)
+    if full.startswith("\\\\"):
+        return "\\\\?\\UNC\\" + full[2:]
+    return "\\\\?\\" + full
+
+
+def openable_path(path: str) -> str:
+    """``path``, or its extended spelling when Windows cannot open it as written.
+
+    Claude Code's sub-agent transcripts easily pass 260 characters, and unless the
+    user has enabled long paths system-wide, ``open`` and ``stat`` report such a
+    file as missing. A path that already works is returned untouched, so ledger
+    and cache keys recorded before stay the same. ``file::session`` entries keep
+    their suffix.
+    """
+    if os.name != "nt" or len(path) < 248:
+        return path
+    head, delimiter, tail = path.partition("::")
+    if os.path.exists(head):
+        return path
+    extended = extended_path(head)
+    if not os.path.exists(extended):
+        return path
+    return extended + delimiter + tail
+
+
 def normpath(path: str) -> str:
     """``os.path.normpath`` using the rules of the path's own flavour.
 

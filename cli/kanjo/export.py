@@ -20,6 +20,7 @@ from . import attribution as attr
 from . import balances
 from . import perf as perf_mod
 from . import quota
+from . import winsupport
 from .config import Config, default_config_paths, family_scope, normalize_family_agents
 from .cache import _cache_dir, _dump_session, _load_session, _signature, _FILE_LIKE, source_path
 from .device import build_device_info
@@ -138,6 +139,7 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
         stats[agent] = st
         scope.note_roots(agent, roots)
         for path, parent in module.discover(roots):
+            path = winsupport.openable_path(path)
             scope.note_path(agent, path)
             st.files += 1
             try:
@@ -1646,6 +1648,7 @@ def source_fingerprint(dirs: Optional[Dict[str, List[str]]] = None,
     for agent, module in SOURCES.items():
         roots = dirs.get(agent, []) if dirs is not None else module.roots()
         for path, parent in module.discover(roots):
+            path = winsupport.openable_path(path)
             backing_files[source_path(path)].append((agent, path, parent))
     for path, sessions in backing_files.items():
         items.append((path, _signature(path), sorted(sessions, key=lambda s: (s[0], s[1], s[2] or ""))))
