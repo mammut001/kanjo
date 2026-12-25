@@ -316,6 +316,8 @@
 "overview.projects.idle.singular" = "%d proyecto sin uso en este rango";
 "overview.projects.idle.plural" = "%d proyectos sin uso en este rango";
 "overview.hidden_footer" = "%d ocultos · %@ ·";
+"overview.temporary_footer" = "Temporal: %d carpetas · %@ ·";
+"overview.temporary_help" = "Carpetas desechables que las herramientas crean para una sola ejecución. No cuentan como proyectos, pero su coste sigue en el total. Fija una para devolverla a la lista.";
 "overview.section.not_in_project" = "Fuera de cualquier proyecto";
 "overview.unattributed" = "Sin atribuir";
 "overview.unattributed_desc" = "Sin señal de archivo, ni cwd ni scratchpad que corresponda a un proyecto";

@@ -316,6 +316,8 @@
 "overview.projects.idle.singular" = "%d projet sans utilisation sur cette période";
 "overview.projects.idle.plural" = "%d projets sans utilisation sur cette période";
 "overview.hidden_footer" = "%d masqué(s) · %@ ·";
+"overview.temporary_footer" = "Temporaire : %d dossiers · %@ ·";
+"overview.temporary_help" = "Dossiers jetables créés par des outils pour une seule exécution. Ils ne comptent pas comme projets, mais leur coût reste dans le total. Épinglez-en un pour le remettre dans la liste.";
 "overview.section.not_in_project" = "Dans aucun projet";
 "overview.unattributed" = "Non attribué";
 "overview.unattributed_desc" = "Aucun signal de fichier, ni répertoire de travail ou scratchpad associé à un projet";

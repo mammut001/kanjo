@@ -316,6 +316,8 @@
 "overview.projects.idle.singular" = "この範囲で使用のないプロジェクト：%d件";
 "overview.projects.idle.plural" = "この範囲で使用のないプロジェクト：%d件";
 "overview.hidden_footer" = "%d件非表示 · %@ ·";
+"overview.temporary_footer" = "一時: %d フォルダ · %@ ·";
+"overview.temporary_help" = "ツールが1回の実行ごとに作る使い捨てフォルダです。プロジェクトには数えませんが、費用は合計に含まれます。ピン留めすると一覧に戻ります。";
 "overview.section.not_in_project" = "どのプロジェクトにも属さない分";
 "overview.unattributed" = "未割り当て";
 "overview.unattributed_desc" = "ファイルのシグナルがなく、cwd やスクラッチパッドもプロジェクトに対応しない";

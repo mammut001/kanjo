@@ -316,6 +316,8 @@
 "overview.projects.idle.singular" = "%d Projekt ohne Nutzung in diesem Zeitraum";
 "overview.projects.idle.plural" = "%d Projekte ohne Nutzung in diesem Zeitraum";
 "overview.hidden_footer" = "%d ausgeblendet · %@ ·";
+"overview.temporary_footer" = "Temporär: %d Ordner · %@ ·";
+"overview.temporary_help" = "Wegwerfordner, die Tools für einzelne Läufe anlegen. Sie zählen nicht als Projekte, ihre Kosten bleiben aber in der Summe. Anheften holt einen Ordner in die Liste zurück.";
 "overview.section.not_in_project" = "In keinem Projekt";
 "overview.unattributed" = "Nicht zugeordnet";
 "overview.unattributed_desc" = "Kein Datei-Signal und kein cwd oder Scratchpad, das zu einem Projekt gehört";
