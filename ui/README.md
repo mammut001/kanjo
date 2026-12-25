@@ -89,7 +89,8 @@ The panel is 360 pt wide; its background is Liquid Glass on macOS 26+ and `.regu
   full path on hover, selectable) with temporary ones behind their own toggle, struck through when `path_missing`.
 - **Hide / pin** — hover a row for the pin and hide buttons (next to the heat strip), or right-click (Pin, Hide, Open in Terminal,
   Show in Finder, Copy path, Copy remote). Pinned projects go first. Hidden projects leave the list and the mosaic;
-  "N hidden · $X · Show" at the bottom of the list brings them back. The total stays the report total.
+  "N hidden · $X · Show" at the bottom of the list brings them back. Throwaway folders (`TemporaryProjects`) are
+  collected the same way under a collapsed "Temporary" line; pinning one returns it to the list. The total stays the report total.
   Stored as newline-separated project ids in `@AppStorage` keys `hiddenProjects` / `pinnedProjects`
   (parsing in `KanjoCore/ProjectPrefs.swift`); Settings has "Unhide all".
 

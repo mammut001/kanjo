@@ -79,12 +79,14 @@ struct WelcomeView: View {
         PanelSection(L10n.tr("welcome.section.usage"), inset: true) {
             if let report = store.report {
                 let sorted = report.projects.sorted { $0.cost > $1.cost }
-                let visible = ProjectPrefs.arrange(
+                let arranged = ProjectPrefs.arrange(
                     sorted,
                     id: \.id,
                     pinned: [],
                     hidden: ProjectPrefs.parse(hiddenRaw)
                 ).visible
+                let temporaryIDs = TemporaryProjects.ids(in: report.projects, pinned: [])
+                let visible = arranged.filter { !temporaryIDs.contains($0.id) }
                 let hasUsage = report.totals.cost > 0 || visible.contains(where: { $0.cost > 0 })
                 if hasUsage {
                     VStack(alignment: .leading, spacing: 8) {

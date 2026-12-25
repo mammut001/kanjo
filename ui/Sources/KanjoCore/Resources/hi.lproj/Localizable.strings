@@ -316,6 +316,8 @@
 "overview.projects.idle.singular" = "%d प्रोजेक्ट जिसका इस रेंज में कोई उपयोग नहीं";
 "overview.projects.idle.plural" = "%d प्रोजेक्ट जिनका इस रेंज में कोई उपयोग नहीं";
 "overview.hidden_footer" = "%d छिपे · %@ ·";
+"overview.temporary_footer" = "अस्थायी: %d फ़ोल्डर · %@ ·";
+"overview.temporary_help" = "एक बार के रन के लिए टूल के बनाए अस्थायी फ़ोल्डर। इन्हें प्रोजेक्ट नहीं गिना जाता, पर इनकी लागत कुल में शामिल रहती है। पिन करने पर फ़ोल्डर सूची में लौट आता है।";
 "overview.section.not_in_project" = "किसी प्रोजेक्ट में नहीं";
 "overview.unattributed" = "बिना एट्रिब्यूशन";
 "overview.unattributed_desc" = "कोई फ़ाइल सिग्नल नहीं, और कोई cwd या scratchpad किसी प्रोजेक्ट से मेल नहीं खाता";

@@ -51,7 +51,10 @@ struct ShareImage: View {
     }
     
     public static func copy(report: UsageReport, rangeRaw: String, agentId: String?, hiddenProjects: Set<String>) -> Bool {
-        let summary = ShareSummary.build(report: report, rangeRaw: rangeRaw, hiddenProjects: hiddenProjects)
+        // 临时目录和总览一样不当项目列出；总额不变。
+        let pinned = ProjectPrefs.parse(AppDefaults.store.string(forKey: SettingsKeys.pinnedProjects) ?? "")
+        let unlisted = hiddenProjects.union(TemporaryProjects.ids(in: report.projects, pinned: pinned))
+        let summary = ShareSummary.build(report: report, rangeRaw: rangeRaw, hiddenProjects: unlisted)
         let renderer = ImageRenderer(content: ShareImage(summary: summary, agentId: agentId, report: report, rangeRaw: rangeRaw))
         renderer.scale = 2.0
         if let nsImage = renderer.nsImage {

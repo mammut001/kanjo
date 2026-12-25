@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Mac: throwaway folders that tools create for single runs no longer fill the project list and mosaic. They are collected in one collapsed "Temporary" line at the end of the list, and their rows are only built when it is opened. Kanjo recognises them by pattern, not by tool: three or more machine-numbered folders side by side, at least half of them gone, or a deleted folder inside a `worktrees` or `scratch` folder. Their cost stays in the total, pinning one brings it back to the list, and moved or deleted projects with ordinary names stay where they are.
+
 ## [0.6.25] - 2026-12-24
 
 ### Added

@@ -29,6 +29,7 @@ struct OverviewView: View {
     @AppStorage(SettingsKeys.pinnedProjects, store: AppDefaults.store) private var pinnedRaw = ""
     @AppStorage(SettingsKeys.timeRange, store: AppDefaults.store) private var rangeRaw = TimeRange.all.rawValue
     @State private var showHidden = false
+    @State private var showTemporary = false
     @State private var showAllModels = false
 
     private var cur: String { report.currency }
@@ -64,20 +65,24 @@ struct OverviewView: View {
     }
 
     /// 列表里的项目都是按当前范围过滤后的值（`projected`）。
-    /// 按范围内 cost 降序；然后置顶的在前、隐藏的分出去；范围内没有用量的（All 下不会有）单独计数、不显示。
+    /// 按范围内 cost 降序；然后置顶的在前、隐藏的和临时目录分出去；范围内没有用量的（All 下不会有）单独计数、不显示。
     private struct Lists {
         var visible: [Project]
         var hidden: [Project]
+        var temporary: [Project]
         var idle: Int
     }
 
     private func arrange(_ f: FilteredReport, isAll: Bool) -> Lists {
         let sorted = f.projects.sorted { $0.cost > $1.cost }
-        let a = ProjectPrefs.arrange(sorted, id: \.id,
-                                     pinned: ProjectPrefs.parse(pinnedRaw), hidden: ProjectPrefs.parse(hiddenRaw))
-        let shown = isAll ? a.visible : a.visible.filter(\.hasUsage)
+        let pinned = ProjectPrefs.parse(pinnedRaw)
+        let a = ProjectPrefs.arrange(sorted, id: \.id, pinned: pinned, hidden: ProjectPrefs.parse(hiddenRaw))
+        let temporaryIDs = TemporaryProjects.ids(in: report.projects, pinned: pinned)
+        let listed = a.visible.filter { !temporaryIDs.contains($0.id) }
+        let temporary = a.visible.filter { temporaryIDs.contains($0.id) && (isAll || $0.hasUsage) }
+        let shown = isAll ? listed : listed.filter(\.hasUsage)
         return Lists(visible: shown.map(\.projected), hidden: a.hidden.map(\.projected),
-                     idle: a.visible.count - shown.count)
+                     temporary: temporary.map(\.projected), idle: listed.count - shown.count)
     }
 
     // 三段节奏：文字（hero）→ 图形（马赛克）→ 列表。列表行直接放在面板上，没有分组底色。
@@ -104,7 +109,7 @@ struct OverviewView: View {
                         }
                     }
                     .zIndex(1) // 悬停卡可以盖到下面的项目列表上
-                    projectsSection(visible: lists.visible, hidden: lists.hidden, idle: lists.idle,
+                    projectsSection(visible: lists.visible, hidden: lists.hidden, temporary: lists.temporary, idle: lists.idle,
                                     isAll: ctx.isAll, legendAgents: legendAgents(in: f))
                     if !(report.subscriptions ?? [:]).isEmpty {
                         SubscriptionValueCard(report: report, panelData: panelData, pinnedQuotaAgent: QuotaCardRoute.agent(in: scrollAnchor),
@@ -257,7 +262,7 @@ struct OverviewView: View {
                     cycleAvailable: ctx.cycleAvailable)
     }
 
-    private func projectsSection(visible: [Project], hidden: [Project], idle: Int, isAll: Bool,
+    private func projectsSection(visible: [Project], hidden: [Project], temporary: [Project], idle: Int, isAll: Bool,
                                  legendAgents: [Legend.Item]) -> some View {
         let pinned = ProjectPrefs.parse(pinnedRaw)
         let end = report.heatEndDate
@@ -269,7 +274,7 @@ struct OverviewView: View {
                     .padding(.top, 2)
                     .padding(.bottom, 6)
             }
-            if visible.isEmpty {
+            if visible.isEmpty && temporary.isEmpty {
                 Text(report.projects.isEmpty ? L10n.tr("overview.projects.empty")
                      : idle > 0 ? L10n.tr("overview.projects.no_usage_range") : L10n.tr("overview.projects.all_hidden"))
                     .font(.system(size: 11)).foregroundStyle(.secondary)
@@ -285,8 +290,12 @@ struct OverviewView: View {
                            onTogglePin: { pinnedRaw = ProjectPrefs.toggle(p.id, in: pinnedRaw) },
                            onHide: { hide(p.id) })
             }
-            if !hidden.isEmpty {
+            if !temporary.isEmpty {
                 if !visible.isEmpty { RowDivider(inset: Metrics.listInset, trailing: Metrics.listInset) }
+                temporaryFooter(temporary)
+            }
+            if !hidden.isEmpty {
+                if !visible.isEmpty || !temporary.isEmpty { RowDivider(inset: Metrics.listInset, trailing: Metrics.listInset) }
                 hiddenFooter(hidden)
             }
             if !isAll && idle > 0 {
@@ -335,6 +344,36 @@ struct OverviewView: View {
                     HiddenProjectRow(project: p, currency: cur,
                                      onOpen: { onSelect(.project(p.id)) },
                                      onUnhide: { unhide(p.id) })
+                }
+            }
+        }
+    }
+
+    /// 「Temporary: N folders · $X · Show」；收起时一行都不建，展开后用轻量行（没有热力条）并按需创建。
+    @ViewBuilder private func temporaryFooter(_ temporary: [Project]) -> some View {
+        let cost = temporary.reduce(0) { $0 + $1.cost }
+        HStack(spacing: 4) {
+            Image(systemName: "clock.arrow.circlepath").font(.system(size: 9))
+            Text(L10n.tr("overview.temporary_footer", temporary.count, Fmt.money(cost, currency: cur))).monospacedDigit()
+                .hoverTip(L10n.tr("overview.temporary_help"))
+            Button(showTemporary ? L10n.tr("common.hide") : L10n.tr("common.show")) {
+                withAnimation(.easeOut(duration: 0.15)) { showTemporary.toggle() }
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Color.accentColor)
+            Spacer(minLength: 0)
+        }
+        .font(.system(size: 10.5))
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, Metrics.listInset).padding(.vertical, 8)
+
+        if showTemporary {
+            LazyVStack(spacing: 0) {
+                ForEach(temporary) { p in
+                    TemporaryProjectRow(project: p, currency: cur,
+                                        onOpen: { onSelect(.project(p.id)) },
+                                        onPin: { pinnedRaw = ProjectPrefs.toggle(p.id, in: pinnedRaw) },
+                                        onHide: { hide(p.id) })
                 }
             }
         }
@@ -908,6 +947,38 @@ struct HiddenProjectRow: View {
         .contextMenu {
             ProjectContextMenu(project: project, pinned: false, hidden: true,
                                onTogglePin: {}, onToggleHidden: onUnhide)
+        }
+    }
+}
+
+/// 「临时」分组里的一行：次要色，右侧按钮置顶后回到项目列表。
+struct TemporaryProjectRow: View {
+    let project: Project
+    let currency: String
+    let onOpen: () -> Void
+    let onPin: () -> Void
+    let onHide: () -> Void
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Button(action: onOpen) {
+                HStack(spacing: 6) {
+                    Text(project.name).font(.system(size: 11.5)).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 6)
+                    Text(Fmt.money(project.cost, currency: currency))
+                        .font(.system(size: 11.5, design: .rounded).monospacedDigit())
+                }
+                .foregroundStyle(.secondary)
+                .padding(.vertical, 5)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            RowIconButton(systemName: "pin", help: L10n.tr("overview.action.pin"), action: onPin)
+        }
+        .padding(.leading, Metrics.listInset).padding(.trailing, Metrics.listInset - 4)
+        .contextMenu {
+            ProjectContextMenu(project: project, pinned: false, hidden: false,
+                               onTogglePin: onPin, onToggleHidden: onHide)
         }
     }
 }

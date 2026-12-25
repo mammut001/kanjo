@@ -316,6 +316,8 @@
 "overview.projects.idle.singular" = "%d project with no usage in this range";
 "overview.projects.idle.plural" = "%d projects with no usage in this range";
 "overview.hidden_footer" = "%d hidden · %@ ·";
+"overview.temporary_footer" = "Temporary: %d folders · %@ ·";
+"overview.temporary_help" = "Throwaway folders that tools create for single runs. They are not counted as projects, but their cost stays in the total. Pin one to move it back to the list.";
 "overview.section.not_in_project" = "Not in any project";
 "overview.unattributed" = "Unattributed";
 "overview.unattributed_desc" = "No file signal, and no cwd or scratchpad that maps to a project";
