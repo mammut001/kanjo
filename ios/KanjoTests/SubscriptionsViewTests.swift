@@ -39,6 +39,12 @@ final class SubscriptionsViewTests: XCTestCase {
                  name: "edit-mac", scheme: .light)
         try snapshot(NavigationStack { SubscriptionsView(report: report, isSample: true) }.receiptSkin()
             .environment(\.dynamicTypeSize, .accessibility5), name: "subscriptions-ax5", scheme: .light)
+
+        let language = AppDefaults.store.string(forKey: SettingsKeys.appLanguage)
+        defer { AppDefaults.store.set(language, forKey: SettingsKeys.appLanguage) }
+        AppDefaults.store.set(AppLanguage.zhHans.rawValue, forKey: SettingsKeys.appLanguage)
+        try snapshot(NavigationStack { SubscriptionsView(report: report, isSample: true) }.receiptSkin(),
+                     name: "subscriptions-zh", scheme: .light)
     }
 
     func testRendersWithoutSyncedPlans() async throws {

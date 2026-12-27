@@ -14,6 +14,7 @@ struct SubscriptionsView: View {
     let report: UsageReport
     @AppStorage private var bookRaw: String
     @State private var editor: Editor?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private enum Editor: Identifiable {
         case add
@@ -148,22 +149,29 @@ struct SubscriptionsView: View {
     private func row(_ line: SubscriptionLine) -> some View {
         HStack(spacing: 10) {
             icon(line)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(line.name)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(2)
-                Text(caption(line))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            // 辅助功能大字号下价格放到名称下面，否则名称会被挤断。
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3))
+                : AnyLayout(HStackLayout(spacing: 8))
+            layout {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(line.name)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(2)
+                    Text(caption(line))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Text(price(line))
+                    .font(.subheadline.weight(.medium))
+                    .monospacedDigit()
+                    .strikethrough(line.isExcluded)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .layoutPriority(1)
             }
-            Spacer(minLength: 8)
-            Text(price(line))
-                .font(.subheadline.weight(.medium))
-                .monospacedDigit()
-                .strikethrough(line.isExcluded)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
             Image(systemName: "chevron.right")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.tertiary)

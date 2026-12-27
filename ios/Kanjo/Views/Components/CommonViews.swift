@@ -128,12 +128,15 @@ struct ReceiptLine: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
+            // 点线只占剩下的宽度，金额最后才会被截断。
             Text(label)
+                .layoutPriority(1)
             Line()
                 .stroke(ReceiptPalette.rule, style: StrokeStyle(lineWidth: 1.5, dash: [1.5, 4]))
                 .frame(height: 1)
             Text(value)
                 .fontWeight(.bold)
+                .layoutPriority(2)
         }
         .font(.footnote)
         .monospacedDigit()
