@@ -64,6 +64,33 @@ jobs:
       - name: Test
         run: swift test
 
+  ios:
+    name: iPhone app (build + test)
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode
+        run: |
+          XCODE="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1)"
+          if [ -n "$XCODE" ]; then sudo xcode-select -s "$XCODE"; fi
+          xcodebuild -version
+      - name: Build and test
+        run: |
+          UDID="$(xcrun simctl list devices available | grep -E '^ *iPhone' | grep -oE '[0-9A-F-]{36}' | head -n 1)"
+          xcodebuild test -project ios/Kanjo.xcodeproj -scheme Kanjo \
+            -destination "id=$UDID" -resultBundlePath ios-tests.xcresult
+      - name: Export screenshots
+        if: always()
+        run: xcrun xcresulttool export attachments --path ios-tests.xcresult --output-path ios-screenshots
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-screenshots
+          path: ios-screenshots
+          if-no-files-found: ignore
+
   windows:
     name: Windows (Python ${{ matrix.python }})
     runs-on: windows-latest

@@ -17,6 +17,8 @@ struct OverviewView: View {
     #endif
     @AppStorage(SettingsKeys.hiddenProjects, store: AppDefaults.store) private var hiddenRaw = ""
     @AppStorage(SettingsKeys.pinnedProjects, store: AppDefaults.store) private var pinnedRaw = ""
+    @AppStorage(SubscriptionBookStorage.key, store: AppDefaults.store) private var subscriptionBookRaw = ""
+    @AppStorage(SubscriptionBookStorage.sampleKey, store: AppDefaults.store) private var sampleSubscriptionBookRaw = ""
 
     private static let projectPreviewCount = 3
 
@@ -127,39 +129,40 @@ struct OverviewView: View {
         .accessibilityLabel(label)
     }
 
-    /// 总数下面的两张票根：年度账单、订阅价值。
+    /// 总数下面的两张票根：年度账单、订阅。
     private var highlightsCard: some View {
-        let hasSubscriptions = !(report.subscriptions ?? [:]).isEmpty
+        let isSample = store?.isSampleMode == true
         return HStack(spacing: 10) {
             NavigationLink {
-                RecapView(report: report, isSample: store?.isSampleMode == true)
+                RecapView(report: report, isSample: isSample)
             } label: {
                 ticket(symbol: "gift", title: L10n.tr("ios.recap.title"), filled: true)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("overview.recap")
-            if hasSubscriptions {
-                NavigationLink {
-                    ScrollView {
-                        SubscriptionValueSection(report: report)
-                            .padding(16)
-                    }
-                    .background(ReceiptPalette.desk)
-                    .navigationTitle(L10n.tr("overview.section.subscription_value"))
-                    .navigationBarTitleDisplayMode(.inline)
-                } label: {
-                    ticket(symbol: "creditcard",
-                           title: L10n.tr("overview.section.subscription_value"),
-                           filled: false)
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("overview.subscriptionValue")
+            // 没有同步到套餐也留着入口：可以在手机上自己添加。
+            NavigationLink {
+                SubscriptionsView(report: report, isSample: isSample)
+            } label: {
+                ticket(symbol: "creditcard",
+                       title: L10n.tr("settings.section.subscriptions"),
+                       detail: subscriptionsPerMonth(isSample: isSample),
+                       filled: false)
             }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("overview.subscriptionValue")
         }
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func ticket(symbol: String, title: String, filled: Bool) -> some View {
+    private func subscriptionsPerMonth(isSample: Bool) -> String? {
+        let book = SubscriptionBook.parse(isSample ? sampleSubscriptionBookRaw : subscriptionBookRaw)
+        let lines = SubscriptionLedger.lines(report: report, book: book)
+        let totals = SubscriptionLedger.totals(lines, timezone: RangeEngine.timezone(of: report))
+        return totals.count == 0 ? nil : Fmt.perMonth(totals.monthly, currency: currency)
+    }
+
+    private func ticket(symbol: String, title: String, detail: String? = nil, filled: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Image(systemName: symbol)
                 .font(.title3)
@@ -169,6 +172,13 @@ struct OverviewView: View {
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
                 .minimumScaleFactor(0.8)
+            if let detail {
+                Text(detail)
+                    .font(.footnote.weight(.semibold))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
         }
         .foregroundStyle(filled ? ReceiptPalette.paper : ReceiptPalette.stamp)
         .padding(14)
@@ -682,7 +692,7 @@ struct AllProjectsView: View {
     }
 }
 
-private struct SubscriptionValueSection: View {
+struct SubscriptionValueSection: View {
     let report: UsageReport
     @State private var isExpanded = false
     @AppStorage(SettingsKeys.subscriptionOrder, store: AppDefaults.store) private var subscriptionOrderRaw = ""
