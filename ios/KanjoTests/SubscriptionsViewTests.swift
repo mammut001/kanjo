@@ -29,28 +29,31 @@ final class SubscriptionsViewTests: XCTestCase {
 
         for scheme in [ColorScheme.light, .dark] {
             let suffix = scheme == .dark ? "dark" : "light"
-            snapshot(NavigationStack { SubscriptionsView(report: report, isSample: true) }.receiptSkin(),
+            try snapshot(NavigationStack { SubscriptionsView(report: report, isSample: true) }.receiptSkin(),
                      name: "subscriptions-\(suffix)", scheme: scheme)
-            snapshot(NavigationStack { OverviewView(report: report) }, name: "overview-\(suffix)", scheme: scheme)
+            try snapshot(NavigationStack { OverviewView(report: report) }, name: "overview-\(suffix)", scheme: scheme)
         }
-        snapshot(CustomSubscriptionEditor(item: nil, currency: "USD", timezone: .current, onSave: { _ in }),
+        try snapshot(CustomSubscriptionEditor(item: nil, currency: "USD", timezone: .current, onSave: { _ in }),
                  name: "add", scheme: .light)
-        snapshot(MacSubscriptionEditor(agent: "claude", sub: claude, current: nil, currency: "USD", onSave: { _ in }),
+        try snapshot(MacSubscriptionEditor(agent: "claude", sub: claude, current: nil, currency: "USD", onSave: { _ in }),
                  name: "edit-mac", scheme: .light)
-        snapshot(NavigationStack { SubscriptionsView(report: report, isSample: true) }.receiptSkin()
+        try snapshot(NavigationStack { SubscriptionsView(report: report, isSample: true) }.receiptSkin()
             .environment(\.dynamicTypeSize, .accessibility5), name: "subscriptions-ax5", scheme: .light)
     }
 
     func testRendersWithoutSyncedPlans() async throws {
         var report = try await sampleReport()
         report.subscriptions = nil
-        snapshot(NavigationStack { SubscriptionsView(report: report, isSample: true) }.receiptSkin(),
-                 name: "subscriptions-empty", scheme: .light)
+        try snapshot(NavigationStack { SubscriptionsView(report: report, isSample: true) }.receiptSkin(),
+                     name: "subscriptions-empty", scheme: .light)
     }
 
-    private func snapshot<V: View>(_ view: V, name: String, scheme: ColorScheme) {
+    private func snapshot<V: View>(_ view: V, name: String, scheme: ColorScheme) throws {
         let size = CGSize(width: 390, height: 1100)
-        let window = UIWindow(frame: CGRect(origin: .zero, size: size))
+        // 不挂到 scene 上的窗口画出来是空白的。
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(origin: .zero, size: size)
         window.overrideUserInterfaceStyle = scheme == .dark ? .dark : .light
         window.rootViewController = UIHostingController(rootView: view)
         window.isHidden = false
@@ -60,10 +63,28 @@ final class SubscriptionsViewTests: XCTestCase {
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
         window.isHidden = true
-        XCTAssertGreaterThan(image.size.width, 0)
+        let coverage = try inkCoverage(image)
+        print("snapshot \(name): \(Int(coverage * 100))% differs from the background")
+        XCTAssertGreaterThan(coverage, 0.1, "\(name) rendered blank")
         let attachment = XCTAttachment(image: image)
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+
+    /// 和左边缘中点（桌面底色）颜色不同的像素占比。
+    private func inkCoverage(_ image: UIImage) throws -> Double {
+        let source = try XCTUnwrap(image.cgImage)
+        let width = 195, height = 550
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let context = try XCTUnwrap(CGContext(
+            data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(source, in: CGRect(x: 0, y: 0, width: width, height: height))
+        let base = (height / 2 * width + 2) * 4
+        let different = stride(from: 0, to: pixels.count, by: 4).filter { i in
+            (0..<3).contains { abs(Int(pixels[i + $0]) - Int(pixels[base + $0])) > 6 }
+        }.count
+        return Double(different) / Double(width * height)
     }
 }
