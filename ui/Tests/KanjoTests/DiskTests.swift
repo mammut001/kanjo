@@ -280,6 +280,34 @@ final class DiskTests: KanjoTestCase {
         """)
     }
 
+    /// 路径归给最贴近的条目；按文件清理会有上万条，归类不能随条数平方增长。
+    func testCleanPlanGroupsPathsByTheClosestEntry() throws {
+        let entries = [("claude:sessions", "/Users/me/.claude/projects"),
+                       ("claude:sessions:app", "/Users/me/.claude/projects/app"),
+                       ("claude:debug", "/Users/me/.claude/debug")]
+            .map { id, path in
+                #"{"id":"\#(id)","kind":"sessions","path":"\#(path)","bytes":1,"files":1,"deletable":"always","blocked":[]}"#
+            }
+        let report = try DiskDecoder.decode(Data("""
+        {"schema_version":1,"generated_at":"2026-10-25T10:00:00Z","total_bytes":1,"reclaimable_bytes":1,
+         "agents":[{"agent":"claude","label":"Claude Code","bytes":1,"entries":[\(entries.joined(separator: ","))]}]}
+        """.utf8))
+        let groups = CleanPlan.groups(report: report, moved: [
+            "/Users/me/.claude/debug/a.txt",
+            "/Users/me/.claude/projects/app/s.jsonl",
+            "/Users/me/.claude/projects/apple/s.jsonl",
+            "/Users/me/.claude/projects/app",
+            "/Users/me/elsewhere",
+        ])
+        XCTAssertEqual(groups.map(\.entryID), ["claude:sessions", "claude:sessions:app", "claude:debug", ""])
+        XCTAssertEqual(groups[0].paths, ["/Users/me/.claude/projects/apple/s.jsonl"])
+        XCTAssertEqual(groups[1].paths, ["/Users/me/.claude/projects/app/s.jsonl", "/Users/me/.claude/projects/app"])
+        XCTAssertEqual(groups[3].paths, ["/Users/me/elsewhere"])
+
+        let many = (0..<30_000).map { "/Users/me/.claude/projects/app/\($0).jsonl" }
+        XCTAssertEqual(CleanPlan.groups(report: report, moved: many).map(\.paths), [many])
+    }
+
     func testDiskDataOverride() {
         XCTAssertEqual(
             DefaultPaths.diskDataOverride(arguments: ["Kanjo", "--disk-data", "/tmp/disk.json"])?.path,
