@@ -304,6 +304,7 @@ class Ledger:
     def _load_full(self) -> None:
         dirty_entries = dict(self._entries) if hasattr(self, "_entries") and self.dirty else {}
         self._loaded = True
+        self._unread = self._damaged = False  # another run may have repaired the file since
         data = None
         damaged = None
         try:
