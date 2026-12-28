@@ -74,7 +74,7 @@ struct AgentsView: View {
                     .monospacedDigit()
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                AdaptiveStack(spacing: 6) {
                     Text(Fmt.money(result.totalCost, currency: currency))
                         .font(.system(size: 30, weight: .semibold, design: .monospaced))
                         .monospacedDigit()
@@ -106,21 +106,23 @@ private struct AgentRowView: View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 7) {
                 BrandMarkView(id: row.agent, size: 16)
-                Text(row.label)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-                if let sub = row.subscription {
-                    Text(sub.planLabel)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                AdaptiveStack(spacing: 7, stackedSpacing: 0) {
+                    Text(row.label)
+                        .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
+                    if let sub = row.subscription {
+                        Text(sub.planLabel)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
                 }
                 Spacer(minLength: 8)
                 Image(systemName: "chevron.right")
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.tertiary)
             }
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
+            AdaptiveStack(spacing: 6) {
                 Text(L10n.tr("overview.tokens_count", Fmt.tokens(row.tokens)))
                     .font(.subheadline.weight(.medium))
                     .monospacedDigit()
@@ -134,12 +136,12 @@ private struct AgentRowView: View {
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                 }
-                Spacer(minLength: 4)
                 if let multiplier = row.multiplier {
                     Text(Fmt.multiple(multiplier))
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(IOSPalette.agent(row.agent))
                         .monospacedDigit()
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }
             if !row.quotaRows.isEmpty {
@@ -195,41 +197,19 @@ private struct AgentDetailView: View {
                     .monospacedDigit()
             }
             VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 12) {
-                    tokenMetric(L10n.tr("project.token.input"), t.input, IOSPalette.tokenInput)
-                    tokenMetric(L10n.tr("project.token.output"), t.output, IOSPalette.tokenOutput)
-                    tokenMetric(L10n.tr("project.token.thinking"), t.thinking, nil)
+                AdaptiveStack(spacing: 12, stackedSpacing: 10) {
+                    TokenMetric(label: L10n.tr("project.token.input"), value: t.input, color: IOSPalette.tokenInput)
+                    TokenMetric(label: L10n.tr("project.token.output"), value: t.output, color: IOSPalette.tokenOutput)
+                    TokenMetric(label: L10n.tr("project.token.thinking"), value: t.thinking, color: nil)
                 }
-                HStack(spacing: 12) {
-                    tokenMetric(L10n.tr("project.token.cache_read"), t.cacheRead, IOSPalette.tokenCacheRead)
-                    tokenMetric(L10n.tr("project.token.cache_write"), t.cacheWrite, IOSPalette.tokenCacheWrite)
-                    Spacer(minLength: 0)
+                AdaptiveStack(spacing: 12, stackedSpacing: 10) {
+                    TokenMetric(label: L10n.tr("project.token.cache_read"), value: t.cacheRead, color: IOSPalette.tokenCacheRead)
+                    TokenMetric(label: L10n.tr("project.token.cache_write"), value: t.cacheWrite, color: IOSPalette.tokenCacheWrite)
                 }
             }
             .padding(14)
             .kanjoCard()
         }
-    }
-
-    private func tokenMetric(_ label: String, _ value: Int, _ color: Color?) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 4) {
-                if let color {
-                    Circle().fill(color).frame(width: 6, height: 6)
-                } else {
-                    Circle().strokeBorder(Color.secondary, lineWidth: 1).frame(width: 6, height: 6)
-                }
-                Text(label)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            Text(Fmt.tokens(value))
-                .font(.system(size: 14, weight: .medium, design: .monospaced).monospacedDigit())
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var modelsSection: some View {
@@ -357,11 +337,11 @@ private struct AgentDetailView: View {
     }
 
     private func shareRow(name: String, cost: Double, share: Double, navigates: Bool) -> some View {
-        HStack(spacing: 8) {
+        ValueRow(spacing: 8) {
             Text(name)
                 .font(.subheadline)
                 .lineLimit(1)
-            Spacer(minLength: 8)
+        } value: {
             Text(Fmt.percent(share))
                 .font(.caption)
                 .foregroundStyle(.secondary)

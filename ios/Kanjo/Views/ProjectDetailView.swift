@@ -121,19 +121,18 @@ struct ProjectDetailView: View {
                 if isAll {
                     tokenBar(project.tokens)
                     VStack(alignment: .leading, spacing: 10) {
-                        HStack(spacing: 12) {
-                            tokenMetric(L10n.tr("project.token.input"), project.tokens.input,
-                                        IOSPalette.tokenInput)
-                            tokenMetric(L10n.tr("project.token.output"), project.tokens.output,
-                                        IOSPalette.tokenOutput)
-                            tokenMetric(L10n.tr("project.token.thinking"), project.tokens.thinking, nil)
+                        AdaptiveStack(spacing: 12, stackedSpacing: 10) {
+                            TokenMetric(label: L10n.tr("project.token.input"), value: project.tokens.input,
+                                        color: IOSPalette.tokenInput)
+                            TokenMetric(label: L10n.tr("project.token.output"), value: project.tokens.output,
+                                        color: IOSPalette.tokenOutput)
+                            TokenMetric(label: L10n.tr("project.token.thinking"), value: project.tokens.thinking, color: nil)
                         }
-                        HStack(spacing: 12) {
-                            tokenMetric(L10n.tr("project.token.cache_read"), project.tokens.cacheRead,
-                                        IOSPalette.tokenCacheRead)
-                            tokenMetric(L10n.tr("project.token.cache_write"), project.tokens.cacheWrite,
-                                        IOSPalette.tokenCacheWrite)
-                            Spacer(minLength: 0)
+                        AdaptiveStack(spacing: 12, stackedSpacing: 10) {
+                            TokenMetric(label: L10n.tr("project.token.cache_read"), value: project.tokens.cacheRead,
+                                        color: IOSPalette.tokenCacheRead)
+                            TokenMetric(label: L10n.tr("project.token.cache_write"), value: project.tokens.cacheWrite,
+                                        color: IOSPalette.tokenCacheWrite)
                         }
                     }
                 } else {
@@ -179,27 +178,6 @@ struct ProjectDetailView: View {
         .frame(height: 4)
     }
 
-    private func tokenMetric(_ label: String, _ value: Int, _ color: Color?) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 4) {
-                if let color {
-                    Circle().fill(color).frame(width: 6, height: 6)
-                } else {
-                    Circle().strokeBorder(Color.secondary, lineWidth: 1).frame(width: 6, height: 6)
-                }
-                Text(label)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            Text(Fmt.tokens(value))
-                .font(.system(size: 14, weight: .medium, design: .monospaced).monospacedDigit())
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
     private func agentsSection(_ result: FilteredProject) -> some View {
         let maxCost = result.byAgent.map(\.cost).max() ?? 0
         let shares = SubscriptionValue.shares(project: project.id, report: report)
@@ -213,26 +191,22 @@ struct ProjectDetailView: View {
                 }
                 ForEach(result.byAgent) { agent in
                     VStack(alignment: .leading, spacing: 5) {
-                        HStack(spacing: 6) {
+                        ValueRow(spacing: 6) {
                             BrandMarkView(id: agent.agent, size: 15)
                             Text(agent.label)
                                 .font(.subheadline)
                                 .lineLimit(1)
-                                .layoutPriority(3)
-                            Spacer(minLength: 6)
-                            Text(agentDetail(agent, result: result))
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                                .monospacedDigit()
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.75)
-                                .layoutPriority(1)
+                        } value: {
                             Text(Fmt.money(agent.cost, currency: currency))
                                 .font(.subheadline.weight(.medium))
                                 .monospacedDigit()
-                                .lineLimit(1)
-                                .layoutPriority(2)
                         }
+                        // 单独一行：和名字、花费挤在一起时会被截断，占比就看不到了。
+                        Text(agentDetail(agent, result: result))
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                            .fixedSize(horizontal: false, vertical: true)
                         GeometryReader { geo in
                             ZStack(alignment: .leading) {
                                 Capsule().fill(Color.primary.opacity(0.06))

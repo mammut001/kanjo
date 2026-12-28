@@ -475,6 +475,52 @@ struct ValueRow<Leading: View, Value: View>: View {
     }
 }
 
+/// 平时横排，辅助功能字号下竖排。
+struct AdaptiveStack<Content: View>: View {
+    var spacing: CGFloat = 8
+    var stackedSpacing: CGFloat = 4
+    @ViewBuilder let content: () -> Content
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: stackedSpacing) { content() }
+        } else {
+            HStack(alignment: .firstTextBaseline, spacing: spacing) { content() }
+        }
+    }
+}
+
+/// Token 明细里的一格：色点 + 名目，下面是数量。
+struct TokenMetric: View {
+    let label: String
+    let value: Int
+    /// nil = 空心圆（thinking 已含在输出里）。
+    let color: Color?
+    @ScaledMetric(relativeTo: .footnote) private var valueSize: CGFloat = 14
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 4) {
+                if let color {
+                    Circle().fill(color).frame(width: 6, height: 6)
+                } else {
+                    Circle().strokeBorder(Color.secondary, lineWidth: 1).frame(width: 6, height: 6)
+                }
+                Text(label)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Text(Fmt.tokens(value))
+                .font(.system(size: valueSize, weight: .medium, design: .monospaced).monospacedDigit())
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 struct ModelRowView: View {
     let model: ModelCost
     let currency: String

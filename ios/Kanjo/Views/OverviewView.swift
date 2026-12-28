@@ -446,16 +446,17 @@ struct OverviewView: View {
                     }
                     if parseFailed > 0 {
                         if showUnattributed || showExcluded { Divider().padding(.leading, 14) }
-                        HStack(spacing: 8) {
+                        ValueRow(spacing: 8) {
                             Text(L10n.tr("overview.parse_failed"))
                                 .font(.subheadline.weight(.medium))
-                            Spacer(minLength: 8)
+                        } value: {
                             Text(L10n.tr("overview.count.session.plural", parseFailed))
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                                 .monospacedDigit()
                         }
                         .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
                         .frame(minHeight: 48)
                         .accessibilityElement(children: .combine)
                         .accessibilityHint(L10n.tr("overview.parse_failed_desc"))
@@ -472,16 +473,17 @@ struct OverviewView: View {
 
     @ViewBuilder
     private func bucketRow(title: String, desc: String, bucket: FilteredBucket, kind: BucketKind) -> some View {
-        let row = HStack(spacing: 8) {
-            Text(title)
-                .font(.subheadline.weight(.medium))
-                .lineLimit(1)
-            Text(L10n.tr("overview.tokens_count", Fmt.tokens(bucket.tokens)))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
-                .lineLimit(1)
-            Spacer(minLength: 8)
+        let row = ValueRow(spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.subheadline.weight(.medium))
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(L10n.tr("overview.tokens_count", Fmt.tokens(bucket.tokens)))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+        } value: {
             Text(Fmt.money(bucket.cost, currency: currency))
                 .font(.subheadline.weight(.medium))
                 .monospacedDigit()
@@ -492,6 +494,7 @@ struct OverviewView: View {
             }
         }
         .padding(.horizontal, 14)
+        .padding(.vertical, 8)
         .frame(minHeight: 48)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
