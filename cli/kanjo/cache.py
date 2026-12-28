@@ -537,6 +537,8 @@ class SessionCache:
         self.dirty_keys: Set[str] = set()
         # entries whose content is unchanged and only got a new file signature
         self.sig_keys: Set[str] = set()
+        # path -> its signature just before this run read it
+        self.signatures: Dict[str, Optional[list]] = {}
         self._session_cache: Dict[str, Session] = {}
         try:
             with open(self.path, "r", encoding="utf-8") as handle:
@@ -568,7 +570,7 @@ class SessionCache:
     def get(self, agent: str, path: str, parent: Optional[str], parse: Callable) -> Session:
         key = "%s\0%s\0%s" % (agent, path, parent or "")
         self.used.add(key)
-        sig = _signature(path)
+        sig = self.signatures[path] = _signature(path)
         entry = self.entries.get(key)
         if entry is not None and sig is not None and entry.get("sig") == sig:
             if "error" in entry:

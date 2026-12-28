@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+
+### Fixed
+
+- Usage history is complete after an agent deletes its old logs. Responses written while Kanjo was scanning, or while two copies of it ran at once (the app and a terminal), could be missing from the permanent ledger; the numbers were right only as long as the logs existed.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
