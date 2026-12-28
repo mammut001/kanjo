@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Windows: while the panel is closed, Kanjo no longer wakes the processor at the refresh rate of the screen. The drawing thread now runs twice a second then, and at full speed as soon as a window opens.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
