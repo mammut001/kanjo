@@ -20,6 +20,8 @@ from .base import (
     env_dirs,
     open_sqlite_ro,
     split_path_list,
+    token_count,
+    epoch_seconds,
 )
 
 AGENT = "qoderwork"
@@ -149,16 +151,17 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
             elif isinstance(raw_meta, dict):
                 meta = raw_meta
 
-            inp = int(meta.get("inputTokens") or 0)
-            out = int(meta.get("outputTokens") or 0)
-            cr = int(meta.get("cacheReadInputTokens") or meta.get("cachedTokens") or 0)
-            cw = int(meta.get("cacheCreationInputTokens") or 0)
+            if not isinstance(meta, dict):
+                meta = {}
+
+            inp = token_count(meta.get("inputTokens"))
+            out = token_count(meta.get("outputTokens"))
+            cr = token_count(meta.get("cacheReadInputTokens") or meta.get("cachedTokens"))
+            cw = token_count(meta.get("cacheCreationInputTokens"))
             model = str(meta.get("model") or default_model)
 
             created_at = row["created_at"]
-            ts = float(created_at) if created_at else None
-            if ts and ts > 100_000_000_000:
-                ts /= 1000.0
+            ts = epoch_seconds(created_at)
             if ts:
                 session.note_time(ts)
                 if session.origin_ts is None:

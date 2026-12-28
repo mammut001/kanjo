@@ -20,6 +20,9 @@ from .base import (
     git_branch,
     open_sqlite_ro,
     short_title,
+    token_count,
+    epoch_seconds,
+    text_or_none,
 )
 
 AGENT = "minimax"
@@ -99,9 +102,9 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
         sid = session_row["session_id"]
         session = Session(id=sid, agent=AGENT, file=path, subagent_of=subagent_of)
 
-        cwd = session_row["workspace_dir"]
+        cwd = text_or_none(session_row["workspace_dir"])
         title = session_row["title"]
-        created_at = session_row["created_at"]
+        created_at = epoch_seconds(session_row["created_at"])
 
         # If workspace_dir is empty in sessions table, try journal
         if not cwd:
@@ -111,8 +114,8 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
                     (sid,),
                 )
                 jrow = cur.fetchone()
-                if jrow and jrow["workspace_dir"]:
-                    cwd = jrow["workspace_dir"]
+                if jrow:
+                    cwd = text_or_none(jrow["workspace_dir"])
             except sqlite3.Error:
                 pass
 
@@ -120,7 +123,7 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
         session.branch = git_branch(cwd)
         session.title = short_title(title)
         if created_at:
-            session.origin_ts = created_at / 1000.0
+            session.origin_ts = created_at
             session.note_time(session.origin_ts)
 
         # Query token usage
@@ -140,13 +143,13 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
 
         seen_turn_ids: Set[str] = set()
         for row in cur:
-            ts = (row["ts"] / 1000.0) if row["ts"] else None
-            model = row["model"] or "unknown"
-            inp = int(row["input_tokens"] or 0)
-            out = int(row["output_tokens"] or 0)
-            reasoning = int(row["reasoning_tokens"] or 0)
-            cache_read = int(row["cache_read_tokens"] or 0)
-            cache_write = int(row["cache_write_tokens"] or 0)
+            ts = epoch_seconds(row["ts"])
+            model = text_or_none(row["model"]) or "unknown"
+            inp = token_count(row["input_tokens"])
+            out = token_count(row["output_tokens"])
+            reasoning = token_count(row["reasoning_tokens"])
+            cache_read = token_count(row["cache_read_tokens"])
+            cache_write = token_count(row["cache_write_tokens"])
             turn_id = row["turn_id"] or str(row["id"])
             row_id = row["id"]
             if turn_id in seen_turn_ids:

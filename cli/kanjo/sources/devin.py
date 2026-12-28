@@ -20,6 +20,8 @@ from .base import (
     env_dirs,
     open_sqlite_ro,
     split_path_list,
+    token_count,
+    epoch_seconds,
 )
 
 AGENT = "devin"
@@ -93,16 +95,6 @@ def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]
         except (ParseError, sqlite3.Error):
             continue
     return found
-
-
-def _parse_epoch(value: Any) -> Optional[float]:
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
-        f = float(value)
-        return f / 1000.0 if f > 1e11 else f
-    if isinstance(value, str) and value.strip():
-        from .base import parse_iso
-        return parse_iso(value.strip())
-    return None
 
 
 def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
@@ -192,20 +184,20 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
             if not isinstance(metrics, dict):
                 continue
 
-            inp = max(int(metrics.get("input_tokens") or 0), 0)
-            out = max(int(metrics.get("output_tokens") or 0), 0)
-            cr = max(int(metrics.get("cache_read_tokens") or 0), 0)
-            cw = max(int(metrics.get("cache_creation_tokens") or 0), 0)
-            reason = max(int(metrics.get("reasoning_tokens") or 0), 0)
+            inp = token_count(metrics.get("input_tokens"))
+            out = token_count(metrics.get("output_tokens"))
+            cr = token_count(metrics.get("cache_read_tokens"))
+            cw = token_count(metrics.get("cache_creation_tokens"))
+            reason = token_count(metrics.get("reasoning_tokens"))
             thinking = min(reason, out) if out else reason
 
             if inp + out + cr + cw <= 0:
                 continue
 
             stamp_source = metadata.get("created_at")
-            ts = _parse_epoch(stamp_source) if stamp_source is not None else None
+            ts = epoch_seconds(stamp_source) if stamp_source is not None else None
             if ts is None:
-                ts = _parse_epoch(r["created_at"])
+                ts = epoch_seconds(r["created_at"])
             if ts is None or ts <= 0:
                 continue
 
@@ -219,7 +211,7 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
             node_id = r["node_id"]
             # Deduplicate mirroring sibling nodes:
             # same timestamp + same metrics + same model within this session
-            dedup_key = (stamp_source if stamp_source is not None else node_id, model, inp, out, cr, cw)
+            dedup_key = (stamp_source if isinstance(stamp_source, (int, float, str)) else node_id, model, inp, out, cr, cw)
             if dedup_key in seen:
                 continue
             seen.add(dedup_key)
