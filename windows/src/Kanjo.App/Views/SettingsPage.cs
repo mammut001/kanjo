@@ -48,6 +48,11 @@ public sealed partial class SettingsPage : Grid, IRefreshablePage
     /// <summary>还没跑完的 <c>family.since</c> 写入数（只在 UI 线程上改）。</summary>
     private int _familySinceWrites;
 
+    private readonly object _familySinceWriteLock = new();
+
+    /// <summary>最后一次选择的序号：排在它前面、还没写的那些不再写。</summary>
+    private int _familySinceTurn;
+
     /// <summary>正在写入的 <c>family.since</c>（null 值 = 正在清除）。</summary>
     private sealed record PendingSince(string? Value);
 
@@ -1630,13 +1635,18 @@ public sealed partial class SettingsPage : Grid, IRefreshablePage
         _familyScopeError = null;
         _pendingSince = new PendingSince(value);
         _familySinceWrites++;
+        var turn = Interlocked.Increment(ref _familySinceTurn);
         Rebuild();
         Task.Run(() =>
         {
             string? error = null;
             try
             {
-                _services.Config.SetFamilySince(value);
+                // 一次只写一个。同时写的话先后不定，较早的日期可能最后落盘。
+                lock (_familySinceWriteLock)
+                {
+                    if (turn == Volatile.Read(ref _familySinceTurn)) _services.Config.SetFamilySince(value);
+                }
                 _services.Refresh();
             }
             catch (Exception e)

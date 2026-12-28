@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+
+### Fixed
+
+- Family usage: changing the start date several times in a row always keeps the last date (Mac and Windows). The writes ran at the same time, so an earlier date could win.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
