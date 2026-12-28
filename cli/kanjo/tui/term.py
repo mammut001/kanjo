@@ -342,6 +342,12 @@ def _config_to_dict(config: Any) -> dict:
     return data
 
 
+# ``python -m kanjo`` would look for modules in the current folder first: a project's
+# token.py or string.py would then replace the standard one.
+_RUN_KANJO = ("import sys; sys.path[:] = [p for p in sys.path if p]; "
+              "from kanjo.cli import main; sys.exit(main())")
+
+
 def _build_export_subprocess_args(
     out_path: str,
     tmpdir: str,
@@ -351,8 +357,8 @@ def _build_export_subprocess_args(
     reuse_within: Optional[int] = None,
     env_overrides: Optional[Dict[str, str]] = None,
 ) -> Tuple[List[str], Dict[str, str]]:
-    """Build command and environment for ``python -m kanjo export``."""
-    cmd = [sys.executable, "-m", "kanjo", "export", "-o", out_path, "--compact"]
+    """Build command and environment for a child ``kanjo export``."""
+    cmd = [sys.executable, "-c", _RUN_KANJO, "export", "-o", out_path, "--compact"]
     if config is not None:
         source = getattr(config, "source", None)
         if source:
