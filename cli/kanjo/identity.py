@@ -1301,7 +1301,9 @@ class Resolver:
                 for rel in distinct_rels:
                     if any(self._exists_cached(_join_rel(root, rel)) for root in roots):
                         count += 1
-                if count > 0:
+                # One shared name such as src/index.ts does not make a deleted project
+                # a worktree of this one.
+                if count > 0 and count * 2 >= len(distinct_rels):
                     matches[pid] = count
 
             best_pid = None

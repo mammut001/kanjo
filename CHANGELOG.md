@@ -465,6 +465,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Projects from git remotes: a password with `@` in the remote URL no longer leaves its end in the project id, clones through `ssh.github.com` count as the same project as `github.com`, and a comment after the URL in `.git/config` is ignored. Deleted worktrees that git registered with a relative path keep their project, and a damaged worktree file no longer stops the export.
 
+
+### Fixed
+
+- A deleted project is no longer counted as part of another one because both have a file with a common name such as `src/index.ts`. A deleted folder now counts as a worktree of a project only when at least half of the files used there exist in it.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

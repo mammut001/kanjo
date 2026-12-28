@@ -374,7 +374,8 @@ class RepoCache:
                     pass
 
 
-WORKTREE_CACHE_VERSION = 2  # 2: guesses remember the git files that could not be read
+# 2: guesses remember the git files that could not be read; most files must match, not one
+WORKTREE_CACHE_VERSION = 2
 
 
 class WorktreeCache:

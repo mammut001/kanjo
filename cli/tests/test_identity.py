@@ -237,6 +237,23 @@ class ResolverTest(unittest.TestCase):
         self.assertIsNotNone(res)
         self.assertEqual(res.id, "github.com/alice/app")
 
+    def test_a_deleted_project_is_not_a_worktree_of_one_that_shares_a_file_name(self):
+        app = ALICE + "/code/app"
+        self.fs.repo(app, [("origin", "https://github.com/alice/app.git")])
+        for name in ("index", "a", "b"):
+            self.fs.write(app + "/src/%s.ts" % name, "x")
+        shop, wt = ALICE + "/work/old-shop", ALICE + "/work/app-wt"
+        sessions = [
+            Session(id="s1", agent="claude", file="/x/s1", cwd=shop, tool_paths=[
+                [shop + "/src/" + name for name in ("index.ts", "cart.ts", "pay.ts", "ship.ts")]]),
+            Session(id="s2", agent="claude", file="/x/s2", cwd=wt, tool_paths=[
+                [wt + "/src/" + name for name in ("a.ts", "b.ts", "new.ts")]])]
+        r = self.resolver()
+        r.resolve(app)
+        r.infer_deleted_worktrees(sessions)
+        self.assertEqual(r.resolve(shop, allow_missing_fallback=True).id, shop)
+        self.assertEqual(r.resolve(wt, allow_missing_fallback=True).id, "github.com/alice/app")
+
     def test_infer_deleted_worktrees_signal_b(self):
         app = ALICE + "/code/app"
         self.fs.repo(app, [("origin", "https://github.com/alice/app.git")])
