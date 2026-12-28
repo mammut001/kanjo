@@ -166,6 +166,10 @@ class KeychainBackend:
 _SECURITY_LINE_MAX = 4095
 
 
+# Exit status of ``security`` for errSecItemNotFound.
+_SECURITY_NOT_FOUND = 44
+
+
 def _escape_security_arg(val: str) -> str:
     """Escape argument for security -i interactive mode."""
     escaped = val.replace("\\", "\\\\").replace('"', '\\"')
@@ -257,16 +261,19 @@ class SecurityKeychainBackend(KeychainBackend):
                 capture_output=True,
                 check=False,
             )
-            if res.returncode != 0:
-                return None
-            out = res.stdout
-            if out.endswith(b"\r\n"):
-                out = out[:-2]
-            elif out.endswith(b"\n"):
-                out = out[:-1]
-            return out
-        except Exception:
+        except OSError:
+            raise AgyLoginError("credential_error", "failed to execute keychain tool") from None
+        if res.returncode == _SECURITY_NOT_FOUND:
             return None
+        if res.returncode != 0:
+            # Locked, or access denied. Taken for an empty slot, the login in it would be overwritten.
+            raise AgyLoginError("credential_error", "cannot read the keychain; nothing was changed")
+        out = res.stdout
+        if out.endswith(b"\r\n"):
+            out = out[:-2]
+        elif out.endswith(b"\n"):
+            out = out[:-1]
+        return out
 
     def _write_generic_password(self, service: str, account: str, secret: bytes) -> None:
         try:
