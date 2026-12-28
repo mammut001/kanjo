@@ -242,6 +242,7 @@ struct DiskView: View {
                         }
                         .buttonStyle(.plain)
                         .foregroundStyle(.tertiary)
+                        .accessibilityLabel(L10n.tr("disk.merged.dismiss"))
                         .hoverTip(L10n.tr("disk.merged.dismiss"))
                     }
                 }
