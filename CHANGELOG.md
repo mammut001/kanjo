@@ -106,6 +106,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Windows: the panel works with the keyboard and with a screen reader. Range pills, segmented controls, project rows and plan rows can be reached with Tab and pressed with Enter or Space. Narrator reads each one as a named button and says which range or tab is selected. Pick lists, switches and text fields in Settings and in the recap window are read with their labels. Keyboard focus stays where it was when the page reloads, and a focused project row shows its pin and hide buttons.
 - Windows: pointing at a project no longer moves the rows below it down by two pixels.
 
+
+### Fixed
+
+- Family server: in `token` mode a caller could get around the limit of 10 sign-in attempts per minute by sending a made-up `CF-Connecting-IP` header, and guess the token without limit. Silent connections are now dropped after 30 seconds, and made-up Google key IDs no longer hold up other sign-ins.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
