@@ -851,6 +851,26 @@ class TestFamilyReportAccountsFilter(unittest.TestCase):
         self.assertIsNone(validate_report_payload(doc))
         self.assertIsNone(check_privacy_backstop(raw_json.encode("utf-8")))
 
+    def test_the_account_filter_leaves_the_public_summary_alone(self):
+        from kanjo.config import Config
+        from kanjo.sources.base import Message, Session
+
+        agy = Session(id="s-agy", agent="antigravity", file="/f1")
+        agy.messages = [Message(ts=1000.0 + i, model="gemini-2.5-flash", input=n, output=0, account=account)
+                        for i, (n, account) in enumerate(((100, "alice@gmail.com"), (200, "bob@gmail.com"), (300, None)))]
+        scan = export.ScanResult(sessions=[agy], failed_files=[], stats={})
+        cfg = Config(family_accounts=["alice@gmail.com"])
+        self.assertEqual(export.build_public_summary(config=cfg, scan_result=scan)["all_time"]["tokens"]["total"], 600)
+        self.assertEqual(export.build_family_report(config=cfg, scan_result=scan)["summary"]["all_time"]["tokens"]["total"], 100)
+
+    def test_a_member_label_with_an_email_is_still_accepted_by_the_server(self):
+        for label, sent in (("kid@gmail.com", "kid-gmail.com"), ("Alice (MacBook)", "Alice (MacBook)"),
+                            ("Mum @ home", "Mum @ home"), ("", None)):
+            doc = export.build_family_report(scan_result=export.ScanResult(sessions=[], failed_files=[], stats={}),
+                                             member_label=label)
+            self.assertEqual(doc["member_label"], sent)
+            self.assertIsNone(check_privacy_backstop(json.dumps(doc).encode("utf-8")))
+
     def test_cli_account_flag_overrides_config(self):
         from kanjo.sources.base import Message, Session
 

@@ -6,6 +6,12 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+
+### Fixed
+
+- Family: a member name that is an email address no longer makes the server refuse every report; the @ is sent as -.
+- Family: limiting the family report to some Antigravity accounts no longer lowers the totals published to a website, which cover everything except excluded projects.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
