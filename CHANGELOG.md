@@ -203,6 +203,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Settings: a background refresh no longer discards a chosen quota reset day or time before it is applied (Mac and Windows). On the Mac it also no longer scrolls the page back to the subscription it was opened for, or takes the focus out of the subscription form while typing.
 
+
+### Fixed
+
+- Family usage: changing the start date several times in a row always keeps the last date (Mac and Windows). The writes ran at the same time, so an earlier date could win.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
