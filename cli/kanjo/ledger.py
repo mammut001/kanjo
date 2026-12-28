@@ -26,6 +26,7 @@ from __future__ import annotations
 import json
 import mmap
 import os
+import sys
 import time
 import uuid
 from typing import Dict, Iterable, List, Optional, Set, Tuple, Union
@@ -188,6 +189,31 @@ def _all_missing(entry: dict, agent: Optional[str] = None, scope: Optional[ScanS
     return all(_path_gone(path, agent, scope) for path in paths)
 
 
+def _readable_entries(text: str) -> Dict[str, dict]:
+    """The rows of a ledger file up to the first damaged one."""
+    found: Dict[str, dict] = {}
+    start = text.find('"entries"')
+    pos = text.find("{", start) + 1 if start >= 0 else 0
+    if not pos:
+        return found
+    decoder = json.JSONDecoder()
+    skip = " \t\r\n,:"
+    try:
+        while True:
+            while text[pos] in skip:
+                pos += 1
+            if text[pos] != '"':
+                return found
+            key, pos = decoder.raw_decode(text, pos)
+            while text[pos] in skip:
+                pos += 1
+            entry, pos = decoder.raw_decode(text, pos)
+            if isinstance(entry, dict):
+                found[key] = entry
+    except (ValueError, IndexError, RecursionError):
+        return found
+
+
 class Ledger:
     """Loaded once per process run. Callers mutate it in memory and ``save`` once."""
 
@@ -202,6 +228,9 @@ class Ledger:
         self.dirty_keys: Set[str] = set()
         self._loaded = False
         self._scope: Optional[ScanScope] = None
+        self._unread = False  # ledger.json exists but its rows were not (all) loaded
+        self._journal_unread = False  # the journal has rows that could not be read
+        self._damaged = False  # ... because of what is in it, so appending to the journal cannot help
         self._load()
 
     @property
@@ -235,7 +264,7 @@ class Ledger:
                     self._meta_orphans = dict(meta.get("orphans") or {})
                     self._loaded = False
                     if os.path.isfile(self.journal_path):
-                        with open(self.journal_path, "r", encoding="utf-8") as handle:
+                        with open(self.journal_path, "r", encoding="utf-8", errors="replace") as handle:
                             for line in handle:
                                 line = line.strip()
                                 if not line:
@@ -278,11 +307,18 @@ class Ledger:
     def _load_full(self) -> None:
         dirty_entries = dict(self._entries) if hasattr(self, "_entries") and self.dirty else {}
         self._loaded = True
+        self._journal_unread = False
+        self._unread = self._damaged = False  # another run may have repaired the file since
+        data = None
+        damaged = None
         try:
-            with open(self.path, "r", encoding="utf-8") as handle:
-                data = json.load(handle)
-        except (OSError, ValueError):
-            data = None
+            with open(self.path, "r", encoding="utf-8", errors="replace") as handle:
+                damaged = handle.read()
+            data = json.loads(damaged)
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, RecursionError):
+            self._unread = True
         if isinstance(data, dict) and data.get("version") == LEDGER_VERSION:
             entries = data.get("entries")
             if isinstance(entries, dict):
@@ -292,22 +328,28 @@ class Ledger:
             updated = data.get("updated_at")
             if isinstance(updated, str):
                 self.updated_at = updated
+        elif data is not None:
+            self._unread = self._damaged = True  # another version's ledger
+        elif self._unread:
+            self._recover(damaged or "")
+            if damaged is not None:
+                self._damaged = self.dirty = True
+        damaged = None
 
         if os.path.isfile(self.journal_path):
             try:
-                with open(self.journal_path, "r", encoding="utf-8") as handle:
+                with open(self.journal_path, "r", encoding="utf-8", errors="replace") as handle:
                     for line in handle:
                         line = line.strip()
                         if not line:
                             continue
                         try:
                             row = json.loads(line)
-                        except ValueError:
-                            continue
-                        if not isinstance(row, dict):
-                            continue
-                        k = row.get("k")
-                        if not k:
+                        except (ValueError, RecursionError):
+                            row = None
+                        k = row.get("k") if isinstance(row, dict) else None
+                        if not isinstance(k, str) or not k:
+                            self._journal_unread = True
                             continue
                         if row.get("d"):
                             self.entries.pop(k, None)
@@ -326,6 +368,39 @@ class Ledger:
 
         if not os.path.isfile(self.meta_path) and os.path.isfile(self.path) and not os.path.isfile(self.journal_path):
             self._save_meta()
+
+    def _recover(self, text: str) -> None:
+        """Rebuild the rows of a damaged ledger.json.
+
+        Sessions whose logs still exist are scanned again anyway. The ones whose logs
+        are gone exist only here, and ``ledger.meta.json`` holds a second copy of them.
+        """
+        entries = _readable_entries(text)
+        try:
+            with open(self.meta_path, "r", encoding="utf-8") as handle:
+                meta = json.load(handle)
+        except (OSError, ValueError):
+            meta = None
+        if isinstance(meta, dict) and meta.get("version") == LEDGER_VERSION:
+            orphans = meta.get("orphans")
+            paths = meta.get("source_paths")
+            for key, session in (orphans.items() if isinstance(orphans, dict) else ()):
+                if key not in entries and isinstance(session, dict):
+                    known = paths.get(key) if isinstance(paths, dict) else None
+                    entries[key] = {"source_paths": known, "source_path": session.get("file"), "session": session}
+        for entry in entries.values():
+            _migrate_entry(entry)
+        self.entries = entries
+
+    def _set_aside(self, path: str) -> None:
+        """Keep a file this run could not (fully) read: it may hold the only copy of old sessions."""
+        base = "%s.unreadable-%s" % (path, time.strftime("%Y%m%dT%H%M%S", time.gmtime()))
+        target, n = base, 2
+        while os.path.lexists(target):
+            target, n = "%s-%d" % (base, n), n + 1
+        replace_with_retry(path, target)
+        sys.stderr.write("kanjo: could not read %s; kept it as %s and wrote a new one with %d recovered rows\n"
+                         % (path, os.path.basename(target), len(self._entries)))
 
     def _find_entries(self, target_keys: Iterable[str]) -> Dict[str, dict]:
         results = {}
@@ -679,7 +754,7 @@ class Ledger:
         stamp = iso_utc(time.time())
 
         # Proportional save: append to journal if under threshold and ledger.json exists
-        if os.path.isfile(self.path) and self.dirty_keys and len(self.dirty_keys) <= 500:
+        if os.path.isfile(self.path) and not self._damaged and self.dirty_keys and len(self.dirty_keys) <= 500:
             try:
                 j_size = os.path.getsize(self.journal_path) if os.path.isfile(self.journal_path) else 0
                 if j_size < 5 * 1024 * 1024:
@@ -712,10 +787,17 @@ class Ledger:
                 handle.write(data)
                 handle.write("\n")
             del data
+            if self._unread and os.path.lexists(self.path):
+                self._set_aside(self.path)
+                self._unread = self._damaged = False
             replace_with_retry(tmp, self.path)
             try:
                 if os.path.isfile(self.journal_path):
-                    os.unlink(self.journal_path)
+                    if self._journal_unread:
+                        self._set_aside(self.journal_path)
+                        self._journal_unread = False
+                    else:
+                        os.unlink(self.journal_path)
             except OSError:
                 pass
         except Exception:
@@ -730,6 +812,8 @@ class Ledger:
         self._save_meta()
 
     def _save_meta(self) -> None:
+        if self._unread:
+            return  # it would describe the file as if the missing rows were not in it
         try:
             if not os.path.isfile(self.path):
                 return
