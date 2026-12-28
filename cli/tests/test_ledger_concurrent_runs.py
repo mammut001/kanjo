@@ -153,6 +153,36 @@ class LogGrowsDuringTheScanTests(unittest.TestCase):
     def test_without_the_parse_cache(self):
         self.check(False)
 
+    def test_a_session_left_to_the_next_run_is_recorded_by_it(self):
+        """Another run saves something unrelated while this one scans, and the log changes in a
+        way that adds nothing (one write to a database moves the signature of all its sessions)."""
+        for rows in (0, 501):  # both ways the parse cache is saved
+            with self.subTest(rows=rows):
+                shutil.rmtree(os.path.join(self.tmp, "cache"), True)
+                shutil.rmtree(os.path.join(self.tmp, "data"), True)
+                os.makedirs(os.path.dirname(self.log), exist_ok=True)
+                open(self.log, "w").close()
+                self.append(1)
+                self.assertEqual(self.scan(True), 10)
+                self.append(2)
+                real = export._follow_parents
+
+                def meanwhile(sessions):
+                    other = Ledger()
+                    other.note_file(session("z", 1), os.path.join(self.tmp, "z.jsonl"))
+                    other.save()
+                    with open(self.log, "a", encoding="utf-8") as fh:
+                        fh.write("\n")
+                    real(sessions)
+
+                with mock.patch.object(export, "_follow_parents", meanwhile):
+                    self.scan(True)
+                if rows:
+                    os.remove(SessionCache().journal_path)
+                self.scan(True)
+                os.remove(self.log)
+                self.assertEqual(self.scan(True), 21)  # 20 and the other run's 1
+
 
 if __name__ == "__main__":
     unittest.main()

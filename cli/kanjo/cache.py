@@ -537,6 +537,8 @@ class SessionCache:
         self.dirty_keys: Set[str] = set()
         # entries whose content is unchanged and only got a new file signature
         self.sig_keys: Set[str] = set()
+        # entries taken out by forget(), to be removed from the file as well
+        self.forgotten: Set[str] = set()
         # path -> its signature just before this run read it
         self.signatures: Dict[str, Optional[list]] = {}
         self._session_cache: Dict[str, Session] = {}
@@ -623,6 +625,15 @@ class SessionCache:
         except Exception:
             pass
 
+    def forget(self, paths: Set[str]) -> None:
+        """Take these logs out, so that the next run reads them as new content."""
+        for key in [k for k in self.entries if k.split("\0")[1] in paths]:
+            del self.entries[key]
+            self.dirty_keys.discard(key)
+            self.sig_keys.discard(key)
+            self.forgotten.add(key)
+            self.dirty = True
+
     def save(self) -> None:
         try:
             current_name = os.path.basename(self.path)
@@ -652,7 +663,7 @@ class SessionCache:
             return
 
         # Proportional save: append to journal if under threshold and parse-cache exists
-        if (os.path.isfile(self.path) and not stale and (self.dirty_keys or self.sig_keys)
+        if (os.path.isfile(self.path) and not stale and (self.dirty_keys or self.sig_keys or self.forgotten)
                 and len(self.dirty_keys) <= 500):
             try:
                 j_size = os.path.getsize(self.journal_path) if os.path.isfile(self.journal_path) else 0
@@ -664,9 +675,12 @@ class SessionCache:
                         for key in sorted(self.sig_keys - self.dirty_keys):
                             if key in self.entries:
                                 handle.write(json.dumps({"k": key, "s": self.entries[key]["sig"]}, ensure_ascii=False) + "\n")
+                        for key in sorted(self.forgotten):
+                            handle.write(json.dumps({"k": key, "d": 1}, ensure_ascii=False) + "\n")
                     self.dirty = False
                     self.dirty_keys.clear()
                     self.sig_keys.clear()
+                    self.forgotten.clear()
                     self.repo_cache.save()
                     self.worktree_cache.save()
                     self.attr_cache.save()
@@ -692,6 +706,7 @@ class SessionCache:
             self.dirty = False
             self.dirty_keys.clear()
             self.sig_keys.clear()
+            self.forgotten.clear()
         except OSError:
             pass  # a cache that cannot be written only costs speed
         finally:

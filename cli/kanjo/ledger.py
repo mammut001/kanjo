@@ -200,6 +200,8 @@ class Ledger:
         self.dirty_keys: Set[str] = set()
         self._read_from: Optional[list] = None  # _files_now() when _load_full() read them
         self._opened_at = self._files_now()
+        # logs of the sessions save() left to a later run
+        self.left_out: Set[str] = set()
         # path -> its signature from before the scan parsed it. A log can grow between the
         # two: with the signature of now, the lines written meanwhile would count as
         # recorded and never be.
@@ -683,7 +685,8 @@ class Ledger:
     def _leave_newer_entries(self) -> None:
         """Another process saved since this one started: do not write a session whose log
         has changed since it was read here. The other process may have read the newer log;
-        if it did not, the parse cache makes the next run read it again."""
+        if it did not, the next run has to: ``left_out`` tells the caller to take these logs out
+        of the parse cache, or that run would find them unchanged and record nothing."""
         for key in list(self.dirty_keys):
             entry = self._entries.get(key)
             if not _is_session_entry(entry):
@@ -693,6 +696,7 @@ class Ledger:
                 if now is not None and now != sig:
                     self.dirty_keys.discard(key)
                     self.dirty = bool(self.dirty_keys)
+                    self.left_out.update(paths_of(entry))
                     break
 
     def save(self) -> None:

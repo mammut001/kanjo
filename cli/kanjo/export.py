@@ -221,6 +221,9 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
     with getattr(ledger, "locked", nullcontext)():
         ledger.save()
         if cache:
+            left_out = getattr(ledger, "left_out", None)
+            if left_out:
+                cache.forget(left_out)
             cache.save()
     return ScanResult(sessions=sessions, failed_files=failed, stats=stats, ledger=ledger.summary())
 
