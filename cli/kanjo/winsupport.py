@@ -23,7 +23,7 @@ import re
 import stat
 import subprocess
 import sys
-from typing import Callable, Iterable, List, Optional, Sequence
+from typing import Callable, Iterable, List, Optional
 
 
 # Credential Manager constants (wincred.h)
@@ -384,7 +384,7 @@ def glob_below(root: str, *pattern: str) -> List[str]:
     return found
 
 
-def _glob_folder(folder: str, shown: str, pattern: Sequence[str], found: List[str]) -> None:
+def _glob_folder(folder: str, shown: str, pattern: tuple, found: List[str]) -> None:
     name, rest = pattern[0], pattern[1:]
     if name != "**" and not glob.has_magic(name):
         path = os.path.join(folder, name)
