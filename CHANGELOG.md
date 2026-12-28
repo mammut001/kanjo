@@ -58,6 +58,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Windows: opening Kanjo while it is already running no longer leaves a panel that stays on top after you click elsewhere. The panel now gets the focus, and if Windows refuses it (for example when a script opened Kanjo), a click outside still closes it. The same applies when the browser returns from the iCloud sign-in.
 - Windows: a client that holds Kanjo's single-instance pipe open no longer delays or drops the next request to open the panel.
 
+### Security
+
+- Windows: text in the logs that looks like a network path (`\\server\share`, or an escape such as `\\u001b`) no longer makes Kanjo contact that host. Only a share that an agent worked in is opened. This also removes a wait of two to three seconds per such path: the first full scan on the test machine went from 59 to 28 seconds.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

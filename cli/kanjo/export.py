@@ -741,6 +741,8 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
     def search_file_like(p: str) -> bool:
         return bool(_FILE_LIKE.search(p)) and not (repo_cache is not None and repo_cache.is_root(resolver.clean(p)))
     for s in sessions:
+        resolver.allow_shares(s.cwd_counts)
+        resolver.allow_shares(s.remote_hints)
         prewarm_paths.update(s.cwd_counts)
         for call in s.tool_paths:
             for p in call:

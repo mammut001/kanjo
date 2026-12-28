@@ -325,6 +325,23 @@ def normcase_key(path: str) -> str:
     return ntpath.normcase(canonical_windows_path(path))
 
 
+def network_share(path: Optional[str]) -> Optional[str]:
+    """``\\\\server\\share`` (case-folded) for a network path, ``None`` for any other.
+
+    ``//server/share`` counts too: Windows opens both spellings. The answer is only
+    the start of the path; nothing is looked up.
+    """
+    if not path or path[:2] not in ("\\\\", "//", "\\/", "/\\"):
+        return None
+    rest = path[2:].replace("/", "\\").strip("\\")
+    if "\\" not in rest:  # only a host name: ntpath before Python 3.12 takes it for a local path
+        return "\\\\" + rest.lower() if rest else None
+    key = normcase_key("\\\\" + rest)
+    if not key.startswith("\\\\"):
+        return None  # \\?\C:\dir or \\localhost\C$\dir: this computer
+    return "\\\\" + "\\".join(key[2:].split("\\")[:2])
+
+
 def same_path(a: Optional[str], b: Optional[str]) -> bool:
     """True when both names refer to the same path (case-insensitively on Windows)."""
     if a is None or b is None:
