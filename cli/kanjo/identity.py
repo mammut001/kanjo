@@ -29,7 +29,7 @@ from dataclasses import dataclass, field, replace
 from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
 from urllib.parse import unquote
 
-from . import winsupport
+from . import winsupport, wsl
 
 # Directories that never become a project on their own (missing-path fallback).
 _TEMP_PREFIXES = ("/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/")
@@ -279,7 +279,7 @@ class Project:
         if not self.paths:
             res = self.path_missing_hint
         else:
-            res = not any(os.path.exists(self.fs_root + p) for p in self.paths)
+            res = not any(wsl.exists(self.fs_root + p) for p in self.paths)
         self._cached_path_missing = res
         return res
 
@@ -424,11 +424,11 @@ class Resolver:
 
     # ---- filesystem helpers ---------------------------------------------
     def _fs(self, path: str) -> str:
-        return self.fs_root + path if self.fs_root else path
+        return self.fs_root + path if self.fs_root else wsl.disk_path(path)
 
     def _real(self, path: str) -> str:
         if not self.fs_root:
-            return os.path.realpath(path)
+            return winsupport.normpath(path) if path.startswith(wsl.PREFIX) else os.path.realpath(path)
         real = os.path.realpath(self.fs_root + path)
         root = os.path.realpath(self.fs_root)
         if not real.startswith(root):
@@ -582,7 +582,7 @@ class Resolver:
                 return None
             if not content.startswith("gitdir:"):
                 return None
-            gitdir = content[len("gitdir:"):].strip()
+            gitdir = wsl.beside(root, content[len("gitdir:"):].strip())
             if not (os.path.isabs(gitdir) or winsupport.is_windows_path(gitdir)):
                 gitdir = norm(j(root, gitdir))
         unread = False
@@ -729,7 +729,7 @@ class Resolver:
             try:
                 with open(self._fs(winsupport.join(admin, "gitdir")), "r", encoding="utf-8",
                           errors="replace") as handle:
-                    target = handle.read().strip()
+                    target = wsl.beside(info.common_dir, handle.read().strip())
             except OSError:
                 continue
             # git writes "C:/dir/.git" on Windows; accept either separator here.
@@ -914,11 +914,12 @@ class Resolver:
         # never become a project; neither do temporary directories. On Windows this
         # also covers the dotted state dirs written under %APPDATA%. ``p`` is
         # compared case- and separator-insensitively there.
-        if winsupport.same_path(p, self.home) or not _is_subpath(p, self.home):
+        home = wsl.home_of(p) or self.home
+        if winsupport.same_path(p, home) or not _is_subpath(p, home):
             return False
         if any(winsupport.is_subpath(p, temp) for temp in _temp_roots()):
             return False
-        rel = winsupport.relpath(p, self.home)
+        rel = winsupport.relpath(p, home)
         first_comp = rel.replace("\\", "/").split("/")[0] if _is_win_path(p) or "\\" in rel else rel.split("/")[0]
         if first_comp.startswith("."):
             return False  # agent state dirs (~/.claude, ~/.codex, ~/.gemini ...)
@@ -956,7 +957,7 @@ class Resolver:
             tmp = ""
         if tmp and not self.fs_root and (winsupport.is_subpath(p, tmp) or winsupport.is_subpath(_private_alias(p), tmp)):
             return False
-        rel = winsupport.relpath(p, self.home).replace("\\", "/")
+        rel = winsupport.relpath(p, wsl.home_of(p) or self.home).replace("\\", "/")
         comps = [c.lower() for c in rel.split("/") if c]
         if comps and comps[0] in _TOOL_HOME_DIRS:
             return False

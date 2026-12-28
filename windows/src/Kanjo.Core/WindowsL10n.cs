@@ -158,6 +158,27 @@ public static class WindowsL10n
             ["hi"] = "cmd /c से चलता है और stdout से kanjo export JSON पढ़ता है।",
         },
         // 回收站，不是废纸篓。
+        // WSL 是 Windows 才有的，Mac 的字符串表里没有。
+        ["settings.wsl"] = new(StringComparer.Ordinal)
+        {
+            ["en"] = "Include agents in WSL",
+            ["zh-Hans"] = "统计 WSL 里的工具",
+            ["fr"] = "Inclure les agents dans WSL",
+            ["ja"] = "WSL 内のエージェントも集計",
+            ["de"] = "Agenten in WSL einbeziehen",
+            ["es"] = "Incluir los agentes en WSL",
+            ["hi"] = "WSL के एजेंट शामिल करें",
+        },
+        ["settings.wsl_note"] = new(StringComparer.Ordinal)
+        {
+            ["en"] = "Reads the logs of agents that run in Linux on this PC. A stopped WSL 2 system is not started; its usage counted so far stays.",
+            ["zh-Hans"] = "读取在这台电脑的 Linux 里运行的工具的日志。不会启动已停止的 WSL 2 系统，之前统计的用量会保留。",
+            ["fr"] = "Lit les journaux des agents exécutés sous Linux sur ce PC. Un système WSL 2 arrêté n'est pas démarré ; l'utilisation déjà comptée est conservée.",
+            ["ja"] = "この PC の Linux で動くエージェントのログを読み取ります。停止中の WSL 2 は起動せず、集計済みの使用量はそのまま残ります。",
+            ["de"] = "Liest die Protokolle von Agenten, die auf diesem PC unter Linux laufen. Ein angehaltenes WSL-2-System wird nicht gestartet; die bisher gezählte Nutzung bleibt erhalten.",
+            ["es"] = "Lee los registros de los agentes que se ejecutan en Linux en este PC. No se inicia un sistema WSL 2 detenido; el uso ya contado se conserva.",
+            ["hi"] = "इस PC के Linux में चलने वाले एजेंट के लॉग पढ़ता है। रुका हुआ WSL 2 सिस्टम शुरू नहीं किया जाता; अब तक गिना गया उपयोग बना रहता है।",
+        },
         ["settings.disk_command_help"] = new(StringComparer.Ordinal)
         {
             ["en"] = "Derived from the command above by replacing export with disk --json. Cleanup runs disk clean and moves files to the Recycle Bin.",

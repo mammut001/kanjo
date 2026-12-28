@@ -22,7 +22,7 @@ from . import attribution as attr
 from . import balances
 from . import perf as perf_mod
 from . import quota
-from . import winsupport
+from . import winsupport, wsl
 from .config import Config, default_config_paths, family_scope, normalize_family_agents
 from .cache import _cache_dir, _dump_session, _load_session, _signature, _FILE_LIKE, not_readable, source_path
 from .atomic_io import replace_with_retry
@@ -151,15 +151,19 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
         if dirs is not None:
             roots = dirs.get(agent, [])
         else:
-            roots = module.roots()
+            # On Windows a macOS-only agent's roots() returns [] unless the user
+            # points a KANJO_*_DIR at real logs, so an override is still honoured.
+            roots = module.roots() + wsl.roots(agent)
         st = SourceStats(agent=agent, dirs=[r for r in roots])
         stats[agent] = st
         parse = module.parse_file
         if cache and agent == claude.AGENT:
             # A session needs its sub-agent logs, which are scanned on their own as well.
-            log_parser = functools.partial(claude.parse_file, checkpoints=cache.checkpoints)
-            parse = functools.partial(log_parser, read_sub_agent=lambda path, parent:
+            parse = functools.partial(claude.parse_file, checkpoints=cache.checkpoints)
+            log_parser = wsl.reader(parse)
+            parse = functools.partial(parse, read_sub_agent=lambda path, parent:
                                       cache.get(claude.AGENT, path, parent, log_parser))
+        parse = wsl.reader(parse)
         found = _discover(module, roots)
         if found is None:
             st.failed += 1
@@ -247,7 +251,7 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
             for path in completed.intersection(paths):
                 ledger.drop_partial(head.agent, path, key)
     for key, session in ledger.orphan_sessions(exclude_keys=seen):
-        if key in seen:
+        if key in seen or wsl.log_state(session.file) == wsl.OFF:
             continue
         drop_impossible_numbers(session)  # recorded before this check existed
         if session.agent == "antigravity":
@@ -1403,6 +1407,7 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
                 "since": config.family_since,
                 "agents": normalize_family_agents(config.family_agents),
             },
+            **({"wsl": {"enabled": config.wsl_enabled}} if wsl.installed() else {}),
         },
         "quota_windows": quota.quota_windows(config.quota_windows, now.timestamp(),
                                              timezone_name=tz_name,
@@ -1710,7 +1715,7 @@ def source_fingerprint(dirs: Optional[Dict[str, List[str]]] = None,
             pass
     backing_files = defaultdict(list)
     for agent, module in SOURCES.items():
-        roots = dirs.get(agent, []) if dirs is not None else module.roots()
+        roots = dirs.get(agent, []) if dirs is not None else module.roots() + wsl.roots(agent)
         found = _discover(module, roots)
         if found is None:
             items.append(("__discover_failed__", agent, None))
@@ -1721,6 +1726,8 @@ def source_fingerprint(dirs: Optional[Dict[str, List[str]]] = None,
     for path, sessions in backing_files.items():
         items.append((path, _signature(path), sorted(sessions, key=lambda s: (s[0], s[1], s[2] or ""))))
 
+    if wsl.installed():
+        items.append(("wsl", wsl.installed(), wsl.enabled()))
     cfg = config or Config()
     config_paths = []
     if cfg.source:

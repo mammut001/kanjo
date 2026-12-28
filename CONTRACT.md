@@ -31,7 +31,8 @@ UI 是 macOS 菜单栏 SwiftUI 应用。它有两种取数方式：
   "currency": "USD",                          // 第一版固定 USD，UI 不需要处理其他币种
   "cost_note": "API-equivalent cost estimated from public API prices. Not actual subscription spend.",
   "config": {
-    "dominant_threshold": 0.8
+    "dominant_threshold": 0.8,
+    "wsl": {"enabled": false}                 // 仅 Windows 且装了 WSL 发行版时出现：是否也读 WSL 里的日志（`wsl.enabled`）
   },
   "quota_windows": {                          // 各 agent 的额度窗口，供 UI 的「Since reset」范围用；拿不到的 agent 不出现
     "claude": {

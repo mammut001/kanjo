@@ -11,6 +11,7 @@ must never mistake "could not look" for "nothing there".
 
 from __future__ import annotations
 
+import contextvars
 import ctypes
 from ctypes import wintypes
 from dataclasses import dataclass, field
@@ -222,6 +223,9 @@ def kanjo_cache_dir() -> str:
 # ---- path helpers ---------------------------------------------------------------------
 _WIN_ABS = re.compile(r"^(?:[A-Za-z]:[\\/]|\\\\)")
 
+# The Linux home folder that ``~`` means while a log from WSL is parsed (wsl.py).
+HOME: contextvars.ContextVar = contextvars.ContextVar("kanjo_home", default=None)
+
 
 def expanduser(path: str) -> str:
     """``os.path.expanduser`` with the Windows profile as ``~``.
@@ -236,6 +240,9 @@ def expanduser(path: str) -> str:
     literal: one spelling of the separator is forced there so ``~/.claude/projects``
     and ``os.path.join("~", ".claude", "projects")`` agree.
     """
+    home = HOME.get()
+    if home and (path == "~" or path.startswith("~/")):
+        return home + path[1:]
     if not is_windows():
         expanded = os.path.expanduser(path)
         if os.sep == "/":

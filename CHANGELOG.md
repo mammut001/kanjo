@@ -511,6 +511,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - A `weekly_window_hours` in the settings that is far too large, such as one with extra zeros, gives a clear message instead of stopping the report with an error about dates.
 
+### Added
+
+- Windows: **agents that run in WSL can be counted too** (Settings → Data → "Include agents in WSL", or `kanjo config set wsl.enabled true`). Off by default, and the switch is only there when a WSL distribution is installed. A repository inside WSL joins the project with the same Git remote, and work on `/mnt/c/...` joins the project of that Windows folder. A stopped WSL 2 distribution is never started: its usage counted so far stays, and new usage is added once it runs again. Kanjo writes nothing inside WSL, and disk cleaning does not look there. Agents on the default Linux user's default folders are read; Antigravity, MiniMax and desktop apps are not.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

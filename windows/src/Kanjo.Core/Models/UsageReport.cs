@@ -3,12 +3,14 @@ using System.Text.Json;
 namespace Kanjo.Core;
 
 /// <summary>严格对应 CONTRACT.md 的数据模型。契约里标注「可为 null」的字段才是可空，其余缺失即解码失败。</summary>
-public sealed record ReportConfig(double DominantThreshold, bool? NoNetwork, FamilyConfig? Family)
+/// <param name="Wsl">是否也读 WSL 里的日志；这台电脑没装 WSL 时为 null（设置页据此决定显不显示开关）。</param>
+public sealed record ReportConfig(double DominantThreshold, bool? NoNetwork, FamilyConfig? Family, bool? Wsl = null)
 {
     public static ReportConfig Decode(JsonElement e, string path) => new(
         J.Number(e, "dominant_threshold", path),
         J.BoolOrNull(e, "no_network", path),
-        J.Optional(e, "family") is { } f ? FamilyConfig.Decode(f, J.Child(path, "family")) : null);
+        J.Optional(e, "family") is { } f ? FamilyConfig.Decode(f, J.Child(path, "family")) : null,
+        J.Optional(e, "wsl") is { } w ? J.BoolOrNull(w, "enabled", J.Child(path, "wsl")) : null);
 }
 
 public sealed record FamilyConfig(string? Since, RoList<string>? Agents)

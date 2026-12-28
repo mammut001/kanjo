@@ -12,7 +12,7 @@ import sys
 import uuid
 from typing import List, Optional
 
-from . import __version__, disk_cache, winsupport
+from . import __version__, disk_cache, winsupport, wsl
 from .config import Config, ConfigError, apply_family_cli_overrides, family_scope, load as load_config, subscription_value
 from .config_cmd import cmd_config
 from .atomic_io import link_target, replace_with_retry
@@ -482,8 +482,11 @@ def cmd_paths(args) -> int:
         # agent -> [path].
         sys.stdout.write(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
     else:
+        # Not in the JSON: the app watches those folders for changes, which would keep a
+        # WSL distribution from going to sleep.
+        load_config(None)
         for agent, paths in result.items():
-            for p in paths:
+            for p in paths + wsl.roots(agent):
                 print("%s\t%s" % (agent, p))
     return 0
 
@@ -802,7 +805,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("config", help="get, set or unset subscription and quota overrides")
     p.add_argument("config_cmd", choices=("get", "set", "unset", "path", "plans"))
-    p.add_argument("key", nargs="?", help="subscriptions.<agent>.<field>, quota_windows.<agent>.weekly_reset, or antigravity_accounts.<email>.<field>")
+    p.add_argument("key", nargs="?", help="subscriptions.<agent>.<field>, quota_windows.<agent>.weekly_reset, antigravity_accounts.<email>.<field>, or wsl.enabled (true: also read the logs of agents inside WSL)")
     p.add_argument("value", nargs="?", help="override value (set only)")
     p.add_argument("--json", action="store_true", help="output as JSON (plans only)")
     p.add_argument("--config", metavar="PATH", help="attribution config; overrides.json is stored beside it")

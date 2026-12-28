@@ -65,7 +65,7 @@ cd kanjo && ./install.sh
 
 This installs `kanjo` for terminal use; the app already includes its own CLI. Python 3.9+ and the standard library only.
 
-The CLI also runs on Windows (Python 3.9+): agent logs are read from `%USERPROFILE%\.claude`, `%USERPROFILE%\.codex`, `%APPDATA%` and `%LOCALAPPDATA%`, and `kanjo disk clean` moves files to the Recycle Bin.
+The CLI also runs on Windows (Python 3.9+): agent logs are read from `%USERPROFILE%\.claude`, `%USERPROFILE%\.codex`, `%APPDATA%` and `%LOCALAPPDATA%`, and `kanjo disk clean` moves files to the Recycle Bin. Agents that run in WSL are counted too after `kanjo config set wsl.enabled true` ([details](cli/README.md#agents-in-wsl-windows)); the tray app has a switch for it in Settings → Data.
 
 ```bash
 kanjo usage       # htop-style full-screen terminal UI (or `kanjo top`)
@@ -565,7 +565,7 @@ kanjo export      # 导出完整 JSON 数据
 - 中英文界面（`--lang auto|en|zh`，默认 `auto`：优先读取 macOS App 语言，其次 `LC_ALL`/`LC_MESSAGES`/`LANG`）；中文紧凑 token 使用万/亿，日期写作 `10月14日 00:00`（今天则写 `今天 13:00`）
 - 仅依赖 Python 标准库，支持 256 色/真彩色与 `--once` / `--ascii` / `--no-color` 静态输出；静态快照只显示前 15 个项目，没有选中高亮和 F 键栏
 
-CLI 现在也能在 Windows 上运行（Python 3.9+）：日志从 `%USERPROFILE%\.claude`、`%USERPROFILE%\.codex`、`%APPDATA%`、`%LOCALAPPDATA%` 读取，`kanjo disk clean` 会移到回收站。
+CLI 现在也能在 Windows 上运行（Python 3.9+）：日志从 `%USERPROFILE%\.claude`、`%USERPROFILE%\.codex`、`%APPDATA%`、`%LOCALAPPDATA%` 读取，`kanjo disk clean` 会移到回收站。执行 `kanjo config set wsl.enabled true` 后也统计 WSL 里的工具（[说明](cli/README.md#agents-in-wsl-windows)），托盘应用的开关在“设置 → 数据”。
 
 </details>
 

@@ -143,6 +143,9 @@ public sealed class ConfigDataSource
     public void SetFamilyAgents(string? agents) =>
         Execute(ConfigCommand.FamilyAgentsArguments(agents));
 
+    public void SetWsl(bool enabled) =>
+        Execute(ConfigCommand.WslArguments(enabled));
+
     public void SetAntigravityAccountPlan(string email, string? plan) =>
         Execute(ConfigCommand.AntigravityAccountPlanArguments(email, plan));
 
