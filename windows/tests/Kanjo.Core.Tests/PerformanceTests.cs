@@ -41,7 +41,7 @@ public sealed class PerformanceTests(ITestOutputHelper output) : KanjoTestCase
         Measure("overview models", () => ModelAggregation.Aggregate(filtered));
         Measure("project detail model", () => all.Filter(report.Projects[0]));
         Measure("heat strips", () => { foreach (var p in report.Projects) HeatStrip.Weekly(p.ByDay, Now, RangeContext.FallbackAgent(p), timezone: all.Spec.Timezone); });
-        Measure("weekly tokens", () => WeeklyTokens.Since(Now, report.Projects, all.Spec.Timezone));
+        Measure("weekly tokens", () => WeeklyTokens.Since(Now, report.Projects, [report.Buckets.Unattributed, report.Buckets.Excluded], all.Spec.Timezone));
         Measure("share summary / agent models", () => ShareSummary.Build(report, "all", Now));
         OnUi(() =>
         {

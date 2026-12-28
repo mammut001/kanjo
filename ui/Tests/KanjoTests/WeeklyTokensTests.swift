@@ -25,7 +25,7 @@ final class WeeklyTokensTests: KanjoTestCase {
     }
 
     private func since(_ now: Date, _ projects: [Project], _ calendar: Calendar) -> Int {
-        WeeklyTokens.since(mondayOfWeekContaining: now, projects: projects, calendar: calendar)
+        WeeklyTokens.since(mondayOfWeekContaining: now, projects: projects, buckets: [], calendar: calendar)
     }
 
     /// 上海时间 2026-10-19 00:00 整点翻周：前一秒仍算 10-12 那周。
@@ -72,6 +72,26 @@ final class WeeklyTokensTests: KanjoTestCase {
         XCTAssertEqual(WeeklyTokens.reference(now: now, generatedAt: iso("2026-11-21T00:00:00Z")), now)
         XCTAssertEqual(WeeklyTokens.reference(now: now, generatedAt: nil), now)
         XCTAssertEqual(WeeklyTokens.reference(now: now, generatedAt: now), now)
+    }
+
+    /// 没有归属到项目的用量也算：按日数据只取本周的天，没有时按会话在本周内的时长。
+    func testUsageOutsideProjectsCounts() throws {
+        let rows = """
+        ,"by_model_by_day":[
+          {"day":"2026-10-18","model":"m","agent":"codex","cost":0,"tokens":{"total":390},"estimated":false},
+          {"day":"2026-10-19","model":"m","agent":"codex","cost":0,"tokens":{"total":10},"estimated":false}]
+        """
+        for (extra, expected) in [("", 200), (rows, 10)] {
+            let json = """
+            {"cost":0,"tokens":{"total":400},"sessions":1\(extra),"sessions_detail":[
+              {"id":"s","agent":"codex","label":"Codex","started":"2026-10-18T22:00:00Z","ended":"2026-10-19T02:00:00Z",
+               "models":["m"],"cost":0,"tokens":{"total":400},"share":1,"attribution":"none","subagents":0}]}
+            """
+            let bucket = try ReportDecoder.makeDecoder().decode(SessionBucket.self, from: Data(json.utf8))
+            XCTAssertEqual(WeeklyTokens.since(mondayOfWeekContaining: iso("2026-10-20T00:00:00Z"),
+                                              projects: [project("a", [("2026-10-19", 7)])],
+                                              buckets: [bucket], calendar: calendar("UTC")), 7 + expected)
+        }
     }
 
     func testEmpty() {

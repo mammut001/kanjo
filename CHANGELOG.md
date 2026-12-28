@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+
+### Fixed
+
+- "This week" tokens on the Mac and Windows overview include usage outside any project and excluded projects, like the totals next to it.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

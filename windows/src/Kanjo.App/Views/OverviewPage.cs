@@ -314,7 +314,8 @@ public sealed class OverviewPage : ScrollPage, IRefreshablePage
     private Control ThisWeekLine(UsageReport report)
     {
         var reference = WeeklyTokens.Reference(_services.Now, ReportDates.ParseTimestamp(report.GeneratedAt));
-        var tokens = WeeklyTokens.Since(reference, report.Projects, RangeEngine.TimezoneOf(report));
+        var tokens = WeeklyTokens.Since(reference, report.Projects,
+            [report.Buckets.Unattributed, report.Buckets.Excluded], RangeEngine.TimezoneOf(report));
         return Ui.Text(L10n.TrL(null, "overview.this_week_tokens", Fmt.Tokens(tokens)),
             11, null, Palette.Secondary, maxLines: 1);
     }

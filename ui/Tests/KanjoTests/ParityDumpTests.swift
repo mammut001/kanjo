@@ -67,7 +67,7 @@ final class ParityDumpTests: KanjoTestCase {
                 (p.id, HeatStrip.weekly(p.byDay, endingOn: now, fallbackAgent: RangeEngine.fallbackAgent(for: p), calendar: cal).map { ["start": stamp($0.start), "cost": cents($0.cost), "tokens": $0.tokens, "agents": $0.byAgent.mapValues(cents), "agentTokens": $0.byAgentTokens] as [String: Any] })
             })
             let reference = WeeklyTokens.reference(now: now, generatedAt: ReportDates.parseTimestamp(report.generatedAt))
-            result[zone + "|" + instant] = ["ranges": ranges, "subscriptions": subs, "quotas": quotas, "weeklyTokens": WeeklyTokens.since(mondayOfWeekContaining: reference, projects: report.projects, calendar: cal), "heat": heat]
+            result[zone + "|" + instant] = ["ranges": ranges, "subscriptions": subs, "quotas": quotas, "weeklyTokens": WeeklyTokens.since(mondayOfWeekContaining: reference, projects: report.projects, buckets: [report.buckets.unattributed, report.buckets.excluded], calendar: cal), "heat": heat]
         }
         if let path = ProcessInfo.processInfo.environment["KANJO_PARITY_DUMP"] {
             let json = try Self.formattedJSON(result)

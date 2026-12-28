@@ -136,7 +136,7 @@ final class PanelDataTests: XCTestCase {
         let end = ReportDates.parseTimestamp(report.generatedAt) ?? report.totals.lastActive.flatMap(ReportDates.parseDay) ?? now
         for range in TimeRange.allCases {
             let data = try XCTUnwrap(PanelData.compute(report: report, rangeRaw: range.rawValue, now: now))
-            XCTAssertEqual(data.weeklyTokens, WeeklyTokens.since(mondayOfWeekContaining: reference, projects: report.projects, calendar: RangeEngine.calendar(timezone: RangeEngine.timezone(of: report))))
+            XCTAssertEqual(data.weeklyTokens, WeeklyTokens.since(mondayOfWeekContaining: reference, projects: report.projects, buckets: [report.buckets.unattributed, report.buckets.excluded], calendar: RangeEngine.calendar(timezone: RangeEngine.timezone(of: report))))
             XCTAssertEqual(data.models, ModelAggregation.aggregate(in: data.filteredReport))
             XCTAssertEqual(data.agentSummary, AgentSummary.build(report: report, filtered: data.filteredReport, now: now))
             for item in data.filteredReport.projects {

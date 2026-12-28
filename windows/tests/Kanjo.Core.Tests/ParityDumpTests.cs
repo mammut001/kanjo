@@ -67,7 +67,7 @@ public sealed class ParityDumpTests : KanjoTestCase
             var quotas = report.QuotaWindows!.ToDictionary(pair => pair.Key, pair => SubscriptionValue.QuotaRows(pair.Value, tz, now).Select(row => new { id = row.Id, reset = row.Id == "weekly" ? pair.Value.WeeklyResetsAt : row.Id == "five_hour" ? pair.Value.FiveHourResetsAt : pair.Value.ExtraWindows?.FirstOrDefault(w => w.Id == row.Id)?.ResetsAt, ended = row.Detail == L10n.Tr("overview.quota.ended"), percent = row.Percent }).ToArray());
             var heat = report.Projects.ToDictionary(p => p.Id, p => HeatStrip.Weekly(p.ByDay, now, Fallback(p), timezone: tz).Select(w => new { start = w.Start.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"), cost = Cents(w.Cost), tokens = w.Tokens, agents = w.ByAgent.ToDictionary(a => a.Key, a => Cents(a.Value)), agentTokens = w.ByAgentTokens }).ToArray());
             var reference = WeeklyTokens.Reference(now, ReportDates.ParseTimestamp(report.GeneratedAt));
-            result[zone + "|" + instant] = new { ranges, subscriptions = subs, quotas, weeklyTokens = WeeklyTokens.Since(reference, report.Projects, tz), heat };
+            result[zone + "|" + instant] = new { ranges, subscriptions = subs, quotas, weeklyTokens = WeeklyTokens.Since(reference, report.Projects, [report.Buckets.Unattributed, report.Buckets.Excluded], tz), heat };
         }
         var json = JsonSerializer.Serialize(result);
         var path = Environment.GetEnvironmentVariable("KANJO_PARITY_DUMP");
