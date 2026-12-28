@@ -101,16 +101,16 @@ public static class CustomCliCommand
     /// <summary>经系统 shell 执行一整行命令（stdin / 超时 / 进程树终止和直接执行一致）。</summary>
     public static CliResult Run(string line, string? workingDirectory, TimeSpan timeout,
         IReadOnlyDictionary<string, string>? environment, string? stdinText, CancellationToken cancellationToken,
-        bool binaryStdout = false)
+        bool binaryStdout = false, bool background = false)
     {
         if (!OperatingSystem.IsWindows())
         {
             return ProcessRunner.Run("/bin/sh", ["-c", line], workingDirectory, timeout, environment, stdinText,
-                cancellationToken, binaryStdout: binaryStdout);
+                cancellationToken, binaryStdout: binaryStdout, background: background);
         }
         var shell = Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.System), "cmd.exe");
         // /s：只去掉最外层这对引号，里面原样执行；/d：不跑 AutoRun；/v:off：`!` 保持字面量。
         return ProcessRunner.Run(shell, [], workingDirectory, timeout, environment, stdinText, cancellationToken,
-            commandLine: $"/d /s /v:off /c \"{line}\"", binaryStdout: binaryStdout);
+            commandLine: $"/d /s /v:off /c \"{line}\"", binaryStdout: binaryStdout, background: background);
     }
 }

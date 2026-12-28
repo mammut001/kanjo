@@ -13,7 +13,8 @@ namespace Kanjo.Core;
 [SupportedOSPlatform("windows")]
 public sealed class KillOnCloseJob : IDisposable
 {
-    private static readonly Lazy<KillOnCloseJob?> SharedJob = new(TryCreate);
+    private static readonly Lazy<KillOnCloseJob?> SharedJob = new(() => TryCreate());
+    private static readonly Lazy<KillOnCloseJob?> SharedBackgroundJob = new(() => TryCreate(background: true));
 
     private IntPtr _handle;
 
@@ -22,8 +23,14 @@ public sealed class KillOnCloseJob : IDisposable
     /// <summary>进程共享的作业（应用活着期间一直在；应用退出时系统关掉句柄，里面的子进程随之结束）。非 Windows 或创建失败为 null。</summary>
     public static KillOnCloseJob? Shared => OperatingSystem.IsWindows() ? SharedJob.Value : null;
 
+    /// <summary>
+    /// 同 <see cref="Shared"/>，但里面的进程都是「低于正常」优先级（Mac 的 <c>QualityOfService.background</c>）：
+    /// 用户没在等的 CLI 运行只用空闲的 CPU，不和前台程序抢。它们再开的子进程（git）也一样。
+    /// </summary>
+    public static KillOnCloseJob? SharedBackground => OperatingSystem.IsWindows() ? SharedBackgroundJob.Value : null;
+
     /// <summary>创建一个新作业；失败返回 null。</summary>
-    public static KillOnCloseJob? TryCreate()
+    public static KillOnCloseJob? TryCreate(bool background = false)
     {
         if (!OperatingSystem.IsWindows()) return null;
         try
@@ -34,7 +41,9 @@ public sealed class KillOnCloseJob : IDisposable
             {
                 BasicLimitInformation = new NativeMethods.JOBOBJECT_BASIC_LIMIT_INFORMATION
                 {
-                    LimitFlags = NativeMethods.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+                    LimitFlags = NativeMethods.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+                        | (background ? NativeMethods.JOB_OBJECT_LIMIT_PRIORITY_CLASS : 0),
+                    PriorityClass = background ? NativeMethods.BELOW_NORMAL_PRIORITY_CLASS : 0,
                 },
             };
             if (!NativeMethods.SetInformationJobObject(handle, NativeMethods.JobObjectExtendedLimitInformation,
@@ -76,6 +85,8 @@ public sealed class KillOnCloseJob : IDisposable
     {
         internal const int JobObjectExtendedLimitInformation = 9;
         internal const uint JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000;
+        internal const uint JOB_OBJECT_LIMIT_PRIORITY_CLASS = 0x00000020;
+        internal const uint BELOW_NORMAL_PRIORITY_CLASS = 0x00004000;
 
         [StructLayout(LayoutKind.Sequential)]
         internal struct JOBOBJECT_BASIC_LIMIT_INFORMATION

@@ -448,7 +448,7 @@ public sealed class AppServices
         var superseded = false;
         try
         {
-            loaded = LoadReport(cancellation.Token);
+            loaded = LoadReport(cancellation.Token, background: quiet);
             lock (_refreshLock)
             {
                 if (generation != _generation)
@@ -886,7 +886,7 @@ public sealed class AppServices
 
     private readonly Func<CancellationToken, UsageReport>? _loadCliReport;
 
-    private UsageReport LoadReport(CancellationToken cancellationToken = default)
+    private UsageReport LoadReport(CancellationToken cancellationToken = default, bool background = false)
     {
         SourceDescription = DescribeSource();
         if (DataOverride is { } path)
@@ -901,10 +901,11 @@ public sealed class AppServices
             return new FileDataSource(SourceResolution.FileFor(Settings.GetString(SettingsKeys.FilePath))).Load();
         }
 
-        return _loadCliReport?.Invoke(cancellationToken) ?? BuildRunner(cancellationToken).Export();
+        return _loadCliReport?.Invoke(cancellationToken) ?? BuildRunner(cancellationToken, background: background).Export();
     }
 
-    public CliRunner BuildRunner(CancellationToken cancellationToken = default, TimeSpan? timeout = null)
+    public CliRunner BuildRunner(CancellationToken cancellationToken = default, TimeSpan? timeout = null,
+        bool background = false)
     {
         var configuredDir = Settings.Str(SettingsKeys.CliWorkingDirectory, SettingsDefaults.CliWorkingDirectory).Trim();
         return new CliRunner
@@ -913,6 +914,7 @@ public sealed class AppServices
             Command = CustomCliCommand.Effective(Settings.GetString(SettingsKeys.CliCommand)),
             CancellationToken = cancellationToken,
             Timeout = timeout ?? TimeSpan.FromSeconds(300),
+            Background = background,
         };
     }
 
