@@ -246,6 +246,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Prices for model names with extras: `claude-opus-5-6[1m]` was priced as the much dearer Opus 4, and names with a serving prefix (`azure/gpt-6-sol`, `openrouter/anthropic/claude-opus-5.6`) as another model of the family. Both now use the price of the model they name.
 
+### Fixed
+
+- Windows: quotas, model prices and family reports no longer fail with "unable to get local issuer certificate" on a PC that has not met the server's certificate authority before. Windows downloads root certificates only when one of its own programs needs them, and Kanjo's command line could not ask for one. It now lets Windows check the server and tries once more. Certificates that Windows does not trust are refused as before.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
