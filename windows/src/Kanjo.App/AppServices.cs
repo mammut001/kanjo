@@ -778,37 +778,54 @@ public sealed class AppServices
     /// 重新解析日志目录并重建监听（Mac 的 <c>setupWatcher</c>）：
     /// 只有 CLI 数据源且没有 --data 覆盖时监听；Mac 用 `kanjo paths --json` 拿路径，这里也一样。
     /// </summary>
-    public void SetupWatcher()
+    public void SetupWatcher() => SetupWatcher(force: true);
+
+    private bool ShouldWatchLogs => LogWatchPaths.ShouldWatch(DataOverride is not null,
+        SourceResolution.Resolve(Settings.GetString(SettingsKeys.SourceKind)));
+
+    /// <param name="force">启动 / 设置改动 / 还没有监听时总是重新取目录；否则隔一阵才取，目录变了才重建监听。</param>
+    private void SetupWatcher(bool force)
     {
-        var kind = SourceResolution.Resolve(Settings.GetString(SettingsKeys.SourceKind));
-        if (!LogWatchPaths.ShouldWatch(DataOverride is not null, kind))
+        if (!ShouldWatchLogs)
         {
+            Interlocked.Increment(ref _watcherRequest);
             Background.StopWatcher();
             LogPaths = [];
             return;
         }
+        if (!_watcherPaths.Begin(force)) return;
+        var request = Interlocked.Increment(ref _watcherRequest);
 
         var runner = BuildRunner();
         Task.Run(() =>
         {
-            IReadOnlyList<string> paths;
+            IReadOnlyList<string>? found = null;
             try
             {
-                paths = ReportPaths(runner);
+                found = ReportPaths(runner);
             }
             catch (Exception)
             {
                 // CLI paths 拿不到：靠兜底定时器刷新（和 Mac 的注释一致）。
-                paths = LogPathsFallback ?? [];
             }
+            // 设置又改过：较新的那次才算数，不然旧命令的目录会盖掉新的。
+            if (request != Volatile.Read(ref _watcherRequest)) return;
+            var changed = _watcherPaths.Finish(found);
+            if (!changed && !force) return;
+            var paths = found ?? LogPathsFallback ?? [];
             if (paths.Count == 0) return;
             DispatchAction(() =>
             {
+                // 取目录要几秒，期间数据源可能已经换掉：那时不能再把监听打开。
+                if (request != Volatile.Read(ref _watcherRequest) || !ShouldWatchLogs) return;
                 LogPaths = paths;
                 Background.StartWatcher(paths);
             });
         });
     }
+
+    private readonly WatcherPathsState _watcherPaths = new();
+    private int _watcherRequest;
 
     /// <summary>`kanjo paths --json` 里所有 agent 的目录（去重）。</summary>
     public IReadOnlyList<string> ReportPaths(CliRunner runner) => LogWatchPaths.Flatten(runner.Paths());
@@ -819,10 +836,11 @@ public sealed class AppServices
     /// <summary>用量刷新完成后：监听器自愈。放后台，不阻塞 UI。</summary>
     private void AfterRefresh()
     {
-        // 监听器没建起来（目录还不存在 / CLI paths 当时失败）时，下一次刷新再试一次。
-        if (RunsBackground && DataOverride is null && UsesCliSource && !Background.IsWatching)
+        // 监听器没建起来（目录还不存在 / CLI paths 当时失败）时，下一次刷新再试一次；
+        // 建起来了也隔一阵重新取一次目录，好发现新装的 agent。
+        if (RunsBackground && DataOverride is null && UsesCliSource)
         {
-            SetupWatcher();
+            SetupWatcher(force: !Background.IsWatching);
         }
     }
 

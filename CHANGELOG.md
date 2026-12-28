@@ -298,6 +298,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `kanjo config set` and `kanjo export -o` keep a symlinked file (for example in a dotfiles folder) and update the file it points to.
 
+
+### Fixed
+
+- Windows: the logs of an agent installed while Kanjo is running are now watched within about half an hour, not only after a restart; on both platforms Kanjo no longer starts watching logs again after the data source was changed.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

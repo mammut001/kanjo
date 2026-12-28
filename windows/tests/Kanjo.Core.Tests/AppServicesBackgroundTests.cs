@@ -154,6 +154,34 @@ public sealed class AppServicesBackgroundTests : KanjoTestCase
     }
 
     [Fact]
+    public void TestLatePathsDoNotStartWatcherAfterSourceChange()
+    {
+        foreach (var switchAway in new[] { false, true })
+        {
+            var watchers = new FakeLogWatcherFactory();
+            var settings = AppSettings.InMemory();
+            settings.Set(SettingsKeys.SourceKind, "cli");
+            // No such command: the paths come from the fallback.
+            settings.Set(SettingsKeys.CliCommand, "kanjo-command-that-does-not-exist export");
+            var services = new AppServices(settings, [], TempDir(), new FakeBackgroundScheduler(), watchers,
+                new FakePowerMonitor(), logPathsFallback: [TempDir()]);
+            Action? late = null;
+            services.DispatchAction = action => Volatile.Write(ref late, action);
+
+            services.SetupWatcher();
+            Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref late) is not null, TimeSpan.FromSeconds(30)));
+            if (switchAway)
+            {
+                settings.Set(SettingsKeys.SourceKind, "file");
+                services.SetupWatcher();
+            }
+            late!();
+            Assert.Equal(!switchAway, services.Background.IsWatching);
+            Assert.Equal(switchAway ? 0 : 1, services.LogPaths.Count);
+        }
+    }
+
+    [Fact]
     public void TestWatcherNotCreatedWithDataOverride()
     {
         var watchers = new FakeLogWatcherFactory();

@@ -44,6 +44,8 @@ final class ReportStore: ObservableObject {
     private let loader: ReportLoader
     private var logWatcher: LogWatcher?
     private var watcherPaths = WatcherPathsState()
+    /// Which path lookup is the newest; an older one that finishes later is ignored.
+    private var watcherRequest = 0
     private var scheduledTask: Task<Void, Never>?
     private let defaults: UserDefaults
     private let backgroundWork: ReportBackgroundWork
@@ -367,6 +369,8 @@ final class ReportStore: ObservableObject {
             return
         }
         guard watcherPaths.begin(force: force) else { return }
+        watcherRequest += 1
+        let request = watcherRequest
         let cli = CLILaunch.command(defaults: defaults)
         let cwd = CLILaunch.workingDirectory(defaults: defaults)
         let cliSource = CLIDataSource(command: cli, workingDirectory: cwd)
@@ -376,15 +380,19 @@ final class ReportStore: ObservableObject {
                 let paths = Array(Set(pathsMap.values.flatMap { $0 }))
                 guard !Task.isCancelled else { return }
                 await MainActor.run {
-                    guard let self else { return }
-                    if self.watcherPaths.finish(paths: paths) || force {
+                    guard let self, request == self.watcherRequest else { return }
+                    let changed = self.watcherPaths.finish(paths: paths)
+                    // The source may have changed while the paths were loading.
+                    let kind = self.defaults.string(forKey: SettingsKeys.sourceKind)
+                    if (changed || force) && kind == SourceKind.cli.rawValue {
                         self.startLogWatcher(paths: paths)
                     }
                 }
             } catch {
                 // CLI paths unavailable; retried after the next successful refresh (fallback timer covers until then)
                 await MainActor.run {
-                    _ = self?.watcherPaths.finish(paths: nil)
+                    guard let self, request == self.watcherRequest else { return }
+                    _ = self.watcherPaths.finish(paths: nil)
                 }
             }
         }
