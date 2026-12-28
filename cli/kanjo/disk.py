@@ -287,6 +287,18 @@ def _real_dir(ent) -> bool:
         return False
 
 
+def _scandir(path: str):
+    """``os.scandir`` that also opens folders over Windows' 260 characters, which nested
+    ``node_modules`` easily pass. Their entries carry the extended spelling as well, so
+    everything below opens directly."""
+    try:
+        return os.scandir(path)
+    except OSError:
+        if not winsupport.is_windows() or len(path) < 240:
+            raise
+        return os.scandir(winsupport.extended_path(path))
+
+
 def _has_reparse_below(root: str) -> bool:
     """True when a junction or link is anywhere under ``root`` (links are not followed).
 
@@ -295,7 +307,7 @@ def _has_reparse_below(root: str) -> bool:
     folders = [root]
     while folders:
         try:
-            with os.scandir(folders.pop()) as it:
+            with _scandir(folders.pop()) as it:
                 for ent in it:
                     try:
                         st = ent.stat(follow_symlinks=False)
@@ -339,7 +351,7 @@ def _measure_heavy_dir(dir_path: str, dir_st) -> Tuple[int, int, Optional[float]
     while stack:
         cur = stack.pop()
         try:
-            it = os.scandir(cur)
+            it = _scandir(cur)
         except OSError:
             errors += 1
             continue
@@ -455,7 +467,7 @@ def measure(path: str, now: float, exclude: Optional[List[str]] = None,
             continue
         seen.add(current)
         try:
-            iterator = os.scandir(current)
+            iterator = _scandir(current)
         except OSError:
             errors += 1
             continue
@@ -2183,6 +2195,8 @@ def _files_older_than(root: str, now: float, days: int,
 
 def _has_newer_file(root: str, now: float, days: int) -> bool:
     limit = days * 86400
+    if winsupport.is_windows():
+        root = winsupport.extended_path(root)  # or files over 260 characters are not seen
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         dirnames[:] = [d for d in dirnames if not _is_link_path(os.path.join(dirpath, d))]
         for name in filenames:
@@ -2223,6 +2237,9 @@ def _relocate(src: str, dst: Optional[str]) -> None:
         # be copied into the Trash, and the source then removed. Refuse instead.
         if winsupport.is_windows() and os.path.isdir(src) and _has_reparse_below(src):
             raise OSError(errno.EXDEV, "junction inside %s: not moved across volumes" % src, src)
+        if winsupport.is_windows():
+            # Or the copy stops at the first path over 260 characters and is left behind.
+            src, dst = winsupport.extended_path(src), winsupport.extended_path(dst)
         shutil.move(src, dst)
 
 
