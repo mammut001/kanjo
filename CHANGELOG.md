@@ -116,6 +116,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Usage outside any project and in excluded projects is split by agent from the recorded days, not from how long each session was open. The agent rows and subscription multipliers in all three apps, and the terminal's day table, now add up to the total shown above them. Credits of a chosen range are likewise the recorded ones: they could appear next to an agent that was not used in that range.
 
+
+### Fixed
+
+- iPhone widgets count the same usage as the app: today, yesterday and the recent days now include work outside any project and excluded projects. A background refresh no longer replaces newer widget numbers with an older snapshot from iCloud.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
