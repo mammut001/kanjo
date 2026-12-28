@@ -192,8 +192,8 @@ class FamilyReportExportTest(unittest.TestCase):
         days = doc["summary"]["days"]
         self.assertEqual(len(days), 62)
         # Verify it kept the latest 62 days
-        expected_last_day = datetime.fromtimestamp(base_ts + 79 * 86400, timezone.utc).strftime("%Y-%m-%d")
-        expected_first_day = datetime.fromtimestamp(base_ts + (80 - 62) * 86400, timezone.utc).strftime("%Y-%m-%d")
+        expected_last_day = datetime.fromtimestamp(base_ts + 79 * 86400).strftime("%Y-%m-%d")
+        expected_first_day = datetime.fromtimestamp(base_ts + (80 - 62) * 86400).strftime("%Y-%m-%d")
         self.assertEqual(days[-1]["period"], expected_last_day)
         self.assertEqual(days[0]["period"], expected_first_day)
         self.assertEqual(export.check_family_report_invariants(doc), [])
