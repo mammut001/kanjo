@@ -22,7 +22,8 @@ from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from .sources.base import Message, ParseError, Session, repair_text
 
-CACHE_VERSION = 11  # 10: Codex fast and ultrafast tiers; 11: odd times and counts in logs
+CACHE_VERSION = 11  # 10: Codex fast and ultrafast tiers; 11: odd times and counts in logs, Copilot after a
+# resume, Hermes providers, Trae credits
 REPO_CACHE_VERSION = 3  # 3: git files that could not be read; folder names like next.js; git config escapes
 NEGATIVE_TTL_MIN = 1800.0  # 30 min
 NEGATIVE_TTL_MAX = 7200.0  # 2 h

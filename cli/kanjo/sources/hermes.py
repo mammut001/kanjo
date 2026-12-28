@@ -146,12 +146,14 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
         if usage_table:
             u_cols = {row[1] for row in cur.execute(f'PRAGMA table_info("{usage_table}")')}
             task_expr = 'u."task"' if "task" in u_cols else "''"
+            billing = [c for c in ("billing_provider", "billing_base_url", "billing_mode") if c in u_cols]
+            billing_expr = "".join(f', u."{c}"' for c in billing)
             first_expr = 'u."first_seen"' if "first_seen" in u_cols else "NULL"
             last_expr = 'u."last_seen"' if "last_seen" in u_cols else "NULL"
             u_query = f"""
                 SELECT u.model, {task_expr} AS task, u.input_tokens, u.output_tokens,
                        u.cache_read_tokens, u.cache_write_tokens, u.reasoning_tokens,
-                       {first_expr} AS first_seen, {last_expr} AS last_seen
+                       {first_expr} AS first_seen, {last_expr} AS last_seen{billing_expr}
                 FROM "{usage_table}" u
                 WHERE u.session_id = ?
             """
@@ -193,6 +195,7 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
                 "last_seen": started_at,
             })
 
+        keys = set()
         for idx, r in enumerate(records):
             raw_ts = r.get("first_seen") or r.get("last_seen") or started_at
             ts = epoch_seconds(raw_ts)
@@ -215,6 +218,11 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
             model = r.get("model") or session_row["model"] or "hermes"
             task = r.get("task") or ""
             key = f"{AGENT}:{session.id}:{model}:{task or idx}"
+            if key in keys:  # the same task and model through another provider: a row of its own
+                key += ":" + "|".join(str(r.get(c) or "") for c in ("billing_provider", "billing_base_url", "billing_mode"))
+            if key in keys:
+                key += f":{idx}"
+            keys.add(key)
 
             session.messages.append(
                 Message(

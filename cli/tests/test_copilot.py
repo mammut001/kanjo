@@ -1,6 +1,8 @@
 """Unit tests for the Copilot CLI parser."""
 
 import os
+import shutil
+import tempfile
 import unittest
 
 from kanjo.sources import copilot
@@ -39,6 +41,17 @@ class CopilotParserTest(unittest.TestCase):
         # Tool paths from codeChanges
         self.assertEqual(len(session.tool_paths), 1)
         self.assertEqual(session.tool_paths[0], ["/Users/alice/Documents/GitHub/testrepo/src/fix.py"])
+
+    def test_messages_after_a_resume_count_before_the_next_shutdown(self):
+        with tempfile.TemporaryDirectory() as home:
+            shutil.copytree(os.path.join(FIXTURE_DIR, "session-state"), os.path.join(home, "session-state"))
+            path = copilot.discover([home])[0][0]
+            with open(path, "a", encoding="utf-8") as handle:
+                handle.write('\n{"type": "assistant.message", "timestamp": "2026-07-13T04:00:00.000Z", "data": '
+                             '{"model": "claude-haiku-4.5", "messageId": "msg-2", "outputTokens": 5000}}\n')
+            session = copilot.parse_file(path)
+        self.assertEqual([(m.output, m.key) for m in session.messages], [
+            (80, "copilot:ses-copilot-1:claude-haiku-4.5"), (5000, "copilot:ses-copilot-1:msg-2")])
 
     def test_fallback_to_session_store_db(self):
         discovered = copilot.discover([FIXTURE_DB_DIR])

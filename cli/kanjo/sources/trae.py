@@ -138,7 +138,8 @@ def _read_file(path: str) -> dict:
 
     turns: Dict[str, Dict[str, dict]] = {}
     repos: Dict[str, str] = {}
-    snapshots: List[Tuple[Optional[str], float]] = []
+    snapshots: List[Tuple[float, Optional[str], float]] = []
+    clock = 0.0
     active: Optional[str] = None
     window_repo: Optional[str] = None
 
@@ -218,7 +219,9 @@ def _read_file(path: str) -> dict:
                 continue
             remaining = _number(obj.get("remaining"))
             if remaining is not None:
-                snapshots.append((active, remaining))
+                line_ts = parse_iso(match.group(1))
+                clock = line_ts if line_ts is not None else clock
+                snapshots.append((clock, active, remaining))
 
     data = {"turns": turns, "repos": repos, "snapshots": snapshots, "sig": sig}
     _FILE_CACHE[path] = (sig, data)
@@ -230,7 +233,10 @@ def _read_root(root: str) -> dict:
 
     The balance is account-wide, so the series has to run across launches: a
     drop between the last snapshot of one launch and the first of the next is
-    charged to whoever was active at the newer snapshot.
+    charged to whoever was active at the newer snapshot. Windows open at the same
+    time log the same balance to files of their own, so snapshots go by time, not
+    by file. A session resumed after a restart is in several files; each drop
+    counts in the one that logged it: ``credits`` is keyed by (log path, session id).
     """
     paths = _log_files(root)
     sigs = []
@@ -247,13 +253,17 @@ def _read_root(root: str) -> dict:
     if cached is not None and cached[0] == sig:
         return cached[1]
 
-    credits: Dict[str, float] = {}
+    credits: Dict[Tuple[str, str], float] = {}
     previous: Optional[float] = None
-    for path in sorted(files):
-        for active, remaining in files[path]["snapshots"]:
-            if previous is not None and remaining < previous and active:
-                credits[active] = credits.get(active, 0.0) + (previous - remaining)
-            previous = remaining
+    timeline = [(ts, path, active, remaining) for path in sorted(files)
+                for ts, active, remaining in files[path]["snapshots"]]
+    timeline.sort(key=lambda snapshot: snapshot[0])
+    for _ts, path, active, remaining in timeline:
+        if previous is not None and remaining < previous and active:
+            if active not in files[path]["turns"]:  # opened here, but its turns are in an older log
+                path = next((p for p in sorted(files, reverse=True) if active in files[p]["turns"]), path)
+            credits[(path, active)] = credits.get((path, active), 0.0) + (previous - remaining)
+        previous = remaining
 
     data = {"files": files, "credits": credits}
     _ROOT_CACHE[root] = (sig, data)
@@ -342,7 +352,7 @@ def parse_file(path: str, subagent_of: Optional[str] = None, agent: str = AGENT)
     # The balance drop is charged to the session as a whole; it lands on the last
     # turn so the session total stays right without inventing a turn of its own.
     root = _root_of(log_path)
-    charged = _read_root(root)["credits"].get(sid, 0.0) if root else 0.0
+    charged = _read_root(root)["credits"].get((log_path, sid), 0.0) if root else 0.0
     messages[-1].credits = round(charged, 6)
 
     session.messages = messages
