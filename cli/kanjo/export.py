@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import math
@@ -139,13 +140,18 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
             roots = module.roots()
         st = SourceStats(agent=agent, dirs=[r for r in roots])
         stats[agent] = st
+        parse = module.parse_file
+        if cache and agent == claude.AGENT:
+            # A session needs its sub-agent logs, which are scanned on their own as well.
+            parse = functools.partial(claude.parse_file, read_sub_agent=lambda path, parent:
+                                      cache.get(claude.AGENT, path, parent, claude.parse_file))
         scope.note_roots(agent, roots)
         for path, parent in module.discover(roots):
             path = winsupport.openable_path(path)
             scope.note_path(agent, path)
             st.files += 1
             try:
-                session = cache.get(agent, path, parent, module.parse_file) if cache else module.parse_file(path, parent)
+                session = cache.get(agent, path, parent, parse) if cache else parse(path, parent)
             except ParseError as exc:
                 st.failed += 1
                 failed.append(path)

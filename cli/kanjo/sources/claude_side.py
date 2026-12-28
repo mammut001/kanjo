@@ -132,10 +132,11 @@ def _sub_agent_logs(path: str) -> List[str]:
     walk_root = winsupport.extended_path(folder) if os.name == "nt" else folder
     found = []
     for dirpath, _dirnames, filenames in os.walk(walk_root):
+        # Spelled as claude.discover() does, so that both find the same cache entry.
+        inside = folder if dirpath == walk_root else os.path.join(folder, os.path.relpath(dirpath, walk_root))
         for name in filenames:
             if name.endswith(".jsonl") and name.startswith("agent-"):
-                # normpath: a "." segment is taken literally once the path is extended.
-                found.append(os.path.normpath(os.path.join(folder, os.path.relpath(dirpath, walk_root), name)))
+                found.append(os.path.join(inside, name))
     return sorted(found)
 
 
