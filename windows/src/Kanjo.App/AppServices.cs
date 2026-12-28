@@ -421,7 +421,11 @@ public sealed class AppServices
     /// 取消待触发的防抖任务 → scheduler.onRefreshStarted → 加载 → scheduler.onRefreshFinished。
     /// 失败时保留上一份报告（面板顶部显示错误），但不触发发布 / 家庭上报（Mac 只在成功分支调用）。
     /// </summary>
-    public void Refresh(RefreshTrigger trigger)
+    public void Refresh(RefreshTrigger trigger) => Refresh(trigger, lowPriority: true);
+
+    /// <param name="trigger">谁触发的。</param>
+    /// <param name="lowPriority">静默刷新是否让出 CPU；用户刚改了东西、在等结果时为 false。</param>
+    private void Refresh(RefreshTrigger trigger, bool lowPriority)
     {
         Background.BeginRefresh();
         int generation;
@@ -448,7 +452,7 @@ public sealed class AppServices
         var superseded = false;
         try
         {
-            loaded = LoadReport(cancellation.Token, background: quiet);
+            loaded = LoadReport(cancellation.Token, background: quiet && lowPriority);
             lock (_refreshLock)
             {
                 if (generation != _generation)
@@ -568,8 +572,8 @@ public sealed class AppServices
                 if (_planOrder.Count > 0) continue;
                 _planWriterRunning = false;
             }
-            // 静默刷新（Mac 的 refresh(quiet: true)）：面板不进加载状态，编辑按钮不变灰。
-            Refresh(RefreshTrigger.Background);
+            // 静默刷新（Mac 的 refresh(quiet: true)）：面板不进加载状态，编辑按钮不变灰。用户刚改完，照常的优先级。
+            Refresh(RefreshTrigger.Background, lowPriority: false);
             return;
         }
     }

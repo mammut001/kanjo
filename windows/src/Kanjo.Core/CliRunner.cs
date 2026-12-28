@@ -309,9 +309,13 @@ public sealed class CliRunner : IReportCommandRunner
             ? line
             : "python -m kanjo " + string.Join(" ", arguments);
 
-    /// <summary>Mac 上固定用 <c>.background</c> 的命令：磁盘扫描（清理不算）、日志目录、手机快照。</summary>
+    /// <summary>
+    /// Mac 上固定用 <c>.background</c> / <c>.utility</c> 的命令：磁盘扫描、清理已合并的工作树（别的清理不算）、
+    /// 日志目录、手机快照。
+    /// </summary>
     private static bool AlwaysBackground(IReadOnlyList<string> arguments) =>
-        arguments is ["disk", "--json", ..] or ["paths", ..] or ["export", "--mobile", ..];
+        arguments is ["disk", "--json", ..] or ["disk", "clean", "--merged-worktrees", ..]
+            or ["paths", ..] or ["export", "--mobile", ..];
 
     /// <summary>所有子命令的唯一启动点：自定义命令经 shell，否则内置 Python `-m kanjo`。</summary>
     private CliResult Launch(IReadOnlyList<string> arguments, TimeSpan timeout,

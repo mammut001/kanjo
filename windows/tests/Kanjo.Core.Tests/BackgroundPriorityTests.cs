@@ -105,6 +105,9 @@ public sealed class BackgroundPriorityTests : KanjoTestCase
         Runner(cli).Run(CliRunner.DiskCleanArguments(["x"], null, confirmed: false));
         Assert.Equal([$"disk {Normal} {Normal}"], Lines(log));
 
+        Runner(cli).Run(CliRunner.DiskCleanArguments([], null, confirmed: true, mergedWorktrees: true));
+        Assert.Equal([$"disk {BelowNormal} {BelowNormal}"], Lines(log));
+
         // 日志目录和手机快照也没有人在等（假 CLI 的目录输出不完整，解不开，这里只看优先级）。
         Assert.Throws<DecodeError>(() => Runner(cli).Paths());
         Runner(cli).ExportMobile(hideProjectNames: false);
@@ -132,6 +135,27 @@ public sealed class BackgroundPriorityTests : KanjoTestCase
 
         services.Refresh(RefreshTrigger.UserInitiated);
         Assert.Equal([$"export {Normal} {Normal}"], Lines(log));
+    }
+
+    /// <summary>用户刚选了账号套餐：之后那次静默刷新不降低（Mac 的 <c>refresh(quiet: true)</c>）。</summary>
+    [Fact]
+    public void TheRefreshAfterChoosingAPlanIsNotLowered()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var (cli, log) = PriorityCli();
+        Settings.Set(SettingsKeys.SourceKind, "cli");
+        Settings.Set(SettingsKeys.CliWorkingDirectory, cli);
+        var services = new AppServices(Settings, ["--snapshot"], TempDir(),
+            new FakeBackgroundScheduler(), new FakeLogWatcherFactory(), new FakePowerMonitor(),
+            familyTokens: new InMemoryFamilyTokenStorage()) { AccountPlanIdleDelay = TimeSpan.FromMilliseconds(20) };
+        services.Refresh(RefreshTrigger.UserInitiated);
+        var loaded = services.LastRefresh;
+        File.Delete(log);
+
+        services.SetAntigravityAccountPlan("alex@example.com", "google_ai_pro");
+        Assert.True(SpinWait.SpinUntil(() => services.LastRefresh != loaded, TimeSpan.FromSeconds(30)));
+
+        Assert.Equal($"export {Normal} {Normal}", Lines(log).Last(l => l.StartsWith("export")));
     }
 
     /// <summary>到点自动发布 / 上报是后台的，按钮点的不是。</summary>

@@ -8,7 +8,7 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- Windows: refreshes that nobody is waiting for no longer compete with the programs in front. The scheduled refresh, disk scans, the phone snapshot and scheduled publishing and family reports now run the CLI, and the git processes it starts, below normal priority, as the Mac app does with its background quality of service. Refreshes you ask for, and the first one after the app starts, keep normal priority.
+- Windows: refreshes that nobody is waiting for no longer compete with the programs in front. The scheduled refresh, disk scans, the cleaning of merged worktrees, the phone snapshot and scheduled publishing and family reports now run the CLI, and the git processes it starts, below normal priority, as the Mac app does with its background quality of service. Refreshes you ask for, and the first one after the app starts, keep normal priority.
 
 ## [0.6.26] - 2026-12-25
 
