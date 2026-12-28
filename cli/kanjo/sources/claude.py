@@ -365,7 +365,7 @@ def parse_file(path: str, subagent_of: Optional[str] = None,
             if mark.state is not None:
                 try:
                     log.restore(mark.state)
-                except (AttributeError, KeyError, TypeError, ValueError):
+                except Exception:  # whatever is wrong with it, the log itself is still there
                     log = _Log(path, subagent_of)
                     mark.restart()
             log.read(mark.lines(log.state))

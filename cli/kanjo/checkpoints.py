@@ -7,8 +7,9 @@ The next run checksums that prefix and, only when not one byte of it changed, re
 parser and reads the rest. In every other case the whole file is read as before, so a
 checkpoint can make a run faster but never change its result.
 
-Checkpoints live beside the parse cache (``log-state-v<N>-<hash>.json``) and hold the same kind
-of data: numbers, ids and paths, no conversation text other than the short session title.
+Checkpoints live beside the parse cache (``log-state-v<N>-<hash>.json``: a checksum on the first
+line, so that a damaged file is never believed, then JSON) and hold the same kind of data:
+numbers, ids and paths, no conversation text other than the short session title.
 """
 
 from __future__ import annotations
@@ -109,8 +110,11 @@ class Checkpoints:
     @staticmethod
     def _load(target: str, key: str) -> Optional[dict]:
         try:
-            with open(target, "r", encoding="utf-8") as handle:
-                saved = json.load(handle)
+            with open(target, "rb") as handle:
+                check, _, body = handle.read().partition(b"\n")
+            if int(check, 16) != zlib.crc32(body):
+                return None
+            saved = json.loads(body)
         except (OSError, ValueError):
             return None
         if (isinstance(saved, dict) and saved.get("key") == key and isinstance(saved.get("offset"), int)
@@ -122,8 +126,9 @@ class Checkpoints:
         tmp = None
         try:
             fd, tmp = tempfile.mkstemp(prefix=".log-state-", dir=self.dir)
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                handle.write(json.dumps(saved, separators=(",", ":")))  # dump() is far slower
+            with os.fdopen(fd, "wb") as handle:
+                body = json.dumps(saved, separators=(",", ":")).encode("ascii")  # dump() is far slower
+                handle.write(b"%08x\n" % zlib.crc32(body) + body)
             os.replace(tmp, target)
             tmp = None
             self._drop_old()

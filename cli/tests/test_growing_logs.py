@@ -5,6 +5,7 @@ import os
 import shutil
 import tempfile
 import unittest
+import zlib
 from datetime import datetime, timezone
 from unittest import mock
 
@@ -177,13 +178,19 @@ class GrowingLogTest(unittest.TestCase):
         expected, _ = self.read(self.marks())
         target = os.path.join(self.cache_dir, self.saved()[0])
         with open(target, encoding="utf-8") as handle:
-            good = json.load(handle)
+            check, body = handle.read().split("\n", 1)
+        good = json.loads(body)
         damaged = ["", "{", "[]", "null", json.dumps(dict(good, key="other")), json.dumps(dict(good, offset="9")),
                    json.dumps(dict(good, offset=10 ** 9)), json.dumps(dict(good, sum=1)),
                    json.dumps(dict(good, state={"session": []})),
                    json.dumps(dict(good, state=dict(good["state"], messages=[[1, 2]] * 3))),
+                   json.dumps(dict(good, state=dict(good["state"], messages=[[]]))),
                    json.dumps(dict(good, state=dict(good["state"], snapshots=[7]))),
                    json.dumps(dict(good, state=[1]))]
+        damaged = ["%08x\n%s" % (zlib.crc32(text.encode()), text) for text in damaged]
+        # Still a checkpoint in every way, except that one digit is another one.
+        digit = body.index("1", body.index('"state"'))
+        damaged += ["", body, check, check + "\n" + body[:digit] + "2" + body[digit + 1:]]
         for text in damaged:
             with self.subTest(text[:60]):
                 with open(target, "w", encoding="utf-8") as handle:
