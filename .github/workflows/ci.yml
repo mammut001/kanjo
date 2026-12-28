@@ -1,8 +1,17 @@
 name: CI
 
 on:
+  # Pull requests run through pull_request; branch pushes are not built a second time.
+  # The macOS runners are the bottleneck: jobs that wait too long are cancelled by GitHub.
   push:
+    branches: [main]
+    tags: ["v*"]
   pull_request:
+
+# A newer push to the same pull request or to main replaces the run before it. Tags always finish.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 permissions:
   contents: read
@@ -246,7 +255,7 @@ jobs:
           }
           Write-Host "Family token cleared by uninstall."
 
-  # Desktop app: build + unit tests on every push / PR. The installers are only built for tags,
+  # Desktop app: build + unit tests on every PR and on main. The installers are only built for tags,
   # because the self-contained publish + vpk pack takes a few minutes per architecture.
   windows-app:
     name: Windows app
