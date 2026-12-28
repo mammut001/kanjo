@@ -529,4 +529,11 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         }
         return dates.sorted()
     }
+
+    /// 小组件里「2h 15m」「3 小时前」这类文字是画条目时算好的，两次刷新之间不会自己变。
+    /// 在这些时刻各加一个条目：第一个小时每 10 分钟，之后每 30 分钟直到 6 小时（系统推迟刷新时用得上）。
+    public static func clockTicks(after now: Date) -> [Date] {
+        let minutes = Array(stride(from: 10, through: 60, by: 10)) + Array(stride(from: 90, through: 360, by: 30))
+        return minutes.map { now.addingTimeInterval(TimeInterval($0 * 60)) }
+    }
 }

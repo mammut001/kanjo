@@ -575,4 +575,30 @@ final class WidgetSnapshotTests: KanjoTestCase {
         XCTAssertEqual(copilotCard.rows[1].countText, "Left 1.5k/2k")
         XCTAssertEqual(copilotCard.rows[1].remainingPercent, 75)
     }
+
+    /// 倒计时文字在画条目时就定了，时间线要隔一会儿给一个新条目，否则「2h 15m」会停到下次刷新。
+    func testClockTicksMoveTheCountdownBetweenRefreshes() {
+        let now = Date(timeIntervalSince1970: 1_790_000_000)
+        let ticks = WidgetSnapshot.clockTicks(after: now)
+        XCTAssertEqual(ticks, ticks.sorted())
+        XCTAssertEqual(ticks.first, now.addingTimeInterval(600))
+        XCTAssertEqual(ticks.last, now.addingTimeInterval(6 * 3600))
+        let steps = zip([now] + ticks, ticks).map { $1.timeIntervalSince($0) }
+        XCTAssertTrue(steps.prefix(6).allSatisfy { $0 == 600 })
+        XCTAssertTrue(steps.allSatisfy { $0 > 0 && $0 <= 1800 })
+
+        let formatter = ISO8601DateFormatter()
+        let window = QuotaWindow(
+            weeklyResetsAt: formatter.string(from: now.addingTimeInterval(3 * 86400)), weeklyWindowHours: 168,
+            weeklyUsedPercent: 40, fiveHourResetsAt: formatter.string(from: now.addingTimeInterval(8100)),
+            fiveHourWindowHours: 5, fiveHourUsedPercent: 30, source: "cache"
+        )
+        func countdown(_ date: Date) -> String? {
+            UsageQuotaBoard.build(quotaWindows: ["claude": window], planLabels: [:], providerBalances: nil,
+                                  now: date, language: "en")
+                .cards.first?.rows.first { $0.id == "five_hour" }?.countdownText
+        }
+        XCTAssertEqual(countdown(now), "2h 15m")
+        XCTAssertEqual(countdown(ticks[0]), "2h 5m")
+    }
 }
