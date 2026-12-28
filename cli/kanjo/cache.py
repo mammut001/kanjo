@@ -558,6 +558,9 @@ class SessionCache:
         self.repo_cache = RepoCache(self.dir)
         self.worktree_cache = WorktreeCache(self.dir)
         self.attr_cache = AttributionCache(self.dir)
+        from .checkpoints import Checkpoints
+        self.checkpoints = Checkpoints(self.dir, CACHE_VERSION, lambda agent, path, parent:
+                                       self._key(agent, path, parent) in self.entries)
         self.entries: Dict[str, dict] = {}
         self.used = set()
         self.completed: Set[str] = set()  # logs whose earlier result missed a file beside them that opened now
@@ -599,8 +602,12 @@ class SessionCache:
             except (OSError, ValueError):
                 pass
 
+    @staticmethod
+    def _key(agent: str, path: str, parent: Optional[str]) -> str:
+        return "%s\0%s\0%s" % (agent, path, parent or "")
+
     def get(self, agent: str, path: str, parent: Optional[str], parse: Callable) -> Session:
-        key = "%s\0%s\0%s" % (agent, path, parent or "")
+        key = self._key(agent, path, parent)
         self.used.add(key)
         sig = _signature(path)
         entry = self.entries.get(key)
@@ -686,11 +693,11 @@ class SessionCache:
 
     def save(self) -> None:
         try:
-            current_name = os.path.basename(self.path)
+            current_names = (os.path.basename(self.path), os.path.basename(self.journal_path))
             for fname in os.listdir(self.dir):
                 if (fname.startswith("parse-cache-v")
-                        and fname.endswith(".json")
-                        and fname != current_name):
+                        and fname.endswith((".json", ".journal.jsonl"))
+                        and fname not in current_names):
                     try:
                         os.unlink(os.path.join(self.dir, fname))
                     except OSError:

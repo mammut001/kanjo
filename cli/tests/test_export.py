@@ -404,14 +404,16 @@ class CacheExportComparisonTest(unittest.TestCase):
     def test_save_deletes_stale_cache_versions(self):
         old_v3 = os.path.join(self.cache_dir, "parse-cache-v3.json")
         old_v2 = os.path.join(self.cache_dir, "parse-cache-v2.json")
+        old_journal = os.path.join(self.cache_dir, "parse-cache-v7.journal.jsonl")
         repo_v1 = os.path.join(self.cache_dir, "repo-cache-v1.json")
-        for p in (old_v3, old_v2, repo_v1):
+        for p in (old_v3, old_v2, old_journal, repo_v1):
             with open(p, "w", encoding="utf-8") as h:
                 h.write("{}")
         cache = SessionCache(self.cache_dir)
         cache.save()
         self.assertFalse(os.path.exists(old_v3))
         self.assertFalse(os.path.exists(old_v2))
+        self.assertFalse(os.path.exists(old_journal))
         self.assertTrue(os.path.exists(repo_v1))
 
 

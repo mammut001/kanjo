@@ -147,8 +147,9 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
         parse = module.parse_file
         if cache and agent == claude.AGENT:
             # A session needs its sub-agent logs, which are scanned on their own as well.
-            parse = functools.partial(claude.parse_file, read_sub_agent=lambda path, parent:
-                                      cache.get(claude.AGENT, path, parent, claude.parse_file))
+            log_parser = functools.partial(claude.parse_file, checkpoints=cache.checkpoints)
+            parse = functools.partial(log_parser, read_sub_agent=lambda path, parent:
+                                      cache.get(claude.AGENT, path, parent, log_parser))
         scope.note_roots(agent, roots)
         for path, parent in module.discover(roots):
             before = len(winsupport.unread)
