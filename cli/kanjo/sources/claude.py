@@ -15,7 +15,7 @@ import glob
 import json
 import os
 import re
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from .. import winsupport
 from . import claude_side
@@ -152,7 +152,10 @@ def _user_text(message) -> Optional[str]:
     return stripped
 
 
-def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
+def parse_file(path: str, subagent_of: Optional[str] = None,
+               read_sub_agent: Optional[Callable[[str, str], Session]] = None) -> Session:
+    """``read_sub_agent(path, session id)`` supplies the session's sub-agent logs when its side
+    calls are worked out; by default they are parsed here."""
     stem = os.path.splitext(os.path.basename(path))[0]
     session = Session(id=stem, agent=AGENT, file=path, subagent_of=subagent_of)
     messages: Dict[str, Message] = {}
@@ -344,7 +347,7 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
     if snapshots:
         session.messages += claude_side.side_messages(
             path, snapshots, session.messages, session.origin_ts,
-            lambda sub: parse_file(sub, stem).messages)
+            lambda sub: (read_sub_agent or parse_file)(sub, stem).messages)
     session.tool_paths = [unique(sorted(tools[t])) for t in tool_order if tools[t]]
     if branches:
         session.branch = max(branches.items(), key=lambda kv: kv[1])[0]

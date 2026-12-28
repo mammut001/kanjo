@@ -18,6 +18,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   emoji, a date outside any calendar, a token count of 19 digits or text that is not text now
   costs that value, not the whole report.
 
+### Changed
+
+- Claude Code: a session's sub-agent logs are no longer read twice in a full scan, or all again each time the session itself grows. With a running session of 39 MB and 79 sub-agents, a refresh went from about 9.5 to 3 seconds.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
