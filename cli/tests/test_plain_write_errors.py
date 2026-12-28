@@ -2,6 +2,7 @@
 import contextlib
 import errno
 import io
+import json
 import os
 import tempfile
 import unittest
@@ -29,8 +30,16 @@ class PlainWriteErrorsTest(unittest.TestCase):
             blocked = os.path.join(tmp, "file")
             with open(blocked, "w", encoding="utf-8") as handle:
                 handle.write("x")
+            logs = os.path.join(tmp, "logs", "-p")
+            os.makedirs(logs)
+            with open(os.path.join(logs, "s.jsonl"), "w", encoding="utf-8") as handle:
+                json.dump({"type": "assistant", "sessionId": "s", "cwd": "/p", "requestId": "r",
+                           "timestamp": "2026-12-01T10:00:00Z",
+                           "message": {"id": "m", "role": "assistant", "model": "claude-opus-4-8",
+                                       "usage": {"input_tokens": 5, "output_tokens": 10}}}, handle)
             err = io.StringIO()
-            with mock.patch.dict(os.environ, {"KANJO_DATA_DIR": blocked}), \
+            env = {"KANJO_DATA_DIR": blocked, "KANJO_CLAUDE_DIR": os.path.dirname(logs)}
+            with mock.patch.dict(os.environ, env), \
                     contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
                 code = cli.main(["export", "--no-cache"])
             self.assertEqual(code, 1)
