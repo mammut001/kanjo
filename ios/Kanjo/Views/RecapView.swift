@@ -34,7 +34,9 @@ struct RecapView: View {
     /// 快照里出现过用量的年份，新的在前。
     private var years: [Int] {
         var days = report.projects.flatMap { $0.byDay.map(\.day) }
-        days += (report.buckets.unattributed.byModelByDay ?? []).map(\.day)
+        for bucket in [report.buckets.unattributed, report.buckets.excluded] {
+            days += (bucket.byModelByDay ?? []).map(\.day)
+        }
         let found = Set(days.compactMap { Int($0.prefix(4)) })
         let current = Int(today.prefix(4)) ?? 0
         return found.isEmpty ? [current] : found.sorted(by: >)

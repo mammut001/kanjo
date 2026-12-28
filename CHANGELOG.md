@@ -382,6 +382,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Disk: the list of files to clean shows its totals and "Other" in the app's language, and on Mac the button for merged worktrees shows "Checking…" while it works.
 - Menu bar and Windows tray: "Today" goes back to 0 at midnight. It kept yesterday's amount until new usage arrived.
 
+
+### Fixed
+
+- iPhone: the year in review counts usage from excluded folders, like the Mac's. It was left out, so the two showed different totals for the same year.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
