@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+
+### Fixed
+
+- Windows: turning iCloud sync off while it is uploading no longer leaves a red failure under the switched-off setting, and a custom range of one day is written as that day ("Mar 3, 2026") instead of "Mar 3 – Mar 3, 2026".
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
