@@ -392,6 +392,7 @@ class Ledger:
         if not deduped:
             return
         for path in deduped:
+            self._drop_folder_name_row(session, path)
             self._drop_marker(session.agent, path)
         sigs_now = {path: _signature(path) for path in deduped}
         key = entry_key(session.agent, session.id, session.subagent_of)
@@ -484,6 +485,32 @@ class Ledger:
                 self._known_keys.discard(key)
             self.dirty = True
             self.dirty_keys.add(key)
+
+    def _drop_folder_name_row(self, session: Session, path: str) -> None:
+        """Kimi names a session after its folder until ``state.json`` gives the id. The row
+        saved before that is the same session and would count twice once the log is gone."""
+        if session.agent != "kimicode":
+            return
+        folder = os.path.dirname(path)
+        name = os.path.basename(folder)
+        above = os.path.dirname(folder)
+        if os.path.basename(above) == "agents":
+            name = "%s_%s" % (os.path.basename(os.path.dirname(above)), name)
+        if name == session.id:
+            return
+        key = entry_key(session.agent, name, session.subagent_of)
+        if key not in self._entries and (self._loaded or key not in getattr(self, "_known_keys", ())):
+            return
+        row = self._entries.get(key) or self._find_single_entry(key)
+        if not _is_session_entry(row) or paths_of(row) != [path]:
+            return
+        self._entries.pop(key, None)
+        if hasattr(self, "_known_keys"):
+            self._known_keys.discard(key)
+        if hasattr(self, "_meta_orphans"):
+            self._meta_orphans.pop(key, None)
+        self.dirty = True
+        self.dirty_keys.add(key)
 
     def _detach_path(self, agent: str, source_path: str) -> None:
         """Remove ``source_path`` from session rows. Drop a row whose last path it was."""

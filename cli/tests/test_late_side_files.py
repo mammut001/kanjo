@@ -120,6 +120,41 @@ class LateMetadataTests(unittest.TestCase):
     def test_copilot(self):
         self.check("copilot", "KANJO_COPILOT_DIR", "workspace.yaml")
 
+    def test_kimi_id_that_differs_from_the_folder_counts_once(self):
+        for grows in (False, True):
+            with self.subTest(grows=grows):
+                tmp = tempfile.mkdtemp(prefix="kanjo-late-")
+                self.addCleanup(shutil.rmtree, tmp, True)
+                root, out = os.path.join(tmp, "logs"), os.path.join(tmp, "out.json")
+                shutil.copytree(os.path.join(HERE, "fixtures", "kimicode"), root)
+                session = os.path.join(root, "sessions", "dirhash", "session_abc")
+                os.rename(os.path.join(root, "sessions", "dirhash", "kimi-sess-1"), session)
+                state, wire = os.path.join(session, "state.json"), os.path.join(session, "wire.jsonl")
+                with open(state, encoding="utf-8") as fh:
+                    saved = dict(json.load(fh), id="abc")
+                os.remove(state)
+
+                def totals():
+                    self.assertEqual(cli.main(["export", "--compact", "-o", out]), 0)
+                    with open(out, encoding="utf-8") as fh:
+                        found = json.load(fh)["totals"]
+                    return found["sessions"], found["tokens"]["total"]
+
+                env = {"KANJO_DATA_DIR": os.path.join(tmp, "data"), "KANJO_CACHE_DIR": os.path.join(tmp, "cache"),
+                       "KANJO_CONFIG_DIR": os.path.join(tmp, "config"), "KANJO_NO_NETWORK": "1",
+                       "KANJO_KIMICODE_DIR": root}
+                with mock.patch.dict(os.environ, env):
+                    before = totals()
+                    self.assertGreater(before[1], 0)
+                    with open(state, "w", encoding="utf-8") as fh:
+                        json.dump(saved, fh)
+                    if grows:
+                        with open(wire, "a", encoding="utf-8") as fh:
+                            fh.write("\n")
+                    self.assertEqual(totals(), before)
+                    shutil.rmtree(session)
+                    self.assertEqual(totals(), before)
+
     def test_kimi(self):
         self.check("kimicode", "KANJO_KIMICODE_DIR", "state.json")
 
