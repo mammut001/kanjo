@@ -31,6 +31,24 @@ final class YearRecapTests: XCTestCase {
         return try JSONDecoder().decode(UsageReport.self, from: Data(json.utf8))
     }
 
+    /// config 里排除的目录和未归属的用量合成一行，和 Mac 的年度回顾同一个总数。
+    func testExcludedFoldersCountAsUnattributed() throws {
+        var report = try report()
+        func bucket(_ json: String) throws -> SessionBucket { try JSONDecoder().decode(SessionBucket.self, from: Data(json.utf8)) }
+        func json(_ cost: Int, _ day: String) -> String {
+            let tokens = #"{"input":\#(cost),"output":0,"cache_read":0,"cache_write":0,"total":\#(cost)}"#
+            return #"{"cost":\#(cost),"tokens":\#(tokens),"sessions":1,"sessions_detail":[],"by_model_by_day":[{"day":"\#(day)","model":"m","agent":"codex","cost":\#(cost),"tokens":\#(tokens),"estimated":false}]}"#
+        }
+        report.buckets.unattributed = try bucket(json(10, "2026-04-01"))
+        report.buckets.excluded = try bucket(json(20, "2026-04-02"))
+        let entries = YearRecap.entries(report: report, from: "2026-01-01", to: "2026-12-01")
+        XCTAssertEqual(entries.filter(\.isUnattributed).map(\.cost), [30])
+        XCTAssertEqual(entries.count, 3)
+        XCTAssertEqual(YearRecap.build(report: report, from: "2026-01-01", to: "2026-12-01").cost, 35, accuracy: 0.0001)
+        XCTAssertEqual(YearRecap.build(report: report, from: "2026-01-01", to: "2026-12-01", includeUnattributed: false).cost,
+                       5, accuracy: 0.0001)
+    }
+
     func testYearTotalsStartDateAndBreakdown() throws {
         let recap = YearRecap.build(report: try report(), from: "2026-01-01", to: "2026-12-01")
         XCTAssertEqual(recap.tokens, 150)
