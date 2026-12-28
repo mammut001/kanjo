@@ -42,7 +42,7 @@ from kanjo.tui.term import (
     BUTTON1_BITS, BackgroundScanner, MOUSE_WHEEL_ROWS, ViewModelCache,
     WHEEL_DOWN_BITS, WHEEL_UP_BITS, _build_export_subprocess_args,
     apply_mouse_event, mouse_click_key, mouse_event_kind, run_curses_tui,
-    run_export_subprocess, visible_row_count
+    read_utf8_char, run_export_subprocess, visible_row_count
 )
 from kanjo.tui.i18n import app_language, resolve_lang, t
 from kanjo.antigravity_accounts import compute_antigravity_accounts_window
@@ -3254,6 +3254,27 @@ class TUIRegressionTest(unittest.TestCase):
                          [ord(c) for c in target] + [10, 10, ord('q')])
         run_curses_tui(scr, initial_doc=doc, data_path="fake.json", no_color=True)
         self.assertIn("Project: " + target, screen_text(scr))
+
+    @unittest.skipIf(curses is None, "requires curses")
+    def test_filter_accepts_text_outside_ascii(self):
+        doc = load_sample_fixture()
+        doc["projects"] = [dict(doc["projects"][0], name=name, id=name)
+                           for name in ("\u65e5\u5386-one", "\u65e5\u8bb0-two")]
+        typed = list("\u65e5\u5386\u8bb0".encode("utf-8"))
+        # Backspace removes the whole last character, not one of its bytes.
+        scr = FakeStdscr(width=110, height=34, keys=[ord("/")] + typed + [127, 10, ord("q")])
+        run_curses_tui(scr, initial_doc=doc, data_path="fake.json", no_color=True)
+        self.assertIn("-one", screen_text(scr))
+        self.assertNotIn("-two", screen_text(scr))
+
+    def test_utf8_reader_joins_bytes_and_drops_broken_ones(self):
+        def read(data):
+            rest = iter(list(data[1:]) + [-1])
+            return read_utf8_char(data[0], lambda: next(rest))
+        for char in ("\u00e9", "\u65e5", "\U0001f600"):
+            self.assertEqual(read(char.encode("utf-8")), char)
+        for broken in (b"\x80", b"\xff", b"\xe6\x97", b"\xe6a", b"\xed\xa0\x80"):
+            self.assertEqual(read(broken), "")
 
     def test_sort_uses_exact_token_values(self):
         doc = load_sample_fixture()

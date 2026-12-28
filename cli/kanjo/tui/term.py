@@ -714,6 +714,19 @@ class BackgroundScanner:
             self._trigger.clear()
 
 
+def read_utf8_char(first: int, getch: Callable[[], int]) -> str:
+    """The character whose first byte is ``first``. ``getch`` hands anything outside ASCII
+    over one UTF-8 byte at a time. Empty when the bytes are not a character."""
+    size = 2 if 0xC2 <= first <= 0xDF else 3 if 0xE0 <= first <= 0xEF else 4 if 0xF0 <= first <= 0xF4 else 0
+    data = bytearray([first])
+    while len(data) < size:
+        ch = getch()
+        if not 0x80 <= ch <= 0xBF:
+            return ""
+        data.append(ch)
+    return bytes(data).decode("utf-8", "ignore")
+
+
 def run_curses_tui(
     stdscr,
     initial_doc: Optional[dict] = None,
@@ -1153,6 +1166,8 @@ def run_curses_tui(
                     state.filter_input = state.filter_query
                 elif 32 <= ch <= 126:
                     state.filter_input += chr(ch)
+                elif 128 <= ch <= 255:
+                    state.filter_input += read_utf8_char(ch, stdscr.getch)
                 continue
 
             # Normal key bindings

@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- `kanjo usage`: the filter box (`/`) accepts Chinese, Japanese, accented letters and other text outside plain ASCII. Those keys were ignored before.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
