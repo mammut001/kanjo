@@ -126,6 +126,21 @@ class GlobBelowTests(unittest.TestCase):
                 self.assertTrue(all(p.startswith(start) for p in winsupport.glob_below(start, *pattern)))
 
 
+    @unittest.skipUnless(os.name == "nt", "UNC paths")
+    def test_below_a_network_path(self):
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, True)
+        drive, rest = os.path.splitdrive(os.path.abspath(root))
+        share = "\\\\localhost\\" + drive[0] + "$" + rest
+        if not os.path.isdir(share):
+            self.skipTest("no administrative share")
+        os.makedirs(os.path.join(root, "x", "y"))
+        open(os.path.join(root, "x", "y", "1.jsonl"), "w").close()
+        want = [os.path.join(share, "x", "y", "1.jsonl")]
+        for pattern in (("*", "*", "*.jsonl"), ("**", "*.jsonl"), ("x", "*", "1.jsonl")):
+            self.assertEqual(winsupport.glob_below(share, *pattern), want)
+
+
 class DiscoverTests(unittest.TestCase):
     def test_finds_sessions_then_agents_then_workflow_agents(self):
         root = tempfile.mkdtemp()

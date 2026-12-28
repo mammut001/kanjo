@@ -14,6 +14,7 @@ from __future__ import annotations
 import ctypes
 from ctypes import wintypes
 from dataclasses import dataclass, field
+import fnmatch
 import glob
 import ntpath
 import os
@@ -22,7 +23,7 @@ import re
 import stat
 import subprocess
 import sys
-from typing import Callable, Iterable, List, Optional
+from typing import Callable, Iterable, List, Optional, Sequence
 
 
 # Credential Manager constants (wincred.h)
@@ -375,12 +376,43 @@ def glob_below(root: str, *pattern: str) -> List[str]:
     cannot list: folders over 260 characters, common for agents that name a folder after the
     project's URL-encoded path (one Chinese character becomes nine). The results are spelled
     like ``root``; open them with ``openable_path``."""
-    recursive = "**" in pattern
     if os.name != "nt":
-        return glob.glob(os.path.join(glob.escape(root), *pattern), recursive=recursive)
-    base = extended_path(root)
-    return [os.path.join(root, path[len(base):].lstrip("\\"))
-            for path in glob.glob(os.path.join(glob.escape(base), *pattern), recursive=recursive)]
+        return glob.glob(os.path.join(glob.escape(root), *pattern), recursive="**" in pattern)
+    # ``glob`` itself does not work here: before Python 3.11 it finds nothing below ``\\?\UNC\``.
+    found: List[str] = []
+    _glob_folder(extended_path(root), root, pattern, found)
+    return found
+
+
+def _glob_folder(folder: str, shown: str, pattern: Sequence[str], found: List[str]) -> None:
+    name, rest = pattern[0], pattern[1:]
+    if name != "**" and not glob.has_magic(name):
+        path = os.path.join(folder, name)
+        if rest:
+            _glob_folder(path, os.path.join(shown, name), rest, found)
+        elif os.path.lexists(path):
+            found.append(os.path.join(shown, name))
+        return
+    if name == "**":  # matches no folder as well
+        _glob_folder(folder, shown, rest, found)
+    try:
+        with os.scandir(folder) as it:
+            entries = [ent for ent in it if not ent.name.startswith(".")]
+    except OSError:
+        return
+    for ent in entries:
+        if name != "**" and not fnmatch.fnmatch(ent.name, name):
+            continue
+        below = os.path.join(shown, ent.name)
+        if name != "**" and not rest:
+            found.append(below)
+            continue
+        try:
+            is_folder = ent.is_dir()
+        except OSError:
+            continue
+        if is_folder:
+            _glob_folder(ent.path, below, pattern if name == "**" else rest, found)
 
 
 def openable_path(path: str) -> str:
