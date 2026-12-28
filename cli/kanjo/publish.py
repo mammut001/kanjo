@@ -41,7 +41,7 @@ def _error(message: str) -> int:
 
 def _git(repo: str, *args: str, env: Optional[dict] = None) -> subprocess.CompletedProcess:
     return subprocess.run(["git", "-C", repo] + list(args),
-                          capture_output=True, text=True, encoding="utf-8", check=False, env=env)
+                          capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, env=env)
 
 
 def _git_error(res: subprocess.CompletedProcess) -> str:
@@ -125,7 +125,8 @@ def _push_commit(repo: str, sha: str, branch: str) -> subprocess.CompletedProces
 
 
 def cmd_publish_usage(args) -> int:
-    repo = os.path.abspath(args.repo)
+    # The apps pass the setting as it was typed; no shell expands "~" for them.
+    repo = os.path.abspath(os.path.expanduser(args.repo))
     file_rel = args.file
     branch = args.branch
     dry_run = getattr(args, "dry_run", False)
