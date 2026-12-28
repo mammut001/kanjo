@@ -11,6 +11,13 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Windows: the panel did not open at all on systems whose region writes a decimal comma or its own digits' point, such as German, French, Spanish, Italian, Russian, Brazilian, Turkish or Saudi settings, in every version since 0.5.2. The outline of the settings icon was put together in the region's number format and could not be read back. What the app shows and computes no longer depends on the Windows region; as on the Mac, only the language chosen in Kanjo counts.
 - Windows: in the custom date fields, the separators and the first day of the week in the calendar follow the language chosen in Kanjo, not the Windows region.
 
+
+### Fixed
+
+- One damaged value in a log no longer stops every export. A prompt cut in the middle of an
+  emoji, a date outside any calendar, a token count of 19 digits or text that is not text now
+  costs that value, not the whole report.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

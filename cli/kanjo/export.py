@@ -39,8 +39,8 @@ from .sources import (
     qwenwork, trae, trae_cn, workbuddy, workbuddy_ai, zcode,
 )
 from . import __version__
-from .sources.base import (AGENT_LABELS, Message, ParseError, Session, iso_utc, local_day,
-                           local_timezone_name, local_zone, session_label)
+from .sources.base import (AGENT_LABELS, Message, ParseError, Session, drop_impossible_numbers, iso_utc,
+                           local_day, local_timezone_name, local_zone, repair_text, session_label, valid_text)
 
 SCHEMA_VERSION = 1
 COST_NOTE = "API-equivalent cost estimated from public API prices. Not actual subscription spend."
@@ -142,6 +142,7 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
         scope.note_roots(agent, roots)
         for path, parent in module.discover(roots):
             path = winsupport.openable_path(path)
+            parent = valid_text(parent)
             scope.note_path(agent, path)
             st.files += 1
             try:
@@ -158,6 +159,9 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
                 if not cache or path in getattr(cache, "modified_keys", set()) or not ledger.is_known_key(marker_key(agent, path)):
                     ledger.note_unparsed(agent, path, error=_error_text(exc))
                 continue
+            if not cache:  # the cache does this once, when it parses the file
+                repair_text(session)
+            drop_impossible_numbers(session)
             if not session.messages:
                 m_key = marker_key(agent, path)
                 if not cache or path in getattr(cache, "modified_keys", set()) or not ledger.is_known_key(m_key):
@@ -198,6 +202,7 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
     for key, session in ledger.orphan_sessions(exclude_keys=seen):
         if key in seen:
             continue
+        drop_impossible_numbers(session)  # recorded before this check existed
         if session.agent == "antigravity":
             try:
                 from .antigravity_accounts import apply_accounts
@@ -1653,7 +1658,7 @@ def source_fingerprint(dirs: Optional[Dict[str, List[str]]] = None,
         roots = dirs.get(agent, []) if dirs is not None else module.roots()
         for path, parent in module.discover(roots):
             path = winsupport.openable_path(path)
-            backing_files[source_path(path)].append((agent, path, parent))
+            backing_files[source_path(path)].append((agent, path, valid_text(parent)))
     for path, sessions in backing_files.items():
         items.append((path, _signature(path), sorted(sessions, key=lambda s: (s[0], s[1], s[2] or ""))))
 
@@ -1794,7 +1799,7 @@ def save_fast_export(fingerprint: str, doc: dict, directory: Optional[str] = Non
         fd, tmp = tempfile.mkstemp(prefix=".export-last-", dir=cdir)
         payload = {"fingerprint": fingerprint, "scanned_at": current, "doc": doc}
         data = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        with os.fdopen(fd, "w", encoding="utf-8", errors="replace") as handle:
             handle.write(data)
         del data
         replace_with_retry(tmp, path)
@@ -2357,7 +2362,7 @@ def save_fast_public_summary(fingerprint: str, doc: dict, directory: Optional[st
         fd, tmp = tempfile.mkstemp(prefix=".public-summary-last-", dir=cdir)
         payload = {"fingerprint": fingerprint, "scanned_at": current, "doc": doc}
         data = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        with os.fdopen(fd, "w", encoding="utf-8", errors="replace") as handle:
             handle.write(data)
         del data
         replace_with_retry(tmp, path)
@@ -2546,7 +2551,7 @@ def save_fast_family_report(fingerprint: str, doc: dict, directory: Optional[str
             "device": saved_device,
         }
         data = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        with os.fdopen(fd, "w", encoding="utf-8", errors="replace") as handle:
             handle.write(data)
         del data
         replace_with_retry(tmp, path)

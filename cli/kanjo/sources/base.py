@@ -135,6 +135,78 @@ class Session:
                 self.cwd = cwd
 
 
+# More than any single response (or any session an agent logs as one total) can use.
+MAX_COUNT = 10 ** 12
+# 1970 (the time of a response whose log has none) to 2100. Python cannot turn every
+# number outside it into a date.
+_MIN_TIME, _MAX_TIME = 0, 4102444800
+_SURROGATE = re.compile("[\ud800-\udfff]")
+
+
+def drop_impossible_numbers(session: Session) -> None:
+    """Set counts no response can have to 0 (timings to None) and drop responses without a real date.
+
+    A damaged log line can hold any number. A count of 19 digits does not fit the apps'
+    64-bit integers, NaN or Infinity is not JSON, and an impossible time has no day to be
+    counted under: each would cost the whole report, not just this session.
+    """
+    dated = True
+    for m in session.messages:
+        if (m.input > MAX_COUNT or m.output > MAX_COUNT or m.cache_read > MAX_COUNT or m.cache_write > MAX_COUNT
+                or m.cache_write_1h > MAX_COUNT or m.thinking > MAX_COUNT):
+            for name in ("input", "output", "cache_read", "cache_write", "cache_write_1h", "thinking"):
+                if getattr(m, name) > MAX_COUNT:
+                    setattr(m, name, 0)
+            m.cache_write_1h = min(m.cache_write_1h, m.cache_write)
+            m.thinking = min(m.thinking, m.output)
+        # Written so that NaN, which fails every comparison, is caught too.
+        if not -MAX_COUNT < m.credits < MAX_COUNT:
+            m.credits = 0.0
+        if m.gen_s is not None and not 0 <= m.gen_s < MAX_COUNT:
+            m.gen_s = None
+        if m.ttft_s is not None and not 0 <= m.ttft_s < MAX_COUNT:
+            m.ttft_s = None
+        if not _MIN_TIME <= m.ts < _MAX_TIME:
+            dated = False
+    if not dated:
+        session.messages = [m for m in session.messages if _MIN_TIME <= m.ts < _MAX_TIME]
+    times = None
+    for name, pick in (("started", min), ("ended", max), ("origin_ts", None)):
+        value = getattr(session, name)
+        if value is not None and not _MIN_TIME <= value < _MAX_TIME:
+            times = times or [m.ts for m in session.messages]
+            setattr(session, name, pick(times) if pick and times else None)
+
+
+def valid_text(value) -> Optional[str]:
+    """``value`` with lone surrogates replaced; ``None`` when it is not text."""
+    if not isinstance(value, str):
+        return None
+    return value if value.isascii() else _SURROGATE.sub("\ufffd", value)
+
+
+def repair_text(session: Session) -> None:
+    """Make every text of a session one that can be written to a file.
+
+    JSON can escape half a character, UTF-8 cannot hold one, and an agent that cuts a text
+    to a length can cut an emoji in half. One such title would otherwise make every write
+    of the ledger, the cache and the report fail. A value that is not text counts as missing.
+    """
+    session.id = valid_text(session.id) or valid_text(str(session.id))
+    for name in ("cwd", "branch", "subagent_of", "title"):
+        setattr(session, name, valid_text(getattr(session, name)))
+    for m in session.messages:
+        m.model = valid_text(m.model) or "unknown"
+        for name in ("cwd", "branch", "key", "account"):
+            value = getattr(m, name)
+            if value is not None:
+                setattr(m, name, valid_text(value))
+    session.tool_paths = [[p for p in map(valid_text, call) if p] for call in session.tool_paths]
+    session.cwd_counts = {valid_text(path): n for path, n in session.cwd_counts.items() if valid_text(path)}
+    session.remote_hints = {valid_text(path): valid_text(url) for path, url in session.remote_hints.items()
+                            if valid_text(path) and valid_text(url)}
+
+
 class ParseError(Exception):
     """The file is not in a format this parser understands."""
 
