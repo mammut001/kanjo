@@ -75,6 +75,16 @@ def _side_sig(path: str):
     return [st.st_size, st.st_mtime_ns]
 
 
+def _side_file_lost(old, new, path: str) -> bool:
+    """Whether the log is unchanged and only its side file was deleted or lost records.
+    Reading the log again would then forget what is already known."""
+    if not (isinstance(old, list) and new and len(old) == 2 and old[0] == new[0] and old[1]):
+        return False
+    if isinstance(old[1], int):  # Qwen's record count
+        return (new[1] or 0) < old[1]
+    return new[1] is None and os.path.basename(source_path(path)) in _SIDE_FILES
+
+
 def _signature(path: str) -> Optional[list]:
     stat_path = source_path(path)
     try:
@@ -592,6 +602,8 @@ class SessionCache:
         self.used.add(key)
         sig = _signature(path)
         entry = self.entries.get(key)
+        if entry is not None and _side_file_lost(entry.get("sig"), sig, path):
+            sig = entry["sig"]
         if entry is not None and sig is not None and entry.get("sig") == sig:
             if "error" in entry:
                 raise ParseError(entry["error"])

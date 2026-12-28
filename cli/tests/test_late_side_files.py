@@ -52,6 +52,15 @@ class QwenLateUsageTests(unittest.TestCase):
         self.append(id="req-qwen-2")
         self.assertEqual(self.total(), 3000)
 
+    def test_usage_that_was_cleaned_up_stays_counted(self):
+        self.append()
+        self.append(id="req-qwen-2")
+        self.assertEqual(self.total(), 3000)
+        os.remove(self.usage)
+        self.assertEqual(self.total(), 3000)
+        self.append()
+        self.assertEqual(self.total(), 3000)
+
     def test_usage_of_another_session_does_not_read_the_chat_again(self):
         from kanjo.cache import _signature
         chats = os.path.join(self.root, "projects", "-Users-alice-Documents-GitHub-FocusApp", "chats")
@@ -98,6 +107,9 @@ class LateMetadataTests(unittest.TestCase):
                 os.rename(kept, path)
             after = folders()
             os.environ["KANJO_DATA_DIR"], os.environ["KANJO_CACHE_DIR"] = tmp + "/data2", tmp + "/cache2"
+            self.assertEqual(after, folders())
+            for path, _ in moved:  # what is known stays known
+                os.remove(path)
             self.assertEqual(after, folders())
         self.assertNotEqual(before, after)
 
