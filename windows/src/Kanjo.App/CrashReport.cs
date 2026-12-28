@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
 using Kanjo.Core;
+using Microsoft.Win32.SafeHandles;
 
 namespace Kanjo.App;
 
@@ -14,7 +15,7 @@ public static class CrashReport
 {
     public const string FileName = "last-crash.txt";
 
-    private static int _reported;
+    private static readonly CrashNotice Notice = new();
 
     /// <summary>和设置放在一起（<c>%APPDATA%\Kanjo</c>）；只留最近一次。</summary>
     public static string DefaultPath => Path.Combine(AppSettings.DefaultDirectory(), FileName);
@@ -29,19 +30,16 @@ public static class CrashReport
             if (e.ExceptionObject is Exception error) Report(error);
         };
 
-    /// <summary>写文件、收尾、提示用户；一次运行只提示一次。自己绝不抛异常。</summary>
-    public static void Report(Exception error)
+    /// <summary>写文件、提示用户、收尾；一次运行只提示一次，用户关掉提示后才返回。自己绝不抛异常。</summary>
+    public static void Report(Exception error) => Notice.Run(() =>
     {
-        if (Interlocked.Exchange(ref _reported, 1) != 0) return;
         var path = DefaultPath;
         var message = Message(Write(error, path) ? path : null);
-        KanjoApplication.CleanUpAfterCrash();
         // 没有桌面的会话（服务、远程任务）里提示框没人能关，会让进程一直挂着。
-        if (OperatingSystem.IsWindows() && Environment.UserInteractive)
-        {
-            _ = MessageBoxW(IntPtr.Zero, message, "Kanjo", IconError | SetForeground | TopMost);
-        }
-    }
+        return OperatingSystem.IsWindows() && Environment.UserInteractive
+            ? () => _ = MessageBoxW(IntPtr.Zero, message, "Kanjo", IconError | SetForeground | TopMost)
+            : null;
+    }, KanjoApplication.CleanUpAfterCrash);
 
     public static bool Write(Exception error, string path)
     {
@@ -97,4 +95,64 @@ public static class CrashReport
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetUserDefaultLocaleName([Out] char[] name, int length);
+}
+
+/// <summary>
+/// 只显示一次的提示；报告错误的每个线程都等到它关闭。出错后往往马上有第二个错误（每次重画都失败的控件、
+/// 用到已经释放的服务的界面），那个线程一返回，进程就带着还没看清的提示一起结束了。
+/// </summary>
+public sealed class CrashNotice
+{
+    private readonly ManualResetEvent _closed = new(false);
+    private int _started;
+
+    /// <param name="prepare">返回显示提示的方法（到用户关闭才返回）；不用显示时返回 null。</param>
+    /// <param name="cleanUp">提示出现后做的收尾。它自己再出错时，提示已经在屏幕上了。</param>
+    public void Run(Func<Action?> prepare, Action cleanUp)
+    {
+        if (Interlocked.Exchange(ref _started, 1) == 0)
+        {
+            Show(prepare);
+            cleanUp();
+        }
+        WaitWithoutMessages();
+    }
+
+    private void Show(Func<Action?> prepare)
+    {
+        try
+        {
+            if (prepare() is { } show)
+            {
+                // 自己的线程：放在出错的线程上，提示框的消息循环会接着跑界面的工作。
+                new Thread(() =>
+                {
+                    try
+                    {
+                        show();
+                    }
+                    finally
+                    {
+                        _closed.Set();
+                    }
+                }) { IsBackground = true, Name = "Kanjo crash message" }.Start();
+                return;
+            }
+        }
+        catch (Exception)
+        {
+            // 连提示都显示不了：直接结束。
+        }
+        _closed.Set();
+    }
+
+    /// <summary>.NET 自己的等待（<c>Thread.Join</c>、<c>WaitOne</c>）在界面线程上还会处理系统消息，窗口又会重画。</summary>
+    private void WaitWithoutMessages()
+    {
+        if (OperatingSystem.IsWindows()) _ = WaitForSingleObject(_closed.SafeWaitHandle, uint.MaxValue);
+        else _closed.WaitOne();
+    }
+
+    [DllImport("kernel32.dll")]
+    private static extern uint WaitForSingleObject(SafeWaitHandle handle, uint milliseconds);
 }

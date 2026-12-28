@@ -49,6 +49,43 @@ public sealed class CrashReportTests : KanjoTestCase
     }
 
     [Fact]
+    public void EveryThreadThatFailsWaitsUntilTheMessageIsClosed()
+    {
+        var notice = new CrashNotice();
+        using var shown = new ManualResetEventSlim();
+        using var close = new ManualResetEventSlim();
+        int messages = 0, cleanUps = 0;
+        void Fail() => notice.Run(() => () =>
+        {
+            Interlocked.Increment(ref messages);
+            shown.Set();
+            close.Wait();
+        }, () =>
+        {
+            // 收尾时又出错：不能死锁，也不能再提示一次。
+            if (Interlocked.Increment(ref cleanUps) == 1) new Thread(Fail) { IsBackground = true }.Start();
+        });
+
+        var threads = Enumerable.Range(0, 3).Select(_ => new Thread(Fail) { IsBackground = true }).ToList();
+        threads.ForEach(t => t.Start());
+        Assert.True(shown.Wait(TimeSpan.FromSeconds(20)));
+        Assert.DoesNotContain(threads, t => t.Join(100));
+
+        close.Set();
+        Assert.All(threads, t => Assert.True(t.Join(TimeSpan.FromSeconds(20))));
+        Assert.Equal((1, 1), (messages, cleanUps));
+    }
+
+    [Fact]
+    public void WithoutAMessageNothingWaits()
+    {
+        var cleanedUp = 0;
+        new CrashNotice().Run(() => null, () => cleanedUp++);
+        new CrashNotice().Run(() => throw new InvalidOperationException("no memory"), () => cleanedUp++);
+        Assert.Equal(2, cleanedUp);
+    }
+
+    [Fact]
     public void AFileThatCannotBeWrittenIsNotAnError()
     {
         var taken = Path.Combine(TempDir(), "taken");
