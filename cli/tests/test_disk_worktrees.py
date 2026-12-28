@@ -376,6 +376,28 @@ class MergedWorktreeTest(unittest.TestCase):
         self.assertEqual((moved, reason, detail), ([path], None, None))
         self.assertFalse(os.path.exists(path))
 
+    @unittest.skipUnless(os.name == "nt", "MAX_PATH is a Windows limit")
+    def test_windows_measures_files_over_260_characters(self):
+        root = os.path.join(self.tmp, "webapp")
+        self.addCleanup(shutil.rmtree, "\\\\?\\" + root, True)
+        now = time.time()
+        old = now - 30 * DAY
+        for top in ("node_modules", "src"):  # a dependency folder is measured by a function of its own
+            deep = "\\\\?\\" + os.path.join(root, top, *["d" * 40] * 7)
+            os.makedirs(deep)
+            with open(os.path.join(deep, "big.bin"), "wb") as handle:
+                handle.write(b"x" * 300000)
+        for folder, _, names in os.walk("\\\\?\\" + root, topdown=False):
+            for path in [os.path.join(folder, name) for name in names] + [folder]:
+                os.utime(path, (old, old))
+        measured = disk.measure(root, now)
+        self.assertEqual((measured["errors"], measured["files"], measured["active"]), (0, 2, False))
+        self.assertGreaterEqual(measured["bytes"], 600000)
+        self.assertFalse(disk._has_newer_file(root, now, 7))
+        os.utime(os.path.join(deep, "big.bin"), (now, now))
+        self.assertTrue(disk.measure(root, now)["active"])
+        self.assertTrue(disk._has_newer_file(root, now, 7))
+
     @contextlib.contextmanager
     def held(self, how, path, filename):
         """Keep the folder in use: a child process's cwd, an open file, or a program run from it."""

@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Windows: the disk page counted worktrees and scratch folders too small when they hold paths over 260 characters, as nested node_modules often do, and did not see recent changes in there when deciding whether a worktree is still in use or newer than the chosen age.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
