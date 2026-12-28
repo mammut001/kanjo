@@ -2,6 +2,7 @@
 
 import calendar
 from datetime import date, datetime, timedelta, timezone
+from decimal import ROUND_HALF_UP, Decimal
 from functools import lru_cache
 import hmac
 import html
@@ -216,14 +217,20 @@ def parse_iso(ts: Optional[str]) -> Optional[datetime]:
     return parsed
 
 
+def fixed(value: float, digits: int) -> str:
+    """Like JavaScript's ``toFixed``: an exact half goes up. ``dashboard.js`` redraws the same
+    numbers, and Python's own half-to-even made them change on the first click."""
+    return str(Decimal(value).quantize(Decimal(1).scaleb(-digits), rounding=ROUND_HALF_UP))
+
+
 def format_tokens(n: int) -> str:
     """Format token count with human-readable suffixes."""
     if n >= 1_000_000_000:
-        return f"{n / 1_000_000_000:.2f}B"
+        return fixed(n / 1_000_000_000, 2) + "B"
     if n >= 1_000_000:
-        return f"{n / 1_000_000:.2f}M"
+        return fixed(n / 1_000_000, 2) + "M"
     if n >= 1_000:
-        return f"{n / 1_000:.1f}k"
+        return fixed(n / 1_000, 1) + "k"
     return str(n)
 
 
@@ -815,6 +822,7 @@ def render_settings_html(
     members: Optional[Sequence[Dict]] = None,
     created_token: Optional[Dict[str, str]] = None,
     member_error: Optional[str] = None,
+    new_member_name: str = "",
     member_notice: Optional[str] = None,
     report_url: Optional[str] = None,
     auth_mode: str = "google",
@@ -833,6 +841,7 @@ def render_settings_html(
             members=members,
             created_token=created_token,
             member_error=member_error,
+            new_member_name=new_member_name,
             member_notice=member_notice,
             report_url=report_url,
             auth_mode=auth_mode,
@@ -1490,6 +1499,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         created_token: Optional[Dict[str, str]] = None,
         member_error: Optional[str] = None,
         member_notice: Optional[str] = None,
+        new_member_name: str = "",
     ) -> None:
         current_settings, members_list = self._load_settings_context()
         agy_enabled, fav = self._page_antigravity_flags()
@@ -1504,6 +1514,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             members=members_list,
             created_token=created_token,
             member_error=member_error,
+            new_member_name=new_member_name,
             member_notice=member_notice,
             report_url=self._derive_report_url(),
             auth_mode=self.auth_mode,
@@ -1621,6 +1632,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 is_authenticated=is_authenticated,
                 status=HTTPStatus.BAD_REQUEST,
                 member_error="成员名称长度须在 1 至 64 个字符之间。",
+                new_member_name=name,
             )
             return
         if any(ord(ch) < 32 or ord(ch) == 127 for ch in name) or not name.isprintable():
@@ -1629,6 +1641,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 is_authenticated=is_authenticated,
                 status=HTTPStatus.BAD_REQUEST,
                 member_error="成员名称不能包含控制字符或不可打印字符。",
+                new_member_name="".join(ch for ch in name if ch.isprintable()),
             )
             return
 
@@ -1646,6 +1659,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 is_authenticated=is_authenticated,
                 status=HTTPStatus.BAD_REQUEST,
                 member_error=msg,
+                new_member_name=name,
             )
             return
 

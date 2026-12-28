@@ -59,6 +59,9 @@
     ["last:descending", "最近上报 ↓"]
   ];
 
+  // Drawn by the server with the right link or command; kept for when a range is redrawn.
+  var onboardingCard = document.querySelector(".onboarding-card");
+  if (onboardingCard) onboardingCard = onboardingCard.cloneNode(true);
   var state = { range: DATA.range, sortKey: "tokens", sortDir: "descending", filter: null };
   var activeTrendChart = null;
   var activeTrendFilteredSeries = null;
@@ -1114,7 +1117,7 @@
     add(sec, add(h("div", "section-head"), titleEl,
       h("span", "section-sub", "点一行展开模型、电脑和每日用量")));
     if (!r.members.length) {
-      sec.appendChild(h("div", "empty-state", "尚未添加任何成员"));
+      sec.appendChild(onboardingCard ? onboardingCard.cloneNode(true) : h("div", "empty-state", "尚未添加任何成员"));
       return sec;
     }
 

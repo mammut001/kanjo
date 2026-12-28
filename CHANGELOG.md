@@ -433,6 +433,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Family dashboard: filtering by an agent shows that agent's own tokens and cost per model instead of every agent's total for that model, and a dash when the reports do not say which agent used it.
 
+### Fixed
+
+- Family dashboard: a rejected member name stays in its field, numbers no longer change by one step on the first click, and the setup steps stay when another range is chosen before any member exists.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

@@ -185,6 +185,19 @@ class TestSettingsMembersGoogleMode(unittest.TestCase):
         )
         self.assertEqual(st, 400)
         self.assertIn("已存在", body.decode("utf-8"))
+        self.assertIn('value="Alice" placeholder', body.decode("utf-8"))  # to correct, not to type again
+
+        st, body, _ = _http_request(
+            f"http://127.0.0.1:{self.dash_port}/settings/members/add",
+            method="POST",
+            data=urllib.parse.urlencode({"name": '"><b>' + "x" * 64}).encode("utf-8"),
+            headers={
+                **self._admin_headers(),
+                "Content-Type": "application/x-www-form-urlencoded",
+            },
+        )
+        self.assertEqual(st, 400)
+        self.assertIn('value="&quot;&gt;&lt;b&gt;xxx', body.decode("utf-8"))
 
         # Invalid names (empty, too long, control chars) rejected with 400
         for bad_name in ("", "   ", "A" * 65, "Bad\nName", "Bad\x00Name"):
