@@ -227,6 +227,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - iPhone widgets: the time left until a quota resets and the "hours ago" label now move on between refreshes instead of standing still for half an hour or longer.
 
+### Fixed
+
+- Windows: "Show in Explorer" opened "This PC" for a project whose path contains a comma and no space. It now shows the folder.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

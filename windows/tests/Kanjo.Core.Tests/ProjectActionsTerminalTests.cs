@@ -3,7 +3,10 @@ using Xunit;
 
 namespace Kanjo.Core.Tests;
 
-/// <summary>「Open in Terminal」：项目路径只能当工作目录传，不能拼进 PowerShell 脚本或 wt 的命令行。</summary>
+/// <summary>
+/// 「Open in Terminal」：项目路径只能当工作目录传，不能拼进 PowerShell 脚本或 wt 的命令行。
+/// 「Show in Explorer」：路径始终带引号。
+/// </summary>
 public sealed class ProjectActionsTerminalTests : KanjoTestCase
 {
     [Theory]
@@ -41,6 +44,19 @@ public sealed class ProjectActionsTerminalTests : KanjoTestCase
 
         var terminal = ProjectActions.StartInfo(ProjectActions.TerminalCommand(@"C:\p\app", true));
         Assert.False(terminal.UseShellExecute);
+    }
+
+    /// <summary>资源管理器用逗号拆参数：没有空格的 <c>one,two</c> 也要带引号。</summary>
+    [Theory]
+    [InlineData(@"C:\src\one,two")]
+    [InlineData(@"C:\src\my app, old")]
+    [InlineData(@"C:\src\app")]
+    public void TestExplorerGetsTheWholePathInQuotes(string path)
+    {
+        var start = ProjectActions.StartInfo(ProjectActions.ExplorerCommand(path));
+        Assert.Equal("explorer.exe", start.FileName);
+        Assert.Equal($"/select,\"{path}\"", start.Arguments);
+        Assert.Empty(start.ArgumentList);
     }
 
     [Fact]
