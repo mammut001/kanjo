@@ -358,6 +358,8 @@
 "overview.badge.local_help" = "Aucun dépôt git distant ; identifié par son chemin absolu.";
 "overview.row.subtitle.singular" = "%d session · %@ jetons · actif %@";
 "overview.row.subtitle.plural" = "%d sessions · %@ jetons · actif %@";
+"overview.row.subtitle_short.singular" = "%d session · %@ jetons · %@";
+"overview.row.subtitle_short.plural" = "%d sessions · %@ jetons · %@";
 "overview.row.last_active" = "Dernière activité %@";
 "overview.action.pin" = "Épingler en haut";
 "overview.action.unpin" = "Détacher";

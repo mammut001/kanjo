@@ -831,45 +831,15 @@ struct ProjectRow: View {
         ZStack(alignment: .bottomTrailing) {
             Button(action: onOpen) {
                 VStack(alignment: .leading, spacing: 3) {
-                    HStack(alignment: .center, spacing: 6) {
-                        if pinned {
-                            Image(systemName: "pin.fill")
-                                .font(.system(size: 8.5, weight: .semibold))
-                                .foregroundStyle(AgentPalette.pin)
-                                .hoverTip(L10n.tr("overview.badge.pinned"))
-                        }
-                        Text(project.name).font(.system(size: 12.5, weight: .medium)).lineLimit(1)
-                        AgentDots(agents: project.byAgent, currency: currency).hidden()
-                        if project.pathMissing {
-                            Badge(text: L10n.tr("overview.badge.path_missing"), style: .warn,
-                                  help: L10n.tr("overview.badge.path_missing_help"))
-                        }
-                        if project.remote == nil {
-                            Badge(text: L10n.tr("overview.badge.local"), help: L10n.tr("overview.badge.local_help"))
-                        }
-                        Spacer(minLength: 8)
-                        if project.credits > 0 {
-                            // credits 放在金额旁边，不挤进副标题（副标题会被截断）。
-                            Text(L10n.tr("overview.credits_count", Fmt.credits(project.credits)))
-                                .font(.system(size: 10.5))
-                                .foregroundStyle(.secondary)
-                                .monospacedDigit()
-                                .lineLimit(1)
-                                .hoverTip(L10n.tr("common.credits_help"))
-                        }
-                        Text(Fmt.money(project.cost, currency: currency))
-                            .font(.system(size: 12.5, weight: .medium, design: .rounded).monospacedDigit())
-                            .lineLimit(1)
-                    }
+                    titleLine(dotsOnly: false)
                     HStack(alignment: .center, spacing: 8) {
-                        let sessStr = project.sessions == 1
-                            ? L10n.tr("overview.row.subtitle.singular", project.sessions, Fmt.tokens(project.tokens.total), ShortDate.relative(project.lastActive))
-                            : L10n.tr("overview.row.subtitle.plural", project.sessions, Fmt.tokens(project.tokens.total), ShortDate.relative(project.lastActive))
-                        Text(sessStr)
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .hoverTip(L10n.tr("overview.row.last_active", Fmt.day(project.lastActive)))
+                        // 从长到短挑一个放得下的：日期截成「aktiv 1…」会被读成别的日期。
+                        ViewThatFits(in: .horizontal) {
+                            ForEach(subtitles, id: \.self) { Text($0).lineLimit(1) }
+                        }
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                        .hoverTip(L10n.tr("overview.row.last_active", Fmt.day(project.lastActive)))
                         Spacer(minLength: 8)
                         strip.hidden()
                     }
@@ -880,19 +850,9 @@ struct ProjectRow: View {
             .buttonStyle(RowButtonStyle(highlighted: hover, cornerRadius: Metrics.rowRadius))
             .hoverTip(project.id)
             .overlay(alignment: .topLeading) {
-                HStack(alignment: .center, spacing: 6) {
-                    if pinned {
-                        Image(systemName: "pin.fill")
-                            .font(.system(size: 8.5, weight: .semibold))
-                            .hidden()
-                    }
-                    Text(project.name).font(.system(size: 12.5, weight: .medium)).lineLimit(1).hidden()
-                    AgentDots(agents: project.byAgent, currency: currency, id: "overview:hover:dots:\(projectIndex)")
-                        .contentShape(Rectangle())
-                        .onTapGesture(perform: onOpen)
-                }
-                .padding(.leading, Metrics.listInset)
-                .padding(.top, Self.padV)
+                titleLine(dotsOnly: true)
+                    .padding(.horizontal, Metrics.listInset)
+                    .padding(.top, Self.padV)
             }
             .overlay(alignment: .bottomTrailing) {
                 strip
@@ -918,6 +878,75 @@ struct ProjectRow: View {
             ProjectContextMenu(project: project, pinned: pinned, hidden: false,
                                onTogglePin: onTogglePin, onToggleHidden: onHide)
         }
+    }
+
+    /// 副标题的几种写法，从完整到最短。
+    private var subtitles: [String] {
+        let one = project.sessions == 1
+        let tokens = Fmt.tokens(project.tokens.total)
+        let active = ShortDate.relative(project.lastActive)
+        return [
+            one ? L10n.tr("overview.row.subtitle.singular", project.sessions, tokens, active)
+                : L10n.tr("overview.row.subtitle.plural", project.sessions, tokens, active),
+            one ? L10n.tr("overview.row.subtitle_short.singular", project.sessions, tokens, active)
+                : L10n.tr("overview.row.subtitle_short.plural", project.sessions, tokens, active),
+            L10n.tr("overview.tokens_count", tokens) + " · " + active,
+        ]
+    }
+
+    /// 标题行画两遍：按钮里一遍（圆点隐藏），上层只显示圆点，这样圆点的悬停卡片不被按钮挡住。
+    /// 两遍用同一套排版，名字被截断时圆点也不会压到标签或金额上。
+    private func titleLine(dotsOnly: Bool) -> some View {
+        HStack(alignment: .center, spacing: 6) {
+            if pinned {
+                Image(systemName: "pin.fill")
+                    .font(.system(size: 8.5, weight: .semibold))
+                    .foregroundStyle(AgentPalette.pin)
+                    .hoverTip(L10n.tr("overview.badge.pinned"))
+                    .hidden(if: dotsOnly)
+            }
+            Text(project.name).font(.system(size: 12.5, weight: .medium)).lineLimit(1)
+                .hidden(if: dotsOnly)
+            if dotsOnly {
+                AgentDots(agents: project.byAgent, currency: currency, id: "overview:hover:dots:\(projectIndex)")
+                    .contentShape(Rectangle())
+                    .onTapGesture(perform: onOpen)
+            } else {
+                AgentDots(agents: project.byAgent, currency: currency).hidden()
+            }
+            if project.pathMissing {
+                Badge(text: L10n.tr("overview.badge.path_missing"), style: .warn,
+                      help: L10n.tr("overview.badge.path_missing_help"))
+                    .hidden(if: dotsOnly)
+            }
+            if project.remote == nil {
+                Badge(text: L10n.tr("overview.badge.local"), help: L10n.tr("overview.badge.local_help"))
+                    .hidden(if: dotsOnly)
+            }
+            Spacer(minLength: 8)
+            if project.credits > 0 {
+                // credits 放在金额旁边，不挤进副标题（副标题会被截断）。
+                Text(L10n.tr("overview.credits_count", Fmt.credits(project.credits)))
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .hoverTip(L10n.tr("common.credits_help"))
+                    .hidden(if: dotsOnly)
+            }
+            Text(Fmt.money(project.cost, currency: currency))
+                .font(.system(size: 12.5, weight: .medium, design: .rounded).monospacedDigit())
+                .lineLimit(1)
+                .hidden(if: dotsOnly)
+        }
+    }
+}
+
+private extension View {
+    /// 占位但不显示，也不接收鼠标。
+    @ViewBuilder
+    func hidden(if condition: Bool) -> some View {
+        if condition { hidden() } else { self }
     }
 }
 

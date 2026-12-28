@@ -84,10 +84,13 @@ struct RecapView: View {
                     Text(L10n.tr("ios.recap.custom")).tag(Period.custom)
                 }
                 if selectedPeriod == .custom {
-                    DatePicker(L10n.tr("ios.recap.from"), selection: $customFrom, in: ...customTo,
-                               displayedComponents: .date)
-                    DatePicker(L10n.tr("ios.recap.to"), selection: $customTo, in: customFrom...Date(),
-                               displayedComponents: .date)
+                    Group {
+                        DatePicker(L10n.tr("ios.recap.from"), selection: $customFrom, in: ...customTo,
+                                   displayedComponents: .date)
+                        DatePicker(L10n.tr("ios.recap.to"), selection: $customTo, in: customFrom...Date(),
+                                   displayedComponents: .date)
+                    }
+                    .environment(\.locale, L10n.dateFieldLocale)
                 }
                 Toggle(L10n.tr("ios.recap.mask"), isOn: $maskNames)
             }

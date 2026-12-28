@@ -442,6 +442,7 @@ struct SettingsSyncTab: View {
                             ),
                             displayedComponents: [.date]
                         )
+                        .environment(\.locale, L10n.dateFieldLocale)
                         .font(.system(size: 11))
                         .disabled(!store.canEditSubscriptions)
 
@@ -798,10 +799,7 @@ struct SettingsSyncTab: View {
             return L10n.tr("settings.publish.status.failed", err)
         }
         if let success = publishStore.lastSuccessAt {
-            let formatter = RelativeDateTimeFormatter()
-            formatter.unitsStyle = .full
-            let relative = formatter.localizedString(for: success, relativeTo: Date())
-            return L10n.tr("settings.publish.status.last_published", relative)
+            return L10n.tr("settings.publish.status.last_published", Fmt.relative(success))
         }
         return L10n.tr("settings.publish.status.never")
     }

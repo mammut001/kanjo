@@ -358,6 +358,8 @@
 "overview.badge.local_help" = "gitリモートがなく、絶対パスで識別しています。";
 "overview.row.subtitle.singular" = "%d件のセッション · %@トークン · 最終使用 %@";
 "overview.row.subtitle.plural" = "%d件のセッション · %@トークン · 最終使用 %@";
+"overview.row.subtitle_short.singular" = "%d件のセッション · %@トークン · %@";
+"overview.row.subtitle_short.plural" = "%d件のセッション · %@トークン · %@";
 "overview.row.last_active" = "最終使用 %@";
 "overview.action.pin" = "先頭に固定";
 "overview.action.unpin" = "固定を解除";

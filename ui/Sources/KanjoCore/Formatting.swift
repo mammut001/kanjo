@@ -394,6 +394,14 @@ public enum Fmt {
         return f
     }()
 
+    /// 相对时间（"5 minutes ago"），跟随应用语言而不是系统语言。
+    public static func relative(_ date: Date, now: Date = Date(), language: String? = nil) -> String {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.locale = Locale(identifier: language ?? L10n.currentLanguage)
+        formatter.unitsStyle = .full
+        return formatter.localizedString(for: date, relativeTo: now)
+    }
+
     /// "2026-10-22" → "Oct 22, 2026"；nil 或无法解析时原样/占位。
     public static func day(_ s: String?, language: String? = nil) -> String {
         guard let s else { return "—" }

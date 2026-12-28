@@ -358,6 +358,8 @@
 "overview.badge.local_help" = "कोई git रिमोट नहीं; इसकी पहचान पूरे पाथ से होती है।";
 "overview.row.subtitle.singular" = "%d सेशन · %@ टोकन · सक्रिय %@";
 "overview.row.subtitle.plural" = "%d सेशन · %@ टोकन · सक्रिय %@";
+"overview.row.subtitle_short.singular" = "%d सेशन · %@ टोकन · %@";
+"overview.row.subtitle_short.plural" = "%d सेशन · %@ टोकन · %@";
 "overview.row.last_active" = "पिछली बार सक्रिय %@";
 "overview.action.pin" = "ऊपर पिन करें";
 "overview.action.unpin" = "पिन हटाएं";

@@ -358,6 +358,8 @@
 "overview.badge.local_help" = "无 git 远程仓库；按绝对路径识别。";
 "overview.row.subtitle.singular" = "%d 次会话 · %@ token · 活跃于 %@";
 "overview.row.subtitle.plural" = "%d 次会话 · %@ token · 活跃于 %@";
+"overview.row.subtitle_short.singular" = "%d 次会话 · %@ token · %@";
+"overview.row.subtitle_short.plural" = "%d 次会话 · %@ token · %@";
 "overview.row.last_active" = "最后活跃于 %@";
 "overview.action.pin" = "置顶";
 "overview.action.unpin" = "取消置顶";
