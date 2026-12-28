@@ -133,7 +133,7 @@ def decode_varint(data: bytes, offset: int) -> Tuple[int, int]:
 def parse_fields(data, wanted=None) -> List[Tuple[int, int, object]]:
     """[(field number, wire type, value)]; stops quietly at the first bad byte."""
     fields = []
-    if not data:
+    if not data or not isinstance(data, (bytes, bytearray)):
         return fields
     i = 0
     n = len(data)

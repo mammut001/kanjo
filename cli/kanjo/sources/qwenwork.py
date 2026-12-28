@@ -40,6 +40,7 @@ from .base import (
     paths_from_args,
     unique,
     split_path_list,
+    text_or_none,
 )
 
 AGENT = "qwenwork"
@@ -194,7 +195,7 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
 
                 # Tool paths from tool.requested
                 if ev_type == "tool.requested":
-                    t_id = obj.get("tool_call_id") or str(len(tool_order))
+                    t_id = text_or_none(obj.get("tool_call_id")) or str(len(tool_order))
                     if t_id not in tools:
                         tools[t_id] = set()
                         tool_order.append(t_id)
@@ -205,14 +206,14 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
 
                 # Remember model from model.request.started
                 if ev_type == "model.request.started":
-                    req_id = obj.get("request_id")
+                    req_id = text_or_none(obj.get("request_id"))
                     m = data.get("model")
                     if req_id and m:
                         pending_models[req_id] = str(m)
 
                 # Model response completed
                 if ev_type == "model.response.completed":
-                    req_id = obj.get("request_id")
+                    req_id = text_or_none(obj.get("request_id"))
                     if req_id:
                         if req_id in seen_requests:
                             continue

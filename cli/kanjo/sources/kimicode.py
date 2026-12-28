@@ -12,7 +12,7 @@ import hashlib
 import json
 import math
 import os
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 from .. import winsupport
 from .base import (
@@ -21,9 +21,11 @@ from .base import (
     Session,
     clean_title,
     env_dirs,
-    parse_iso,
     unique,
     split_path_list,
+    epoch_seconds,
+    text_or_none,
+    token_count,
 )
 
 AGENT = "kimicode"
@@ -98,7 +100,7 @@ def _resolve_context(path: str) -> Tuple[str, Optional[str], Optional[str]]:
         session_dir = os.path.dirname(grandparent)
         state = _load_json(os.path.join(session_dir, "state.json"))
         sid = state.get("id") or os.path.basename(session_dir)
-        cwd = state.get("cwd")
+        cwd = text_or_none(state.get("cwd"))
         subagent = os.path.basename(session_dir)
         agent_name = os.path.basename(parent_dir)
         return f"{sid}_{agent_name}", cwd, subagent
@@ -107,7 +109,7 @@ def _resolve_context(path: str) -> Tuple[str, Optional[str], Optional[str]]:
     session_dir = parent_dir
     state = _load_json(os.path.join(session_dir, "state.json"))
     sid = state.get("id") or os.path.basename(session_dir)
-    cwd = state.get("cwd")
+    cwd = text_or_none(state.get("cwd"))
     if not cwd:
         # Check root kimi.json
         root_dir = os.path.dirname(os.path.dirname(os.path.dirname(session_dir)))
@@ -123,26 +125,6 @@ def _resolve_context(path: str) -> Tuple[str, Optional[str], Optional[str]]:
                         cwd = p
                         break
     return str(sid), cwd, None
-
-
-def _token(val: Any) -> int:
-    try:
-        return max(int(val or 0), 0)
-    except (TypeError, ValueError):
-        return 0
-
-
-def _parse_ts(val: Any) -> Optional[float]:
-    if isinstance(val, (int, float)) and not isinstance(val, bool):
-        sec = float(val) / 1000.0 if val > 100_000_000_000 else float(val)
-        return sec
-    if isinstance(val, str):
-        val_str = val.strip()
-        if val_str.isdigit():
-            num = int(val_str)
-            return float(num) / 1000.0 if num > 100_000_000_000 else float(num)
-        return parse_iso(val_str)
-    return None
 
 
 def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
@@ -177,13 +159,13 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
                 usage = rec.get("usage")
                 if not isinstance(usage, dict):
                     continue
-                inp = _token(usage.get("inputOther"))
-                out = _token(usage.get("output"))
-                cr = _token(usage.get("inputCacheRead"))
-                cw = _token(usage.get("inputCacheCreation"))
+                inp = token_count(usage.get("inputOther"))
+                out = token_count(usage.get("output"))
+                cr = token_count(usage.get("inputCacheRead"))
+                cw = token_count(usage.get("inputCacheCreation"))
                 if inp + out + cr + cw == 0:
                     continue
-                ts = _parse_ts(rec.get("time"))
+                ts = epoch_seconds(rec.get("time"))
                 if ts:
                     session.note_time(ts)
                     if session.origin_ts is None:
@@ -227,14 +209,14 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
                     usage = payload.get("token_usage")
                     if not isinstance(usage, dict):
                         continue
-                    inp = _token(usage.get("input_other"))
-                    out = _token(usage.get("output"))
-                    cr = _token(usage.get("input_cache_read"))
-                    cw = _token(usage.get("input_cache_creation"))
+                    inp = token_count(usage.get("input_other"))
+                    out = token_count(usage.get("output"))
+                    cr = token_count(usage.get("input_cache_read"))
+                    cw = token_count(usage.get("input_cache_creation"))
                     if inp + out + cr + cw == 0:
                         continue
                     mid = payload.get("message_id")
-                    ts = _parse_ts(rec.get("timestamp"))
+                    ts = epoch_seconds(rec.get("timestamp"))
                     if ts:
                         session.note_time(ts)
                         if session.origin_ts is None:

@@ -30,7 +30,7 @@ import os
 from typing import Dict, List, Optional, Set, Tuple
 
 from .. import winsupport
-from .base import Message, ParseError, Session, env_dirs, parse_iso, short_title
+from .base import Message, ParseError, Session, env_dirs, parse_iso, short_title, token_count
 
 AGENT = "qwen"
 
@@ -301,10 +301,10 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
             session.note_time(ts)
 
             model = rec.get("model") or "qwen"
-            inp = int(rec.get("inputTokens") or 0)
-            out = int(rec.get("outputTokens") or 0)
-            cached = int(rec.get("cachedTokens") or 0)
-            thoughts = int(rec.get("thoughtsTokens") or 0)
+            inp = token_count(rec.get("inputTokens"))
+            out = token_count(rec.get("outputTokens"))
+            cached = token_count(rec.get("cachedTokens"))
+            thoughts = token_count(rec.get("thoughtsTokens"))
 
             # Follow base.py semantics: input is non-cached input tokens,
             # output includes thinking tokens, cache_read is cached tokens.

@@ -229,6 +229,23 @@ def text_or_none(value) -> Optional[str]:
     return value if isinstance(value, str) and value else None
 
 
+def epoch_seconds(value) -> Optional[float]:
+    """Epoch seconds from seconds, milliseconds, microseconds or an ISO 8601 string.
+
+    ``None`` for anything else, including times no calendar date exists for.
+    """
+    if isinstance(value, str):
+        try:
+            value = float(value)
+        except ValueError:
+            return parse_iso(value.strip())
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if value > 1e11:
+        value = value / 1000 if value <= 1e14 else value / 1e6 if value <= 1e17 else 0
+    return float(value) if value > 0 else None
+
+
 def parse_iso(ts) -> Optional[float]:
     if not ts or not isinstance(ts, str):
         return None
@@ -1135,4 +1152,3 @@ def open_sqlite_ro(path: str):
     finally:
         if os.path.exists(tmp_dir):
             shutil.rmtree(tmp_dir, ignore_errors=True)
-

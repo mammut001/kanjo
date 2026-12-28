@@ -23,6 +23,9 @@ from .base import (
     open_sqlite_ro,
     paths_from_args,
     short_title,
+    token_count,
+    epoch_seconds,
+    text_or_none,
 )
 
 from .. import winsupport
@@ -135,7 +138,7 @@ def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]
                 cur.execute("SELECT id, parent_id, directory FROM session ORDER BY time_created")
                 for row in cur:
                     sid = row["id"]
-                    directory = row["directory"]
+                    directory = text_or_none(row["directory"])
                     parent = row["parent_id"]
                     if _is_minimax_session(directory, sid, mm_ids):
                         _SKIPPED.append(f"{db}::{sid}")
@@ -180,14 +183,14 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
             raise ParseError("session %s not found in %s" % (sid, db_path))
 
         sid = session_row["id"]
-        directory = session_row["directory"]
+        directory = text_or_none(session_row["directory"])
         if _is_minimax_session(directory, sid, mm_ids):
             raise ParseError("session %s belongs to MiniMax, excluded from OpenCode" % sid)
 
         project_id = session_row["project_id"]
         parent_id = session_row["parent_id"]
         title = session_row["title"]
-        time_created = session_row["time_created"]
+        time_created = epoch_seconds(session_row["time_created"])
 
         worktree = None
         if project_id:
@@ -206,7 +209,7 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
         session.branch = git_branch(cwd)
         session.title = short_title(title)
         if time_created:
-            session.origin_ts = time_created / 1000.0
+            session.origin_ts = time_created
             session.note_time(session.origin_ts)
 
         # Query messages
@@ -234,16 +237,20 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
                     user_title_candidate = short_title(content)
 
             if role == "assistant":
-                tokens = data.get("tokens") or {}
-                inp = int(tokens.get("input") or 0)
-                out = int(tokens.get("output") or 0)
-                reasoning = int(tokens.get("reasoning") or 0)
-                cache = tokens.get("cache") or {}
-                cache_read = int(cache.get("read") or 0)
-                cache_write = int(cache.get("write") or 0)
+                tokens = data.get("tokens")
+                if not isinstance(tokens, dict):
+                    tokens = {}
+                inp = token_count(tokens.get("input"))
+                out = token_count(tokens.get("output"))
+                reasoning = token_count(tokens.get("reasoning"))
+                cache = tokens.get("cache")
+                if not isinstance(cache, dict):
+                    cache = {}
+                cache_read = token_count(cache.get("read"))
+                cache_write = token_count(cache.get("write"))
 
-                model = data.get("modelID") or data.get("model") or "unknown"
-                ts = (mrow["time_created"] / 1000.0) if mrow["time_created"] else None
+                model = text_or_none(data.get("modelID")) or text_or_none(data.get("model")) or "unknown"
+                ts = epoch_seconds(mrow["time_created"])
                 mid = mrow["id"]
                 key = f"opencode:{mid}"
 

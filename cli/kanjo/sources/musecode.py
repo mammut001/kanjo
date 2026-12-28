@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import glob
 import json
-import math
 import os
 from typing import Any, Dict, List, Optional, Set, Tuple
 
@@ -20,9 +19,9 @@ from .base import (
     Session,
     clean_title,
     env_dirs,
-    parse_iso,
     unique,
     split_path_list,
+    epoch_seconds,
 )
 
 AGENT = "musecode"
@@ -69,25 +68,6 @@ def _number(val: Any) -> int:
         return 0
 
 
-def _parse_ts(val: Any) -> Optional[float]:
-    if isinstance(val, (int, float)) and not isinstance(val, bool):
-        f = float(val)
-        if not math.isfinite(f):
-            return None
-        if f > 100_000_000_000_000:
-            return f / 1_000_000.0
-        if f > 100_000_000_000:
-            return f / 1000.0
-        return f
-    if isinstance(val, str):
-        val_str = val.strip()
-        if val_str.isdigit():
-            num = int(val_str)
-            return float(num) / 1000.0 if num > 100_000_000_000 else float(num)
-        return parse_iso(val_str)
-    return None
-
-
 def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
     parent_id = subagent_of
     parts = winsupport.path_parts(path)
@@ -128,7 +108,7 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
                 if stream_id and isinstance(stream_id, str):
                     session.id = stream_id
 
-            ts = _parse_ts(record.get("recorded_at") or record.get("timestamp"))
+            ts = epoch_seconds(record.get("recorded_at") or record.get("timestamp"))
             if ts:
                 session.note_time(ts)
                 if session.origin_ts is None:
