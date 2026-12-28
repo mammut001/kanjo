@@ -20,6 +20,14 @@ public enum Fmt {
         return (v < 0 ? "-" : "") + symbol + body
     }
 
+    /// 相对时间（"5 minutes ago"），跟随应用语言而不是系统语言。
+    public static func relative(_ date: Date, now: Date = Date(), language: String? = nil) -> String {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.locale = Locale(identifier: language ?? L10n.currentLanguage)
+        formatter.unitsStyle = .full
+        return formatter.localizedString(for: date, relativeTo: now)
+    }
+
     /// 账号余额：支持 USD (`$`)、CNY/RMB/JPY (`¥`)、EUR (`€`)、GBP (`£`) 等，保留两位小数并带千分位。
     public static func balance(_ v: Double, currency: String) -> String {
         guard v.isFinite else { return "—" }

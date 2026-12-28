@@ -69,10 +69,7 @@ public enum FamilyReportStatus {
         case .failed(let err):
             return L10n.tr("settings.family.status.failed", err)
         case .lastReported(let date):
-            let formatter = RelativeDateTimeFormatter()
-            formatter.unitsStyle = .full
-            let relative = formatter.localizedString(for: date, relativeTo: now)
-            return L10n.tr("settings.family.status.last_reported", relative)
+            return L10n.tr("settings.family.status.last_reported", Fmt.relative(date, now: now))
         case .never:
             return L10n.tr("settings.family.status.never")
         }

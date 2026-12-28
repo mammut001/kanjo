@@ -255,4 +255,13 @@ final class FormattingTests: KanjoTestCase {
         XCTAssertTrue(AttributionInfo.explanation("dominant", threshold: 0.8).contains("80%"))
         XCTAssertTrue(AttributionInfo.explanation("weird", threshold: 0.8).contains("Unknown"))
     }
+
+    /// 相对时间用应用语言，不是系统语言。
+    func testRelativeTimeUsesAppLanguage() {
+        let now = Date(timeIntervalSince1970: 1_790_000_000)
+        let cases = [("en", "5 minutes ago"), ("de", "vor 5 Minuten"), ("fr", "il y a 5 minutes"), ("zh-Hans", "5分钟前")]
+        for (language, text) in cases {
+            XCTAssertEqual(Fmt.relative(now.addingTimeInterval(-300), now: now, language: language), text)
+        }
+    }
 }
