@@ -27,6 +27,19 @@ public sealed class SubscriptionRenewalDayTests : KanjoTestCase
     }
 
     [Fact]
+    public void TestPlanEditLeavesTheDayAlone()
+    {
+        var detected = Sub(31, "subscription_date");
+        var unknown = Sub(null, "rolling_30d");
+        Assert.Null(SubscriptionRenewalDay.DayToSave(28, detected, settingDay: false));
+        Assert.Null(SubscriptionRenewalDay.DayToSave(1, unknown, settingDay: false));
+        // Moved by the user, opened to set the day, or a new subscription.
+        Assert.Equal(5, SubscriptionRenewalDay.DayToSave(5, unknown, settingDay: false));
+        Assert.Equal(28, SubscriptionRenewalDay.DayToSave(28, detected, settingDay: true));
+        Assert.Equal(1, SubscriptionRenewalDay.DayToSave(1, null, settingDay: false));
+    }
+
+    [Fact]
     public void TestManualOverrideWithinRange()
     {
         Assert.Equal(15, SubscriptionRenewalDay.StepperValue(15));

@@ -361,6 +361,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Antigravity: when the desktop app and the command line are signed in to different accounts, the app's quota is shown for the app's account. It replaced the reading of the account used on the command line.
 
+
+### Fixed
+
+- Settings: changing only the plan or the price of a subscription no longer changes its renewal day (Mac and Windows). An unknown day was saved as the 1st and a detected 29th to 31st as the 28th, which moved the billing cycle and its usage.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

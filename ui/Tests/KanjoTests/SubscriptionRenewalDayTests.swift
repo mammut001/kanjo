@@ -25,6 +25,17 @@ final class SubscriptionRenewalDayTests: KanjoTestCase {
     XCTAssertTrue(SubscriptionRenewalDay.allowsManualStepper(s))
   }
 
+  func testPlanEditLeavesTheDayAlone() {
+    let detected = sub(anchorDay: 31, cycleSource: "subscription_date")
+    let unknown = sub(anchorDay: nil, cycleSource: "rolling_30d")
+    XCTAssertNil(SubscriptionRenewalDay.dayToSave(selected: 28, sub: detected, settingDay: false))
+    XCTAssertNil(SubscriptionRenewalDay.dayToSave(selected: 1, sub: unknown, settingDay: false))
+    // Moved by the user, opened to set the day, or a new subscription.
+    XCTAssertEqual(SubscriptionRenewalDay.dayToSave(selected: 5, sub: unknown, settingDay: false), 5)
+    XCTAssertEqual(SubscriptionRenewalDay.dayToSave(selected: 28, sub: detected, settingDay: true), 28)
+    XCTAssertEqual(SubscriptionRenewalDay.dayToSave(selected: 1, sub: nil, settingDay: false), 1)
+  }
+
   func testManualOverrideWithinRange() {
     XCTAssertEqual(SubscriptionRenewalDay.stepperValue(anchorDay: 15), 15)
     XCTAssertTrue(SubscriptionRenewalDay.allowsManualStepper(sub(anchorDay: 15, cycleSource: "manual", source: "manual")))

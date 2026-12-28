@@ -30,6 +30,8 @@ public sealed class SubscriptionSettingsRow : StackPanel
     private bool _expanded;
     private string? _error;
     private int _day;
+    /// <summary>表单是从「手动设置续订日」打开的：即使没动步进器，也要保存显示的日期。</summary>
+    private bool _settingDay;
     private string _planKey;
     private string _customPlan;
     private string _price;
@@ -300,6 +302,7 @@ public sealed class SubscriptionSettingsRow : StackPanel
             var setDay = Ui.StandardButton(L10n.Tr("settings.set_manual_renewal_day"), () =>
             {
                 SyncInputs(sub);
+                _settingDay = true;
                 _editing = true;
                 Rebuild();
             }, enabled: CanEdit, compact: true);
@@ -711,6 +714,7 @@ public sealed class SubscriptionSettingsRow : StackPanel
 
     private void SyncInputs(Subscription? sub)
     {
+        _settingDay = false;
         _day = SubscriptionRenewalDay.StepperValue(sub?.AnchorDay);
         var plans = KnownPlans;
         var (key, custom) = SubscriptionPlanForm.SyncSelection(sub, plans);
@@ -750,7 +754,7 @@ public sealed class SubscriptionSettingsRow : StackPanel
         // 写入路径也挡一次（Mac 的 ReportStore 在非 CLI 数据源下拒绝写配置）。
         if (!CanEdit) return;
         var (fields, error) = SubscriptionPlanForm.Validate(_planKey, _customPlan, _price, HasKnownPlans,
-            KnownPlans, _day);
+            KnownPlans, SubscriptionRenewalDay.DayToSave(_day, Current, _settingDay));
         if (error is not null)
         {
             _error = error;
