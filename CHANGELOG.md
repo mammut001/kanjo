@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- An index or cache file of Kanjo's own that holds values of the wrong type is rebuilt instead of making every command fail.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

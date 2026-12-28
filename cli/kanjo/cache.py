@@ -542,7 +542,10 @@ class SessionCache:
             with open(self.path, "r", encoding="utf-8") as handle:
                 data = json.load(handle)
             if isinstance(data, dict) and data.get("version") == CACHE_VERSION:
-                self.entries = data.get("files") or {}
+                files = data.get("files")
+                if isinstance(files, dict):  # a damaged row is read from its log again
+                    self.entries = {key: entry for key, entry in files.items()
+                                    if isinstance(entry, dict) and key.count("\0") == 2}
         except (OSError, ValueError):
             self.entries = {}
         if os.path.isfile(self.journal_path):

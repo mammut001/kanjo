@@ -1777,8 +1777,10 @@ def load_fast_export(fingerprint: Optional[str], directory: Optional[str] = None
         doc = payload.get("doc")
         if isinstance(doc, dict):
             _drop_unreset_quota_windows(doc)
+            if "buckets" in doc:
+                check_invariants(doc)  # a damaged copy fails here and is computed again
             return doc
-    except (OSError, ValueError):
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
         pass
     return None
 
