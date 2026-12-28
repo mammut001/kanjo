@@ -254,6 +254,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Windows: usage of projects in long paths was partly or completely missing for Claude Code, Grok, Command Code, Pi, Qoder and Qwen Code, because Windows does not list a log folder whose own path passes 260 characters. Grok reaches that with quite short Chinese or Japanese project paths, since each such character takes nine in its folder names. Finding Claude Code's logs also takes about half the time now.
 
+### Fixed
+
+- Windows: after the usage recap window had been opened once, every background refresh drew its whole image again, even with the window closed, which froze the app for about 0.4 seconds each time. A closed window now waits until it is opened again.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

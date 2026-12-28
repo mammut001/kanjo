@@ -61,6 +61,48 @@ public sealed class RecapStudioTests : KanjoTestCase
         Dispatcher.UIThread.RunJobs();
     }
 
+    [Fact]
+    public void AClosedWindowWaitsUntilItIsOpenedAgain()
+    {
+        OnUi(() =>
+        {
+            var services = NewServices(AppSettings.InMemory());
+            var view = new RecapStudioView(services);
+            var window = TestWindows.Show(view, RecapStudioView.ViewSize.Width, RecapStudioView.ViewSize.Height);
+            try
+            {
+                WaitFor(view, () => view.CurrentOptions is not null);
+                Assert.Equal(5, view.CurrentOptions!.TopCount);
+
+                window.Hide();
+                services.Settings.Set(SettingsKeys.RecapTopCount, 3);
+                services.NotifyChanged();
+                for (var i = 0; i < 50; i++)
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    Thread.Sleep(10);
+                }
+                Assert.Equal(5, view.CurrentOptions.TopCount);
+
+                window.Show();
+                // 选项变了：旧图马上收走，新图算好之前不能复制。
+                Assert.False(view.IsReady);
+                Assert.Null(view.CurrentImage);
+                WaitFor(view, () => view.CurrentOptions.TopCount == 3);
+                Assert.Equal(3, view.CurrentOptions.TopCount);
+
+                // 什么都没改：图一直在，不闪一下。
+                window.Hide();
+                window.Show();
+                Assert.True(view.IsReady);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
     // MARK: - 图
 
     [Fact]
