@@ -39,6 +39,8 @@ CACHE_VERSION = 1
 CACHE_TTL = 300  # 5 minutes
 REQUEST_TIMEOUT = 10
 FETCH_BUDGET = REQUEST_TIMEOUT
+SLOW_FAILURE = 1.0     # a check that found nothing and took longer than this ...
+SLOW_FAILURE_WAIT = 120  # ... is not repeated for this many seconds
 MAX_RESPONSE_BYTES = 256 * 1024
 
 
@@ -335,7 +337,9 @@ def ensure_quota_cache(no_network: bool = False) -> None:
     never build an export. Without this, a fresh install would show none of those
     plans until the first export.
     """
-    if load_quota_cache() is not None:
+    cache = load_quota_cache()
+    # A file that only notes a failed check holds no plans yet.
+    if cache is not None and (cache.get("providers") or "failed_at" not in cache):
         return
     try:
         fetch_all_quotas(no_network=no_network)
@@ -1658,6 +1662,11 @@ def fetch_all_quotas(now: Optional[float] = None, no_network: bool = False) -> D
             providers = cached.get("providers")
             if isinstance(providers, dict) and providers:
                 return _tagged(_aged_cached(providers, now), "cache")
+        # Nothing answered last time and it took long (no route, a firewall): do not make
+        # every export wait for that again.
+        failed_at = cached.get("failed_at")
+        if isinstance(failed_at, (int, float)) and 0 <= now - float(failed_at) < SLOW_FAILURE_WAIT:
+            no_network = True
 
     if no_network or is_network_disabled():
         if cached:
@@ -1686,7 +1695,8 @@ def fetch_all_quotas(now: Optional[float] = None, no_network: bool = False) -> D
                for agent, fetcher in FETCHERS.items()]
     for thread in threads:
         thread.start()
-    deadline = time.monotonic() + FETCH_BUDGET
+    started = time.monotonic()
+    deadline = started + FETCH_BUDGET
     for thread in threads:
         thread.join(max(0, deadline - time.monotonic()))
     with lock:
@@ -1715,6 +1725,8 @@ def fetch_all_quotas(now: Optional[float] = None, no_network: bool = False) -> D
         })
         return _tagged(completed, "live")
 
+    if time.monotonic() - started > SLOW_FAILURE:
+        save_quota_cache(dict(cached or {"version": CACHE_VERSION, "providers": {}}, failed_at=now))
     if cached:
         providers = cached.get("providers")
         if isinstance(providers, dict):
