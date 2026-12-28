@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text;
 
 namespace Kanjo.Core;
@@ -375,7 +376,7 @@ public sealed class CliRunner : IReportCommandRunner
     {
         var args = new List<string> { "disk", "--json" };
         if (rescan) args.Add("--rescan");
-        else if (maxAge is { } age) args.AddRange(["--max-age", ((int)age.TotalSeconds).ToString()]);
+        else if (maxAge is { } age) args.AddRange(["--max-age", ((int)age.TotalSeconds).ToString(CultureInfo.InvariantCulture)]);
         var result = RunChecked(args, cancellationToken: cancellationToken);
         return DiskDecoder.Decode(result.StdoutBytes);
     }

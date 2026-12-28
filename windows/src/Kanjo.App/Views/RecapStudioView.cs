@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -201,7 +202,7 @@ public sealed class RecapStudioView : Grid
     private string ControlKey(RecapOptions options, RecapStyle style, Computed computed, bool hasImage) =>
         string.Join("|",
             style,
-            options.Year?.ToString() ?? "-",
+            options.Year?.ToString(CultureInfo.InvariantCulture) ?? "-",
             options.Range.Raw,
             options.TopCount,
             options.MaskNames,
@@ -231,7 +232,7 @@ public sealed class RecapStudioView : Grid
         string.Join("|",
             report.GeneratedAt,
             options.Range.Raw,
-            options.Year?.ToString() ?? "-",
+            options.Year?.ToString(CultureInfo.InvariantCulture) ?? "-",
             string.Join(",", options.Excluded.OrderBy(x => x, StringComparer.OrdinalIgnoreCase)),
             options.IncludeUnassigned,
             options.TopCount,
