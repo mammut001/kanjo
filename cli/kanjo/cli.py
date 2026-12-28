@@ -192,10 +192,12 @@ def _human_bytes(n: int) -> str:
 
 
 def _table(rows: List[List[str]], align: str) -> str:
-    widths = [max(len(r[i]) for r in rows) for i in range(len(rows[0]))]
+    from .tui.render import str_width  # a Chinese character is two columns wide
+    widths = [max(str_width(r[i]) for r in rows) for i in range(len(rows[0]))]
     out = []
     for n, row in enumerate(rows):
-        cells = [cell.rjust(widths[i]) if align[i] == "r" else cell.ljust(widths[i]) for i, cell in enumerate(row)]
+        fill = [" " * (widths[i] - str_width(cell)) for i, cell in enumerate(row)]
+        cells = [fill[i] + cell if align[i] == "r" else cell + fill[i] for i, cell in enumerate(row)]
         out.append("  ".join(cells).rstrip())
         if n == 0:
             out.append("  ".join("-" * w for w in widths))
@@ -217,9 +219,10 @@ def cmd_projects(args) -> int:
             if fp is None:
                 fp = source_fingerprint(config=cfg)
             save_fast_export(fp, doc)
-    agents = list(AGENT_LABELS)
-    rows = [["#", "Project", "Cost", "Sessions", "Last active"] + [AGENT_LABELS[a] for a in agents]]
     projects = doc["projects"] if args.all else doc["projects"][:args.limit]
+    used = {a["agent"] for p in projects for a in p["by_agent"]}
+    agents = [a for a in AGENT_LABELS if a in used]  # one column each for all 30 fits no terminal
+    rows = [["#", "Project", "Cost", "Sessions", "Last active"] + [AGENT_LABELS[a] for a in agents]]
     for i, p in enumerate(projects, 1):
         by_agent = {a["agent"]: a["cost"] for a in p["by_agent"]}
         name = p["name"] + (" (missing)" if p["path_missing"] else "")

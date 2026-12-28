@@ -346,6 +346,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `kanjo` stopped with an error when started in a folder with a file named like one of Python's own modules, such as `token.py` or `string.py`, and ran that file. It now only loads its own code. Run `install.sh` again to get the new launcher
 
+
+### Fixed
+
+- `kanjo projects` had a column for each of the 30 supported agents and wrapped into an unreadable table. It now lists only the agents that the shown projects used, and project names in Chinese or Japanese no longer push the columns out of line
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
