@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- A repository whose folder name looks like a file name, for example `next.js` or `name.github.io`, is recognized by its Git remote like any other. Its sessions could be listed under the folder path instead, or under the repository around it.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

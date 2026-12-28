@@ -23,7 +23,7 @@ from typing import Callable, Dict, List, Optional, Set, Tuple
 from .sources.base import Message, ParseError, Session
 
 CACHE_VERSION = 10  # 9: Claude side calls from cost-state; 10: Codex fast and ultrafast tiers
-REPO_CACHE_VERSION = 2
+REPO_CACHE_VERSION = 3  # 3: a repository whose folder name looks like a file name
 NEGATIVE_TTL_MIN = 1800.0  # 30 min
 NEGATIVE_TTL_MAX = 7200.0  # 2 h
 
@@ -184,7 +184,7 @@ class RepoCache:
             # Directories passed over on the way to a cached ancestor. Any of them
             # may hold its own repository (submodule, inner clone, a repo at ~
             # cached above a project), which is nearer than the ancestor's.
-            skipped = [] if _FILE_LIKE.search(os.path.basename(path)) else [path]
+            skipped = [path]
             while True:
                 parent = os.path.dirname(cur)
                 if not parent or parent == cur:
@@ -203,9 +203,6 @@ class RepoCache:
                             if ts is not None and isinstance(ts, (int, float)):
                                 current_time = time.time() if now is None else now
                                 if current_time - ts < _negative_ttl(cur):
-                                    if _FILE_LIKE.search(os.path.basename(path)):
-                                        self.entries[path] = cand
-                                        return True, None
                                     stat_path = (fs_root + path) if fs_root else path
                                     if not os.path.lexists(os.path.join(stat_path, ".git")):
                                         self.entries[path] = cand
