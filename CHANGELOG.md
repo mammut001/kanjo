@@ -164,6 +164,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Windows: when an error stops Kanjo, it says so and names a file with the details (`%APPDATA%\Kanjo\last-crash.txt`, kept on your computer). Until now the icon just disappeared from the taskbar, or stayed there as an empty shell until the mouse passed over it.
 
+
+### Fixed
+
+- QwenWork: history stays when a session's log files are deleted but its empty folder is left behind.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

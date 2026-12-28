@@ -140,6 +140,27 @@ class QwenWorkSourceTest(unittest.TestCase):
                 handle.write(event(3))
             self.assertEqual(cached_count(), 3)
 
+    def test_history_stays_when_only_the_empty_session_folder_is_left(self):
+        from kanjo.export import scan
+        from kanjo.ledger import Ledger
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        root = os.path.join(tmp, "sessions")
+        shutil.copytree(FIXTURE_QWENWORK, root)
+        dirs = {"qwenwork": [root]}
+
+        def output():
+            result = scan(dirs=dirs, ledger=Ledger(os.path.join(tmp, "data")))
+            return sum(m.output for s in result.sessions for m in s.messages)
+
+        full = output()
+        self.assertGreater(full, 0)
+        for folder, _, names in os.walk(root):
+            for name in names:
+                os.remove(os.path.join(folder, name))
+        self.assertTrue(os.path.isdir(qwenwork.discover([FIXTURE_QWENWORK])[0][0].replace(FIXTURE_QWENWORK, root)))
+        self.assertEqual(output(), full)
+
     def test_env_roots(self):
         old_env = os.environ.get("KANJO_QWENWORK_DIR")
         try:
