@@ -480,6 +480,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - iPhone: amounts, tokens and credits in lists, and reset times on the quota page, are no longer cut short ("266,2…", "1,23…") with large text or long names. With accessibility text sizes the amount moves to its own line.
 
+
+### Fixed
+
+- `kanjo export` is about a third faster when there are thousands of sessions and a log has grown, which is what every refresh of the app runs.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

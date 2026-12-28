@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import gc
 import gzip
 import json
 import os
@@ -922,6 +923,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     if not getattr(args, "func", None):
         parser.print_help()
         return 2
+    # A command builds hundreds of thousands of objects, keeps nearly all of them until it
+    # ends and creates no cycles worth freeing, so the collector only re-reads them over and
+    # over: a third of the time of an export. The terminal UI keeps running and keeps it.
+    collect = gc.isenabled() and args.command not in ("usage", "top")
+    if collect:
+        gc.disable()
     try:
         return args.func(args)
     except ConfigError as exc:
@@ -933,3 +940,6 @@ def main(argv: Optional[List[str]] = None) -> int:
         # 130 is the shell's code for "killed by SIGINT"; end the line the ^C left open.
         print(file=sys.stderr)
         return 130
+    finally:
+        if collect:
+            gc.enable()
