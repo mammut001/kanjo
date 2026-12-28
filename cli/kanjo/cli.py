@@ -567,7 +567,9 @@ def cmd_usage(args) -> int:
     cfg = _config(args)
     cache = _cache(args)
     ascii_mode = getattr(args, "ascii", False)
-    no_color = getattr(args, "no_color", False) or ("NO_COLOR" in os.environ)
+    # Colour codes in a file or in another program's input are noise, unless asked for (less -R).
+    no_color = (getattr(args, "no_color", False) or "NO_COLOR" in os.environ
+                or not (sys.stdout.isatty() or os.environ.get("FORCE_COLOR", "0") not in ("", "0")))
     range_val = TimeRange(getattr(args, "range", "all"))
     view_val = ViewMode(getattr(args, "view", "projects"))
     interval = getattr(args, "interval", 60.0)
@@ -883,7 +885,8 @@ def build_parser() -> argparse.ArgumentParser:
         up = sub.add_parser(cmd_name, help=help_text)
         up.add_argument("--interval", type=float, default=60, help="auto-refresh interval in seconds (default 60)")
         up.add_argument("--once", action="store_true", help="print one snapshot and exit")
-        up.add_argument("--no-color", action="store_true", help="monochrome output (also respects NO_COLOR env)")
+        up.add_argument("--no-color", action="store_true", help="monochrome output (also respects NO_COLOR env; the default when the output is not a terminal, "
+                             "unless FORCE_COLOR is set)")
         up.add_argument("--ascii", action="store_true", help="plain ASCII output, no Unicode")
         up.add_argument("--range", choices=("all", "today", "7d", "30d", "reset", "cycle"), default="all",
                         help="initial time range (default: all)")
