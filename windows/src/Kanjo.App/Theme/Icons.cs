@@ -135,6 +135,11 @@ public static class Icons
         "M0.8,6 C3,2.6 9,2.6 11.2,6 C9,9.4 3,9.4 0.8,6 Z M1,10.5 L11,1.5",
         size, brush, filled: false);
 
+    /// <summary>clock（项目列表里「临时」那一行）。</summary>
+    public static Control Clock(double size = 10, IBrush? brush = null) => Glyph(
+        "M6,1 A5,5 0 1 0 6,11 A5,5 0 1 0 6,1 Z M6,3.2 L6,6 L8,7.2",
+        size, brush, filled: false);
+
     /// <summary>eye。</summary>
     public static Control Eye(double size = 10, IBrush? brush = null) => Glyph(
         "M0.8,6 C3,2.6 9,2.6 11.2,6 C9,9.4 3,9.4 0.8,6 Z M6,4.2 A1.8,1.8 0 1 0 6,7.8 A1.8,1.8 0 1 0 6,4.2 Z",

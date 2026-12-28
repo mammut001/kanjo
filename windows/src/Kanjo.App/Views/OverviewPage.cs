@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -23,6 +24,7 @@ public sealed class OverviewPage : ScrollPage, IRefreshablePage
     private readonly string? _anchor;
     private readonly bool _snapshot;
     private bool _showHidden;
+    private bool _showTemporary;
     private bool _showAllModels;
     private bool _parseFailedExpanded;
     /// <summary>订阅卡的「Show N more」：和 Mac 的 @State 一样，原地刷新保留，离开总览再回来是收起的。</summary>
@@ -135,7 +137,7 @@ public sealed class OverviewPage : ScrollPage, IRefreshablePage
         var filtered = ctx.Filtered();
         var pinned = ProjectPrefs.Parse(_services.Settings.Str(SettingsKeys.PinnedProjects, ""));
         var hidden = ProjectPrefs.Parse(_services.Settings.Str(SettingsKeys.HiddenProjects, ""));
-        var arranged = ArrangeProjects(filtered, ctx.IsAll, pinned, hidden);
+        var arranged = ArrangeProjects(Report, filtered, ctx.IsAll, pinned, hidden);
 
         return BuildStatic(ctx, filtered, arranged);
     }
@@ -214,16 +216,22 @@ public sealed class OverviewPage : ScrollPage, IRefreshablePage
         return new LoadingPage(startedAt: _snapshot ? null : () => _services.LoadingStartedAt);
     }
 
-    private sealed record Lists(IReadOnlyList<Project> Visible, IReadOnlyList<Project> Hidden, int Idle);
+    private sealed record Lists(IReadOnlyList<Project> Visible, IReadOnlyList<Project> Hidden,
+        IReadOnlyList<Project> Temporary, int Idle);
 
-    private static Lists ArrangeProjects(FilteredReport filtered, bool isAll, ISet<string> pinned, ISet<string> hidden)
+    private static Lists ArrangeProjects(UsageReport report, FilteredReport filtered, bool isAll,
+        ISet<string> pinned, ISet<string> hidden)
     {
         var sorted = filtered.Projects.OrderByDescending(p => p.Cost).ToList();
         var arranged = ProjectPrefs.Arrange(sorted, p => p.Id, pinned, hidden);
-        var shown = isAll ? arranged.Visible : arranged.Visible.Where(p => p.HasUsage).ToList();
+        var temporaryIds = TemporaryProjects.Ids(report.Projects, pinned);
+        var listed = arranged.Visible.Where(p => !temporaryIds.Contains(p.Id)).ToList();
+        var temporary = arranged.Visible.Where(p => temporaryIds.Contains(p.Id) && (isAll || p.HasUsage));
+        var shown = isAll ? listed : listed.Where(p => p.HasUsage).ToList();
         return new Lists(shown.Select(p => p.Projected).ToList(),
             arranged.Hidden.Select(p => p.Projected).ToList(),
-            arranged.Visible.Count - shown.Count);
+            temporary.Select(p => p.Projected).ToList(),
+            listed.Count - shown.Count);
     }
 
     // MARK: - HERO
@@ -770,7 +778,7 @@ public sealed class OverviewPage : ScrollPage, IRefreshablePage
                 .WithMargin(Inset, 2, Inset - 10, 2));
         }
 
-        if (lists.Visible.Count == 0)
+        if (lists.Visible.Count == 0 && lists.Temporary.Count == 0)
         {
             var text = report.Projects.Count == 0
                 ? L10n.Tr("overview.projects.empty")
@@ -795,9 +803,15 @@ public sealed class OverviewPage : ScrollPage, IRefreshablePage
             body.Children.Add(Track(new Border { Child = row }, "project:" + lists.Visible[i].Id, body));
         }
 
-        if (lists.Hidden.Count > 0)
+        if (lists.Temporary.Count > 0)
         {
             if (lists.Visible.Count > 0) body.Children.Add(Widgets.RowDivider());
+            body.Children.Add(Track(TemporaryFooter(report, lists.Temporary, lists.Visible.Count),
+                "projects:temporary", body));
+        }
+        if (lists.Hidden.Count > 0)
+        {
+            if (lists.Visible.Count > 0 || lists.Temporary.Count > 0) body.Children.Add(Widgets.RowDivider());
             body.Children.Add(Track(HiddenFooter(report, lists.Hidden, lists.Visible.Count), "projects:hidden",
                 body));
         }
@@ -1078,6 +1092,68 @@ public sealed class OverviewPage : ScrollPage, IRefreshablePage
                 "hidden:" + shownRows[i].Id, box));
         }
         return box;
+    }
+
+    /// <summary>
+    /// 「Temporary: N folders · $X · Show」（Mac <c>temporaryFooter</c>）。收起时一行都不建；
+    /// 展开后可能有几千行，只创建看得见的那些。
+    /// </summary>
+    private Control TemporaryFooter(UsageReport report, IReadOnlyList<Project> temporary, int visibleCount)
+    {
+        var box = Ui.V(0);
+        var row = Ui.H(4);
+        row.Children.Add(Icons.Clock(9, Palette.Secondary));
+        var text = Ui.Text(
+            L10n.TrL(null, "overview.temporary_footer", temporary.Count,
+                Fmt.Money(temporary.Sum(p => p.Cost), report.Currency)),
+            10.5, null, Palette.Secondary);
+        ToolTip.SetTip(text, L10n.Tr("overview.temporary_help"));
+        row.Children.Add(text);
+        row.Children.Add(Ui.LinkButton(_showTemporary ? L10n.Tr("common.hide") : L10n.Tr("common.show"), () =>
+        {
+            _animateNext = true;
+            _showTemporary = !_showTemporary;
+            Rebuild();
+        }, 10.5));
+        row.Margin = new Thickness(Inset, 8, Inset, 8);
+        box.Children.Add(row);
+        if (!_showTemporary) return box;
+
+        var currency = report.Currency;
+        box.Children.Add(new ItemsControl
+        {
+            ItemsSource = temporary.Select((project, i) => new TemporaryItem(project, visibleCount + i)).ToList(),
+            ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel()),
+            ItemTemplate = new FuncDataTemplate<TemporaryItem>((item, _) =>
+                // 滚出去的行回收时，模板会收到空的项。
+                item is null ? null : TemporaryRow(item.Project, currency, item.Index)),
+        });
+        return box;
+    }
+
+    private sealed record TemporaryItem(Project Project, int Index);
+
+    /// <summary>「临时」分组里的一行（Mac <c>TemporaryProjectRow</c>）：右边的图钉置顶后回到项目列表。</summary>
+    private Control TemporaryRow(Project project, string currency, int index)
+    {
+        var name = new MiddleTruncatedText(project.Name, 11.5, Palette.Secondary, Type.Font);
+        var money = Ui.Text(Fmt.Money(project.Cost, currency), 11.5, null, Palette.Secondary, family: Type.Rounded);
+        money.Margin = new Thickness(6, 0, 0, 0);
+        var open = new Clickable(
+            Ui.Columns((name, new GridLength(1, GridUnitType.Star)), (money, GridLength.Auto))
+                .WithMargin(0, 5, 0, 5),
+            () => _services.RequestNavigate(AppRoute.Project(project.Id, index)),
+            project.Id, radius: 4, hoverFill: false);
+        var pin = RowIconButton(Icons.Pin(10, Palette.Secondary), L10n.Tr("overview.action.pin"),
+            () => TogglePin(project.Id));
+        pin.Margin = new Thickness(6, 0, 0, 0);
+
+        var line = Ui.Columns((open, new GridLength(1, GridUnitType.Star)), (pin, GridLength.Auto));
+        line.Margin = new Thickness(Inset, 0, Inset - 4, 0);
+        line.Background = Brushes.Transparent;
+        line.ContextMenu = ProjectContextMenu(project, pinned: false, hidden: false,
+            () => TogglePin(project.Id), () => Hide(project.Id));
+        return line;
     }
 
     /// <summary>

@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+
+### Fixed
+
+- Windows: throwaway folders that tools create for single runs are collected in one collapsed "Temporary" line, as on the Mac, instead of filling the project list, the mosaic and the copied usage image.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
