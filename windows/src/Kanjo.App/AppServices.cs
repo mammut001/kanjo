@@ -421,7 +421,11 @@ public sealed class AppServices
     /// 取消待触发的防抖任务 → scheduler.onRefreshStarted → 加载 → scheduler.onRefreshFinished。
     /// 失败时保留上一份报告（面板顶部显示错误），但不触发发布 / 家庭上报（Mac 只在成功分支调用）。
     /// </summary>
-    public void Refresh(RefreshTrigger trigger)
+    public void Refresh(RefreshTrigger trigger) => Refresh(trigger, lowPriority: true);
+
+    /// <param name="trigger">谁触发的。</param>
+    /// <param name="lowPriority">静默刷新是否让出 CPU；用户刚改了东西、在等结果时为 false。</param>
+    private void Refresh(RefreshTrigger trigger, bool lowPriority)
     {
         Background.BeginRefresh();
         int generation;
@@ -448,7 +452,7 @@ public sealed class AppServices
         var superseded = false;
         try
         {
-            loaded = LoadReport(cancellation.Token);
+            loaded = LoadReport(cancellation.Token, background: quiet && lowPriority);
             lock (_refreshLock)
             {
                 if (generation != _generation)
@@ -568,8 +572,8 @@ public sealed class AppServices
                 if (_planOrder.Count > 0) continue;
                 _planWriterRunning = false;
             }
-            // 静默刷新（Mac 的 refresh(quiet: true)）：面板不进加载状态，编辑按钮不变灰。
-            Refresh(RefreshTrigger.Background);
+            // 静默刷新（Mac 的 refresh(quiet: true)）：面板不进加载状态，编辑按钮不变灰。用户刚改完，照常的优先级。
+            Refresh(RefreshTrigger.Background, lowPriority: false);
             return;
         }
     }
@@ -886,7 +890,7 @@ public sealed class AppServices
 
     private readonly Func<CancellationToken, UsageReport>? _loadCliReport;
 
-    private UsageReport LoadReport(CancellationToken cancellationToken = default)
+    private UsageReport LoadReport(CancellationToken cancellationToken = default, bool background = false)
     {
         SourceDescription = DescribeSource();
         if (DataOverride is { } path)
@@ -901,10 +905,11 @@ public sealed class AppServices
             return new FileDataSource(SourceResolution.FileFor(Settings.GetString(SettingsKeys.FilePath))).Load();
         }
 
-        return _loadCliReport?.Invoke(cancellationToken) ?? BuildRunner(cancellationToken).Export();
+        return _loadCliReport?.Invoke(cancellationToken) ?? BuildRunner(cancellationToken, background: background).Export();
     }
 
-    public CliRunner BuildRunner(CancellationToken cancellationToken = default, TimeSpan? timeout = null)
+    public CliRunner BuildRunner(CancellationToken cancellationToken = default, TimeSpan? timeout = null,
+        bool background = false)
     {
         var configuredDir = Settings.Str(SettingsKeys.CliWorkingDirectory, SettingsDefaults.CliWorkingDirectory).Trim();
         return new CliRunner
@@ -913,6 +918,7 @@ public sealed class AppServices
             Command = CustomCliCommand.Effective(Settings.GetString(SettingsKeys.CliCommand)),
             CancellationToken = cancellationToken,
             Timeout = timeout ?? TimeSpan.FromSeconds(300),
+            Background = background,
         };
     }
 
