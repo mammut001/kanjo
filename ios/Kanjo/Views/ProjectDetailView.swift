@@ -308,6 +308,11 @@ struct ProjectDetailView: View {
         }
     }
 
+    private func isShortSpan(_ points: [DayPoint]) -> Bool {
+        guard let first = points.first, let last = points.last else { return false }
+        return last.date.timeIntervalSince(first.date) < 5 * 86_400
+    }
+
     private func dayChartSection(_ result: FilteredProject) -> some View {
         let points = result.byDay.compactMap { day -> DayPoint? in
             guard let date = ReportDates.parseDay(day.day) else { return nil }
@@ -331,10 +336,12 @@ struct ProjectDetailView: View {
                         .cornerRadius(2)
                     }
                     .chartXAxis {
-                        AxisMarks(values: .automatic(desiredCount: 5)) { _ in
+                        // 只有几天时自动刻度会落在小时上，同一天的日期重复出现。
+                        AxisMarks(values: isShortSpan(points) ? .stride(by: .day) : .automatic(desiredCount: 5)) { _ in
                             AxisGridLine()
                             AxisTick()
-                            AxisValueLabel(format: .dateTime.month(.abbreviated).day())
+                            AxisValueLabel(format: .dateTime.month(.abbreviated).day()
+                                                   .locale(Locale(identifier: L10n.currentLanguage)))
                         }
                     }
                     .chartYAxis {
