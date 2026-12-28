@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from kanjo import cli, publish
+from kanjo import cli, disk, publish
 from tests.support import FIXTURE_DIRS
 
 
@@ -188,6 +188,14 @@ class PublishUsageTest(unittest.TestCase):
         with open(os.path.join(self.work_repo, "README.md"), "wb") as f:
             f.write(b"caf\xe9")
         self.assertIn("caf", publish._git(self.work_repo, "diff").stdout)
+
+    def test_disk_scan_survives_a_file_name_that_is_not_utf8(self):
+        blob = subprocess.run(["git", "-C", self.work_repo, "hash-object", "-w", "README.md"],
+                              check=True, capture_output=True).stdout.strip()
+        subprocess.run(["git", "-C", self.work_repo, "config", "core.quotePath", "false"], check=True)
+        subprocess.run(["git", "-C", self.work_repo, "update-index", "--index-info"], check=True,
+                       input=b"100644 " + blob + b"\tcaf\xe9.txt\n")
+        self.assertTrue(disk._worktree_dirty(self.work_repo))
 
     def test_missing_remote_branch_and_non_git_repo(self):
         non_git = os.path.join(self.tmp, "not_git")
