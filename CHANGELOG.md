@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+
+### Fixed
+
+- `kanjo config set` and `kanjo export -o` keep a symlinked file (for example in a dotfiles folder) and update the file it points to.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
