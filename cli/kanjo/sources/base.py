@@ -993,8 +993,8 @@ def open_sqlite_ro(path: str):
         if wal_exists:
             try:
                 shutil.copy2(path + "-wal", tmp_db + "-wal")
-            except OSError:
-                pass
+            except OSError as exc:  # the newest replies are missing
+                winsupport.note_unread(path + "-wal", exc)
         shm_path = path + "-shm"
         if os.path.isfile(shm_path):
             try:

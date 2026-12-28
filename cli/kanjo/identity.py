@@ -338,7 +338,8 @@ class Resolver:
         self._alias_of: Dict[str, str] = {}       # member id/path -> canonical id
         self.repo_cache = repo_cache
         self.worktree_cache = worktree_cache
-        self._unread = False  # a git file could not be read: guesses about deleted worktrees are not kept
+        self._unread: Set[str] = set()  # git files that could not be read; guesses made without them are kept with them
+        self._unread_dirs: Set[str] = set()  # folders that count as outside any repository because of such a file
         self._repo_dict_projects: Dict[Tuple, Optional[Project]] = {}
         self._hint_paths_added: Optional[List[Tuple[str, str]]] = None
         for canonical, members in (aliases or {}).items():
@@ -426,6 +427,7 @@ class Resolver:
         while True:
             if cur in self._dir_repo:
                 result = self._dir_repo[cur]
+                unread = unread or (result is None and cur in self._unread_dirs)
                 break
             if self.repo_cache is not None:
                 hit, cached = self.repo_cache.get(cur, self.fs_root)
@@ -439,7 +441,8 @@ class Resolver:
                     info = self._read_repo(cur, dotgit)
                 except OSError as exc:
                     winsupport.note_unread(self._fs(dotgit), exc)
-                    info, unread, self._unread = None, True, True
+                    self._unread.add(self._fs(dotgit))
+                    info, unread = None, True
                 if info is not None:
                     result = info
                     break
@@ -470,6 +473,9 @@ class Resolver:
                     sig = None
             dumped = _dump_repo(result)
 
+        if unread and result is None:
+            for c in chain + [path]:
+                self._unread_dirs.update((c, _private_alias(c)))
         for c in chain:
             self._dir_repo[c] = result
             alt_c = _private_alias(c)
@@ -541,6 +547,7 @@ class Resolver:
                 common = norm(j(gitdir, rel))
             except OSError as exc:
                 winsupport.note_unread(self._fs(commondir_file), exc)
+                self._unread.add(self._fs(commondir_file))
                 unread = True
         elif b(d(gitdir)) == "worktrees":
             # pruned worktree: admin dir is gone, but the layout tells us the main repo
@@ -559,13 +566,14 @@ class Resolver:
             pass
         except OSError as exc:
             winsupport.note_unread(self._fs(j(common, "config")), exc)
+            self._unread.add(self._fs(j(common, "config")))
             unread = True
-        self._unread = self._unread or unread
         info = RepoInfo(root=self._real(root), main_root=self._real(main_root),
                         common_dir=common, remote_url=remote_url, unread=unread)
         if not remote_url:
             info.outer = self._outer_repo(info)
-            info.unread = unread or (info.outer is not None and info.outer.unread)
+            info.unread = (unread or (info.outer is not None and info.outer.unread)
+                           or (info.outer is None and winsupport.dirname(info.main_root) in self._unread_dirs))
         return info
 
     def _outer_repo(self, info: RepoInfo) -> Optional[RepoInfo]:
@@ -1164,8 +1172,8 @@ class Resolver:
                     if bproj.id in self.projects:
                         del self.projects[bproj.id]
 
-                    if self.worktree_cache is not None and not self._unread:
-                        self.worktree_cache.put_bundle(bproj.id, best_pid, bproj.paths, bproj_relevant_sigs)
+                    if self.worktree_cache is not None:
+                        self.worktree_cache.put_bundle(bproj.id, best_pid, bproj.paths, bproj_relevant_sigs, self._unread)
 
                     self._worktree_prefix_cache.clear()
                     self._resolve_cache.clear()
@@ -1282,15 +1290,15 @@ class Resolver:
                 if alt_d != d:
                     self._worktrees[alt_d] = best_pid
                 self.projects[best_pid].add_path(d)
-                if self.worktree_cache is not None and not self._unread:
-                    self.worktree_cache.put_worktree(d, best_pid, d_relevant_sigs)
+                if self.worktree_cache is not None:
+                    self.worktree_cache.put_worktree(d, best_pid, d_relevant_sigs, self._unread)
                 self._worktree_prefix_cache.clear()
                 self._resolve_cache.clear()
                 self._fast_resolve_cache.clear()
                 self._repo_dict_projects.clear()
                 known_projects[best_pid].append(d)
-            elif self.worktree_cache is not None and not self._unread:
-                self.worktree_cache.put_worktree(d, None, d_relevant_sigs)
+            elif self.worktree_cache is not None:
+                self.worktree_cache.put_worktree(d, None, d_relevant_sigs, self._unread)
         self._repo_dict_projects.clear()
 
     @staticmethod

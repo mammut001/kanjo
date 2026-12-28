@@ -1185,14 +1185,16 @@ def _imported_index(ledger: Ledger) -> Dict[str, set]:
     A later export re-imports a file whose size or mtime changed. Matching the
     signature here kept live session logs ``not_imported`` forever. Every path
     on a row counts, including the other files of a merged session and the
-    lightweight empty / error rows.
+    lightweight empty / error rows. A log that could not be opened, or only
+    without a file beside it, does not count: its usage would be lost.
     """
+    from .cache import not_readable
     found: Dict[str, set] = {}
     for key, entry in ledger.entries.items():
         if not isinstance(entry, dict):
             continue
         agent = _entry_agent(key, entry)
-        if not agent:
+        if not agent or entry.get("partial") or not_readable(entry.get("error")):
             continue
         bucket = found.setdefault(agent, set())
         for path in paths_of(entry):

@@ -1139,7 +1139,11 @@ def readable(path: str) -> bool:
     """Whether a file of ``unread`` can be opened by now; one that is gone counts too, as nothing
     is missing without it."""
     try:
-        with open(openable_path(path).partition("::")[0], "rb") as handle:
+        name = openable_path(path).partition("::")[0]
+        if os.path.isdir(name):  # a session that is a folder; Windows cannot open one like a file
+            os.listdir(name)
+            return True
+        with open(name, "rb") as handle:
             handle.read(1)
         return True
     except OSError as exc:
