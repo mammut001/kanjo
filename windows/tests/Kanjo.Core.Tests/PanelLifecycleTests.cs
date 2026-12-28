@@ -299,4 +299,64 @@ public sealed class PanelLifecycleTests : KanjoTestCase
             }
         });
     }
+
+    /// <summary>悬停卡片和菜单是另外的系统窗口：点它们不算点到面板外面。</summary>
+    [Fact]
+    public void APressOnAPopupOfThePanelIsNotOutside()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var popup = CreateWindowEx(0, "STATIC", null, 0x80000000 /* WS_POPUP */, 0, 0, 10, 10, 0, 0, 0, 0);
+        try
+        {
+            Assert.NotEqual(IntPtr.Zero, popup);
+            Assert.True(PanelWindow.IsPanelOrPopup(popup, []));
+            Assert.False(PanelWindow.IsPanelOrPopup(popup, [popup]));
+            Assert.False(PanelWindow.IsPanelOrPopup(GetDesktopWindow(), []));
+            Assert.False(PanelWindow.IsPanelOrPopup(IntPtr.Zero, []));
+        }
+        finally
+        {
+            DestroyWindow(popup);
+        }
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetDesktopWindow();
+
+    /// <summary>面板弹出却没拿到焦点（后台进程抢不到前台）：在外面点一下也要收起。</summary>
+    [Fact]
+    public void APanelThatNeverGotTheFocusClosesOnAPressOutside()
+    {
+        OnUi(() =>
+        {
+            var window = new PanelWindow(NewServices());
+            Assert.Equal("Kanjo", window.Title);
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+
+                window.UnfocusedTick(focused: false, pressedOutside: false);
+                Assert.True(window.IsVisible);
+                using (window.HoldOpen())
+                {
+                    window.UnfocusedTick(focused: false, pressedOutside: true);
+                    Assert.True(window.IsVisible);
+                }
+                // 已经有焦点：交给正常的失焦处理。
+                window.UnfocusedTick(focused: true, pressedOutside: true);
+                Assert.True(window.IsVisible);
+
+                window.UnfocusedTick(focused: false, pressedOutside: true);
+                Assert.False(window.IsVisible);
+                // 点的如果是托盘图标，不能又弹开。
+                Assert.True(window.WasRecentlyDismissed(10_000));
+            }
+            finally
+            {
+                window.Close();
+                WindowActivation.Reset();
+            }
+        });
+    }
 }
