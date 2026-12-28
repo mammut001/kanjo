@@ -190,7 +190,7 @@ jobs:
           tmp = tempfile.mkdtemp()
           env = dict(os.environ)
           env.pop('KANJO_FAMILY_TOKEN', None)
-          env['KANJO_NO_NETWORK'] = '1'
+          env.pop('KANJO_NO_NETWORK', None)  # report-family sends nothing with it
           env['KANJO_DATA_DIR'] = os.path.join(tmp, 'data')
           env['KANJO_CACHE_DIR'] = os.path.join(tmp, 'cache')
           env['KANJO_CLAUDE_DIR'] = os.path.abspath('cli/tests/fixtures/claude')

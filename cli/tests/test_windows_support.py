@@ -256,7 +256,8 @@ class ReportFamilyWindowsFallbackTest(unittest.TestCase):
         }
         with mock.patch("kanjo.winsupport.is_windows", return_value=True), \
              mock.patch.dict(os.environ, env, clear=True), \
-             mock.patch("kanjo.winsupport.cred_read", return_value="token-from-credmgr"):
+             mock.patch("kanjo.winsupport.cred_read", return_value="token-from-credmgr"), \
+             mock.patch("kanjo.report_family.is_network_disabled", return_value=False):
             captured_headers = {}
 
             class MockResponse:

@@ -25,6 +25,7 @@ from .export import (
     save_fast_family_report,
     source_fingerprint,
 )
+from .quota_fetch import is_network_disabled
 
 
 def _config(args) -> Config:
@@ -201,6 +202,11 @@ def cmd_report_family(args) -> int:
 
     # 3. Build family report document
     cfg = _config(args)
+    if is_network_disabled() or cfg.no_network:
+        output = {"status": "error",
+                  "message": "Nothing was sent: network access is turned off (KANJO_NO_NETWORK or no_network)"}
+        print(json.dumps(output))
+        return 1
     apply_family_cli_overrides(cfg, args)
 
     doc = None
