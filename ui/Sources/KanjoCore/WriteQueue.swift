@@ -29,14 +29,10 @@ public struct WriteQueue: Equatable, Sendable {
         queue.removeAll { emails.contains($0.email) }
     }
 
-    public mutating func dequeueAllAndCoalesce() -> [Write] {
-        var order: [String] = []
-        var latest: [String: Write] = [:]
-        for write in queue {
-            if latest[write.email] == nil { order.append(write.email) }
-            latest[write.email] = write
-        }
-        queue = []
-        return order.compactMap { latest[$0] }
+    /// 取出下一个要写的：最先入队的账号，只取它最后一次选择。一次只取一个，其余的留在队列里还能作废。
+    public mutating func dequeueNext() -> Write? {
+        guard let email = queue.first?.email, let latest = queue.last(where: { $0.email == email }) else { return nil }
+        queue.removeAll { $0.email == email }
+        return latest
     }
 }
