@@ -308,6 +308,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Switching Antigravity CLI accounts on a Mac: a login too long for the macOS keychain tool is refused with a message. Before, a cut-off copy could replace the saved or the current login. A keychain that refuses the change now also gives a clear error, and one that cannot be read (locked, or access denied) is no longer taken for an empty one.
 
+
+### Fixed
+
+- Charts on Mac and iPhone show the day daylight saving time starts in Chile, Egypt, Lebanon and Cuba. That day has no midnight there, so it was left out. Its usage is no longer counted again in the "Today" of the next day, nor in the week after it, and on that day "This week" and "Last week" start on Monday again instead of an hour late.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

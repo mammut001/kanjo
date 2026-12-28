@@ -219,7 +219,7 @@ public enum AntigravityAccountLogic {
         for entry in byDay {
             if !spec.isAll {
                 guard let d0 = HeatStrip.parseDay(entry.day, calendar: spec.calendar),
-                      let d1 = spec.calendar.date(byAdding: .day, value: 1, to: d0),
+                      let d1 = spec.calendar.dayStart(1, from: d0),
                       spec.includes(dayStart: d0, dayEnd: d1, agent: "antigravity") else {
                     continue
                 }

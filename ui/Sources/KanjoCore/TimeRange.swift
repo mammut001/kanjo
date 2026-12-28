@@ -101,7 +101,7 @@ public struct RangeSpec: Equatable {
     public func includes(_ row: ModelDayCost) -> Bool {
         if isAll { return true }
         guard let start = HeatStrip.parseDay(row.day, calendar: calendar),
-              let end = calendar.date(byAdding: .day, value: 1, to: start) else { return false }
+              let end = calendar.dayStart(1, from: start) else { return false }
         return includes(dayStart: start, dayEnd: end, agent: row.agent)
     }
 
@@ -120,7 +120,7 @@ public struct RangeSpec: Equatable {
         if let byDay = session.byDay, !byDay.isEmpty {
             for d in byDay {
                 guard let d0 = HeatStrip.parseDay(d.day, calendar: calendar),
-                      let d1 = calendar.date(byAdding: .day, value: 1, to: d0) else { continue }
+                      let d1 = calendar.dayStart(1, from: d0) else { continue }
                 if includes(dayStart: d0, dayEnd: d1, agent: session.agent),
                    d.cost > 0 || d.tokens > 0 || d.credits > 0 {
                     return true
@@ -159,7 +159,7 @@ public struct RangeSpec: Equatable {
             var cr: Double = 0
             for d in byDay {
                 guard let d0 = HeatStrip.parseDay(d.day, calendar: calendar),
-                      let d1 = calendar.date(byAdding: .day, value: 1, to: d0) else { continue }
+                      let d1 = calendar.dayStart(1, from: d0) else { continue }
                 if includes(dayStart: d0, dayEnd: d1, agent: session.agent) {
                     c += d.cost
                     t += d.tokens
@@ -319,7 +319,7 @@ public enum RangeEngine {
                                     subscriptions: [String: Subscription]? = nil) -> RangeSpec {
         let cal = calendar(timezone: timezone)
         let today = cal.startOfDay(for: now)
-        func daysBack(_ n: Int) -> Date { cal.date(byAdding: .day, value: -n, to: today) ?? today }
+        func daysBack(_ n: Int) -> Date { cal.dayStart(-n, from: today) ?? today }
         switch range {
         case .all:
             return RangeSpec(range: .all, calendar: cal)
@@ -331,7 +331,7 @@ public enum RangeEngine {
             return RangeSpec(range: .days30, calendar: cal, start: daysBack(29), end: now)
         case .lastWeek:
             let thisMonday = mondayOnOrBefore(today, calendar: cal)
-            let lastMonday = cal.date(byAdding: .day, value: -7, to: thisMonday) ?? thisMonday
+            let lastMonday = cal.dayStart(-7, from: thisMonday) ?? thisMonday
             return RangeSpec(range: .lastWeek, calendar: cal, start: lastMonday, end: thisMonday)
         case .sinceReset:
             var starts: [String: Date] = [:]
@@ -361,7 +361,7 @@ public enum RangeEngine {
     public static func mondayOnOrBefore(_ day: Date, calendar cal: Calendar) -> Date {
         // weekday：周日 = 1 … 周六 = 7；换算成「距本周一的天数」。
         let offset = (cal.component(.weekday, from: day) + 5) % 7
-        return cal.date(byAdding: .day, value: -offset, to: cal.startOfDay(for: day)) ?? day
+        return cal.dayStart(-offset, from: cal.startOfDay(for: day)) ?? day
     }
 
     /// 当前周窗口的起点：weekly_resets_at - window。起点在未来就再往前推整窗口；
@@ -445,7 +445,7 @@ public enum RangeEngine {
         }
         for d in p.byDay {
             guard let d0 = HeatStrip.parseDay(d.day, calendar: cal),
-                  let d1 = cal.date(byAdding: .day, value: 1, to: d0) else { continue }
+                  let d1 = cal.dayStart(1, from: d0) else { continue }
             let costSplit = (d.byAgent?.isEmpty == false) ? d.byAgent! : [fallbackAgent: d.cost]
             let tokenSplit = (d.byAgentTokens?.isEmpty == false) ? d.byAgentTokens! : [fallbackAgent: d.tokens]
             let creditSplit: [String: Double]

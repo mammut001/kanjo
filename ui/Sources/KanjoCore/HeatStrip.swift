@@ -48,9 +48,9 @@ public enum HeatStrip {
         let day = calendar.startOfDay(for: end)
         // weekday：周日 = 1 … 周六 = 7；换算成「距本周一的天数」。
         let offset = (calendar.component(.weekday, from: day) + 5) % 7
-        guard let monday = calendar.date(byAdding: .day, value: -offset, to: day) else { return [] }
+        guard let monday = calendar.dayStart(-offset, from: day) else { return [] }
         return (0..<weeks).compactMap { i in
-            calendar.date(byAdding: .day, value: -7 * (weeks - 1 - i), to: monday)
+            calendar.dayStart(-7 * (weeks - 1 - i), from: monday)
         }
     }
 
@@ -135,7 +135,7 @@ public enum HeatStrip {
     }
 
     private static func makeWeekLabel(start: Date, calendar: Calendar, language: String) -> String {
-        guard let end = calendar.date(byAdding: .day, value: 6, to: start) else { return "" }
+        guard let end = calendar.dayStart(6, from: start) else { return "" }
         let f = DateFormatter()
         f.locale = Locale(identifier: language)
         f.calendar = calendar

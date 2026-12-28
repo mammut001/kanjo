@@ -391,7 +391,8 @@ public static class RangeEngine
         IReadOnlyDictionary<string, Subscription>? subscriptions = null)
     {
         var today = Time.StartOfDay(timezone, now);
-        DateTimeOffset DaysBack(int n) => Time.AddDays(timezone, today, -n);
+        DateTimeOffset DaysBack(int n) =>
+            Time.AtDay(timezone, Time.LocalDate(timezone, today).AddDays(-n)); // 今天可能从 01:00 开始，别的日子不是
 
         switch (range)
         {

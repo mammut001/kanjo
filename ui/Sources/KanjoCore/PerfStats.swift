@@ -94,7 +94,7 @@ public enum PerfStats {
             if let model, row.model != model { return false }
             if spec.isAll { return true }
             guard let d0 = HeatStrip.parseDay(row.day, calendar: spec.calendar),
-                  let d1 = spec.calendar.date(byAdding: .day, value: 1, to: d0) else {
+                  let d1 = spec.calendar.dayStart(1, from: d0) else {
                 return false
             }
             return spec.includes(dayStart: d0, dayEnd: d1, agent: row.agent)
