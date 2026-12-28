@@ -45,20 +45,16 @@ _ROOT_CACHE: Dict[str, Tuple[tuple, dict]] = {}
 def roots(agent: str = AGENT) -> List[str]:
     if agent == "trae_cn":
         env_val = os.environ.get("KANJO_TRAE_CN_DIR")
-        default = "~/Library/Application Support/Trae CN/logs"
+        app = "Trae CN"
     else:
         env_val = os.environ.get("KANJO_TRAE_DIR")
-        default = "~/Library/Application Support/Trae/logs"
+        app = "Trae"
 
     if env_val:
         return [winsupport.abspath(winsupport.expanduser(p)) for p in split_path_list(env_val) if p]
     if os.environ.get("KANJO_DATA_DIR"):
         return []
-    if winsupport.is_windows():
-        # The desktop app is macOS-only here; an explicit KANJO_TRAE*_DIR is the
-        # only way to scan logs copied from another machine.
-        return []
-    return [winsupport.abspath(winsupport.expanduser(default))]
+    return [winsupport.abspath(winsupport.join(winsupport.app_support_dir(app), "logs"))]
 
 
 def _log_files(root: str) -> List[str]:

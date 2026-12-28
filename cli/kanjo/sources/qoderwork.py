@@ -31,13 +31,9 @@ def roots() -> List[str]:
         return [winsupport.abspath(winsupport.expanduser(p)) for p in split_path_list(explicit) if p]
     if os.environ.get("KANJO_DATA_DIR"):
         return []
-    if winsupport.is_windows():
-        # QoderWork is a macOS-only desktop app; an explicit KANJO_QODERWORK_DIR is
-        # the only way to scan it on Windows.
-        return []
     candidates = [
-        winsupport.expanduser("~/Library/Application Support/QoderWork/data"),
-        winsupport.expanduser("~/Library/Application Support/Qoder/data"),
+        winsupport.join(winsupport.app_support_dir("QoderWork"), "data"),
+        winsupport.join(winsupport.app_support_dir("Qoder"), "data"),
     ]
     existing = [winsupport.abspath(c) for c in candidates if os.path.exists(c)]
     return existing[:1] if existing else [winsupport.abspath(candidates[0])]

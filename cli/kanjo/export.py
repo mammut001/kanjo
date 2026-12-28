@@ -134,8 +134,6 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
         if dirs is not None:
             roots = dirs.get(agent, [])
         else:
-            # On Windows a macOS-only agent's roots() returns [] unless the user
-            # points a KANJO_*_DIR at real logs, so an override is still honoured.
             roots = module.roots()
         st = SourceStats(agent=agent, dirs=[r for r in roots])
         stats[agent] = st

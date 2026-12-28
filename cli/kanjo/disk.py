@@ -161,15 +161,14 @@ def default_roots() -> dict:
     On Windows the defaults follow each tool's own layout: dot-dirs stay in
     ``%USERPROFILE%``, Electron apps move from ``~/Library/Application Support`` to
     ``%APPDATA%``, XDG data dirs to ``%LOCALAPPDATA%`` (OpenCode keeps
-    ``%USERPROFILE%\\.local\\share\\opencode``), and macOS-only desktop apps are skipped.
+    ``%USERPROFILE%\\.local\\share\\opencode``).
     """
     win = winsupport.is_windows()
 
     def _dir(env_name: str, mac_default: str, windows_default: Optional[str] = None) -> Optional[str]:
         """An explicit env override always wins; otherwise the platform default.
 
-        ``windows_default=None`` marks a macOS-only tool: nothing is scanned on
-        Windows unless the user points ``KANJO_*_DIR`` at it.
+        Without ``windows_default`` the first one is already right for both.
         """
         explicit = os.environ.get(env_name)
         if explicit:
@@ -179,13 +178,14 @@ def default_roots() -> dict:
         if win:
             # The Windows defaults are written "~/.tool" like the macOS ones; they
             # must be expanded or every scan below looks at a literal "~" folder.
-            return winsupport.expanduser(windows_default) if windows_default else None
+            return winsupport.expanduser(windows_default or mac_default)
         return winsupport.expanduser(mac_default)
 
     opencode_default = (winsupport.join(winsupport.user_profile() or "", ".local", "share", "opencode")
                         if win else "~/.local/share/opencode")
     devin_default = winsupport.join(winsupport.local_data_dir("devin"), "cli") if win else "~/.local/share/devin/cli"
     musecode_default = winsupport.local_data_dir("muse") if win else "~/.local/share/muse"
+    mimocode_default = next(iter(mimocode.roots()), None) if win else None
     # Same isolation as ``_dir``: ``KANJO_DATA_DIR`` without the explicit override
     # must not point at the real scratch dir or the real Claude app cache.
     scratch = (winsupport.expanduser(os.environ["KANJO_SCRATCH_DIR"])
@@ -224,24 +224,26 @@ def default_roots() -> dict:
         "qwenwork": winsupport.expanduser(os.environ["KANJO_QWENWORK_DIR"]) if os.environ.get("KANJO_QWENWORK_DIR") else (
             None if os.environ.get("KANJO_DATA_DIR") else winsupport.expanduser("~/.qwenworkcn")
         ),
-        "grok_bot": _dir("KANJO_GROK_BOT_DIR", "~/Library/Application Support/Grok Bot"),
-        "qoderwork": _dir("KANJO_QODERWORK_DIR", "~/Library/Application Support/QoderWork"),
+        "grok_bot": _dir("KANJO_GROK_BOT_DIR", winsupport.app_support_dir("Grok Bot")),
+        "qoderwork": _dir("KANJO_QODERWORK_DIR", winsupport.app_support_dir("QoderWork")),
         "qodercli": _dir("KANJO_QODERCLI_DIR", "~/.qoder", "~/.qoder"),
         "qodercli_cn": _dir("KANJO_QODERCLI_CN_DIR", "~/.qoder-cn", "~/.qoder-cn"),
         "zcode": _dir("KANJO_ZCODE_DIR", "~/.zcode", "~/.zcode"),
         "kimicode": _dir("KANJO_KIMICODE_DIR", "~/.kimi-code", "~/.kimi-code"),
         "musecode": _dir("KANJO_MUSECODE_DIR", "~/.local/share/muse", musecode_default),
         "codebuddy": _dir("KANJO_CODEBUDDY_DIR", "~/.codebuddy", "~/.codebuddy"),
-        "qoder_ide": _dir("KANJO_QODER_IDE_DIR", "~/Library/Application Support/Qoder/SharedClientCache/cache/db"),
+        "qoder_ide": _dir("KANJO_QODER_IDE_DIR", winsupport.join(
+            winsupport.app_support_dir("Qoder"), "SharedClientCache", "cache", "db")),
         "hermes": _dir("KANJO_HERMES_DIR", "~/.hermes", "~/.hermes"),
         "openclaw": _dir("KANJO_OPENCLAW_DIR", "~/.openclaw", "~/.openclaw"),
         "devin": _dir("KANJO_DEVIN_DIR", "~/.local/share/devin/cli", devin_default),
-        "mimocode": _dir("KANJO_MIMOCODE_DIR", "~/Library/Application Support/mimocode"),
+        "mimocode": _dir("KANJO_MIMOCODE_DIR", "~/Library/Application Support/mimocode",
+                         mimocode_default),
         "prime_agent": _dir("KANJO_PRIME_AGENT_DIR", "~/.prime/agent/sessions", "~/.prime/agent/sessions"),
         "omp": _dir("KANJO_OMP_DIR", "~/.omp/agent/sessions", "~/.omp/agent/sessions"),
         "deepseek_harness": _dir("KANJO_DEEPSEEK_HARNESS_DIR", "~/.dsh/sessions", "~/.dsh/sessions"),
-        "trae": _dir("KANJO_TRAE_DIR", "~/Library/Application Support/Trae"),
-        "trae_cn": _dir("KANJO_TRAE_CN_DIR", "~/Library/Application Support/Trae CN"),
+        "trae": _dir("KANJO_TRAE_DIR", winsupport.app_support_dir("Trae")),
+        "trae_cn": _dir("KANJO_TRAE_CN_DIR", winsupport.app_support_dir("Trae CN")),
     }
 
 

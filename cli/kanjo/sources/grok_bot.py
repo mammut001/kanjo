@@ -34,12 +34,8 @@ def roots() -> List[str]:
         return [winsupport.abspath(winsupport.expanduser(p)) for p in split_path_list(explicit) if p]
     if os.environ.get("KANJO_DATA_DIR"):
         return []
-    if winsupport.is_windows():
-        # Grok Bot has no Windows build; an explicit KANJO_GROK_BOT_DIR is the only
-        # way to scan it there (handled above), otherwise it is silently skipped.
-        return []
     candidates = [
-        winsupport.expanduser("~/Library/Application Support/Grok Bot/sand-client-persistence"),
+        winsupport.join(winsupport.app_support_dir("Grok Bot"), "sand-client-persistence"),
         winsupport.expanduser("~/.config/Grok Bot/sand-client-persistence"),
     ]
     existing = [winsupport.abspath(c) for c in candidates if os.path.isdir(c)]
