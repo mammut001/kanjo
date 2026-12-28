@@ -70,7 +70,10 @@ public sealed class RefreshScheduler
         var eventTarget = (FirstUnhandledEventTime ?? date) + FileEventDelay;
         var minIntervalTarget = (minIntervalAnchor ?? DateTimeOffset.MinValue) + BackgroundInterval;
         var scheduledTarget = eventTarget > minIntervalTarget ? eventTarget : minIntervalTarget;
-        return Scheduled(scheduledTarget - date);
+        // 不会超过间隔本身：上次刷新之后系统时间可能被调回过。
+        var delay = scheduledTarget - date;
+        var longest = BackgroundInterval > FileEventDelay ? BackgroundInterval : FileEventDelay;
+        return Scheduled(delay < longest ? delay : longest);
     }
 
     public static int MigrateFallbackMinutes(int stored)
@@ -207,7 +210,8 @@ public sealed class RefreshScheduler
         HasPendingEventWhileRefreshing = false;
         var minIntervalTarget = (LastRefreshTime ?? DateTimeOffset.MinValue) + BackgroundInterval;
         if (date >= minIntervalTarget) return RefreshAction.RefreshNow;
-        return Scheduled(minIntervalTarget - date);
+        var delay = minIntervalTarget - date;
+        return Scheduled(delay < BackgroundInterval ? delay : BackgroundInterval);
     }
 
     private RefreshAction Scheduled(TimeSpan delay)
@@ -231,8 +235,19 @@ public sealed class RefreshScheduler
             return RefreshAction.None;
         }
         var elapsed = date - (LastRefreshTime ?? DateTimeOffset.MinValue);
-        return elapsed >= TimeSpan.FromMinutes(FallbackMinutes) ? RefreshAction.RefreshNow : RefreshAction.None;
+        // 负数：上次刷新之后系统时间被调回过。
+        return elapsed >= TimeSpan.FromMinutes(FallbackMinutes) || elapsed < TimeSpan.Zero
+            ? RefreshAction.RefreshNow
+            : RefreshAction.None;
     }
+}
+
+/// <summary>保存下来的运行时间，用当前时钟核对。</summary>
+internal static class ScheduleClock
+{
+    /// <summary>比现在晚一天以上，说明是系统时间不对时存下的；等到那时可能要好几年，所以当作没有。</summary>
+    public static DateTimeOffset? Plausible(DateTimeOffset? saved, DateTimeOffset now) =>
+        saved is { } s && s - now <= TimeSpan.FromDays(1) ? saved : null;
 }
 
 /// <summary>发布到网站（spec Part B3 &amp; B4）的纯调度决策。</summary>
@@ -258,6 +273,8 @@ public static class PublishSchedule
         if (string.IsNullOrWhiteSpace(repoPath)) return false;
 
         var n = now ?? DateTimeOffset.UtcNow;
+        lastSuccessAt = ScheduleClock.Plausible(lastSuccessAt, n);
+        lastAttemptAt = ScheduleClock.Plausible(lastAttemptAt, n);
 
         // Backoff: 上次尝试是失败（在上次成功之后，或从来没有成功过），至少等 1 小时再试。
         if (lastAttemptAt is { } attempt)
@@ -527,6 +544,8 @@ public static class FamilyReportSchedule
         if (noNetwork) return false;
 
         var n = now ?? DateTimeOffset.UtcNow;
+        lastSuccessAt = ScheduleClock.Plausible(lastSuccessAt, n);
+        lastAttemptAt = ScheduleClock.Plausible(lastAttemptAt, n);
 
         if (lastAttemptAt is { } attempt)
         {

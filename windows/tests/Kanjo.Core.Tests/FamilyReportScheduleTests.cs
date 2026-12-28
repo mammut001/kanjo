@@ -190,4 +190,14 @@ public sealed class FamilyReportScheduleTests : KanjoTestCase
         Assert.False(FamilyReportSchedule.ShouldReport(true, true, "   ", null, null));
         Assert.False(FamilyReportSchedule.ShouldReport(true, true, "http://remote.example.com", null, null));
     }
+
+    [Fact]
+    public void TestTimesSavedWithAWrongClockAreIgnored()
+    {
+        var now = At(1_700_000_000);
+        var years = now.AddDays(800);
+        Assert.True(FamilyReportSchedule.ShouldReport(true, true, DummyUrl, years, years, now));
+        Assert.True(FamilyReportSchedule.ShouldReport(true, true, DummyUrl, null, years, now));
+        Assert.False(FamilyReportSchedule.ShouldReport(true, true, DummyUrl, years, now.AddMinutes(-1), now));
+    }
 }

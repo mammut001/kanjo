@@ -112,4 +112,20 @@ public sealed class PublishScheduleTests : KanjoTestCase
         Assert.Contains("--file src/data/token-usage.json", cmd);
         Assert.Contains("--branch main", cmd);
     }
+
+    [Fact]
+    public void TestTimesSavedWithAWrongClockAreIgnored()
+    {
+        var now = At(1_700_000_000);
+        foreach (var frequency in Enum.GetValues<PublishFrequency>())
+        {
+            var soon = now.AddHours(1);
+            Assert.False(PublishSchedule.ShouldPublish(true, DummyRepo, frequency, soon, soon, now));
+            var years = now.AddDays(800);
+            Assert.True(PublishSchedule.ShouldPublish(true, DummyRepo, frequency, years, years, now));
+            Assert.True(PublishSchedule.ShouldPublish(true, DummyRepo, frequency, null, years, now));
+            // A real failure a minute ago still waits.
+            Assert.False(PublishSchedule.ShouldPublish(true, DummyRepo, frequency, years, now.AddMinutes(-1), now));
+        }
+    }
 }

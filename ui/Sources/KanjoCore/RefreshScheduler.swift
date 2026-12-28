@@ -53,7 +53,8 @@ public struct RefreshScheduler: Equatable {
         
         let scheduledTarget = max(eventDeadline, minIntervalTarget)
         
-        let delay = max(0, scheduledTarget.timeIntervalSince(date))
+        // Never longer than the interval itself: the clock may have been set back since the last refresh.
+        let delay = min(max(0, scheduledTarget.timeIntervalSince(date)), max(5, backgroundInterval))
         hasScheduledRefresh = true
         return .scheduleRefresh(after: delay)
     }
@@ -202,7 +203,7 @@ public struct RefreshScheduler: Equatable {
             return .refreshNow
         }
         hasScheduledRefresh = true
-        return .scheduleRefresh(after: max(0, minIntervalTarget.timeIntervalSince(date)))
+        return .scheduleRefresh(after: min(minIntervalTarget.timeIntervalSince(date), backgroundInterval))
     }
 
     /// Called when the fallback timer fires.
@@ -218,7 +219,8 @@ public struct RefreshScheduler: Equatable {
         }
         let fallbackSeconds = TimeInterval(fallbackMinutes * 60)
         let elapsed = date.timeIntervalSince(lastRefreshTime ?? .distantPast)
-        if elapsed >= fallbackSeconds {
+        // Negative: the clock was set back since the last refresh.
+        if elapsed >= fallbackSeconds || elapsed < 0 {
             return .refreshNow
         }
         return .none

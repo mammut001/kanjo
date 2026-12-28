@@ -1,5 +1,15 @@
 import Foundation
 
+/// Saved times of earlier runs, checked against the current clock.
+enum ScheduleClock {
+    /// A time more than a day ahead was saved while the Mac's clock was wrong. Waiting for it
+    /// could stop a schedule for years, so it counts as no time at all.
+    static func plausible(_ saved: Date?, now: Date) -> Date? {
+        guard let saved, saved.timeIntervalSince(now) <= 86400 else { return nil }
+        return saved
+    }
+}
+
 /// Pure scheduling and decision logic for publishing usage summaries (spec Part B3 & B4).
 public enum PublishSchedule {
     /// Minimum time in seconds to wait before retrying after a failed publish attempt.
@@ -33,6 +43,9 @@ public enum PublishSchedule {
     ) -> Bool {
         guard enabled else { return false }
         guard !repoPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+
+        let lastSuccessAt = ScheduleClock.plausible(lastSuccessAt, now: now)
+        let lastAttemptAt = ScheduleClock.plausible(lastAttemptAt, now: now)
 
         // Backoff: if last attempt was a failure (after last success, or no success yet),
         // wait at least failureRetryBackoff (1 hour) before retrying.
