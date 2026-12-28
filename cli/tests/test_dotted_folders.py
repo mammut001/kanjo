@@ -45,6 +45,15 @@ class DottedFolderTest(unittest.TestCase):
                     project = resolver.resolve(path)
             self.assertEqual(project.id, "github.com/alice/next.js")
 
+    def test_a_remote_added_to_a_folder_that_a_session_only_names(self):
+        folder = ALICE + "/code/next.js"
+        self.fs.repo(folder)
+        session = make_session("s1", ALICE + "/code", [[folder]])
+        for _ in range(2):
+            self.assertEqual(self.projects([session]), {folder})
+        self.fs.write(folder + "/.git/config", '[remote "origin"]\n\turl = https://github.com/alice/next.js.git\n')
+        self.assertEqual(self.projects([session]), {"github.com/alice/next.js"})
+
     def test_a_folder_that_becomes_a_repository_below_a_known_one(self):
         outer, folder = ALICE + "/code", ALICE + "/code/next.js"
         self.fs.write(folder + "/a.py", "")

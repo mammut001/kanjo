@@ -260,6 +260,11 @@ class RepoCache:
         # Invalidate: .git was moved, deleted, or changed
         return False, None
 
+    def is_root(self, path: Optional[str]) -> bool:
+        """Whether ``path`` is known as the folder of a repository (``next.js``), not as a file in one."""
+        repo = (self.entries.get(path) or {}).get("repo")
+        return bool(repo) and re.split(r"[\\/]", repo.get("root") or "")[-1] == re.split(r"[\\/]", path)[-1]
+
     def _has_dotgit(self, directory: str, fs_root: str) -> bool:
         stat_path = os.path.join((fs_root + directory) if fs_root else directory, ".git")
         found = self._lexists_cache.get(stat_path)

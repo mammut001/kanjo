@@ -703,8 +703,10 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
             resolver.add_remote_hint(path, remote)
     prewarm_paths = set()
     norm_memo = {}
-    search_file_like = _FILE_LIKE.search
     dirname = os.path.dirname
+
+    def search_file_like(p: str) -> bool:
+        return bool(_FILE_LIKE.search(p)) and not (repo_cache is not None and repo_cache.is_root(resolver.clean(p)))
     for s in sessions:
         prewarm_paths.update(s.cwd_counts)
         for call in s.tool_paths:
