@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+
+### Fixed
+
+- Antigravity: when the desktop app and the command line are signed in to different accounts, the app's quota is shown for the app's account. It replaced the reading of the account used on the command line.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
