@@ -49,6 +49,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Windows: throwaway folders that tools create for single runs no longer fill the project list and mosaic. They are collected in one collapsed "Temporary" line above the hidden line, and their rows are only built when it is opened. The share image leaves them out too, and folders on network shares and in mixed letter case are recognised the same way.
 
+### Changed
+
+- Mac: refreshing, opening Settings and scanning the disk start faster. Kanjo's command-line tool is no longer compiled again on every call: the compiled files are kept in `~/Library/Caches/com.lanshuagent.kanjo/pycache`, outside the signed app.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
