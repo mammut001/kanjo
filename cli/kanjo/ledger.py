@@ -215,6 +215,17 @@ def _readable_entries(text: str) -> Dict[str, dict]:
         return found
 
 
+def _readable_meta(meta: dict) -> bool:
+    """Whether the index has the expected types; if not, the ledger itself is read instead."""
+    keys = meta.get("known_keys") or []
+    summary = meta.get("summary") or {}
+    return (isinstance(keys, list) and all(isinstance(key, str) for key in keys)
+            and isinstance(summary, dict)
+            and all(isinstance(summary.get(name, 0), int) for name in ("sessions", "orphaned"))
+            and isinstance(meta.get("source_paths") or {}, dict)
+            and isinstance(meta.get("orphans") or {}, dict))
+
+
 class Ledger:
     """Loaded once per process run. Callers mutate it in memory and ``save`` once."""
 
@@ -290,7 +301,8 @@ class Ledger:
                 if (isinstance(meta, dict)
                         and meta.get("version") == LEDGER_VERSION
                         and meta.get("mtime_ns") == st.st_mtime_ns
-                        and meta.get("size") == st.st_size):
+                        and meta.get("size") == st.st_size
+                        and _readable_meta(meta)):
                     self.updated_at = meta.get("updated_at")
                     self._summary = dict(meta.get("summary") or {})
                     self._known_keys = set(meta.get("known_keys") or [])
