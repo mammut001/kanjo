@@ -265,7 +265,7 @@ def _parse_text(text: str, path: str) -> dict:
 
 
 # A Windows path that follows a double quote with its backslashes not doubled.
-_PATH_NOT_ESCAPED = re.compile(r'"(?:[A-Za-z]:\\(?!\\)|\\\\(?!\\\\))')
+_PATH_NOT_ESCAPED = re.compile(r'"(?:(?:[A-Za-z]:|~)\\(?!\\)|\\\\(?!\\\\))')
 # What TOML and JSON make of the "\t" in "C:\temp"; no Windows path can hold these characters.
 _ESCAPED_LETTERS = {"\t": "\\t", "\n": "\\n", "\r": "\\r", "\b": "\\b", "\f": "\\f"}
 
@@ -281,13 +281,17 @@ def _syntax_error(path: str, text: str, exc: Exception) -> ConfigError:
 
 def _as_typed(p: str) -> str:
     """``p`` with the backslashes that an unescaped "C:\\temp\\new" lost in TOML or JSON."""
-    if re.match(r"[A-Za-z]:[\\/\t\n\r\b\f]", p):
-        return "".join(_ESCAPED_LETTERS.get(ch, ch) for ch in p)
+    typed = "".join(_ESCAPED_LETTERS.get(ch, ch) for ch in p)
+    if re.match(r"(?:[A-Za-z]:|~)[\\/\t\n\r\b\f]", p):
+        return typed
+    if typed != p and re.match(r"\\[^\\]", p):
+        return "\\" + typed  # a share: "\\nas\temp" lost one of its first two as well
     return p
 
 
 def _norm_prefix(p: str) -> str:
-    return os.path.expanduser(p) if p.startswith("~") else _as_typed(p)
+    p = _as_typed(p)
+    return os.path.expanduser(p) if p.startswith("~") else p
 
 
 def from_dict(data: dict, source: Optional[str] = None) -> Config:

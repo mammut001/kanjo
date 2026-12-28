@@ -63,6 +63,7 @@ class BomUserFilesTest(unittest.TestCase):
         for name, text, single_quotes in (
                 ("attribution.toml", 'exclude = ["C:\\Users\\me\\app"]', True),
                 ("attribution.toml", 'exclude = ["\\\\server\\share"]', True),
+                ("attribution.toml", 'exclude = ["~\\code"]', True),
                 ("attribution.json", '{"exclude": ["D:\\dev\\app"]}', False)):
             if name.endswith(".toml") and not tomllib:
                 continue  # the small parser of Python 3.9 and 3.10 has its own messages
@@ -90,6 +91,11 @@ class BomUserFilesTest(unittest.TestCase):
         self.assertEqual(cfg.overrides, {"D:\\repos\\fresh": "github.com/me/app"})
         cfg = config.load(self.write_bytes("attribution.json", b'{"exclude": ["C:\\temp\\new"]}'))
         self.assertEqual(cfg.exclude, ["C:\\temp\\new"])
+        path = self.write_bytes(
+            "attribution.toml", b'exclude = ["~\\temp", "~/a", "\\\\nas\\temp", "\\\\\\\\nas\\\\new"]')
+        with mock.patch.object(config.os.path, "expanduser", lambda p: p.replace("~", "HOME", p.startswith("~"))):
+            cfg = config.load(path)
+        self.assertEqual(cfg.exclude, ["HOME\\temp", "HOME/a", "\\\\nas\\temp", "\\\\nas\\new"])
 
     def test_overrides_with_bom_are_read(self):
         path = self.write_bytes(
