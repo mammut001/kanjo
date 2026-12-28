@@ -1245,6 +1245,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
     """HTTP handler for the public dashboard listener (port 8787)."""
 
     server_version = "KanjoFamilyDashboard/0.2"
+    timeout = 30  # seconds without any data before a connection is dropped
 
     db_path: str = ""
     firebase_config: dict = {}
@@ -1426,10 +1427,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
     def _get_client_ip(self) -> str:
         """Get client IP for rate limiting.
 
-        CF-Connecting-IP is trustworthy only because the listener is reachable
-        strictly via Cloudflare Tunnel on the internal Docker bridge network.
+        CF-Connecting-IP is only believed in google mode, which is deployed behind
+        a Cloudflare Tunnel. In token mode the port is usually reachable directly,
+        and a caller could send a new address with every guess at the token.
         """
-        cf_ip = self.headers.get("CF-Connecting-IP")
+        cf_ip = self.headers.get("CF-Connecting-IP") if self.auth_mode == "google" else None
         if cf_ip and cf_ip.strip():
             return cf_ip.strip()
         return self.client_address[0]

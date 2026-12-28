@@ -98,7 +98,7 @@
   - 安全响应头：全页面注入 Content-Security-Policy、Strict-Transport-Security (max-age=31536000)、X-Content-Type-Options nosniff、Referrer-Policy no-referrer、Cross-Origin-Opener-Policy same-origin-allow-popups，认证页面带 Cache-Control: no-store。
   - CSRF 保护：面板所有 POST 请求必须匹配 `Origin: FAMILY_PUBLIC_ORIGIN` 或 `Sec-Fetch-Site: same-origin`，否则一律 403。
   - 请求体上限：`/auth/session` 限制 64 KB。
-  - 频控：`/auth/session` 按客户端 IP（`CF-Connecting-IP`）限制每分钟 10 次。
+  - 频控：`/auth/session` 按客户端 IP 限制每分钟 10 次。只有 `google` 模式（经 Cloudflare Tunnel）相信 `CF-Connecting-IP`；`token` 模式用实际连接的地址，所以放在反向代理后面时，所有人共用这 10 次。
 - **上报接口** `POST /api/report`：
   - `Authorization: Bearer <令牌>`；令牌无效或已作废 → 401。
   - 请求体 ≤ 2 MB，JSON，`kind == "kanjo-family-report"`，结构校验不过 → 400。

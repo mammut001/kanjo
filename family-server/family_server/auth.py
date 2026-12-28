@@ -14,6 +14,7 @@ import urllib.request
 logger = logging.getLogger("family_server.auth")
 
 GOOGLE_JWKS_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"
+JWKS_RETRY_SECONDS = 30.0  # at most one fetch per this many seconds
 DIGEST_INFO_SHA256_PREFIX = bytes.fromhex("3031300d060960864801650304020105000420")
 
 
@@ -87,6 +88,7 @@ class JWKManager:
         self._lock = threading.Lock()
         self._cache: Dict[str, Tuple[int, int]] = {}  # kid -> (n, e)
         self._expires_at: float = 0.0
+        self._next_fetch_at: float = 0.0
 
     def get_jwk(self, kid: str) -> Optional[Tuple[int, int]]:
         """Get (n, e) for a given key ID, refreshing cache as needed."""
@@ -94,15 +96,24 @@ class JWKManager:
         with self._lock:
             # If cache is empty or expired, fetch keys
             if not self._cache or now >= self._expires_at:
-                self._fetch_keys(now)
+                self._refetch(now)
 
-            if kid in self._cache:
-                return self._cache[kid]
-
-            # Refetch once on unknown kid in case of key rotation
-            logger.info("Unknown key ID; refetching JWKs once")
-            self._fetch_keys(now)
+            if kid not in self._cache:
+                # Refetch on unknown kid in case of key rotation
+                logger.info("Unknown key ID; refetching JWKs")
+                self._refetch(now)
             return self._cache.get(kid)
+
+    def _refetch(self, now: float) -> None:
+        """Fetch keys, unless that was just tried.
+
+        The key ID comes from a token nobody has verified yet, and the lock is held
+        while fetching: without a pause, made-up key IDs would block every sign-in.
+        """
+        if now < self._next_fetch_at:
+            return
+        self._next_fetch_at = now + JWKS_RETRY_SECONDS
+        self._fetch_keys(now)
 
     def _fetch_keys(self, now: float) -> None:
         """Fetch keys from Google JWKs endpoint."""
@@ -181,6 +192,8 @@ def verify_firebase_id_token(
     try:
         header_bytes = base64url_decode(header_b64)
         header = json.loads(header_bytes.decode("utf-8"))
+        if not isinstance(header, dict):
+            raise ValueError("not an object")
     except Exception as e:
         return False, f"Failed to parse JWT header: {e}", None
 
@@ -203,6 +216,8 @@ def verify_firebase_id_token(
     try:
         payload_bytes = base64url_decode(payload_b64)
         claims = json.loads(payload_bytes.decode("utf-8"))
+        if not isinstance(claims, dict):
+            raise ValueError("not an object")
     except Exception as e:
         return False, f"Failed to parse JWT payload: {e}", None
 

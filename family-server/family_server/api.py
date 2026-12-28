@@ -21,6 +21,7 @@ class APIHandler(BaseHTTPRequestHandler):
     """HTTP handler for the private API listener (port 8788)."""
 
     server_version = "KanjoFamilyAPI/0.1"
+    timeout = 30  # seconds without any data before a connection is dropped
 
     # Attached by factory/server
     db_path: str = ""

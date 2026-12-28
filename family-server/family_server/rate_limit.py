@@ -13,6 +13,7 @@ class RateLimiter:
         self.max_requests = max_requests
         self._lock = threading.Lock()
         self._records: Dict[str, List[float]] = {}
+        self._next_cleanup = 0.0
 
     def check_and_record(self, key: str, now: Optional[float] = None) -> Tuple[bool, float]:
         """Check if request is allowed under rate limit, and record it if allowed.
@@ -26,8 +27,12 @@ class RateLimiter:
             now = time.time()
 
         with self._lock:
-            timestamps = self._records.get(key, [])
             cutoff = now - self.window_seconds
+            if now >= self._next_cleanup:
+                # Keys that have gone quiet would otherwise stay in memory forever.
+                self._records = {k: v for k, v in self._records.items() if v and v[-1] > cutoff}
+                self._next_cleanup = now + self.window_seconds
+            timestamps = self._records.get(key, [])
             valid = [t for t in timestamps if t > cutoff]
 
             if len(valid) >= self.max_requests:
