@@ -62,7 +62,8 @@ def _signature(path: str) -> Optional[list]:
     main_sig = [st.st_size, st.st_mtime_ns]
     if stat_path.endswith((".db", ".sqlite", ".sqlite3")):
         try:
-            st_wal = os.stat(stat_path + "-wal")
+            real = os.path.realpath(stat_path) if os.path.islink(stat_path) else stat_path
+            st_wal = os.stat(real + "-wal")
             wal_sig = [st_wal.st_size, st_wal.st_mtime_ns]
         except OSError:
             wal_sig = None

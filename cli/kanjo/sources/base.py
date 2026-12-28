@@ -982,6 +982,8 @@ def open_sqlite_ro(path: str):
     if not os.path.isfile(path):
         raise ParseError("database file not found: %s" % path)
 
+    if os.path.islink(path):
+        path = os.path.realpath(path)  # SQLite keeps the -wal next to the real file
     abs_path = sqlite_uri_path(path)
     wal_exists = os.path.isfile(path + "-wal")
     direct_conn = None

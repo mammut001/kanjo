@@ -83,6 +83,21 @@ class SqliteNoTraceTests(unittest.TestCase):
         self.age()
         self.assertEqual(self.rows(), [1])
 
+    @unittest.skipIf(os.name == "nt", "making links needs a privilege on Windows")
+    def test_rows_in_the_wal_are_read_through_a_link(self):
+        from kanjo.cache import _signature
+        conn = self.create()
+        self.addCleanup(conn.close)
+        real, self.db = self.db, os.path.join(self.dir, "link.db")
+        os.symlink(real, self.db)
+        self.age()
+        self.assertEqual(self.rows(), [1])
+        before = _signature(self.db)
+        conn.execute("INSERT INTO t VALUES (2)")
+        conn.commit()
+        self.assertNotEqual(_signature(self.db), before)
+        self.assertEqual(self.rows(), [1, 2])
+
     def test_a_database_in_use_shows_new_rows(self):
         conn = self.create()
         self.addCleanup(conn.close)
