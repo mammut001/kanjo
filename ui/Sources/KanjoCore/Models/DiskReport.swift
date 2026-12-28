@@ -296,16 +296,20 @@ public enum CleanPlan {
         var buckets: [String: Bucket] = [:]
         var seen: [String] = []
         var other: [String] = []
+        // 路径最长的条目排最前：第一个包含这条路径的就是最贴近的那个。一次清理可能有几万条路径。
+        let owners = index.enumerated()
+            .map { (offset: $0.offset, length: $0.element.entry.path.utf8.count, path: $0.element.entry.path,
+                    folder: $0.element.entry.path + "/") }
+            .sorted { $0.length != $1.length ? $0.length > $1.length : $0.offset < $1.offset }
         for path in moved {
-            let hits = index.filter { owns($0.entry, path) }
-            guard let hit = hits.max(by: { $0.entry.path.count < $1.entry.path.count }) else {
+            guard let owner = owners.first(where: { path.hasPrefix($0.folder) || path == $0.path }) else {
                 other.append(path)
                 continue
             }
-            var bucket = buckets[hit.entry.id] ?? Bucket(title: hit.title)
+            let hit = index[owner.offset]
             if buckets[hit.entry.id] == nil { seen.append(hit.entry.id) }
-            bucket.paths.append(path)
-            buckets[hit.entry.id] = bucket
+            // 就地追加：取出来改完再放回去，每次都会复制已有的全部路径。
+            buckets[hit.entry.id, default: Bucket(title: hit.title)].paths.append(path)
         }
         let order = index.map(\.entry.id)
         let ids = seen.sorted { a, b in
@@ -344,9 +348,5 @@ public enum CleanPlan {
         let noun = count == 1 ? "path" : "paths"
         guard let bytes else { return "\(count) \(noun)" }
         return "\(count) \(noun) · \(Fmt.bytes(bytes))"
-    }
-
-    private static func owns(_ entry: DiskEntry, _ path: String) -> Bool {
-        path == entry.path || path.hasPrefix(entry.path + "/")
     }
 }
