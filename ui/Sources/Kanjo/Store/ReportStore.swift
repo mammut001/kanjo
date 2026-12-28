@@ -375,7 +375,10 @@ final class ReportStore: ObservableObject {
                 guard !Task.isCancelled else { return }
                 await MainActor.run {
                     guard let self else { return }
-                    if self.watcherPaths.finish(paths: paths) || force {
+                    let changed = self.watcherPaths.finish(paths: paths)
+                    // The source may have changed while the paths were loading.
+                    let kind = self.defaults.string(forKey: SettingsKeys.sourceKind)
+                    if (changed || force) && kind == SourceKind.cli.rawValue {
                         self.startLogWatcher(paths: paths)
                     }
                 }
