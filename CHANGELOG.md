@@ -213,6 +213,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Showing all sessions of a project with thousands of them no longer freezes the panel for seconds (Mac, Windows and iPhone), and neither does the project list of the usage recap (Mac and Windows). Only the rows in view are created.
 
+### Changed
+
+- Windows: the first click on the tray icon opens the panel in about half the time. Kanjo now builds the panel a few seconds after it starts, while nothing else is going on, instead of on the first click. A closed panel is also no longer redrawn with every refresh; it is built from the current numbers when it opens, as before.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

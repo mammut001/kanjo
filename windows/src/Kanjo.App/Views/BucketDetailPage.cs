@@ -116,7 +116,6 @@ public sealed class LoadingPage : Grid
     private readonly DateTimeOffset _createdAt = DateTimeOffset.UtcNow;
     private readonly StackPanel _hint = new() { Orientation = Orientation.Vertical, Spacing = 6 };
     private readonly TextBlock _seconds;
-    private Avalonia.Threading.DispatcherTimer? _timer;
 
     public LoadingPage(double simulatedSeconds = 0, Func<DateTimeOffset?>? startedAt = null)
     {
@@ -158,18 +157,7 @@ public sealed class LoadingPage : Grid
             return;
         }
         Tick();
-        AttachedToVisualTree += (_, _) =>
-        {
-            _timer?.Stop();
-            _timer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-            _timer.Tick += (_, _) => Tick();
-            _timer.Start();
-        };
-        DetachedFromVisualTree += (_, _) =>
-        {
-            _timer?.Stop();
-            _timer = null;
-        };
+        ShownTimer.Run(this, TimeSpan.FromSeconds(1), Tick);
     }
 
     private void Tick()

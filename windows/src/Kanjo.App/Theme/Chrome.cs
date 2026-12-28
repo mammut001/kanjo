@@ -95,8 +95,6 @@ public sealed class QuotaBar : Control
 /// </summary>
 public sealed class Spinner : Viewbox
 {
-    private Avalonia.Threading.DispatcherTimer? _timer;
-
     public Spinner(double size = 10, IBrush? brush = null)
     {
         Width = size;
@@ -117,18 +115,7 @@ public sealed class Spinner : Viewbox
 
         var rotate = new RotateTransform();
         arc.RenderTransform = rotate;
-        AttachedToVisualTree += (_, _) =>
-        {
-            _timer?.Stop();
-            _timer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
-            _timer.Tick += (_, _) => rotate.Angle = (rotate.Angle + 12) % 360;
-            _timer.Start();
-        };
-        DetachedFromVisualTree += (_, _) =>
-        {
-            _timer?.Stop();
-            _timer = null;
-        };
+        ShownTimer.Run(this, TimeSpan.FromMilliseconds(33), () => rotate.Angle = (rotate.Angle + 12) % 360);
     }
 }
 

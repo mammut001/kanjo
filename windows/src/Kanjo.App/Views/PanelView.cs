@@ -210,6 +210,8 @@ public sealed class PanelView : Grid
             Avalonia.Threading.Dispatcher.UIThread.Post(RefreshContent);
             return;
         }
+        // 收起着：看不见，弹出时反正按那时的数据整页重建（Reopen）。
+        if (_wasHidden) return;
         if (!SnapshotMode && _page is DiskPage && Route.Kind == AppRouteKind.Disk)
         {
             RebuildBanners();
@@ -789,6 +791,9 @@ public sealed class PanelView : Grid
         _contentHost.Child = null;
         Rebuild();
     }
+
+    /// <summary>还没弹出过、但已经提前建好的面板：和收起过的一样，弹出时换一个新页面，在那之前不重画。</summary>
+    public void TreatAsHidden() => _wasHidden = true;
 
     private void StartClock()
     {

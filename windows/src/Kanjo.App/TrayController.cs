@@ -176,14 +176,7 @@ public sealed class TrayController : IDisposable
     {
         if (_panel is null)
         {
-            var created = new PanelWindow(_services, route: route);
-            created.Closed += (_, _) =>
-            {
-                if (ReferenceEquals(_panel, created)) _panel = null;
-            };
-            // 面板开着时每分钟走一次：金额的范围（今天 / 本周）跨天了，tooltip 也跟着变。
-            created.Panel.ClockTicked += UpdateTray;
-            _panel = created;
+            _panel = CreatePanel(route);
             _panel.Show();
             _panel.BringForward();
         }
@@ -200,6 +193,42 @@ public sealed class TrayController : IDisposable
         // Mac 的 MenuPanelView.onAppear → ReportStore.onPanelOpened()（缓存过旧或有待办刷新才刷）。
         // 可能跑 CLI：放后台，别让面板弹出来的第一帧卡住。
         Task.Run(_services.OnPanelOpened);
+    }
+
+    private PanelWindow CreatePanel(AppRoute? route = null)
+    {
+        var created = new PanelWindow(_services, route: route);
+        created.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_panel, created)) _panel = null;
+        };
+        // 面板开着时每分钟走一次：金额的范围（今天 / 本周）跨天了，tooltip 也跟着变。
+        created.Panel.ClockTicked += UpdateTray;
+        return created;
+    }
+
+    /// <summary>启动的活儿干完后等这么久，再趁空闲准备面板：刚登录时别的程序也在抢着启动。</summary>
+    private static readonly TimeSpan PrepareDelay = TimeSpan.FromSeconds(3);
+
+    /// <summary>趁空闲先把面板建好（<see cref="PanelWindow.Prepare"/>），第一次点图标就不用等。用户已经点过就算了。</summary>
+    public void PreparePanelWhenIdle() => DispatcherTimer.RunOnce(PreparePanel, PrepareDelay, DispatcherPriority.ApplicationIdle);
+
+    private void PreparePanel()
+    {
+        if (_disposed || _panel is not null) return;
+        PanelWindow? prepared = null;
+        try
+        {
+            prepared = CreatePanel();
+            prepared.Prepare();
+            _panel = prepared;
+        }
+        catch (Exception e)
+        {
+            prepared?.Close();
+            // 只是提前准备：没成就等用户点图标时照常建，真有问题那时再报。
+            System.Diagnostics.Trace.WriteLine($"kanjo: preparing the panel failed: {e.Message}");
+        }
     }
 
     /// <summary>右键「Refresh」：用户主动刷新（取消待触发的防抖任务，立刻跑）。</summary>

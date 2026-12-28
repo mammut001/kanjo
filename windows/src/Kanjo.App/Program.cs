@@ -236,6 +236,7 @@ public sealed class KanjoApplication : Application
                 _updates?.Start();
                 await Task.Run(services.StartBackground);
                 services.NotifyChanged();
+                _tray?.PreparePanelWhenIdle();
             };
         }
 
