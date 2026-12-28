@@ -145,6 +145,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - "This week" tokens on the Mac and Windows overview include usage outside any project and excluded projects, like the totals next to it.
 
+
+### Fixed
+
+- When removing an Antigravity subscription fails halfway, the accounts show their plans again instead of "no plan" until the next launch, and can be removed again (Mac and Windows).
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

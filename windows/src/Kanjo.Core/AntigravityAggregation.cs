@@ -109,6 +109,24 @@ public static class AntigravityAggregation
         return remaining;
     }
 
+    /// <summary>
+    /// 整行移除中途失败：还没写成功的账号撤回「无套餐」，重新显示报告里的套餐，也能再次移除。
+    /// 已经写成功的（<paramref name="written"/>）和之后又选了别的套餐的保留。
+    /// </summary>
+    public static Dictionary<string, string> UndoingUnwrittenClears(
+        IReadOnlyDictionary<string, string> pending, IReadOnlyList<string> emails, IReadOnlySet<string> written)
+    {
+        var remaining = new Dictionary<string, string>(pending, StringComparer.Ordinal);
+        foreach (var email in emails)
+        {
+            if (!written.Contains(email) && NormalizedPlanKey(remaining.GetValueOrDefault(email)).Length == 0)
+            {
+                remaining.Remove(email);
+            }
+        }
+        return remaining;
+    }
+
     private static bool TryPending(IReadOnlyDictionary<string, string> pending, string email, out string value)
     {
         if (pending.TryGetValue(email, out value!)) return true;
