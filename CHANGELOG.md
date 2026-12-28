@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+
+### Fixed
+
+- Switching Antigravity CLI accounts on a Mac: a login too long for the macOS keychain tool is refused with a message. Before, a cut-off copy could replace the saved or the current login. A keychain that refuses the change now also gives a clear error.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

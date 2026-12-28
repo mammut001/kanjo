@@ -161,6 +161,11 @@ class KeychainBackend:
         raise NotImplementedError
 
 
+# ``security -i`` reads at most this many bytes per line, newline included. It runs the
+# first part of a longer line, which would store a cut-off login over the good one.
+_SECURITY_LINE_MAX = 4095
+
+
 def _escape_security_arg(val: str) -> str:
     """Escape argument for security -i interactive mode."""
     escaped = val.replace("\\", "\\\\").replace('"', '\\"')
@@ -264,9 +269,18 @@ class SecurityKeychainBackend(KeychainBackend):
             return None
 
     def _write_generic_password(self, service: str, account: str, secret: bytes) -> None:
-        val_str = secret.decode("utf-8", errors="replace")
+        try:
+            val_str = secret.decode("utf-8")
+        except UnicodeDecodeError:
+            val_str = "\0"
+        if any(char in val_str for char in "\0\r\n"):
+            raise AgyLoginError(
+                "unrecognized_login", "not a login format Kanjo recognizes; nothing was changed")
         cmd_line = f"add-generic-password -U -s {_escape_security_arg(service)} -a {_escape_security_arg(account)} -w {_escape_security_arg(val_str)}\n"
         stdin_data = cmd_line.encode("utf-8")
+        if len(stdin_data) > _SECURITY_LINE_MAX:
+            raise AgyLoginError(
+                "login_too_large", "login is too long for the macOS security tool; nothing was changed")
         try:
             res = subprocess.run(
                 [self.security_bin, "-i"],
@@ -274,13 +288,11 @@ class SecurityKeychainBackend(KeychainBackend):
                 capture_output=True,
                 check=False,
             )
-            if res.returncode != 0:
-                raise RuntimeError("failed to write keychain item")
-        except Exception as exc:
+        except Exception:
             # Strictly ensure secret is never included in exception message
-            if isinstance(exc, RuntimeError) and str(exc) == "failed to write keychain item":
-                raise
-            raise RuntimeError("failed to execute keychain tool") from None
+            raise AgyLoginError("credential_error", "failed to execute keychain tool") from None
+        if res.returncode != 0:
+            raise AgyLoginError("credential_error", "failed to write keychain item")
 
 
 def _is_login_blob(secret: bytes) -> bool:
