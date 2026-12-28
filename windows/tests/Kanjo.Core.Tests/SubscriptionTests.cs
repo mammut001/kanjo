@@ -27,6 +27,18 @@ public sealed class SubscriptionTests : KanjoTestCase
         Assert.Equal("Renewal day unknown; set it in Settings", SubscriptionValue.AssumedDayHelp);
     }
 
+    /// <summary>0% 且没有重置时间是还没用过的窗口：显示 0%，不是「已结束」。</summary>
+    [Fact]
+    public void TestUnusedWindowsAreNotEnded()
+    {
+        var extra = new[] { new ExtraQuotaWindow("claude-7d-opus", "7d · Opus", 0, null, 168) };
+        var window = new QuotaWindow("2026-10-31T04:53:24Z", 168, 3, null, 5, 0, "cache", extra);
+        var rows = SubscriptionValue.QuotaRows(window, TimeZoneInfo.Utc, Ts("2026-10-24T12:00:00Z"), "en");
+        Assert.Equal([0d, 3d, 0d], rows.Select(r => r.Percent).ToArray());
+        Assert.Equal("Not used yet", rows[0].Detail);
+        Assert.Equal("Not used yet", rows[2].Detail);
+    }
+
     [Fact]
     public void TestQuotaRows()
     {

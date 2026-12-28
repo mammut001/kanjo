@@ -311,6 +311,13 @@ def _extra_window_title(ew_id: str, raw_title, lang: str) -> str:
     return localize_window_title(str(raw_title or t("meter.extra", lang)), lang)
 
 
+def _window_without_reset(percent: Optional[float], lang: str) -> dict:
+    """A window starts with its first use, so 0% without a reset time is unused, not ended."""
+    if percent is not None and percent <= 0:
+        return {"percent": 0.0, "level": quota_level(0.0), "detail": t("meter.window_unused", lang)}
+    return {"percent": None, "level": None, "detail": t("meter.window_ended", lang)}
+
+
 def format_reset_countdown(reset_dt: Optional[datetime], now: datetime, tz: datetime.tzinfo,
                            lang: str = "en") -> str:
     """Format relative countdown to reset_dt: resets in 2d 4h, resets 18:40, resets in 35m."""
@@ -1253,9 +1260,7 @@ def build_subscription_meters(doc: dict, now: Optional[datetime] = None,
                 # window has ended (CONTRACT.md): say so instead of hiding it.
                 windows.append(QuotaMeterWindow(
                     name=five_title,
-                    percent=None,
-                    level=None,
-                    detail=t("meter.window_ended", lang),
+                    **_window_without_reset(five_pct, lang),
                 ))
 
         # Extra windows (e.g. Claude & GPT weekly in Antigravity)
@@ -1285,9 +1290,7 @@ def build_subscription_meters(doc: dict, now: Optional[datetime] = None,
             else:
                 windows.append(QuotaMeterWindow(
                     name=ew_title,
-                    percent=None,
-                    level=None,
-                    detail=t("meter.window_ended", lang),
+                    **_window_without_reset(ew_pct, lang),
                 ))
 
         if not windows:

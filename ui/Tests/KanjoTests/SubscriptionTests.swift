@@ -78,6 +78,18 @@ final class SubscriptionTests: KanjoTestCase {
         XCTAssertEqual(agyRows[3].detail, "Window ended")
     }
 
+    /// 0% 且没有重置时间是还没用过的窗口：显示 0%，和 iPhone 的额度页一致，不是「已结束」。
+    func testUnusedWindowsAreNotEnded() {
+        let now = ReportDates.parseTimestamp("2026-10-24T12:00:00Z")!
+        let window = QuotaWindow(weeklyResetsAt: "2026-10-31T04:53:24Z", weeklyUsedPercent: 3,
+                                 fiveHourResetsAt: nil, fiveHourWindowHours: 5, fiveHourUsedPercent: 0,
+                                 extraWindows: [ExtraQuotaWindow(id: "claude-7d-opus", title: "7d · Opus", usedPercent: 0,
+                                                                 resetsAt: nil, windowHours: 168)])
+        let rows = SubscriptionValue.quotaRows(window, timezone: TimeZone(identifier: "UTC")!, now: now, language: "en_US")
+        XCTAssertEqual(rows.map(\.percent), [0, 3, 0])
+        XCTAssertEqual([rows[0].detail, rows[2].detail], ["Not used yet", "Not used yet"])
+    }
+
     func testExtraWindowTitleLocalizes3pBuckets() {
         let weekly = ExtraQuotaWindow(id: "3p-weekly", title: "Claude/GPT weekly")
         let five = ExtraQuotaWindow(id: "3p-5h", title: "Claude/GPT 5-hour")

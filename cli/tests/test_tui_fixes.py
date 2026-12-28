@@ -249,6 +249,14 @@ class EndedQuotaWindowTest(unittest.TestCase):
         self.assertIsNone(extra[0].percent)
         self.assertEqual(extra[0].detail, "window ended")
 
+    def test_unused_windows_show_zero_percent(self):
+        doc = self._doc({"weekly_resets_at": "2026-11-23T00:00:00Z", "weekly_window_hours": 168,
+                         "five_hour_window_hours": 5, "five_hour_resets_at": None, "five_hour_used_percent": 0,
+                         "extra_windows": [{"id": "custom-7d", "title": "Custom", "resets_at": None, "used_percent": 0}]})
+        windows = {w.name: w for w in build_subscription_meters(doc, now=NOW)[0].windows}
+        for name in ("5-hour", "Custom"):
+            self.assertEqual((windows[name].percent, windows[name].detail), (0.0, "not used yet"))
+
 
 class TotalLastActiveTest(unittest.TestCase):
     def test_total_last_active_includes_buckets(self):

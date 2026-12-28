@@ -366,6 +366,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Settings: changing only the plan or the price of a subscription no longer changes its renewal day (Mac and Windows). An unknown day was saved as the 1st and a detected 29th to 31st as the 28th, which moved the billing cycle and its usage.
 
+
+### Fixed
+
+- A quota window that has not been used yet shows 0% and "Not used yet" on Mac, Windows, the iPhone overview and in the terminal. It was shown as "Window ended" without a percentage.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
