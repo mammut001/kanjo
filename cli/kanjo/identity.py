@@ -458,7 +458,7 @@ class Resolver:
                     break
             if check:
                 chain.append(cur)
-                dotgit = winsupport.join(cur, ".git") if win else os.path.join(cur, ".git")
+                dotgit = winsupport.join(cur, ".git")
                 if os.path.lexists(self._fs(dotgit)):
                     info = self._read_repo(cur, dotgit)
                     if info is not None:
