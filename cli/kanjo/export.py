@@ -39,8 +39,8 @@ from .sources import (
     qwenwork, trae, trae_cn, workbuddy, workbuddy_ai, zcode,
 )
 from . import __version__
-from .sources.base import (AGENT_LABELS, Message, ParseError, Session, iso_utc, local_day,
-                           local_timezone_name, local_zone, session_label)
+from .sources.base import (AGENT_LABELS, Message, ParseError, Session, drop_impossible_counts, iso_utc,
+                           local_day, local_timezone_name, local_zone, session_label)
 
 SCHEMA_VERSION = 1
 COST_NOTE = "API-equivalent cost estimated from public API prices. Not actual subscription spend."
@@ -158,6 +158,7 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
                 if not cache or path in getattr(cache, "modified_keys", set()) or not ledger.is_known_key(marker_key(agent, path)):
                     ledger.note_unparsed(agent, path, error=_error_text(exc))
                 continue
+            drop_impossible_counts(session)
             if not session.messages:
                 m_key = marker_key(agent, path)
                 if not cache or path in getattr(cache, "modified_keys", set()) or not ledger.is_known_key(m_key):
@@ -198,6 +199,7 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
     for key, session in ledger.orphan_sessions(exclude_keys=seen):
         if key in seen:
             continue
+        drop_impossible_counts(session)  # recorded before this check existed
         if session.agent == "antigravity":
             try:
                 from .antigravity_accounts import apply_accounts

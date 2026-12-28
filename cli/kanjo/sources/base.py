@@ -135,6 +135,34 @@ class Session:
                 self.cwd = cwd
 
 
+# More than any single response (or any session an agent logs as one total) can use.
+MAX_COUNT = 10 ** 12
+
+
+def drop_impossible_counts(session: Session) -> None:
+    """Set counts no response can have to 0 (timings to None), one field at a time.
+
+    A damaged log line can hold any number. One of 19 digits does not fit the apps'
+    64-bit integers, and NaN or Infinity is not JSON: either makes the whole report
+    unreadable for them, not just this session.
+    """
+    for m in session.messages:
+        if (m.input > MAX_COUNT or m.output > MAX_COUNT or m.cache_read > MAX_COUNT or m.cache_write > MAX_COUNT
+                or m.cache_write_1h > MAX_COUNT or m.thinking > MAX_COUNT):
+            for name in ("input", "output", "cache_read", "cache_write", "cache_write_1h", "thinking"):
+                if getattr(m, name) > MAX_COUNT:
+                    setattr(m, name, 0)
+            m.cache_write_1h = min(m.cache_write_1h, m.cache_write)
+            m.thinking = min(m.thinking, m.output)
+        # Written so that NaN, which fails every comparison, is caught too.
+        if not -MAX_COUNT < m.credits < MAX_COUNT:
+            m.credits = 0.0
+        if m.gen_s is not None and not 0 <= m.gen_s < MAX_COUNT:
+            m.gen_s = None
+        if m.ttft_s is not None and not 0 <= m.ttft_s < MAX_COUNT:
+            m.ttft_s = None
+
+
 class ParseError(Exception):
     """The file is not in a format this parser understands."""
 
