@@ -137,9 +137,9 @@ class Session:
 
 # More than any single response (or any session an agent logs as one total) can use.
 MAX_COUNT = 10 ** 12
-# 2000-01-01 to 2100-01-01 UTC. No agent wrote a log outside it, and Python cannot turn
-# every number into a date.
-_MIN_TIME, _MAX_TIME = 946684800, 4102444800
+# 1970 (the time of a response whose log has none) to 2100. Python cannot turn every
+# number outside it into a date.
+_MIN_TIME, _MAX_TIME = 0, 4102444800
 _SURROGATE = re.compile("[\ud800-\udfff]")
 
 

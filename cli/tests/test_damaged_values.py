@@ -52,12 +52,12 @@ class DropImpossibleNumbersTests(unittest.TestCase):
 
 
     def test_responses_without_a_real_date(self):
-        times = [DAY, float("nan"), float("inf"), -1e18, 253402300800.0, -62135596800.0, DAY + 60]
+        times = [0.0, DAY, float("nan"), float("inf"), -1e18, 253402300800.0, -62135596800.0, DAY + 60]
         session = Session(id="s", agent="claude", file="f", started=-1e18, ended=float("inf"), origin_ts=float("nan"),
                           messages=[Message(ts=t, model="m", output=1) for t in times])
         drop_impossible_numbers(session)
-        self.assertEqual([m.ts for m in session.messages], [DAY, DAY + 60])
-        self.assertEqual((session.started, session.ended, session.origin_ts), (DAY, DAY + 60, None))
+        self.assertEqual([m.ts for m in session.messages], [0.0, DAY, DAY + 60])
+        self.assertEqual((session.started, session.ended, session.origin_ts), (0.0, DAY + 60, None))
 
 
 class RepairTextTests(unittest.TestCase):
