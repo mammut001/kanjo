@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+
+### Fixed
+
+- When no quota server can be reached, Kanjo waits up to 10 seconds for them once every two minutes instead of on every refresh.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
