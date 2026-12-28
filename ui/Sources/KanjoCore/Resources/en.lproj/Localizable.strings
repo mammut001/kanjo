@@ -463,6 +463,9 @@
 "disk.card.move_button" = "Move to Trash";
 "disk.card.nothing_moved" = "Nothing will be moved.";
 "disk.card.total" = "Total %@";
+"disk.card.other" = "Other";
+"disk.card.path.singular" = "%d path";
+"disk.card.path.plural" = "%d paths";
 "disk.card.skipped" = "Skipped";
 "disk.scan_time_unknown" = "Scan time unknown";
 "disk.scanned_just_now" = "Scanned just now";

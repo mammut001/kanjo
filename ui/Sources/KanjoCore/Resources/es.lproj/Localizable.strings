@@ -463,6 +463,9 @@
 "disk.card.move_button" = "Mover a la Papelera";
 "disk.card.nothing_moved" = "No se moverá nada.";
 "disk.card.total" = "Total %@";
+"disk.card.other" = "Otros";
+"disk.card.path.singular" = "%d ruta";
+"disk.card.path.plural" = "%d rutas";
 "disk.card.skipped" = "Omitidos";
 "disk.scan_time_unknown" = "Hora del escaneo desconocida";
 "disk.scanned_just_now" = "Escaneado ahora mismo";

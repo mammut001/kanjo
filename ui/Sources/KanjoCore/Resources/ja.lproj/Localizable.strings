@@ -463,6 +463,9 @@
 "disk.card.move_button" = "ゴミ箱に移動";
 "disk.card.nothing_moved" = "移動されるものはありません。";
 "disk.card.total" = "合計 %@";
+"disk.card.other" = "その他";
+"disk.card.path.singular" = "%d 件のパス";
+"disk.card.path.plural" = "%d 件のパス";
 "disk.card.skipped" = "スキップ";
 "disk.scan_time_unknown" = "スキャン時刻不明";
 "disk.scanned_just_now" = "たった今スキャン";

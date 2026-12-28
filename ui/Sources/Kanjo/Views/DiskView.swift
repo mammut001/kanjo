@@ -36,6 +36,7 @@ struct DiskView: View {
     @State private var selected: Set<String> = []
     @State private var age: DiskAge = .any
     @State private var checking = false
+    @State private var checkingMerged = false
     @State private var applying = false
     @State private var pending: DiskCleanPreview?
     @State private var finished: CleanResult?
@@ -211,7 +212,7 @@ struct DiskView: View {
                     }
                     if summary.reclaimableCount > 0 {
                         Button(action: dryRunMerged) {
-                            Text(checking && (pending?.merged == true) ? L10n.tr("disk.checking") : L10n.tr("disk.merged.clean_button"))
+                            Text(checkingMerged ? L10n.tr("disk.checking") : L10n.tr("disk.merged.clean_button"))
                                 .font(.system(size: 11.5))
                         }
                         .buttonStyle(.bordered)
@@ -511,6 +512,7 @@ struct DiskView: View {
     private func dryRunMerged() {
         guard !checking, !applying else { return }
         checking = true
+        checkingMerged = true
         actionError = nil
         Task {
             do {
@@ -520,6 +522,7 @@ struct DiskView: View {
                 actionError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             }
             checking = false
+            checkingMerged = false
         }
     }
 

@@ -463,6 +463,9 @@
 "disk.card.move_button" = "In den Papierkorb";
 "disk.card.nothing_moved" = "Es wird nichts verschoben.";
 "disk.card.total" = "Gesamt %@";
+"disk.card.other" = "Andere";
+"disk.card.path.singular" = "%d Pfad";
+"disk.card.path.plural" = "%d Pfade";
 "disk.card.skipped" = "Übersprungen";
 "disk.scan_time_unknown" = "Scanzeit unbekannt";
 "disk.scanned_just_now" = "Gerade eben gescannt";

@@ -376,6 +376,12 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Antigravity: when the price of one account's plan is not known, the subscription shows "—" as its price instead of $0 or a sum without that account, which made the value multiplier too high.
 
+
+### Fixed
+
+- Disk: the list of files to clean shows its totals and "Other" in the app's language, and on Mac the button for merged worktrees shows "Checking…" while it works.
+- Menu bar and Windows tray: "Today" goes back to 0 at midnight. It kept yesterday's amount until new usage arrived.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

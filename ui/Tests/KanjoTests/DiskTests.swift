@@ -529,4 +529,10 @@ final class DiskTests: KanjoTestCase {
         XCTAssertEqual(r.schemaVersion, 1)
         XCTAssertEqual(src.reportCommand, "cat '\(path)' # disk --json")
     }
+
+    func testCleanPlanTotalsFollowTheLanguage() {
+        XCTAssertEqual(CleanPlan.countAndSize(count: 1, bytes: nil, language: "de"), "1 Pfad")
+        XCTAssertEqual(CleanPlan.countAndSize(count: 3, bytes: 1_000, language: "zh-Hans"), "3 个路径 · 1 KB")
+        XCTAssertEqual(CleanPlan.countAndSize(count: 3, bytes: nil, language: "en"), "3 paths")
+    }
 }

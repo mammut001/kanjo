@@ -323,7 +323,7 @@ public enum CleanPlan {
                                           bytes: whole ? entry.bytes : nil))
         }
         if !other.isEmpty {
-            result.append(CleanPlanGroup(entryID: "", title: "Other", paths: other, bytes: nil))
+            result.append(CleanPlanGroup(entryID: "", title: L10n.tr("disk.card.other"), paths: other, bytes: nil))
         }
         return result
     }
@@ -344,9 +344,10 @@ public enum CleanPlan {
     }
 
     /// `1 path · 4.6 GB`，没有大小时只写数量（`2 paths`）。
-    public static func countAndSize(count: Int, bytes: Int?) -> String {
-        let noun = count == 1 ? "path" : "paths"
-        guard let bytes else { return "\(count) \(noun)" }
-        return "\(count) \(noun) · \(Fmt.bytes(bytes))"
+    public static func countAndSize(count: Int, bytes: Int?, language: String? = nil) -> String {
+        let paths = count == 1 ? L10n.tr("disk.card.path.singular", language: language, count)
+            : L10n.tr("disk.card.path.plural", language: language, count)
+        guard let bytes else { return paths }
+        return "\(paths) · \(Fmt.bytes(bytes))"
     }
 }
