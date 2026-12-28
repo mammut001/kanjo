@@ -87,6 +87,12 @@ def _signature(path: str) -> Optional[list]:
     return [main_sig, wal_sig]
 
 
+# The file could not be read just then: another program (antivirus, backup) had it open, or its
+# drive was away. Such an error says nothing about what is in the file.
+_NOT_READABLE = re.compile(r"\[(?:Errno|WinError) \d+\]|database (?:table )?is locked|"
+                           r"unable to open database|disk I/O error")
+
+
 def _dump_message(m: Message) -> list:
     """Message as a list; trailing fields still at their defaults are left off to keep the cache small."""
     row = [m.ts, m.model, m.input, m.output, m.cache_read, m.cache_write, m.cache_write_1h,
@@ -533,6 +539,7 @@ class SessionCache:
         # scan() sets this; build_export() saves again afterwards and must see it.
         self._evict_agents: Optional[Set[str]] = None
         self.modified_keys: Set[str] = set()
+        self.unreadable = False  # a log that is there could not be read
         self.dirty = False
         self.dirty_keys: Set[str] = set()
         # entries whose content is unchanged and only got a new file signature
@@ -571,7 +578,7 @@ class SessionCache:
         sig = _signature(path)
         entry = self.entries.get(key)
         if entry is not None and sig is not None and entry.get("sig") == sig:
-            if "error" in entry:
+            if "error" in entry and not _NOT_READABLE.search(entry["error"]):
                 raise ParseError(entry["error"])
             if key in self._session_cache:
                 s = self._session_cache[key]
@@ -588,7 +595,16 @@ class SessionCache:
                 pass
         try:
             session = parse(path, parent)
-        except ParseError as exc:
+        except (ParseError, OSError) as exc:
+            if _NOT_READABLE.search(str(exc)):
+                self.unreadable = True
+                # Not recorded, so the next run reads it again. The last result stands until then.
+                if entry is None or "session" not in entry:
+                    raise
+                session = _load_session(entry["session"])
+                if agent == "antigravity":
+                    self._apply_antigravity_accounts(session)
+                return session
             self.modified_keys.add(path)
             if sig is not None:
                 self.entries[key] = {"sig": sig, "error": str(exc)}

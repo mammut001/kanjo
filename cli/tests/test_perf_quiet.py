@@ -94,6 +94,35 @@ class PerfQuietTest(unittest.TestCase):
         self.assertEqual(code_m2, 0)
         self.assertEqual(out_m1, out_m2)
 
+    def test_an_export_that_could_not_read_a_log_is_not_reused(self):
+        from kanjo.sources import claude
+        from kanjo.sources.base import ParseError
+        complete = json.loads(self._run_cli("export", "--no-cache")[1])
+        shutil.rmtree(self.data_dir)
+        parse, held = claude.parse_file, []
+
+        def parse_or_fail(path, *args, **kwargs):
+            if not held:
+                held.append(path)
+            if path == held[0]:
+                raise ParseError("[Errno 13] Permission denied: %r" % path)
+            return parse(path, *args, **kwargs)
+
+        for kind, name in (((), "export-last.json"), (("--public-summary",), "public-summary-last.json"),
+                           (("--family-report",), "family-report-last.json")):
+            del held[:]
+            shutil.rmtree(self.cache_dir)
+            with self.subTest(kind=kind):
+                with mock.patch.object(claude, "parse_file", parse_or_fail):
+                    self.assertEqual(self._run_cli("export", *kind)[0], 0)
+                self.assertTrue(held)
+                self.assertFalse(os.path.exists(os.path.join(self.cache_dir, name)))
+                again = json.loads(self._run_cli("export", *kind)[1])
+                self.assertTrue(os.path.exists(os.path.join(self.cache_dir, name)))
+                if not kind:
+                    self.assertEqual(again["totals"]["cost"], complete["totals"]["cost"])
+                    self.assertEqual(again["buckets"]["parse_failed"], complete["buckets"]["parse_failed"])
+
     def test_touching_one_fixture_file_forces_reparse(self):
         code1, out1, _ = self._run_cli("export")
         self.assertEqual(code1, 0)

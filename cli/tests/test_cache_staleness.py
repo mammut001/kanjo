@@ -1,6 +1,7 @@
 """Persistent caches must give the same answer as a --no-cache run after the
 inputs they summarize change (nested repos, new remotes, in-place updates)."""
 
+import json
 import os
 import shutil
 import tempfile
@@ -9,7 +10,8 @@ import unittest
 from kanjo.cache import RepoCache, SessionCache
 from kanjo.export import ScanResult, build_export, build_family_report, build_public_summary
 from kanjo.identity import Resolver
-from kanjo.sources.base import Message, Session
+from kanjo.sources import claude
+from kanjo.sources.base import Message, ParseError, Session
 from tests.support import ALICE, FakeFS
 
 MONO = ALICE + "/code/mono"
@@ -186,6 +188,96 @@ class RefreshedSignatureTest(unittest.TestCase):
         self.touch_db()
         self.assertEqual(self.scan(600), 600)
         self.assertEqual(self.scan(600), 0)
+
+
+class UnreadableLogTest(unittest.TestCase):
+    """A log that another program holds open for a moment must not lose its usage."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="kanjo-stale-test-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.log = os.path.join(self.tmp, "s1.jsonl")
+        self.calls = 0
+
+    def append(self):
+        with open(self.log, "a", encoding="utf-8") as handle:
+            handle.write("line\n")
+
+    def get(self, error=None):
+        """Number of messages that one run of kanjo sees."""
+        def parse(path, parent):
+            self.calls += 1
+            if error is not None:
+                raise error
+            with open(path, encoding="utf-8") as handle:
+                return make_session("s1", PROJ, msg_count=len(handle.readlines()))
+        cache = SessionCache(os.path.join(self.tmp, "cache"))
+        try:
+            return len(cache.get("claude", self.log, None, parse).messages)
+        finally:
+            cache.save()
+
+    def test_a_failed_read_keeps_the_last_result_and_is_tried_again(self):
+        held = PermissionError(13, "Permission denied", self.log)
+        for error in (ParseError(str(held)), held, ParseError("cannot open database x.db: database is locked")):
+            with self.subTest(error=repr(error)):
+                self.append()
+                before = self.get()
+                self.append()
+                self.assertEqual(self.get(error), before)
+                self.assertEqual(self.get(error), before)
+                self.assertEqual(self.get(), before + 1)
+
+    def test_a_first_read_that_fails_is_tried_again(self):
+        self.append()
+        with self.assertRaises(ParseError):
+            self.get(ParseError("[Errno 13] Permission denied"))
+        self.assertEqual(self.get(), 1)
+
+    def test_a_failure_recorded_by_an_older_version_is_tried_again(self):
+        self.append()
+        self.get()
+        cache = SessionCache(os.path.join(self.tmp, "cache"))
+        (key, entry), = cache.entries.items()
+        cache.entries[key] = {"sig": entry["sig"], "error": "[Errno 13] Permission denied: 's1.jsonl'"}
+        cache.used.add(key)
+        cache.dirty = True
+        cache.dirty_keys.add(key)
+        cache.save()
+        self.assertEqual(self.get(), 1)
+
+    def test_a_format_error_is_still_remembered(self):
+        self.append()
+        for _ in range(3):
+            with self.assertRaises(ParseError):
+                self.get(ParseError("not a Claude Code log"))
+        self.assertEqual(self.calls, 1)
+
+    @unittest.skipUnless(os.name == "nt", "locks part of a file as Windows programs can")
+    def test_a_log_that_is_really_locked(self):
+        import msvcrt
+        row = {"type": "assistant", "sessionId": "s1", "timestamp": "2026-10-01T10:00:00.000Z", "cwd": PROJ}
+        def grow(n):
+            with open(self.log, "a", encoding="utf-8") as handle:
+                handle.write(json.dumps(dict(row, uuid="u%d" % n, requestId="r%d" % n, message={
+                    "id": "m%d" % n, "role": "assistant", "model": "claude-opus-4-5", "content": [],
+                    "usage": {"input_tokens": 10, "output_tokens": 10}})) + "\n")
+
+        def messages():
+            cache = SessionCache(os.path.join(self.tmp, "cache"))
+            try:
+                return len(cache.get("claude", self.log, None, claude.parse_file).messages)
+            finally:
+                cache.save()
+        grow(1)
+        self.assertEqual(messages(), 1)
+        grow(2)
+        with open(self.log, "r+b") as other:
+            msvcrt.locking(other.fileno(), msvcrt.LK_NBLCK, 1)
+            self.assertEqual(messages(), 1)
+            other.seek(0)
+            msvcrt.locking(other.fileno(), msvcrt.LK_UNLCK, 1)
+        self.assertEqual(messages(), 2)
 
 
 class SummaryPathCacheTest(unittest.TestCase):
