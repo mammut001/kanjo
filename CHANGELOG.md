@@ -62,6 +62,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Windows: text in the logs that looks like a network path (`\\server\share`, or an escape such as `\\u001b`) no longer makes Kanjo contact that host. Only a share that an agent worked in is opened. This also removes a wait of two to three seconds per such path: the first full scan on the test machine went from 59 to 28 seconds.
 
+### Fixed
+
+- Windows: the usage recap window and the panel now fit on small or scaled-up screens. On a 1080p screen at 150% the recap's Copy and Save buttons ended up behind the taskbar. The recap window also opens in the middle of the screen, comes back into view if it no longer fits where it was, and reappears when it was minimized.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

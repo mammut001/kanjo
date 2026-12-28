@@ -280,14 +280,20 @@ public sealed class PanelWindow : Window
         if (screen is null) return;
         var bounds = screen.Bounds;
         var work = screen.WorkingArea;
-        var (x, y) = TrayPanelPlacement.Place(
-            new ScreenRect(bounds.X, bounds.Y, bounds.Width, bounds.Height),
-            new ScreenRect(work.X, work.Y, work.Width, work.Height),
-            Width, Height, screen.Scaling);
+        PlaceOn(new ScreenRect(bounds.X, bounds.Y, bounds.Width, bounds.Height),
+            new ScreenRect(work.X, work.Y, work.Width, work.Height), screen.Scaling);
+    }
+
+    /// <summary>摆到指定的屏幕上；放不下时变矮。</summary>
+    public void PlaceOn(ScreenRect bounds, ScreenRect work, double scaling)
+    {
+        Height = _panel.Height = WindowFit.Length(
+            PanelView.PanelHeight, work.Height, scaling, 2 * TrayPanelPlacement.EdgeMarginDip);
+        var (x, y) = TrayPanelPlacement.Place(bounds, work, Width, Height, scaling);
         Position = new PixelPoint(x, y);
     }
 
-    private static PixelPoint? TryGetCursorPosition()
+    internal static PixelPoint? TryGetCursorPosition()
     {
         if (!OperatingSystem.IsWindows()) return null;
         try

@@ -543,13 +543,18 @@ public sealed class RecapWindow : Window
 {
     private static RecapWindow? _shared;
 
-    private RecapWindow(AppServices services)
+    private readonly RecapStudioView _view;
+    private bool _placed;
+
+    /// <summary>平时用 <see cref="Show(AppServices)"/>；直接建只给测试用。</summary>
+    public RecapWindow(AppServices services)
     {
         Title = L10n.Tr("recap.window_title");
         Width = RecapStudioView.ViewSize.Width;
         Height = RecapStudioView.ViewSize.Height;
         CanResize = false;
-        Content = new RecapStudioView(services);
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        Content = _view = new RecapStudioView(services);
         Closing += (_, e) =>
         {
             if (e.CloseReason != WindowCloseReason.WindowClosing) return;
@@ -558,11 +563,44 @@ public sealed class RecapWindow : Window
         };
     }
 
+    /// <summary>第一次居中（Mac 的 <c>center()</c>），以后留在原处，只在那里放不下时挪一挪。</summary>
+    private void Place()
+    {
+        var screen = (PanelWindow.TryGetCursorPosition() is { } cursor ? Screens.ScreenFromPoint(cursor) : null)
+                     ?? Screens.Primary;
+        if (screen is null) return;
+        Place(Screens.All.Select(Area).ToList(), Area(screen));
+    }
+
+    private static ScreenArea Area(Avalonia.Platform.Screen screen)
+    {
+        var work = screen.WorkingArea;
+        return new ScreenArea(new ScreenRect(work.X, work.Y, work.Width, work.Height), screen.Scaling);
+    }
+
+    /// <summary>放到这些屏幕里的一块上；第一次（或原来的屏幕没了）用 <paramref name="preferred"/>。</summary>
+    public void Place(IReadOnlyList<ScreenArea> screens, ScreenArea preferred)
+    {
+        var size = RecapStudioView.ViewSize;
+        ScreenRect? current = _placed
+            ? new ScreenRect(Position.X, Position.Y,
+                (int)(Width * DesktopScaling), (int)((Height + WindowFit.TitleBarDip) * DesktopScaling))
+            : null;
+        var fit = WindowFit.Place(screens, preferred, size.Width, size.Height, current);
+        Width = _view.Width = fit.Width;
+        Height = _view.Height = fit.Height;
+        Position = new PixelPoint(fit.X, fit.Y);
+        _placed = true;
+    }
+
     /// <summary>打开（或把已经开着的窗口提到前面）。</summary>
     public static void Show(AppServices services)
     {
         _shared ??= new RecapWindow(services);
         _shared.Title = L10n.Tr("recap.window_title");
+        // 最小化着也算开着：先还原，不然点了按钮什么也不出现。
+        if (_shared.WindowState == WindowState.Minimized) _shared.WindowState = WindowState.Normal;
+        _shared.Place();
         if (!_shared.IsVisible) _shared.Show();
         _shared.Activate();
     }
