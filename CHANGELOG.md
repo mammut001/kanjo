@@ -198,6 +198,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Windows app: the disk clean confirmation no longer freezes the app when an age-based clean lists thousands of files.
 
+
+### Fixed
+
+- Settings: a background refresh no longer discards a chosen quota reset day or time before it is applied (Mac and Windows). On the Mac it also no longer scrolls the page back to the subscription it was opened for, or takes the focus out of the subscription form while typing.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

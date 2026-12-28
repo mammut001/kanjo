@@ -45,12 +45,13 @@ public static class QuotaResetValue
 {
     public static readonly IReadOnlyList<string> WeekdayKeys = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
-    /// <summary>`weekly_resets_at` →（星期 key，HH:mm）；没有额度信息时是（tue, 05:00）。</summary>
+    /// <summary>`weekly_resets_at` →（星期 key，HH:mm，取最近的一分钟）；没有额度信息时是（tue, 05:00）。</summary>
     public static (string Weekday, string Time) Parse(QuotaWindow? quota, TimeZoneInfo timezone)
     {
         if (quota is not null && ReportDates.ParseTimestamp(quota.WeeklyResetsAt) is { } date)
         {
-            var local = TimeZoneInfo.ConvertTime(date, timezone);
+            // 取最近的一分钟：服务端的时间每次差几毫秒，04:59:59 和 05:00:00 是同一个重置时刻。
+            var local = TimeZoneInfo.ConvertTime(date.AddSeconds(30), timezone);
             var key = local.DayOfWeek switch
             {
                 DayOfWeek.Monday => "mon",
