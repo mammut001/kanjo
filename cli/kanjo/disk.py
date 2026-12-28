@@ -1227,11 +1227,125 @@ def _import_counts(agent: str, root: str, imported: Dict[str, set]) -> Tuple[int
     return len(logs), imported_files
 
 
-def _log_paths(agent: str, root: str) -> Optional[List[str]]:
+def _log_root(agent: str, root: str) -> str:
+    """The folder the parser of ``agent`` expects for the sessions entry at ``root``.
+
+    The entry is the folder with the sessions, but these parsers look for it inside the
+    tool's home folder: Kimi Code and Muse Code would find no log at all, OpenClaw none
+    of its databases.
+    """
+    name = {"kimicode": "sessions", "musecode": "sessions", "openclaw": "agents"}.get(agent)
+    folder, last = os.path.split(os.path.normpath(root))
+    return folder if name is not None and last == name else root
+
+
+def _path_under(path: str, root: str) -> Optional[str]:
+    """``path`` spelled below ``root``, also when it was resolved through a symlink."""
+    path, root = winsupport.normpath(path), winsupport.normpath(root)
+    if _inside(path, root) or path == root:
+        return path
+    real = os.path.realpath(root)
+    if _inside(path, real):
+        return os.path.join(root, os.path.relpath(path, real))
+    return None
+
+
+def _logs_with_parents(agent: str, root: str) -> Optional[List[Tuple[str, Optional[str]]]]:
     module = _PARSERS.get(agent)
     if module is None:
         return None
-    return [winsupport.openable_path(path) for path, _parent in module.discover([root])]
+    base = _log_root(agent, root)
+    return [(winsupport.openable_path(path), parent) for path, parent in module.discover([base])
+            if base == root or _path_under(path.split("::", 1)[0], root) is not None]
+
+
+def _log_paths(agent: str, root: str) -> Optional[List[str]]:
+    logs = _logs_with_parents(agent, root)
+    return None if logs is None else [path for path, _parent in logs]
+
+
+# Logs named after what they are; the folder around them is the session.
+_FIXED_LOG_NAMES = {"events", "wire", "session"}
+_SQLITE_SIDE = ("-wal", "-shm", "-journal")
+
+
+class _SessionFiles:
+    """Which files under a sessions entry an age-based clean has to leave alone.
+
+    One session is often several files: a log, and next to it the project folder, the
+    title, attachments, or the logs of its sub-agents. Those are written once, so they
+    look old while the session is still in use, and tools cannot reopen a session with
+    a part missing. A session is held as a whole while any of its logs is newer than
+    the cutoff or not imported yet.
+    """
+
+    def __init__(self, root: str, logs: List[Tuple[str, Optional[str]]], known: set, now: float, days: int):
+        self.root = winsupport.normpath(root)
+        self.unknown = set()  # files (or log folders) with a session that is not imported
+        self.held = set()  # session folders; "<folder>.<anything>" belongs to them too
+        limit = days * 86400
+        for key, parent in logs:
+            # "<file>::<session id>" for logs and databases that hold several sessions.
+            path = key.split("::", 1)[0]
+            path = _path_under(path, root) or winsupport.normpath(path)
+            imported = key in known or winsupport.normpath(key) in known
+            if not imported:
+                self.unknown.add(path)
+            newest = self._newest(path)
+            if not imported or (newest is not None and now - newest < limit):
+                self.held.add(self._folder(path, parent))
+
+    @staticmethod
+    def _newest(path: str) -> Optional[float]:
+        paths = [path] + [path + end for end in _SQLITE_SIDE]
+        if os.path.isdir(path):
+            paths = [os.path.join(folder, name) for folder, _dirs, names in os.walk(path) for name in names]
+        newest = None
+        for item in paths:
+            try:
+                mtime = os.lstat(item).st_mtime
+            except OSError:
+                continue
+            newest = mtime if newest is None else max(newest, mtime)
+        return newest
+
+    def _folder(self, path: str, parent: Optional[str]) -> str:
+        if os.path.isdir(path):
+            return path
+        folder, name = os.path.split(path)
+        above = folder
+        while _inside(above, self.root):
+            # <session>/subagents/<agent>.jsonl, <session>/agents/<agent>/wire.jsonl
+            if parent and os.path.basename(above) == parent:
+                return above
+            if os.path.basename(above) in ("subagents", "subagent"):
+                return os.path.dirname(above)
+            above = os.path.dirname(above)
+        stem = name.split(".", 1)[0]
+        return folder if stem in _FIXED_LOG_NAMES else os.path.join(folder, stem)
+
+    def not_imported(self, path: str) -> bool:
+        if not self.unknown:
+            return False
+        for end in _SQLITE_SIDE:
+            if path.endswith(end):
+                path = path[:-len(end)]
+        return path in self.unknown or any(up in self.unknown for up in self._above(path))
+
+    def in_use(self, path: str) -> bool:
+        if not self.held:
+            return False
+        folder, name = os.path.split(path)
+        if path in self.held or os.path.join(folder, name.split(".", 1)[0]) in self.held:
+            return True
+        return any(up in self.held for up in self._above(path))
+
+    @staticmethod
+    def _above(path: str):
+        up = os.path.dirname(path)
+        while up and up != path:
+            yield up
+            path, up = up, os.path.dirname(up)
 
 
 def _reimport_changed_logs(agent: str, root: str, ledger: Ledger) -> None:
@@ -1258,7 +1372,7 @@ def _reimport_changed_logs(agent: str, root: str, ledger: Ledger) -> None:
             break
     if changed:
         from .export import scan
-        scan({agent: [root]}, cache=None, ledger=ledger)
+        scan({agent: [_log_root(agent, root)]}, cache=None, ledger=ledger)
 
 
 def _kept_in_sessions(agent: str, root: str) -> List[str]:
@@ -1899,20 +2013,21 @@ def _clean_tree(entry: dict, days: Optional[int], now: float, do_it: bool, trash
             except OSError:
                 return _partial_root_move(entry, root, before, now)
         return [root], entry["bytes"], None, []
-    logs = None
-    if entry.get("kind") == "sessions":
-        logs = _log_paths(agent, root)
-    # Empty when the entry is not a sessions folder (nothing is a log file then).
-    log_set = set(winsupport.normpath(path) for path in logs or ())
     known = (imported or {}).get(agent) or set()
+    # None when the entry is not a sessions folder (nothing is a log file then).
+    logs = _logs_with_parents(agent, root) if entry.get("kind") == "sessions" else None
+    sessions = _SessionFiles(root, logs, known, now, days) if logs else None
     files = _files_older_than(root, now, days, skip=nested)
     movable = []
     file_skips = []
     for path, nbytes, rel in files:
-        norm = winsupport.normpath(path)
-        if norm in log_set and path not in known and norm not in known:
-            file_skips.append({"id": path, "reason": "not_imported"})
-            continue
+        if sessions is not None:
+            norm = winsupport.normpath(path)
+            if sessions.not_imported(norm):
+                file_skips.append({"id": path, "reason": "not_imported"})
+                continue
+            if sessions.in_use(norm):
+                continue
         movable.append((path, nbytes, rel))
     if not movable and not file_skips:
         return [], 0, "newer_than_cutoff", []
