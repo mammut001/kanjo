@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+
+### Fixed
+
+- Disk: one worktree with an unreadable `.git` file no longer makes the whole disk report fail; only that worktree is kept from being cleaned.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
