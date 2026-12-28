@@ -806,5 +806,44 @@ class AggregationTests(unittest.TestCase):
             self.assertTrue(by_name["其他"]["other"])
 
 
+class AgentModelUsageTests(unittest.TestCase):
+    """The dashboard's agent filter: a model's amounts must be that agent's own."""
+    today = date(2026, 11, 19)
+
+    def _agents(self, *members):
+        r = _build(list(members), self.today)["ranges"]["this_week"]
+        return r, {a["key"]: a["model_usage"] for a in r["agents"]}
+
+    def test_the_same_model_in_two_agents_is_counted_apart(self):
+        opus = "claude-opus-5-5"
+        _, usage = self._agents(
+            _member(1, "A", _summary([_day("2026-11-17", 9000, 90.0, [(opus, 9000, 90.0)], agent="antigravity")])),
+            _member(2, "B", _summary([_day("2026-11-17", 1000, 10.0, [(opus, 1000, 10.0)], agent="claude")])))
+        self.assertEqual(usage["claude"], [{"model": opus, "tokens": 1000, "cost": 10.0, "users": 1}])
+        self.assertEqual(usage["antigravity"], [{"model": opus, "tokens": 9000, "cost": 90.0, "users": 1}])
+
+    def test_one_member_using_two_agents_on_different_days(self):
+        r, usage = self._agents(_member(1, "A", _summary([
+            _day("2026-11-17", 9000, 90.0, [("gpt-5", 9000, 90.0)], agent="codex"),
+            _day("2026-11-18", 1000, 10.0, [("gpt-5", 1000, 10.0)], agent="claude")])))
+        self.assertEqual(usage["claude"], [{"model": "gpt-5", "tokens": 1000, "cost": 10.0, "users": 1}])
+        self.assertEqual(r["members"][0]["by_agent"]["claude"]["model_usage"],
+                         [{"model": "gpt-5", "tokens": 1000, "cost": 10.0}])
+
+    def test_a_model_two_agents_used_on_one_day_has_no_amount(self):
+        day = _day("2026-11-17", 3000, 3.0, [("gpt-5", 2000, 2.0), ("gpt-5-mini", 1000, 1.0)])
+        day["by_agent"] = [
+            {"agent": "codex", "tokens_total": 2000, "cost_usd": 2.0, "models": ["gpt-5", "gpt-5-mini"]},
+            {"agent": "claude", "tokens_total": 1000, "cost_usd": 1.0, "models": ["gpt-5"]}]
+        _, usage = self._agents(_member(1, "A", _summary([day])))
+        self.assertEqual(usage["codex"], [{"model": "gpt-5-mini", "tokens": 1000, "cost": 1.0, "users": 1},
+                                          {"model": "gpt-5", "tokens": None, "cost": None, "users": 1}])
+        self.assertEqual(usage["claude"], [{"model": "gpt-5", "tokens": None, "cost": None, "users": 1}])
+        # An agent that does not say which models it used may have used any of them.
+        del day["by_agent"][1]["models"]
+        _, usage = self._agents(_member(1, "A", _summary([day])))
+        self.assertEqual([u["tokens"] for u in usage["codex"]], [None, None])
+
+
 if __name__ == "__main__":
     unittest.main()

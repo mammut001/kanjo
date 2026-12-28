@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+
+### Fixed
+
+- Family dashboard: filtering by an agent shows that agent's own tokens and cost per model instead of every agent's total for that model, and a dash when the reports do not say which agent used it.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
