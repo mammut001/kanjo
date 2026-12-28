@@ -25,7 +25,7 @@ import posixpath
 import re
 import tempfile
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
 from urllib.parse import unquote
 
@@ -279,6 +279,8 @@ class RepoInfo:
     remote_url: Optional[str]
     # enclosing repository, set only when this one has no remote (nested repo)
     outer: Optional["RepoInfo"] = None
+    # one of its git files could not be opened, so the remote or the root may be wrong: not cached
+    unread: bool = False
 
 
 def _dump_repo(info: Optional[RepoInfo]) -> Optional[dict]:
@@ -421,6 +423,7 @@ class Resolver:
         chain = []
         cur = path
         result = None
+        unread = False
         check = leaf_checked
         while True:
             if check and cur in self._dir_repo:
@@ -435,7 +438,10 @@ class Resolver:
                 chain.append(cur)
                 dotgit = winsupport.join(cur, ".git") if win else os.path.join(cur, ".git")
                 if os.path.lexists(self._fs(dotgit)):
-                    info = self._read_repo(cur, dotgit)
+                    try:
+                        info = self._read_repo(cur, dotgit)
+                    except OSError:
+                        info, unread = None, True
                     if info is not None:
                         result = info
                         break
@@ -447,10 +453,12 @@ class Resolver:
                 break
             cur = parent
 
+        if unread and result is not None:
+            result = replace(result, unread=True)  # an enclosing repository, standing in for the unread one
         dotgit = None
         sig = None
         dumped = None
-        if result is not None:
+        if result is not None and not result.unread:
             dotgit = winsupport.join(result.root, ".git")
             stat_path = self._fs(dotgit)
             if self.repo_cache is not None and stat_path in self.repo_cache._stat_sig_cache:
@@ -471,7 +479,7 @@ class Resolver:
             if alt_c != c:
                 self._dir_repo[alt_c] = result
             if self.repo_cache is not None:
-                if result is None:
+                if result is None and not unread:
                     self.repo_cache.put(c, None)
                     if alt_c != c:
                         self.repo_cache.put(alt_c, None)
@@ -485,7 +493,7 @@ class Resolver:
         if alt_p != path:
             self._dir_repo[alt_p] = result
         if self.repo_cache is not None:
-            if result is None:
+            if result is None and not unread:
                 self.repo_cache.put(path, None)
                 if alt_p != path:
                     self.repo_cache.put(alt_p, None)
@@ -519,13 +527,14 @@ class Resolver:
             try:
                 with open(self._fs(dotgit), "r", encoding="utf-8", errors="replace") as handle:
                     content = handle.read().strip()
-            except OSError:
+            except FileNotFoundError:
                 return None
             if not content.startswith("gitdir:"):
                 return None
             gitdir = content[len("gitdir:"):].strip()
             if not (os.path.isabs(gitdir) or winsupport.is_windows_path(gitdir)):
                 gitdir = norm(j(root, gitdir))
+        unread = False
         common = gitdir
         commondir_file = j(gitdir, "commondir")
         if os.path.isfile(self._fs(commondir_file)):
@@ -534,7 +543,7 @@ class Resolver:
                     rel = handle.read().strip()
                 common = norm(j(gitdir, rel))
             except OSError:
-                pass
+                unread = True
         elif b(d(gitdir)) == "worktrees":
             # pruned worktree: admin dir is gone, but the layout tells us the main repo
             common = d(d(gitdir))
@@ -548,12 +557,15 @@ class Resolver:
         try:
             with open(self._fs(j(common, "config")), "r", encoding="utf-8", errors="replace") as handle:
                 remote_url = pick_remote(parse_git_config_remotes(handle.read()))
-        except OSError:
+        except FileNotFoundError:
             pass
+        except OSError:
+            unread = True
         info = RepoInfo(root=self._real(root), main_root=self._real(main_root),
-                        common_dir=common, remote_url=remote_url)
+                        common_dir=common, remote_url=remote_url, unread=unread)
         if not remote_url:
             info.outer = self._outer_repo(info)
+            info.unread = unread or (info.outer is not None and info.outer.unread)
         return info
 
     def _outer_repo(self, info: RepoInfo) -> Optional[RepoInfo]:
