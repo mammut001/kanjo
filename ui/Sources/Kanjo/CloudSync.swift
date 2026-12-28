@@ -197,26 +197,14 @@ final class CloudSyncStore: ObservableObject {
             let exportMs = Int(Date().timeIntervalSince(exportStart) * 1000)
             Self.logger.info("export finished: bytes \(payload.count, privacy: .public), ms \(exportMs, privacy: .public)")
 
-            switch SyncExportDecision.make(enabledNow: isEnabled, hidNames: hideNames, hideNamesNow: hideProjectNames) {
-            case .upload:
-                break
-            case .stop:
-                Self.logger.info("sync stopped: turned off during export")
-                status = .off
-                return
-            case .exportAgain:
-                Self.logger.info("sync restarted: hide project names changed during export")
-                forceNextUpload = true
-                if pendingReport == nil { pendingReport = report }
-                return
-            }
+            guard stillWanted(report, hidNames: hideNames) else { return }
 
             let lastUploadHash = defaults.string(forKey: SettingsKeys.cloudSyncLastUploadHash)
             let deviceID = SnapshotDevice.deviceID(defaults: defaults)
 
             enum PreparedPayload: Sendable {
                 case unchanged
-                case ready(hash: String, snapshot: SnapshotRecord, assetURL: URL, kvsSaved: Bool)
+                case ready(hash: String, snapshot: SnapshotRecord, assetURL: URL)
             }
 
             let prepared = try await Task.detached(priority: .utility) { () throws -> PreparedPayload in
@@ -245,14 +233,15 @@ final class CloudSyncStore: ObservableObject {
                 try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
                 let assetURL = directory.appendingPathComponent("\(deviceID)-\(UUID().uuidString).json.gz")
                 try payload.write(to: assetURL, options: .atomic)
-                let kvsSaved = UbiquitousSnapshotStore.save(snapshot)
-                return .ready(hash: hash, snapshot: snapshot, assetURL: assetURL, kvsSaved: kvsSaved)
+                return .ready(hash: hash, snapshot: snapshot, assetURL: assetURL)
             }.value
 
-            guard case .ready(let hash, let snapshot, let assetURL, let kvsSaved) = prepared else {
+            guard case .ready(let hash, let snapshot, let assetURL) = prepared else {
                 Self.logger.info("hash unchanged: skipping upload")
                 defaults.set(fingerprint, forKey: SettingsKeys.cloudSyncLastFingerprint)
-                if let uploaded = Self.storedUploadDate(defaults: defaults) {
+                if !isEnabled {
+                    status = .off
+                } else if let uploaded = Self.storedUploadDate(defaults: defaults) {
                     status = .uploaded(uploaded)
                 }
                 return
@@ -262,6 +251,11 @@ final class CloudSyncStore: ObservableObject {
                     try? FileManager.default.removeItem(at: assetURL)
                 }
             }
+
+            // 解压、解码、写文件期间设置也可能变：两处上传之前各再看一次。
+            guard stillWanted(report, hidNames: hideNames) else { return }
+            let kvsSaved = await Task.detached(priority: .utility) { UbiquitousSnapshotStore.save(snapshot) }.value
+            guard stillWanted(report, hidNames: hideNames) else { return }
 
             Self.logger.info("upload started: record \(snapshot.deviceID, privacy: .private), device \(snapshot.deviceName, privacy: .public), bytes \(payload.count, privacy: .public)")
             Self.logger.info("kvs save: \(kvsSaved, privacy: .public), bytes \(payload.count, privacy: .public)")
@@ -296,6 +290,23 @@ final class CloudSyncStore: ObservableObject {
                 let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
                 status = .failed(message)
             }
+        }
+    }
+
+    /// 按现在的设置再定一次这份导出还要不要。不要时已经安排好后续，调用方直接返回。
+    private func stillWanted(_ report: UsageReport, hidNames: Bool) -> Bool {
+        switch SyncExportDecision.make(enabledNow: isEnabled, hidNames: hidNames, hideNamesNow: hideProjectNames) {
+        case .upload:
+            return true
+        case .stop:
+            Self.logger.info("sync stopped: turned off meanwhile")
+            status = .off
+            return false
+        case .exportAgain:
+            Self.logger.info("sync restarted: hide project names changed meanwhile")
+            forceNextUpload = true
+            if pendingReport == nil { pendingReport = report }
+            return false
         }
     }
 
