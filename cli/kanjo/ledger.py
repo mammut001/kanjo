@@ -198,14 +198,14 @@ class Ledger:
         self.updated_at: Optional[str] = None
         self.dirty = False
         self.dirty_keys: Set[str] = set()
-        self._loaded = False
-        self._scope: Optional[ScanScope] = None
         self._read_from: Optional[list] = None  # _files_now() when _load_full() read them
         self._opened_at = self._files_now()
         # path -> its signature from before the scan parsed it. A log can grow between the
         # two: with the signature of now, the lines written meanwhile would count as
         # recorded and never be.
         self.signatures: Dict[str, Optional[list]] = {}
+        self._loaded = False
+        self._scope: Optional[ScanScope] = None
         self._load()
 
     @property
@@ -304,9 +304,9 @@ class Ledger:
         self._load_full()
 
     def _load_full(self) -> None:
+        self._read_from = self._files_now()
         dirty_entries = dict(self._entries) if hasattr(self, "_entries") and self.dirty else {}
         self._loaded = True
-        self._read_from = self._files_now()
         try:
             with open(self.path, "r", encoding="utf-8") as handle:
                 data = json.load(handle)
