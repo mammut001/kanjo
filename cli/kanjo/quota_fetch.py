@@ -229,9 +229,14 @@ def _load_raw_antigravity_account_quotas() -> dict:
 
 
 def record_antigravity_account_quota(result: dict, now: Optional[float] = None) -> bool:
-    """Persist the latest live Antigravity quota reading under the current account email."""
+    """Persist the latest live Antigravity quota reading under the account it belongs to.
+
+    The desktop app's language server names its account, which can be another one than
+    the CLI's; only a reading without a name counts for the CLI's current account.
+    """
+    from .antigravity_accounts import normalize_email
     now_ts = time.time() if now is None else float(now)
-    current = _current_antigravity_account()
+    current = normalize_email(result.get("email")) or _current_antigravity_account()
     if not current:
         return False
     windows = _build_antigravity_quota_windows(result)

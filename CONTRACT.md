@@ -116,7 +116,7 @@ UI 是 macOS 菜单栏 SwiftUI 应用。它有两种取数方式：
           "plan_label": "Google AI Ultra",
           "monthly_price_usd": 249.99
         },
-        "quota": {                            // 可选：该账号作为当前账号期间最后一次采集到的 live 额度快照（随切换保留各自最后一次读数）；从未采到时不出现
+        "quota": {                            // 可选：该账号最后一次采集到的 live 额度快照：读数自带账号时记给那个账号，否则记给 CLI 当前账号（随切换保留各自最后一次读数）；从未采到时不出现
           "captured_at": "2026-11-17T21:30:00Z",
           "windows": [                        // 与实时额度卡一致的窗口列表（主周/5h 窗口及 extra_windows）；resets_at 已过时 used_percent 为 null
             { "id": "weekly", "title": "Weekly", "used_percent": 10.0, "resets_at": "2026-11-24T15:07:30Z", "window_hours": 168 },
