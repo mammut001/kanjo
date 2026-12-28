@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Windows: a welcome window on the first launch, like on the Mac. It says where the tray icon is, shows the usage already found on the PC, and offers iCloud sync (where the build supports it) and opening at sign-in. Existing users don't see it; it can be opened from Settings > General.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
