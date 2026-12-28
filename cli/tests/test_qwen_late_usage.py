@@ -1,0 +1,71 @@
+"""Qwen writes the chat first and the billed usage later, to another file. A chat that
+was exported in between must still get its usage."""
+
+import json
+import os
+import shutil
+import tempfile
+import unittest
+from unittest import mock
+
+from kanjo import cli
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+FIXTURE = os.path.join(HERE, "fixtures", "qwen")
+
+
+class QwenLateUsageTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="kanjo-qwen-late-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.root = os.path.join(self.tmp, "qwen")
+        shutil.copytree(os.path.join(FIXTURE, "projects"), os.path.join(self.root, "projects"))
+        os.makedirs(os.path.join(self.root, "usage"))
+        self.usage = os.path.join(self.root, "usage", "token-usage-2026-10.jsonl")
+        env = mock.patch.dict(os.environ, {
+            "KANJO_DATA_DIR": os.path.join(self.tmp, "data"),
+            "KANJO_CACHE_DIR": os.path.join(self.tmp, "cache"),
+            "KANJO_CONFIG_DIR": os.path.join(self.tmp, "config"),
+            "KANJO_NO_NETWORK": "1",
+            "KANJO_QWEN_DIR": self.root,
+        })
+        env.start()
+        self.addCleanup(env.stop)
+
+    def total(self):
+        out = os.path.join(self.tmp, "out.json")
+        self.assertEqual(cli.main(["export", "--compact", "-o", out]), 0)
+        with open(out, encoding="utf-8") as fh:
+            return json.load(fh)["totals"]["tokens"]["total"]
+
+    def append(self, **changes):
+        with open(os.path.join(FIXTURE, "usage", "token-usage-2026-10.jsonl"), encoding="utf-8") as fh:
+            row = json.loads(fh.readline())
+        row.update(changes)
+        with open(self.usage, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(row) + "\n")
+
+    def test_usage_written_after_the_chat_was_exported(self):
+        self.assertEqual(self.total(), 0)
+        self.append()
+        self.assertEqual(self.total(), 1500)
+        self.append(id="req-qwen-2")
+        self.assertEqual(self.total(), 3000)
+
+    def test_usage_of_another_session_does_not_read_the_chat_again(self):
+        from kanjo.cache import _signature
+        chats = os.path.join(self.root, "projects", "-Users-alice-Documents-GitHub-FocusApp", "chats")
+        chat = os.path.join(chats, "qwen-sess-1.jsonl")
+        self.append()
+        before = _signature(chat)
+        self.append(id="other", sessionId="another-session")
+        self.assertEqual(_signature(chat), before)
+
+    def test_a_chats_folder_of_another_agent_is_left_alone(self):
+        from kanjo.sources import qwen
+        with mock.patch.object(qwen, "_find_usage_files", side_effect=AssertionError("searched")):
+            self.assertEqual(qwen.usage_count(os.path.join(self.tmp, "projects", "x", "chats", "a.jsonl")), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

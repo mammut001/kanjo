@@ -20,6 +20,7 @@ import time
 import zlib
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
+from .sources import qwen
 from .sources.base import Message, ParseError, Session
 
 CACHE_VERSION = 10  # 9: Claude side calls from cost-state; 10: Codex fast and ultrafast tiers
@@ -83,7 +84,7 @@ def _signature(path: str) -> Optional[list]:
                     continue
                 wal_sig.append([sub, name, st_seg.st_size, st_seg.st_mtime_ns])
     else:
-        wal_sig = None
+        wal_sig = qwen.usage_count(stat_path) or None
     return [main_sig, wal_sig]
 
 

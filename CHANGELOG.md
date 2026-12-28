@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+
+### Fixed
+
+- Qwen Code: usage written after a chat was first read is no longer missed. Qwen keeps the billed tokens in another file, and a chat that did not change since kept its old total.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
