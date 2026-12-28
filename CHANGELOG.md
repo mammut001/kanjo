@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+
+### Fixed
+
+- An idle Mac no longer refreshes every minute because of its own reading: opening an agent's closed SQLite database (OpenCode, Copilot and others) changed a helper file next to it, which the app took for new usage.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
