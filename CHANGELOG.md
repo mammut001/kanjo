@@ -9,7 +9,7 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
-- A quota window that has not been used yet shows 0% and "Not used yet" on Mac, iPhone overview and Windows. It was shown as "Window ended" without a percentage.
+- A quota window that has not been used yet shows 0% and "Not used yet" on Mac, Windows, the iPhone overview and in the terminal. It was shown as "Window ended" without a percentage.
 
 ## [0.6.26] - 2026-12-25
 
