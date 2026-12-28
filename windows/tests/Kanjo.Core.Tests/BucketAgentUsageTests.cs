@@ -50,6 +50,37 @@ public sealed class BucketAgentUsageTests : KanjoTestCase
         }
     }
 
+    /// <summary>credits 也按记录的日期算，不分给当天没用过的 agent。</summary>
+    [Fact]
+    public void TestCreditsUseTheRecordedDayAndAgent()
+    {
+        var report = ReportDecoder.Decode(Encoding.UTF8.GetBytes("""
+        {"schema_version":1,"generated_at":"2026-11-27T12:00:00Z","timezone":"UTC","currency":"USD","cost_note":"",
+         "totals":{"cost":0,"credits":500,"tokens":{"total":0},"sessions":1},"projects":[
+           {"id":"p","name":"p","cost":0,"credits":400,"tokens":{"total":0},"sessions":0,"sessions_detail":[],"by_model":[],
+            "by_agent":[{"agent":"qoderwork","label":"QoderWork","cost":0,"credits":100,"tokens":{"total":0},"sessions":0},
+                        {"agent":"workbuddy","label":"WorkBuddy","cost":0,"credits":300,"tokens":{"total":0},"sessions":0}],
+            "by_day":[{"day":"2026-11-13","cost":0,"tokens":0,"credits":300},{"day":"2026-11-27","cost":0,"tokens":0,"credits":100}],
+            "by_model_by_day":[
+              {"day":"2026-11-13","model":"m","agent":"workbuddy","cost":0,"credits":300,"tokens":{"total":0},"estimated":false},
+              {"day":"2026-11-27","model":"m","agent":"qoderwork","cost":0,"credits":100,"tokens":{"total":0},"estimated":false}]}],
+         "buckets":{
+           "unattributed":{"cost":0,"credits":100,"tokens":{"total":0},"sessions":1,"by_model_by_day":[
+               {"day":"2026-11-26","model":"m","agent":"trae","cost":0,"credits":90,"tokens":{"total":0},"estimated":false},
+               {"day":"2026-11-27","model":"m","agent":"trae","cost":0,"credits":10,"tokens":{"total":0},"estimated":false}],
+             "sessions_detail":[
+             {"id":"s1","agent":"trae","label":"Trae","started":"2026-11-26T12:00:00Z","ended":"2026-11-27T12:00:00Z",
+              "models":["m"],"cost":0,"credits":100,"tokens":{"total":0},"share":1,"attribution":"none","subagents":0}]},
+           "excluded":{"cost":0,"tokens":{"total":0},"sessions":0,"sessions_detail":[]},
+           "parse_failed":{"sessions":0,"files":[]}}}
+        """));
+        var filtered = RangeEngine.Filtered(report, RangeEngine.Spec(TimeRange.Today, report, Now), RangeContext.FallbackAgent);
+        Assert.Equal(110, filtered.Credits, 9);
+        var rows = AgentSummary.Build(report, filtered, now: Now).Rows.Where(r => r.Credits > 0)
+            .ToDictionary(r => r.Agent, r => r.Credits);
+        Assert.Equal(new Dictionary<string, double> { ["qoderwork"] = 100, ["trae"] = 10 }, rows);
+    }
+
     [Fact]
     public void TestTodayAndSubscriptionUseTheRecordedDay()
     {

@@ -41,6 +41,39 @@ final class BucketAgentUsageTests: KanjoTestCase {
         }
     }
 
+    /// credits 也按记录的日期算，不分给当天没用过的 agent。
+    func testCreditsUseTheRecordedDayAndAgent() throws {
+        let project = """
+        "projects":[
+           {"id":"p","name":"p","cost":0,"credits":400,"tokens":{"total":0},"sessions":0,"sessions_detail":[],"by_model":[],
+            "by_agent":[{"agent":"qoderwork","label":"QoderWork","cost":0,"credits":100,"tokens":{"total":0},"sessions":0},
+                        {"agent":"workbuddy","label":"WorkBuddy","cost":0,"credits":300,"tokens":{"total":0},"sessions":0}],
+            "by_day":[{"day":"2026-11-13","cost":0,"tokens":0,"credits":300},{"day":"2026-11-27","cost":0,"tokens":0,"credits":100}],
+            "by_model_by_day":[
+              {"day":"2026-11-13","model":"m","agent":"workbuddy","cost":0,"credits":300,"tokens":{"total":0},"estimated":false},
+              {"day":"2026-11-27","model":"m","agent":"qoderwork","cost":0,"credits":100,"tokens":{"total":0},"estimated":false}]}],
+        """
+        let base = """
+        {"schema_version":1,"generated_at":"2026-11-27T12:00:00Z","timezone":"UTC","currency":"USD","cost_note":"",
+         "totals":{"cost":0,"credits":500,"tokens":{"total":0},"sessions":1},\(project)
+         "buckets":{
+           "unattributed":{"cost":0,"credits":100,"tokens":{"total":0},"sessions":1,"by_model_by_day":[
+               {"day":"2026-11-26","model":"m","agent":"trae","cost":0,"credits":90,"tokens":{"total":0},"estimated":false},
+               {"day":"2026-11-27","model":"m","agent":"trae","cost":0,"credits":10,"tokens":{"total":0},"estimated":false}],
+             "sessions_detail":[
+             {"id":"s1","agent":"trae","label":"Trae","started":"2026-11-26T12:00:00Z","ended":"2026-11-27T12:00:00Z",
+              "models":["m"],"cost":0,"credits":100,"tokens":{"total":0},"share":1,"attribution":"none","subagents":0}]},
+           "excluded":{"cost":0,"tokens":{"total":0},"sessions":0,"sessions_detail":[]},
+           "parse_failed":{"sessions":0,"files":[]}}}
+        """
+        let report = try ReportDecoder.decode(Data(base.utf8))
+        let filtered = RangeEngine.filtered(report, range: RangeEngine.spec(.today, report: report, now: now),
+                                            fallbackAgentFor: RangeEngine.fallbackAgent(for:))
+        XCTAssertEqual(filtered.credits, 110, accuracy: 1e-9)
+        let rows = AgentSummary.build(report: report, filtered: filtered, now: now).rows.filter { $0.credits > 0 }
+        XCTAssertEqual(Dictionary(uniqueKeysWithValues: rows.map { ($0.agent, $0.credits) }), ["qoderwork": 100, "trae": 10])
+    }
+
     func testTodayAndSubscriptionUseTheRecordedDay() throws {
         let report = try report(withModelDays: true)
         let filtered = RangeEngine.filtered(report, range: RangeEngine.spec(.today, report: report, now: now),

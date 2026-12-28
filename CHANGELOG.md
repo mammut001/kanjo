@@ -9,7 +9,7 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
-- Usage outside any project and in excluded projects is split by agent from the recorded days, not from how long each session was open. The agent rows and subscription multipliers in all three apps, and the terminal's day table, now add up to the total shown above them.
+- Usage outside any project and in excluded projects is split by agent from the recorded days, not from how long each session was open. The agent rows and subscription multipliers in all three apps, and the terminal's day table, now add up to the total shown above them. Credits of a chosen range are likewise the recorded ones: they could appear next to an agent that was not used in that range.
 
 ## [0.6.26] - 2026-12-25
 
