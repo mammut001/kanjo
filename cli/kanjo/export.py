@@ -124,6 +124,8 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
         # the one at the end of this function and the one in build_export) must
         # not treat every other agent's rows as deleted files.
         cache._evict_agents = None if dirs is None else set(dirs)
+    if dirs is None:
+        winsupport.unread.clear()
     seen = set()
     grouped: Dict[str, List[Session]] = {}
     grouped_paths: Dict[str, List[str]] = {}
@@ -1774,6 +1776,8 @@ def load_fast_export(fingerprint: Optional[str], directory: Optional[str] = None
         current = time.time() if now is None else now
         if current - scanned_at < 0 or current - scanned_at >= max_age:
             return None
+        if not ignore_fingerprint and not _still_unread(payload):
+            return None
         doc = payload.get("doc")
         if isinstance(doc, dict):
             _drop_unreset_quota_windows(doc)
@@ -1781,6 +1785,11 @@ def load_fast_export(fingerprint: Optional[str], directory: Optional[str] = None
     except (OSError, ValueError):
         pass
     return None
+
+
+def _still_unread(payload: dict) -> bool:
+    """Whether every file that was missing from a saved document still cannot be read."""
+    return not any(winsupport.readable(path) for path in payload.get("unread") or [])
 
 
 def save_fast_export(fingerprint: str, doc: dict, directory: Optional[str] = None,
@@ -1792,7 +1801,8 @@ def save_fast_export(fingerprint: str, doc: dict, directory: Optional[str] = Non
     try:
         os.makedirs(cdir, exist_ok=True)
         fd, tmp = tempfile.mkstemp(prefix=".export-last-", dir=cdir)
-        payload = {"fingerprint": fingerprint, "scanned_at": current, "doc": doc}
+        payload = {"fingerprint": fingerprint, "scanned_at": current, "doc": doc,
+                   "unread": sorted(set(winsupport.unread))}
         data = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(data)
@@ -2337,6 +2347,8 @@ def load_fast_public_summary(fingerprint: str, directory: Optional[str] = None,
         current = time.time() if now is None else now
         if current - scanned_at < 0 or current - scanned_at >= 1800.0:  # 30 minutes
             return None
+        if not _still_unread(payload):
+            return None
         doc = payload.get("doc")
         if isinstance(doc, dict):
             _drop_unreset_quota_windows(doc)
@@ -2355,7 +2367,8 @@ def save_fast_public_summary(fingerprint: str, doc: dict, directory: Optional[st
     try:
         os.makedirs(cdir, exist_ok=True)
         fd, tmp = tempfile.mkstemp(prefix=".public-summary-last-", dir=cdir)
-        payload = {"fingerprint": fingerprint, "scanned_at": current, "doc": doc}
+        payload = {"fingerprint": fingerprint, "scanned_at": current, "doc": doc,
+                   "unread": sorted(set(winsupport.unread))}
         data = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(data)
@@ -2511,6 +2524,8 @@ def load_fast_family_report(fingerprint: str, directory: Optional[str] = None,
         current = time.time() if now is None else now
         if current - scanned_at < 0 or current - scanned_at >= 1800.0:  # 30 minutes
             return None
+        if not _still_unread(payload):
+            return None
         doc = payload.get("doc")
         if isinstance(doc, dict):
             if scope is not None and doc.get("scope") != scope:
@@ -2544,6 +2559,7 @@ def save_fast_family_report(fingerprint: str, doc: dict, directory: Optional[str
             "doc": doc,
             "scope": saved_scope,
             "device": saved_device,
+            "unread": sorted(set(winsupport.unread)),
         }
         data = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
         with os.fdopen(fd, "w", encoding="utf-8") as handle:

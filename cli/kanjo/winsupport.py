@@ -1116,3 +1116,31 @@ def _get_shell32():
         return ctypes.WinDLL("shell32", use_last_error=True)
     except (AttributeError, OSError):
         return None
+
+
+# Files that are there but could not be opened during this scan: another program holds them, or a
+# permission is missing. What was read without them is used again only while they stay unreadable.
+unread: List[str] = []
+_SYSTEM_ERROR = re.compile(r"\[(?:Errno|WinError) (\d+)\]")
+_LOCKED_DATABASE = re.compile(r"database (?:table )?is locked|unable to open database|disk I/O error")
+
+
+def note_unread(path: str, error: BaseException) -> None:
+    """Remember ``path`` if ``error``, which may be a ParseError that quotes the system's, says that
+    it could not be opened. For a file that does not exist there is nothing to try again."""
+    if isinstance(error, (FileNotFoundError, NotADirectoryError)):
+        return
+    number = _SYSTEM_ERROR.search(str(error))
+    if number and number.group(1) not in ("2", "3", "20") or _LOCKED_DATABASE.search(str(error)):
+        unread.append(path)
+
+
+def readable(path: str) -> bool:
+    """Whether a file of ``unread`` can be opened by now; one that is gone counts too, as nothing
+    is missing without it."""
+    try:
+        with open(openable_path(path).partition("::")[0], "rb") as handle:
+            handle.read(1)
+        return True
+    except OSError as exc:
+        return isinstance(exc, (FileNotFoundError, NotADirectoryError))

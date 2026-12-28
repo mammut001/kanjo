@@ -23,7 +23,7 @@ from typing import Callable, Dict, List, Optional, Set, Tuple
 from .sources.base import Message, ParseError, Session
 
 CACHE_VERSION = 10  # 9: Claude side calls from cost-state; 10: Codex fast and ultrafast tiers
-REPO_CACHE_VERSION = 3  # 3: a repository whose folder name looks like a file name
+REPO_CACHE_VERSION = 3  # 3: git files that could not be read; folder names like next.js
 NEGATIVE_TTL_MIN = 1800.0  # 30 min
 NEGATIVE_TTL_MAX = 7200.0  # 2 h
 
@@ -85,6 +85,12 @@ def _signature(path: str) -> Optional[list]:
     else:
         wal_sig = None
     return [main_sig, wal_sig]
+
+
+# The file could not be read just then: another program (antivirus, backup) had it open, or its
+# drive was away. Such an error says nothing about what is in the file.
+_NOT_READABLE = re.compile(r"\[(?:Errno|WinError) \d+\]|database (?:table )?is locked|"
+                           r"unable to open database|disk I/O error")
 
 
 def _dump_message(m: Message) -> list:
@@ -530,6 +536,7 @@ class SessionCache:
         # scan() sets this; build_export() saves again afterwards and must see it.
         self._evict_agents: Optional[Set[str]] = None
         self.modified_keys: Set[str] = set()
+        self._readable: Dict[str, bool] = {}  # whether a file that an earlier run could not read opens now
         self.dirty = False
         self.dirty_keys: Set[str] = set()
         # entries whose content is unchanged and only got a new file signature
@@ -567,8 +574,8 @@ class SessionCache:
         self.used.add(key)
         sig = _signature(path)
         entry = self.entries.get(key)
-        if entry is not None and sig is not None and entry.get("sig") == sig:
-            if "error" in entry:
+        if entry is not None and sig is not None and entry.get("sig") == sig and self._still_unread(entry):
+            if "error" in entry and not _NOT_READABLE.search(entry["error"]):
                 raise ParseError(entry["error"])
             if key in self._session_cache:
                 s = self._session_cache[key]
@@ -583,9 +590,21 @@ class SessionCache:
                 return s
             except (TypeError, KeyError, ValueError):
                 pass
+        from . import winsupport
+        before = len(winsupport.unread)
         try:
             session = parse(path, parent)
-        except ParseError as exc:
+            unread = sorted(set(winsupport.unread[before:]))
+        except (ParseError, OSError) as exc:
+            if _NOT_READABLE.search(str(exc)) or len(winsupport.unread) > before:
+                winsupport.note_unread(path, exc)
+                # Not recorded, so the next run reads it again. The last result stands until then.
+                if entry is None or "session" not in entry:
+                    raise
+                session = _load_session(entry["session"])
+                if agent == "antigravity":
+                    self._apply_antigravity_accounts(session)
+                return session
             self.modified_keys.add(path)
             if sig is not None:
                 self.entries[key] = {"sig": sig, "error": str(exc)}
@@ -594,7 +613,7 @@ class SessionCache:
             raise
         if sig is not None:
             dumped = _dump_session(session)
-            if entry is not None and entry.get("session") == dumped:
+            if entry is not None and entry.get("session") == dumped and entry.get("unread", []) == unread:
                 entry["sig"] = sig
                 self.dirty = True
                 self.sig_keys.add(key)
@@ -603,6 +622,8 @@ class SessionCache:
                 return session
             self.modified_keys.add(path)
             self.entries[key] = {"sig": sig, "session": dumped}
+            if unread:
+                self.entries[key]["unread"] = unread
             self.dirty = True
             self.dirty_keys.add(key)
         else:
@@ -610,6 +631,18 @@ class SessionCache:
         if agent == "antigravity":
             self._apply_antigravity_accounts(session)
         return session
+
+    def _still_unread(self, entry: dict) -> bool:
+        """Whether every file beside the log that was missing from this result still cannot be read."""
+        from . import winsupport
+        paths = entry.get("unread") or []
+        for path in paths:
+            if path not in self._readable:
+                self._readable[path] = winsupport.readable(path)
+        if any(self._readable[path] for path in paths):
+            return False
+        winsupport.unread.extend(paths)
+        return True
 
     def _apply_antigravity_accounts(self, session: Session) -> None:
         try:

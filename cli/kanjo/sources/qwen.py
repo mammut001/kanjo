@@ -75,7 +75,8 @@ def _read_usage_records(path: str) -> List[dict]:
                     records.append(json.loads(line))
                 except ValueError:
                     continue
-    except OSError:
+    except OSError as exc:
+        winsupport.note_unread(path, exc)
         return []
     _USAGE_CACHE[key] = records
     return records
@@ -255,7 +256,9 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
                 if isinstance(data, dict) and data.get("work_dir"):
                     session.note_cwd(data["work_dir"])
                     break
-            except (OSError, ValueError):
+            except OSError as exc:
+                winsupport.note_unread(rf, exc)
+            except ValueError:
                 pass
 
     if session.cwd is None:
@@ -271,8 +274,8 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
                                 break
                         except ValueError:
                             continue
-            except OSError:
-                pass
+            except OSError as exc:
+                winsupport.note_unread(rec_path, exc)
 
     # 3. Read billed token requests from usage/token-usage-*.jsonl
     usage_files = _find_usage_files(root)
