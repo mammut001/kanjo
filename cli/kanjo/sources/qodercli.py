@@ -97,11 +97,13 @@ def _safe_float(val: Any) -> float:
 
 def _parse_ts(val: Any) -> Optional[float]:
     if isinstance(val, (int, float)) and not isinstance(val, bool):
+        if not abs(val) < 1e18:
+            return None
         sec = float(val) / 1000.0 if val > 10_000_000_000 else float(val)
         return sec
     if isinstance(val, str):
         val_str = val.strip()
-        if val_str.isdigit():
+        if val_str.isdigit() and len(val_str) < 19:
             num = int(val_str)
             return float(num) / 1000.0 if num > 10_000_000_000 else float(num)
         return parse_iso(val_str)

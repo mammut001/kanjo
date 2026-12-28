@@ -6,7 +6,7 @@ import shutil
 import tempfile
 import unittest
 
-from kanjo.sources import codex, commandcode, grok, omp, pi, prime_agent
+from kanjo.sources import claude, codex, qodercli, workbuddy, commandcode, grok, omp, pi, prime_agent
 from kanjo.sources.base import token_count
 
 FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures")
@@ -23,6 +23,42 @@ class OddLogValuesTest(unittest.TestCase):
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_claude_ids_that_are_lists_or_objects(self):
+        def lines(change):
+            rows = [{"type": "assistant", "sessionId": "s", "uuid": "u%d" % n, "parentUuid": "u%d" % (n - 1),
+                     "requestId": "r%d" % n, "gitBranch": "main", "timestamp": "2026-12-01T10:00:0%dZ" % n,
+                     "message": {"id": "m%d" % n, "role": "assistant", "model": "claude-opus-4-8",
+                                 "content": [{"type": "tool_use", "id": "t%d" % n, "input": {}}],
+                                 "usage": {"input_tokens": 10, "output_tokens": 5}}} for n in range(3)]
+            change(rows[1])
+            path = os.path.join(self.tmp, "s.jsonl")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("\n".join(json.dumps(row) for row in rows))
+            return claude.parse_file(path)
+
+        for odd in ([None], {"a": 1}):
+            for name, change in (
+                ("parentUuid", lambda row: row.update(parentUuid=odd)),
+                ("uuid", lambda row: row.update(uuid=odd)),
+                ("requestId", lambda row: row.update(requestId=odd)),
+                ("gitBranch", lambda row: row.update(gitBranch=odd)),
+                ("sessionId", lambda row: row.update(sessionId=odd)),
+                ("message id", lambda row: row["message"].update(id=odd)),
+                ("model", lambda row: row["message"].update(model=odd)),
+                ("tool id", lambda row: row["message"]["content"][0].update(id=odd)),
+            ):
+                with self.subTest(name, odd=odd):
+                    session = lines(change)
+                    self.assertEqual(total(session), 45)
+                    self.assertEqual(session.id, "s")
+
+    def test_times_too_large_for_a_number(self):
+        for module in (qodercli, workbuddy):
+            for value in (10 ** 400, -10 ** 400, "9" * 5000, float("inf"), float("nan")):
+                self.assertIsNone(module._parse_ts(value))
+            self.assertEqual(module._parse_ts(1_790_000_000_000), 1_790_000_000.0)
+            self.assertEqual(module._parse_ts("1790000000"), 1_790_000_000.0)
 
     def odd_copies(self, source, change):
         """``source`` once per odd value, with ``change(row, value)`` applied to the first row it accepts."""

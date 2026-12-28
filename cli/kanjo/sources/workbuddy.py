@@ -98,11 +98,13 @@ def _detail_total(value: Any, *keys: str) -> int:
 
 def _parse_ts(value: Any) -> Optional[float]:
     if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if not abs(value) < 1e18:
+            return None
         sec = float(value) / 1000.0 if value > 10_000_000_000 else float(value)
         return sec
     if isinstance(value, str):
         val_str = value.strip()
-        if val_str.isdigit():
+        if val_str.isdigit() and len(val_str) < 19:
             num = int(val_str)
             return float(num) / 1000.0 if num > 10_000_000_000 else float(num)
         return parse_iso(val_str)
