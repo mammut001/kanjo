@@ -871,6 +871,8 @@ public sealed class DiskPage : Grid, ISnapshotPage
             ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel()),
             ItemTemplate = new FuncDataTemplate<T>((item, _) =>
             {
+                // 滚出去的行回收时，模板会收到空的项。
+                if (item is null) return null;
                 var row = build(item);
                 row.Margin = gap;
                 return row;
