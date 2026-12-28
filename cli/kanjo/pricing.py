@@ -459,7 +459,9 @@ class PriceBook:
             if not tail:
                 break
             model_id, estimated = self.resolve(tail, agent)
-            if model_id and (not estimated or vendor not in self._vendors()):
+            # The generic fallback says nothing about the model: ``gpt-6-sol/high`` is not "high".
+            generic = model_id == AGENT_DEFAULT.get(agent or "", GLOBAL_DEFAULT)
+            if model_id and (not estimated or not (generic or vendor in self._vendors())):
                 return model_id, estimated
         raw = clean
 

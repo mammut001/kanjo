@@ -258,6 +258,9 @@ class PricingCorrectness(unittest.TestCase):
                 self.assertEqual(self.book.resolve(raw, 'pi'), (expected, False))
         # An unknown variant is still an estimate, but of the right model.
         self.assertEqual(self.book.resolve('azure/gpt-6-sol-foo', 'pi'), ('openai/gpt-6-sol', True))
+        # What follows the slash may not name a model at all.
+        model, estimated = self.book.resolve('gpt-6-sol/high', 'pi')
+        self.assertTrue(estimated and model.startswith('openai/'), model)
         # Free variants stay free, and names without a model still fall back.
         self.assertEqual(self.book.resolve('openrouter/foo/bar:free', 'pi'), (None, False))
         for raw in ('/', 'a/b/c', 'openrouter/'):
