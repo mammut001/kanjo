@@ -19,7 +19,6 @@ import json
 import math
 import os
 import re
-import shutil
 import subprocess
 import sys
 import threading
@@ -583,10 +582,8 @@ def _find_agy_executable() -> Optional[str]:
             if os.path.isfile(executable) and os.access(executable, os.X_OK):
                 return executable
     if winsupport.is_windows():
-        # shutil.which applies PATHEXT, so it also finds shims the loop above did not name.
-        found = shutil.which("agy")
-        if found and os.path.isabs(found):
-            return found
+        # which() applies PATHEXT, so it also finds shims the loop above did not name.
+        return winsupport.which("agy")
     return None
 
 
@@ -1391,7 +1388,7 @@ def _load_copilot_token() -> Optional[str]:
                         return tok.strip()
 
     if not os.environ.get("KANJO_DATA_DIR") and not os.environ.get("KANJO_COPILOT_HOSTS"):
-        gh_exe = shutil.which("gh")
+        gh_exe = winsupport.which("gh")
         if gh_exe:
             try:
                 res = subprocess.run(

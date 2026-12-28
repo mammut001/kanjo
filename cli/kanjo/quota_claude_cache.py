@@ -12,7 +12,6 @@ import glob
 import json
 import math
 import os
-import shutil
 import stat
 import subprocess
 import time
@@ -104,7 +103,8 @@ def _decompress_payload(data: bytes) -> Optional[bytes]:
             pass
 
         # Try external zstd CLI via pipe (in-memory only, no disk writes)
-        zstd_bin = shutil.which("zstd")
+        from . import winsupport
+        zstd_bin = winsupport.which("zstd")
         if not zstd_bin:
             for candidate in ("/opt/homebrew/bin/zstd", "/usr/local/bin/zstd", "/usr/bin/zstd"):
                 if os.path.isfile(candidate) and os.access(candidate, os.X_OK):

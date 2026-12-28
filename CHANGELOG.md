@@ -270,6 +270,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Windows: usage of Trae, Trae CN, Qoder IDE, QoderWork, MiMo Code and Grok Bot is counted. Kanjo treated them as Mac-only apps and skipped them, but all of them have a Windows version.
 
+### Fixed
+
+- Windows: `kanjo` started from a project folder no longer runs a `git.exe`, `gh.exe` or `zstd.exe` that lies in that folder. Windows looks there before it looks at `PATH`.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

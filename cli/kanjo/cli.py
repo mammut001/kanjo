@@ -900,6 +900,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
+    winsupport.ignore_programs_in_current_folder()
     if winsupport.is_windows() and "PYTHONIOENCODING" not in os.environ:
         for stream, errors in ((sys.stdout, "strict"), (sys.stderr, "replace")):
             encoding = getattr(stream, "encoding", None)
