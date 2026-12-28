@@ -1025,7 +1025,8 @@ def _collect(roots: dict, now: float, imported: Dict[str, set],
     if oc_root and _isdir(oc_root):
         cand = oc_root if os.path.basename(oc_root) == "agents" else os.path.join(oc_root, "agents")
         if _isdir(cand):
-            add("openclaw", take_id("openclaw:sessions"), "sessions", cand, note="OpenClaw sessions.")
+            add("openclaw", take_id("openclaw:sessions"), "sessions", cand, note="OpenClaw sessions.",
+                exclude=_kept_in_sessions("openclaw", cand) or None)
 
     dv_root = roots.get("devin")
     if dv_root and (_isdir(dv_root) or os.path.isfile(dv_root)):
@@ -1058,9 +1059,11 @@ def _collect(roots: dict, now: float, imported: Dict[str, set],
     for agent in ("trae", "trae_cn"):
         trae_root = roots.get(agent)
         if trae_root and _isdir(trae_root):
-            cand = os.path.join(trae_root, "logs") if _isdir(os.path.join(trae_root, "logs")) else trae_root
-            add(agent, take_id(f"{agent}:sessions"), "sessions", cand,
-                note=f"{LABELS[agent]} renderer logs.")
+            # The folder above the logs is the app's whole profile: settings, login, chats.
+            cand = trae_root if os.path.basename(trae_root) == "logs" else os.path.join(trae_root, "logs")
+            if _isdir(cand):
+                add(agent, take_id(f"{agent}:sessions"), "sessions", cand,
+                    note=f"{LABELS[agent]} renderer logs.")
 
     if winsupport.is_windows():
         # The in-use probe renames a folder, which NTFS refuses while this scan's own threads
@@ -1261,8 +1264,10 @@ def _kept_in_sessions(agent: str, root: str) -> List[str]:
 
     Claude Code keeps its per-project auto-memory in ``<projects>/<project>/memory``,
     next to the logs. Cleaning the logs must leave it where Claude Code reads it.
+    OpenClaw keeps each agent's logins and database in ``<agents>/<agent>/agent``,
+    next to ``sessions``.
     """
-    if agent != "claude":
+    if agent not in ("claude", "openclaw"):
         return []
     found = []
     try:
@@ -1271,6 +1276,13 @@ def _kept_in_sessions(agent: str, root: str) -> List[str]:
     except OSError:
         return []
     for project in projects:
+        if agent == "openclaw":
+            try:
+                found.extend(_norm(os.path.join(project, name)) for name in sorted(os.listdir(project))
+                             if name != "sessions")
+            except OSError:
+                found.append(_norm(project))
+            continue
         memory = os.path.join(project, "memory")
         if os.path.lexists(memory):
             found.append(_norm(memory))

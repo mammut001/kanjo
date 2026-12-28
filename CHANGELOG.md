@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- `kanjo disk clean` no longer moves Trae's whole profile (settings, login, chats) when its logs were cleaned before, and leaves OpenClaw's logins and databases where they are.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

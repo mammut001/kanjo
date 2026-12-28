@@ -516,13 +516,40 @@ class DiskTest(unittest.TestCase):
         self.assertTrue(os.path.isfile(topic))
         self.assertNotIn(self.projects, done["moved"])
 
+    def test_a_second_clean_of_trae_leaves_its_profile_alone(self):
+        home = os.path.join(self.tmp, "Trae")
+        settings = self.write(os.path.join(home, "User", "settings.json"), "{}")
+        self.write(os.path.join(home, "logs", "old", "main.log"), "x")
+        set_tree_mtime(home, time.time() - 40 * DAY)
+        roots = {"trae": home}
+        for _ in range(2):
+            disk.clean(["trae:sessions"], yes=True, roots=roots, trash_dir=self.trash)
+        self.assertFalse(os.path.exists(os.path.join(home, "logs")))
+        self.assertTrue(os.path.isfile(settings))
+
+    def test_openclaw_logins_are_never_moved_with_the_sessions(self):
+        agents = os.path.join(self.tmp, "openclaw", "agents")
+        kept = [self.write(os.path.join(agents, "main", "agent", name), "secret")
+                for name in ("auth-profiles.json", "openclaw-agent.sqlite")]
+        log = self.write(os.path.join(agents, "main", "sessions", "sessions.json"), "{}")
+        set_tree_mtime(agents, time.time() - 40 * DAY)
+        roots = {"openclaw": os.path.dirname(agents)}
+        entry = disk.report(roots=roots, rescan=True)["agents"][0]["entries"][0]
+        self.assertEqual((entry["path"], entry["files"]), (agents, 1))
+        plan = disk.clean(["openclaw:sessions"], older_than_days=30, dry_run=True, roots=roots, trash_dir=self.trash)
+        self.assertEqual(plan["moved"], [log])
+        disk.clean(["openclaw:sessions"], yes=True, roots=roots, trash_dir=self.trash)
+        self.assertFalse(os.path.exists(log))
+        for path in kept:
+            self.assertTrue(os.path.isfile(path), path)
+
     def test_tool_home_without_its_sessions_folder_is_not_a_sessions_entry(self):
         subdirs = {
             "workbuddy": "projects", "workbuddy_ai": "projects", "codebuddy": "projects",
             "qodercli": "projects", "qodercli_cn": "projects", "kimicode": "sessions",
             "musecode": "sessions", "prime_agent": "sessions", "omp": "sessions",
             "qwenwork": os.path.join("logs", "sessions"), "grok_bot": "sand-client-persistence",
-            "openclaw": "agents",
+            "openclaw": "agents", "trae": "logs", "trae_cn": "logs",
         }
         for key, sub in subdirs.items():
             home = os.path.join(self.tmp, "home-" + key)
