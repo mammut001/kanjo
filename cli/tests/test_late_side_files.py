@@ -1,5 +1,5 @@
-"""Qwen writes the chat first and the billed usage later, to another file. A chat that
-was exported in between must still get its usage."""
+"""Some agents write a session to more than one file. An export that runs between two of
+those writes must not fix the incomplete session in the cache."""
 
 import json
 import os
@@ -65,6 +65,50 @@ class QwenLateUsageTests(unittest.TestCase):
         from kanjo.sources import qwen
         with mock.patch.object(qwen, "_find_usage_files", side_effect=AssertionError("searched")):
             self.assertEqual(qwen.usage_count(os.path.join(self.tmp, "projects", "x", "chats", "a.jsonl")), 0)
+
+
+class LateMetadataTests(unittest.TestCase):
+    """The project folder is in a file next to the log."""
+
+    def check(self, fixture, variable, side):
+        tmp = tempfile.mkdtemp(prefix="kanjo-late-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        root = os.path.join(tmp, "logs")
+        shutil.copytree(os.path.join(HERE, "fixtures", fixture), root)
+        moved = []
+        for folder, _, names in os.walk(root):
+            if side in names:
+                path = os.path.join(folder, side)
+                moved.append((path, os.path.join(tmp, str(len(moved)))))
+                os.rename(*moved[-1])
+        self.assertTrue(moved)
+        out = os.path.join(tmp, "out.json")
+
+        def folders():
+            self.assertEqual(cli.main(["export", "--compact", "-o", out]), 0)
+            with open(out, encoding="utf-8") as fh:
+                rows = json.load(fh)["buckets"]["unattributed"]["sessions_detail"]
+            return sorted(str(row["cwd"]) for row in rows)
+
+        env = {"KANJO_DATA_DIR": os.path.join(tmp, "data"), "KANJO_CACHE_DIR": os.path.join(tmp, "cache"),
+               "KANJO_CONFIG_DIR": os.path.join(tmp, "config"), "KANJO_NO_NETWORK": "1", variable: root}
+        with mock.patch.dict(os.environ, env):
+            before = folders()
+            for path, kept in moved:
+                os.rename(kept, path)
+            after = folders()
+            os.environ["KANJO_DATA_DIR"], os.environ["KANJO_CACHE_DIR"] = tmp + "/data2", tmp + "/cache2"
+            self.assertEqual(after, folders())
+        self.assertNotEqual(before, after)
+
+    def test_grok(self):
+        self.check("grok", "KANJO_GROK_DIR", "summary.json")
+
+    def test_copilot(self):
+        self.check("copilot", "KANJO_COPILOT_DIR", "workspace.yaml")
+
+    def test_kimi(self):
+        self.check("kimicode", "KANJO_KIMICODE_DIR", "state.json")
 
 
 if __name__ == "__main__":

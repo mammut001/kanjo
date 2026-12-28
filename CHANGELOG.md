@@ -9,7 +9,7 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
-- Qwen Code: usage written after a chat was first read is no longer missed. Qwen keeps the billed tokens in another file, and a chat that did not change since kept its old total.
+- Sessions of Qwen Code, Grok, GitHub Copilot and Kimi Code no longer stay incomplete when an export runs while they are being written. These agents keep the billed tokens (Qwen) or the project folder and title (the others) in a second file; one that arrived later was ignored until the session changed again.
 
 ## [0.6.26] - 2026-12-25
 
