@@ -20,6 +20,8 @@ import zlib
 from datetime import datetime, timezone
 from typing import List, Optional
 
+from .sources.base import parse_iso
+
 DEFAULT_CLAUDE_CACHE_DIR = os.path.expanduser(
     os.path.join("~", "Library", "Application Support", "Claude", "Cache", "Cache_Data")
 )
@@ -64,16 +66,6 @@ def _iso_utc(ts: Optional[float]) -> Optional[str]:
     try:
         return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     except (OverflowError, OSError, ValueError):  # e.g. year 10000 on Windows
-        return None
-
-
-def _parse_iso(text: Optional[str]) -> Optional[float]:
-    if not isinstance(text, str) or not text.strip():
-        return None
-    raw = text.strip().replace("Z", "+00:00")
-    try:
-        return datetime.fromisoformat(raw).timestamp()
-    except (OverflowError, OSError, ValueError, TypeError):
         return None
 
 
@@ -206,8 +198,8 @@ def _parse_usage_payload(payload: dict, now: float) -> Optional[dict]:
     if not isinstance(seven, dict) and not isinstance(five, dict):
         return None
 
-    seven_reset = _parse_iso(seven.get("resets_at")) if isinstance(seven, dict) else None
-    five_reset = _parse_iso(five.get("resets_at")) if isinstance(five, dict) else None
+    seven_reset = parse_iso(seven.get("resets_at")) if isinstance(seven, dict) else None
+    five_reset = parse_iso(five.get("resets_at")) if isinstance(five, dict) else None
 
     # Ignore any payload whose resets_at is already in the past (<= now)
     weekly_active = seven_reset is not None and seven_reset > now

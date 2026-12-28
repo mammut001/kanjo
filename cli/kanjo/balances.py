@@ -80,16 +80,6 @@ def _iso_utc(ts: Optional[float]) -> Optional[str]:
         return None
 
 
-def _parse_iso(text: Optional[str]) -> Optional[float]:
-    if not isinstance(text, str) or not text.strip():
-        return None
-    raw = text.strip().replace("Z", "+00:00")
-    try:
-        return datetime.fromisoformat(raw).timestamp()
-    except (ValueError, TypeError):
-        return None
-
-
 def _float_val(value) -> Optional[float]:
     if isinstance(value, bool):
         return None
