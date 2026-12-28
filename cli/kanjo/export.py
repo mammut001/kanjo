@@ -1658,7 +1658,7 @@ def source_fingerprint(dirs: Optional[Dict[str, List[str]]] = None,
         roots = dirs.get(agent, []) if dirs is not None else module.roots()
         for path, parent in module.discover(roots):
             path = winsupport.openable_path(path)
-            backing_files[source_path(path)].append((agent, path, parent))
+            backing_files[source_path(path)].append((agent, path, valid_text(parent)))
     for path, sessions in backing_files.items():
         items.append((path, _signature(path), sorted(sessions, key=lambda s: (s[0], s[1], s[2] or ""))))
 
