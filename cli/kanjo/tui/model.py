@@ -9,6 +9,7 @@ from enum import Enum
 import math
 import os
 import re
+import unicodedata
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 from zoneinfo import ZoneInfo
 
@@ -1502,13 +1503,14 @@ def build_project_rows(filtered: FilteredData, now: datetime, tz: datetime.tzinf
     """Build row view models for the Projects view table."""
     now = ensure_aware(now, tz) or datetime.now(tz)
     rows: List[ProjectRowViewModel] = []
-    query = filter_query.strip().lower()
+    # macOS may store a folder name with separate accents and kana marks.
+    query = unicodedata.normalize("NFC", filter_query.strip().lower())
 
     for p in (filtered.projects if filtered else []):
         if not isinstance(p, dict):
             continue
         name = str(p.get("name") or "Unnamed")
-        if query and query not in name.lower():
+        if query and query not in unicodedata.normalize("NFC", name.lower()):
             continue
         c_str = format_money(float(p.get("cost") or 0.0))
         toks = p.get("tokens")

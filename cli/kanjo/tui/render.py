@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import lru_cache
 import math
 import time
 from typing import Any, Dict, List, Optional, Tuple, Union
@@ -25,22 +26,39 @@ HitBox = Tuple[int, int, int, str]
 
 # Text / Display Width Helpers
 
+def clean_text(s: str) -> str:
+    """``s`` as it can be drawn: whole characters, nothing the terminal would act on.
+
+    Names come from folders and logs. macOS stores accents, kana marks and Hangul as
+    separate code points, and one cell holds one code point, so they are put together
+    first. Tabs and line breaks become spaces; other control characters are dropped by
+    ``char_width`` (an escape sequence in a folder name must not reach the terminal).
+    """
+    if s.isascii() and s.isprintable():
+        return s
+    s = unicodedata.normalize("NFC", s)
+    return "".join(" " if ch in "\t\n\r\u2028\u2029" else ch for ch in s if ch in "\t\n\r" or char_width(ch))
+
+
+@lru_cache(maxsize=4096)
 def char_width(ch: str) -> int:
     if not ch:
         return 0
-    if unicodedata.combining(ch):
+    # Marks that sit on the previous character, and control or format characters.
+    if unicodedata.category(ch) in ("Mn", "Me", "Cc", "Cf"):
         return 0
     w = unicodedata.east_asian_width(ch)
     return 2 if w in ("W", "F") else 1
 
 
 def str_width(s: str) -> int:
-    return sum(char_width(ch) for ch in s)
+    return sum(char_width(ch) for ch in clean_text(s))
 
 
 def truncate_str(s: str, max_width: int, ellipsis: str = "…") -> str:
     if max_width <= 0:
         return ""
+    s = clean_text(s)
     if str_width(s) <= max_width:
         return s
     ew = str_width(ellipsis)
@@ -91,6 +109,7 @@ def wrap_display(text: str, width: int) -> List[str]:
     if width <= 0:
         return [""]
 
+    text = clean_text(text)
     # Split into words, single spaces and individual CJK characters.
     tokens: List[str] = []
     buf = ""
@@ -250,10 +269,8 @@ class Canvas:
             limit = min(limit, x + max_width)
 
         cur_x = x
-        for ch in text:
+        for ch in clean_text(text):
             cw = char_width(ch)
-            if cw == 0:
-                continue
             if cur_x + cw > limit:
                 break
             if cur_x >= 0:
