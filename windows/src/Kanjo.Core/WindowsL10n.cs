@@ -8,6 +8,27 @@ public static class WindowsL10n
 {
     private static readonly Dictionary<string, Dictionary<string, string>> Overrides = new(StringComparer.Ordinal)
     {
+        // 意外退出时的提示（CrashReport）；Mac 上由系统显示，字符串表里没有。
+        ["crash.message"] = new(StringComparer.Ordinal)
+        {
+            ["en"] = "Kanjo ran into a problem and has to close. You can open it again from the Start menu.",
+            ["zh-Hans"] = "Kanjo 遇到问题，需要关闭。可以从开始菜单重新打开。",
+            ["fr"] = "Kanjo a rencontré un problème et doit se fermer. Vous pouvez le rouvrir depuis le menu Démarrer.",
+            ["ja"] = "問題が発生したため、Kanjo を終了します。スタートメニューからもう一度開けます。",
+            ["de"] = "Kanjo ist auf ein Problem gestoßen und muss beendet werden. Über das Startmenü lässt es sich wieder öffnen.",
+            ["es"] = "Kanjo ha tenido un problema y debe cerrarse. Puedes volver a abrirlo desde el menú Inicio.",
+            ["hi"] = "Kanjo में कोई समस्या आई और उसे बंद करना पड़ रहा है। आप इसे स्टार्ट मेन्यू से फिर खोल सकते हैं।",
+        },
+        ["crash.details"] = new(StringComparer.Ordinal)
+        {
+            ["en"] = "If you report this, please include this file:\n%@",
+            ["zh-Hans"] = "反馈时请附上这个文件：\n%@",
+            ["fr"] = "Si vous le signalez, joignez ce fichier :\n%@",
+            ["ja"] = "報告する場合は、このファイルを添えてください：\n%@",
+            ["de"] = "Wenn du das meldest, füge bitte diese Datei bei:\n%@",
+            ["es"] = "Si lo comunicas, incluye este archivo:\n%@",
+            ["hi"] = "रिपोर्ट करते समय कृपया यह फ़ाइल जोड़ें:\n%@",
+        },
         // 资源管理器没有「Finder」，菜单项直接说 Explorer。
         ["context.show_in_explorer"] = new(StringComparer.Ordinal)
         {
