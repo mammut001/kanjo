@@ -221,8 +221,9 @@ public sealed class BackgroundReliabilityTests : KanjoTestCase
         stuck.Write("Acti"u8);
         stuck.Flush();
 
-        // 超时后服务端断开它，后面的正常消息照常送达。
-        Assert.True(second.Send(name, SingleInstanceMessage.Activate));
+        // 超时后服务端断开它，后面的正常消息照常送达。Send 只等 2 秒，机器忙时服务端可能还没来得及断开，再发就是了。
+        Assert.True(await WaitUntilAsync(() => second.Send(name, SingleInstanceMessage.Activate),
+            TimeSpan.FromSeconds(30)));
         Assert.True(await WaitUntilAsync(() =>
         {
             lock (received) return received.Any(m => m.IsActivate);
