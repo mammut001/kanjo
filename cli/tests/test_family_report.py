@@ -18,7 +18,7 @@ if FAMILY_SERVER_DIR not in sys.path:
 
 from family_server.validation import validate_report_payload, check_privacy_backstop
 
-from kanjo import cli, export
+from kanjo import cli, export, report_family
 from tests.support import FIXTURE_DIRS
 
 
@@ -368,6 +368,63 @@ class ReportFamilyCommandTest(unittest.TestCase):
             res = json.loads(out.strip())
             self.assertEqual(res["status"], "error")
             self.assertIn("Invalid URL", res["message"])
+
+    def test_unusable_token_is_not_repeated_in_the_error(self):
+        for token in ("SECRETabc\nSECRETdef", "SECRET abc", "\u201cSECRETabc\u201d", "SECRET\x00abc"):
+            # An environment variable cannot hold NUL, but the Windows credential store can.
+            with self.subTest(token=token), mock.patch("os.environ.get", side_effect=lambda k, d=None: (
+                    token if k == "KANJO_FAMILY_TOKEN" else d)), \
+                    mock.patch("urllib.request.urlopen") as sent, \
+                    mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+                args = mock.Mock(url="http://127.0.0.1:9")
+                self.assertEqual(report_family.cmd_report_family(args), 1)
+                sent.assert_not_called()
+                self.assertIn("family token", json.loads(out.getvalue())["message"])
+                self.assertNotIn("SECRET", out.getvalue())
+
+    def test_a_redirect_is_not_reported_as_sent(self):
+        import http.server
+        import threading
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers["Content-Length"]))
+                self.send_response(int(self.path.split("/")[1]))
+                self.send_header("Location", "http://127.0.0.1:%d/elsewhere" % self.server.server_port)
+                self.end_headers()
+
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b'{"status": "ok"}')
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        base = "http://127.0.0.1:%d" % server.server_port
+        for status in (301, 302, 303, 307, 308):
+            with self.subTest(status=status):
+                code, out, _ = self._run_cli("report-family", "--url", "%s/%d" % (base, status),
+                                             extra_env={"KANJO_FAMILY_TOKEN": "test-token-123"})
+                self.assertEqual(code, 1)
+                self.assertIn("redirects to %s," % base, json.loads(out)["message"])
+
+    def test_reply_from_something_else_is_an_error(self):
+        for body, ok in ((b"<html>Sign in</html>", False), (b"5", False), (b"[1]", False), (b"", True), (b"{}", True)):
+            reply = mock.MagicMock()
+            reply.__enter__.return_value.read.return_value = body
+            with self.subTest(body=body), mock.patch("urllib.request.urlopen", return_value=reply):
+                code, out, _ = self._run_cli(
+                    "report-family", "--url", "http://127.0.0.1:9",
+                    extra_env={"KANJO_FAMILY_TOKEN": "test-token-123"}
+                )
+                self.assertEqual(code, 0 if ok else 1)
+                if not ok:
+                    self.assertIn("did not come from a Kanjo family server", json.loads(out)["message"])
 
     def test_private_lan_and_tailscale_http_urls_policy(self):
         from kanjo.report_family import is_allowed_family_url, is_lan_http_url

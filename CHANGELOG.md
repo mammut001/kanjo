@@ -455,6 +455,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Sessions of Qwen Code, Grok, GitHub Copilot and Kimi Code no longer stay incomplete when an export runs while they are being written. These agents keep the billed tokens (Qwen) or the project folder and title (the others) in a second file; one that arrived later was ignored until the session changed again. If that second file is deleted later, what Kanjo already knew from it now survives an update and a log clean.
 
+
+### Fixed
+
+- Family reports: a token with a line break or another invalid character inside is no longer shown in the error message, and a reply that did not come from a Kanjo server is reported as that. A server address that redirects is an error that names the new address; the report was shown as sent although it was not.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
