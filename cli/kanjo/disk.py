@@ -1394,8 +1394,9 @@ def _worktree_dirty(path: str, edited_after: Optional[float] = None) -> bool:
     checked_at = time.time()
     try:
         proc = subprocess.run(
-            ["git", "-c", "core.hooksPath=" + _no_hooks(), "-C", path, "status", "--porcelain"],
-            capture_output=True, text=True, encoding="utf-8", timeout=60, env=_git_env(),
+            _git_command() + ["-C", path, "status", "--porcelain"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=60, env=_git_env(),
         )
     except (OSError, subprocess.TimeoutExpired):
         return True
@@ -1632,7 +1633,7 @@ _PATHSPEC_CHUNK = 200
 def _git(path: str, *args: str, timeout: int = 60) -> Optional[subprocess.CompletedProcess]:
     try:
         return subprocess.run(
-            ["git", "-c", "core.hooksPath=" + _no_hooks(), "-C", path] + list(args),
+            _git_command() + ["-C", path] + list(args),
             capture_output=True, timeout=timeout, env=_git_env(),
         )
     except (OSError, subprocess.TimeoutExpired):
@@ -1755,6 +1756,8 @@ def _start_cwd_probe() -> Optional[subprocess.Popen]:
 
 
 _LSOF_HEX = re.compile(rb"\\x([0-9a-fA-F]{2})")
+# The socket every ``git fsmonitor--daemon`` listens on, in the worktree's git directory.
+_FSMONITOR_SOCKET = b"/fsmonitor--daemon.ipc"
 
 
 def _finish_cwd_probe(proc: Optional[subprocess.Popen]) -> Optional[List[str]]:
@@ -1771,21 +1774,32 @@ def _finish_cwd_probe(proc: Optional[subprocess.Popen]) -> Optional[List[str]]:
         return None
     # lsof exits 1 when some processes could not be inspected; the rest is still valid.
     # This scan's own git commands run inside the worktrees, so they do not count.
+    # Nor does git's file system monitor: it holds a worktree open for as long as the
+    # machine runs, whether or not anybody works there.
     me = str(os.getpid()).encode()
-    found: List[str] = []
-    seen = set()
-    ours = False
+    found: Dict[str, None] = {}
+    names: List[bytes] = []
+    ignored = False
+
+    def add_process() -> None:
+        if ignored:
+            return
+        for name in names:
+            p = _LSOF_HEX.sub(lambda m: bytes([int(m.group(1), 16)]), name).decode("utf-8", "surrogateescape")
+            found.setdefault(p)
+
     for line in out.splitlines():
         if line.startswith(b"p"):
-            ours = line[1:] == me
+            add_process()
+            names = []
+            ignored = line[1:] == me
         elif line.startswith(b"R"):
-            ours = ours or line[1:] == me
-        elif line.startswith(b"n") and not ours:
-            p = _LSOF_HEX.sub(lambda m: bytes([int(m.group(1), 16)]), line[1:]).decode("utf-8", "surrogateescape")
-            if p not in seen:
-                seen.add(p)
-                found.append(p)
-    return found
+            ignored = ignored or line[1:] == me
+        elif line.startswith(b"n"):
+            names.append(line[1:])
+            ignored = ignored or line.endswith(_FSMONITOR_SOCKET)
+    add_process()
+    return list(found)
 
 
 def _lsof_bin() -> Optional[str]:
@@ -1964,9 +1978,10 @@ def _clean_worktree(entry: dict, days: Optional[int], now: float, do_it: bool):
     long_paths = ["-c", "core.longpaths=true"] if winsupport.is_windows() else []
     try:
         subprocess.run(
-            ["git", "-c", "core.hooksPath=" + _no_hooks()] + long_paths
+            _git_command() + long_paths
             + ["-C", main, "worktree", "remove", path],
-            check=True, capture_output=True, text=True, encoding="utf-8", timeout=120, env=_git_env(),
+            check=True, capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=120, env=_git_env(),
         )
     except subprocess.CalledProcessError as exc:
         lines = [line.strip() for line in (exc.stderr or "").splitlines() if line.strip()]
@@ -2157,6 +2172,16 @@ def _git_env() -> dict:
     env["GIT_TERMINAL_PROMPT"] = "0"
     env["GIT_OPTIONAL_LOCKS"] = "0"
     return env
+
+
+def _git_command() -> List[str]:
+    """``git`` with hooks and the file system monitor off.
+
+    With ``core.fsmonitor`` on, a plain ``git status`` leaves a daemon behind that
+    keeps the worktree open. An empty value is off for every git version: before 2.36
+    the setting was only the path of a hook to run.
+    """
+    return ["git", "-c", "core.hooksPath=" + _no_hooks(), "-c", "core.fsmonitor="]
 
 
 def _no_hooks() -> str:

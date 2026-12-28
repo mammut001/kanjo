@@ -948,7 +948,7 @@ def set_tree_mtime(path, ts):
 def git(cwd, *args):
     env = dict(os.environ)
     env["GIT_TERMINAL_PROMPT"] = "0"
-    cmd = ["git", "-c", "core.hooksPath=" + os.devnull, "-c", "commit.gpgsign=false",
+    cmd = ["git", "-c", "core.hooksPath=" + os.devnull, "-c", "commit.gpgsign=false", "-c", "core.fsmonitor=",
            "-c", "user.email=kanjo@example.com", "-c", "user.name=kanjo"] + list(args)
     proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, env=env)
     if proc.returncode != 0:
@@ -1047,6 +1047,15 @@ class LsofNonAsciiTest(unittest.TestCase):
         with mock.patch.object(disk, "_lsof_bin", return_value="/usr/sbin/lsof"), \
              mock.patch.object(disk.winsupport, "is_windows", return_value=False):
             self.assertTrue(disk._path_in_use(self.dir, paths))
+
+    def test_file_system_monitor_does_not_count_as_in_use(self):
+        class FakeProc:
+            def communicate(self, timeout=None):
+                return (b"p10\nR1\nf4\nn/w/watched\nf32\nn/w/repo/.git/worktrees/watched/fsmonitor--daemon.ipc\n"
+                        b"p11\nR1\nfcwd\nn/w/busy\n"
+                        b"p12\nR%d\nfcwd\nn/w/own-child\n" % os.getpid()), b""
+
+        self.assertEqual(disk._finish_cwd_probe(FakeProc()), ["/w/busy"])
 
     def test_probe_runs_lsof_in_a_utf8_locale(self):
         seen = {}

@@ -107,6 +107,27 @@ class MergedWorktreeTest(unittest.TestCase):
     def wt_id(self, rel):
         return "claude:worktree:" + rel
 
+    @unittest.skipIf(winsupport.is_windows(), "looks for the monitor with git on POSIX")
+    def test_scan_does_not_start_a_file_system_monitor(self):
+        path = self.worktree("p/s/scratchpad/wt", "wt")
+        self.idle(path)
+        config = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.fsmonitor", "GIT_CONFIG_VALUE_0": "true"}
+        with mock.patch.dict(os.environ, config):
+            entry = self.entries(self.report())[self.wt_id("p/s/scratchpad/wt")]
+        status = subprocess.run(["git", "-C", path, "fsmonitor--daemon", "status"], capture_output=True)
+        if status.returncode == 0:
+            subprocess.run(["git", "-C", path, "fsmonitor--daemon", "stop"], capture_output=True)
+        self.assertNotEqual(status.returncode, 0)
+        self.assertEqual(entry["blocked"], [])
+
+    def test_file_name_that_is_not_utf8_counts_as_a_change(self):
+        blob = subprocess.run(["git", "-C", self.repo, "rev-parse", "HEAD:README"],
+                              check=True, capture_output=True).stdout.strip()
+        git(self.repo, "config", "core.quotePath", "false")
+        subprocess.run(["git", "-C", self.repo, "update-index", "--index-info"], check=True,
+                       input=b"100644 " + blob + b"\tcaf\xe9.txt\n")
+        self.assertTrue(disk._worktree_dirty(self.repo))
+
     def build_cases(self):
         """One worktree per case; returns ``{case: path}``, all idle for two days."""
         cases = {}
