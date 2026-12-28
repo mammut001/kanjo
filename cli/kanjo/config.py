@@ -129,23 +129,22 @@ _ESCAPE = re.compile(r"\\(u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|.)")
 _ESCAPES = {"b": "\b", "t": "\t", "n": "\n", "f": "\f", "r": "\r", '"': '"', "\\": "\\"}
 
 
-def _string_value(m, lineno: int) -> str:
+def _string_value(m) -> str:
     """The text of a ``_STRING`` match, with the escapes of a double-quoted one resolved."""
     if m.group(1) is None:
         return m.group(2)
-
-    def unescape(esc):
+    parts, pos, raw = [], 0, m.group(1)
+    for esc in _ESCAPE.finditer(raw):
         code = esc.group(1)
-        if len(code) > 1:
-            try:
-                return chr(int(code[1:], 16))
-            except (ValueError, OverflowError):
-                pass
-        elif code in _ESCAPES:
-            return _ESCAPES[code]
-        raise ConfigError("line %d: unknown escape %s (write a backslash as \\\\, or use single quotes)"
-                          % (lineno, esc.group(0)))
-    return _ESCAPE.sub(unescape, m.group(1))
+        try:
+            char = chr(int(code[1:], 16)) if len(code) > 1 else _ESCAPES[code]
+        except (KeyError, ValueError, OverflowError):
+            # Not TOML, but a path with single backslashes has always been read here as it is
+            # written; refusing it would stop every command after an update.
+            return raw
+        parts += [raw[pos:esc.start()], char]
+        pos = esc.end()
+    return "".join(parts) + raw[pos:]
 
 
 def _parse_item(text: str, lineno: int):
@@ -154,7 +153,7 @@ def _parse_item(text: str, lineno: int):
         m = _STRING.match(text)
         if not m or text.startswith(("\"\"\"", "'''")):
             raise ConfigError("line %d: unterminated string" % lineno)
-        return _string_value(m, lineno), text[m.end():].lstrip()
+        return _string_value(m), text[m.end():].lstrip()
     if text[:1] == "[":
         items = []
         rest = text[1:].lstrip()
@@ -224,7 +223,7 @@ def _parse_table_header(line: str, lineno: int) -> Optional[List[str]]:
             m = _STRING.match(inner, i)
             if not m:
                 raise ConfigError("line %d: unterminated string in [%s]" % (lineno, inner))
-            parts.append(_string_value(m, lineno))
+            parts.append(_string_value(m))
             i = m.end()
         else:
             start = i
@@ -262,7 +261,7 @@ def parse_toml_subset(text: str) -> dict:
             continue
         m = _STRING.match(line)
         if m:
-            key = _string_value(m, lineno)
+            key = _string_value(m)
         else:
             m = re.match(r"[A-Za-z0-9_\-]+", line)
             key = m.group(0) if m else ""

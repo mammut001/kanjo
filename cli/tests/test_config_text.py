@@ -44,12 +44,17 @@ class TomlSubsetTest(unittest.TestCase):
         data = parse_toml_subset('exclude = [\n  "C:\\\\\u9879\u76ee",\n]\n[overrides]\n"C:\\\\x" = "p"')
         self.assertEqual(data, {"exclude": ["C:\\\u9879\u76ee"], "overrides": {"C:\\x": "p"}})
 
+    def test_windows_paths_with_single_backslashes_still_load(self):
+        # Not valid TOML, but these files have always worked on Python 3.9 and 3.10.
+        data = parse_toml_subset('exclude = ["C:\\work\\scratch"]\n[overrides]\n"D:\\src\\app" = "p"')
+        self.assertEqual(data, {"exclude": ["C:\\work\\scratch"], "overrides": {"D:\\src\\app": "p"}})
+
     def test_bare_date(self):
         cfg = config.from_dict(parse_toml_subset("[family]\nsince = 2026-11-09\n"))
         self.assertEqual(cfg.family_since, "2026-11-09")
 
     def test_mistakes_name_the_line(self):
-        for text in (r'x = "C:\Users"', 'x = "a', 'x = ["a" "b"]', 'x = "a" b', 'x = ["a",\n"b"', 'x = """a"""',
+        for text in ('x = "a', 'x = ["a" "b"]', 'x = "a" b', 'x = ["a",\n"b"', 'x = """a"""',
                      "x = [,]", "= 1", "x"):
             with self.subTest(text=text), self.assertRaisesRegex(ConfigError, "line 2"):
                 parse_toml_subset("\n" + text)
