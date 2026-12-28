@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+
+### Fixed
+
+- A damaged `ledger.json` no longer costs the history of deleted logs. Kanjo used to start over with an empty ledger; now it recovers the sessions it can and keeps the damaged file next to the new one.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
