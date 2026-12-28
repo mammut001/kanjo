@@ -382,6 +382,37 @@ class ReportFamilyCommandTest(unittest.TestCase):
                 self.assertIn("family token", json.loads(out.getvalue())["message"])
                 self.assertNotIn("SECRET", out.getvalue())
 
+    def test_a_redirect_is_not_reported_as_sent(self):
+        import http.server
+        import threading
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers["Content-Length"]))
+                self.send_response(int(self.path.split("/")[1]))
+                self.send_header("Location", "http://127.0.0.1:%d/elsewhere" % self.server.server_port)
+                self.end_headers()
+
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b'{"status": "ok"}')
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        base = "http://127.0.0.1:%d" % server.server_port
+        for status in (301, 302, 303, 307, 308):
+            with self.subTest(status=status):
+                code, out, _ = self._run_cli("report-family", "--url", "%s/%d" % (base, status),
+                                             extra_env={"KANJO_FAMILY_TOKEN": "test-token-123"})
+                self.assertEqual(code, 1)
+                self.assertIn("redirects to %s," % base, json.loads(out)["message"])
+
     def test_reply_from_something_else_is_an_error(self):
         for body, ok in ((b"<html>Sign in</html>", False), (b"5", False), (b"[1]", False), (b"", True), (b"{}", True)):
             reply = mock.MagicMock()

@@ -9,7 +9,7 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
-- Family reports: a token with a line break or another invalid character inside is no longer shown in the error message, and a reply that did not come from a Kanjo server is reported as that.
+- Family reports: a token with a line break or another invalid character inside is no longer shown in the error message, and a reply that did not come from a Kanjo server is reported as that. A server address that redirects is an error that names the new address; the report was shown as sent although it was not.
 
 ## [0.6.26] - 2026-12-25
 

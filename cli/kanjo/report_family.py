@@ -75,6 +75,7 @@ _PUBLIC_HTTP_MSG = (
 
 
 _BAD_TOKEN_MSG = "The family token contains a space, a line break or another invalid character; copy it again"
+_MOVED_MSG = "The server redirects to %s, so the report was not sent; use that address as the server URL"
 _NOT_KANJO_MSG = "The reply did not come from a Kanjo family server; check the URL and the network sign-in"
 
 
@@ -178,6 +179,17 @@ def _report_request(endpoint: str, data: bytes, token: str):
     return req
 
 
+def _redirected_to(response, endpoint: str) -> Optional[str]:
+    """``https://host`` when the server sent the request elsewhere, else None."""
+    url = getattr(response, "url", None)
+    if url == endpoint and getattr(response, "code", None) in (301, 302, 303, 307, 308):
+        url = urllib.parse.urljoin(endpoint, response.headers.get("Location") or "")
+    if not isinstance(url, str) or url == endpoint:
+        return None
+    parts = urllib.parse.urlsplit(url)
+    return "%s://%s" % (parts.scheme, parts.netloc.rsplit("@", 1)[-1])
+
+
 def cmd_report_family(args) -> int:
     # 1. Token must come strictly from environment variable or Windows Credential Manager
     token = os.environ.get("KANJO_FAMILY_TOKEN")
@@ -243,6 +255,10 @@ def cmd_report_family(args) -> int:
     # 5. POST to server with 30s timeout, no retries
     try:
         with urllib.request.urlopen(req, timeout=30, context=ssl_context()) as resp:
+            moved = _redirected_to(resp, endpoint)
+            if moved:  # urllib followed it with an empty GET: nothing was sent
+                print(json.dumps({"status": "error", "message": _MOVED_MSG % moved}))
+                return 1
             resp_body = resp.read().decode("utf-8")
             try:
                 resp_json = json.loads(resp_body) if resp_body else {}
@@ -264,6 +280,9 @@ def cmd_report_family(args) -> int:
             err_msg = err_json.get("error") or err_json.get("message")
         except Exception:
             pass
+        moved = _redirected_to(exc, endpoint)
+        if moved:
+            err_msg = _MOVED_MSG % moved
         if not err_msg:
             err_msg = exc.reason if exc.reason else f"HTTP {exc.code}"
         output = {"status": "error", "http_status": exc.code, "message": str(err_msg)}
