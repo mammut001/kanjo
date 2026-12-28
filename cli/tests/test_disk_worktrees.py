@@ -120,6 +120,14 @@ class MergedWorktreeTest(unittest.TestCase):
         self.assertNotEqual(status.returncode, 0)
         self.assertEqual(entry["blocked"], [])
 
+    def test_file_name_that_is_not_utf8_counts_as_a_change(self):
+        blob = subprocess.run(["git", "-C", self.repo, "rev-parse", "HEAD:README"],
+                              check=True, capture_output=True).stdout.strip()
+        git(self.repo, "config", "core.quotePath", "false")
+        subprocess.run(["git", "-C", self.repo, "update-index", "--index-info"], check=True,
+                       input=b"100644 " + blob + b"\tcaf\xe9.txt\n")
+        self.assertTrue(disk._worktree_dirty(self.repo))
+
     def build_cases(self):
         """One worktree per case; returns ``{case: path}``, all idle for two days."""
         cases = {}

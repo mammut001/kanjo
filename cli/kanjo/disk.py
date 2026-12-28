@@ -1381,7 +1381,8 @@ def _worktree_dirty(path: str, edited_after: Optional[float] = None) -> bool:
     try:
         proc = subprocess.run(
             _git_command() + ["-C", path, "status", "--porcelain"],
-            capture_output=True, text=True, encoding="utf-8", timeout=60, env=_git_env(),
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=60, env=_git_env(),
         )
     except (OSError, subprocess.TimeoutExpired):
         return True
@@ -1965,7 +1966,8 @@ def _clean_worktree(entry: dict, days: Optional[int], now: float, do_it: bool):
         subprocess.run(
             _git_command() + long_paths
             + ["-C", main, "worktree", "remove", path],
-            check=True, capture_output=True, text=True, encoding="utf-8", timeout=120, env=_git_env(),
+            check=True, capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=120, env=_git_env(),
         )
     except subprocess.CalledProcessError as exc:
         lines = [line.strip() for line in (exc.stderr or "").splitlines() if line.strip()]
