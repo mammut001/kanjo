@@ -1007,6 +1007,8 @@ def open_sqlite_ro(path: str):
         finally:
             conn.close()
     except (sqlite3.Error, OSError) as exc:
+        if isinstance(exc, OSError):
+            winsupport.note_unread(path, exc)
         raise ParseError("cannot open database %s: %s" % (path, exc))
     finally:
         if os.path.exists(tmp_dir):

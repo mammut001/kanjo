@@ -539,7 +539,6 @@ class SessionCache:
         # scan() sets this; build_export() saves again afterwards and must see it.
         self._evict_agents: Optional[Set[str]] = None
         self.modified_keys: Set[str] = set()
-        self.unreadable = False  # a log that is there could not be read
         self.dirty = False
         self.dirty_keys: Set[str] = set()
         # entries whose content is unchanged and only got a new file signature
@@ -593,11 +592,15 @@ class SessionCache:
                 return s
             except (TypeError, KeyError, ValueError):
                 pass
+        from . import winsupport
+        unread = len(winsupport.unread)
         try:
             session = parse(path, parent)
+            if len(winsupport.unread) > unread:
+                sig = []  # a file beside the log is missing from this result: the next run reads both again
         except (ParseError, OSError) as exc:
-            if _NOT_READABLE.search(str(exc)):
-                self.unreadable = True
+            if _NOT_READABLE.search(str(exc)) or len(winsupport.unread) > unread:
+                winsupport.unread.append(path)
                 # Not recorded, so the next run reads it again. The last result stands until then.
                 if entry is None or "session" not in entry:
                     raise

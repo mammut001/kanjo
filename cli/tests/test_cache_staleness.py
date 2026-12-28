@@ -6,13 +6,16 @@ import os
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 
-from kanjo.cache import RepoCache, SessionCache
-from kanjo.export import ScanResult, build_export, build_family_report, build_public_summary
+from kanjo import winsupport
+from kanjo.cache import RepoCache, SessionCache, _dump_session
+from kanjo.export import ScanResult, build_export, build_family_report, build_public_summary, scan
 from kanjo.identity import Resolver
-from kanjo.sources import claude
+from kanjo.ledger import Ledger
+from kanjo.sources import claude, grok_bot
 from kanjo.sources.base import Message, ParseError, Session
-from tests.support import ALICE, FakeFS
+from tests.support import ALICE, FIXTURES, FakeFS
 
 MONO = ALICE + "/code/mono"
 SUB = MONO + "/tools/sub"
@@ -196,6 +199,7 @@ class UnreadableLogTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="kanjo-stale-test-")
         self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.addCleanup(winsupport.unread.clear)
         self.log = os.path.join(self.tmp, "s1.jsonl")
         self.calls = 0
 
@@ -278,6 +282,67 @@ class UnreadableLogTest(unittest.TestCase):
             other.seek(0)
             msvcrt.locking(other.fileno(), msvcrt.LK_UNLCK, 1)
         self.assertEqual(messages(), 2)
+
+
+class UnreadableSideFileTest(unittest.TestCase):
+    """Some agents keep the project, the title or the usage in a file beside the log."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="kanjo-stale-test-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.addCleanup(winsupport.unread.clear)
+        self.blocked = None
+
+    def scan(self, agent, logs, run):
+        real = open
+
+        def maybe_open(path, *args, **kwargs):
+            if self.blocked and not isinstance(path, int) and os.path.basename(os.fspath(path)) == self.blocked:
+                raise PermissionError(13, "Permission denied", path)
+            return real(path, *args, **kwargs)
+
+        cache = SessionCache(os.path.join(self.tmp, run, "cache"))
+        winsupport.unread.clear()
+        with mock.patch("builtins.open", maybe_open):
+            result = scan({agent: [logs]}, cache=cache, ledger=Ledger(os.path.join(self.tmp, run, "data")))
+        return [json.dumps(_dump_session(s), sort_keys=True) for s in result.sessions]
+
+    def test_the_next_run_reads_it_again(self):
+        for agent, side in (("grok", "summary.json"), ("copilot", "workspace.yaml"), ("kimicode", "state.json"),
+                            ("grok_bot", "roster.blob"), ("grok_bot", "transcript.blob"),
+                            ("qwen", "token-usage-2026-10.jsonl")):
+            with self.subTest(agent=agent, side=side):
+                name = agent + "-" + side
+                logs = os.path.join(self.tmp, name, "logs")
+                shutil.copytree(os.path.join(FIXTURES, agent, "sessions" if agent == "grok" else ""), logs)
+                self.blocked = side
+                partial = self.scan(agent, logs, name)
+                self.assertTrue(winsupport.unread)
+                self.blocked = None
+                after = self.scan(agent, logs, name)
+                self.assertFalse(winsupport.unread)
+                self.assertTrue(after)
+                self.assertNotEqual(partial, after)
+                self.assertEqual(after, self.scan(agent, logs, name + "-fresh"))
+
+    def test_a_log_that_is_read_twice(self):
+        logs = os.path.join(self.tmp, "logs")
+        shutil.copytree(os.path.join(FIXTURES, "grok_bot"), logs)
+        grok_bot.discover([logs])  # the kind of each file is known now, only the parser opens it again
+        self.blocked = "transcript.blob"
+        self.assertEqual(self.scan("grok_bot", logs, "run"), [])
+        self.blocked = None
+        self.assertEqual(len(self.scan("grok_bot", logs, "run")), 1)
+
+    def test_a_missing_side_file_is_nothing_to_wait_for(self):
+        logs = os.path.join(self.tmp, "logs")
+        shutil.copytree(os.path.join(FIXTURES, "kimicode"), logs)
+        for folder, _, names in os.walk(logs):
+            for name in names:
+                if name in ("state.json", "kimi.json"):
+                    os.remove(os.path.join(folder, name))
+        self.assertTrue(self.scan("kimicode", logs, "run"))
+        self.assertFalse(winsupport.unread)
 
 
 class SummaryPathCacheTest(unittest.TestCase):

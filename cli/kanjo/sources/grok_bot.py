@@ -53,7 +53,10 @@ def _load_blob(path: str) -> Optional[dict]:
             return None
         with open(path, "r", encoding="utf-8", errors="replace") as handle:
             return json.load(handle)
-    except (OSError, UnicodeDecodeError, ValueError):
+    except OSError as exc:
+        winsupport.note_unread(path, exc)
+        return None
+    except ValueError:
         return None
 
 
@@ -86,7 +89,10 @@ def _blob_info(path: str) -> Tuple[Optional[str], Optional[List[dict]]]:
     cached = _BLOB_INFO.get(real)
     if cached is not None and cached[0] == st.st_size and cached[1] == st.st_mtime_ns:
         return cached[2], cached[3]
+    unread = len(winsupport.unread)
     data = _load_blob(real)
+    if len(winsupport.unread) > unread:
+        return None, None
     kind: Optional[str] = None
     rows: Optional[List[dict]] = None
     if data is not None and _is_transcript_blob(data):

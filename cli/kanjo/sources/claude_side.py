@@ -101,7 +101,8 @@ def _sibling_snapshots(path: str) -> List[Tuple[str, Snapshot]]:
                 handle.seek(0, os.SEEK_END)
                 handle.seek(max(0, handle.tell() - _SIBLING_TAIL))
                 lines = handle.read().split(b"\n")
-        except OSError:
+        except OSError as exc:
+            winsupport.note_unread(other, exc)
             continue
         for raw in lines:
             if b'"cost-state"' not in raw:

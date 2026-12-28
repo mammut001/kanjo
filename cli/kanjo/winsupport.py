@@ -1116,3 +1116,14 @@ def _get_shell32():
         return ctypes.WinDLL("shell32", use_last_error=True)
     except (AttributeError, OSError):
         return None
+
+
+# Files that are there but could not be opened during this scan: another program holds them, or a
+# permission is missing. What was read without them is not kept for the next run, which tries again.
+unread: List[str] = []
+
+
+def note_unread(path: str, error: BaseException) -> None:
+    """Remember ``path`` after a failed open. For a file that does not exist there is nothing to try again."""
+    if not isinstance(error, (FileNotFoundError, NotADirectoryError)):
+        unread.append(path)

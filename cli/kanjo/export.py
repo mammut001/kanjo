@@ -100,10 +100,6 @@ class ScanResult:
     ledger: Optional[dict] = None
 
 
-# True when the last scan met a log that it could not read (SessionCache.unreadable). An export
-# of such a scan is not kept for the next run: the files look the same, but that run may read them.
-_scan_incomplete = False
-
 # Agents whose session start comes from the session's own creation time.
 _START_FROM_ORIGIN = frozenset({"grok"})
 
@@ -128,7 +124,8 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
         # the one at the end of this function and the one in build_export) must
         # not treat every other agent's rows as deleted files.
         cache._evict_agents = None if dirs is None else set(dirs)
-        cache.unreadable = False
+    if dirs is None:
+        winsupport.unread.clear()
     seen = set()
     grouped: Dict[str, List[Session]] = {}
     grouped_paths: Dict[str, List[str]] = {}
@@ -182,8 +179,6 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
         if callable(skipped):
             for path in skipped():
                 scope.note_path(agent, path)
-    global _scan_incomplete
-    _scan_incomplete = cache is not None and cache.unreadable
     _follow_parents(sessions)
     if hasattr(ledger, "set_scan_scope"):
         ledger.set_scan_scope(scope)
@@ -1792,7 +1787,7 @@ def load_fast_export(fingerprint: Optional[str], directory: Optional[str] = None
 
 def save_fast_export(fingerprint: str, doc: dict, directory: Optional[str] = None,
                      now: Optional[float] = None) -> None:
-    if _scan_incomplete:
+    if winsupport.unread:
         return
     cdir = directory or _cache_dir()
     path = os.path.join(cdir, "export-last.json")
@@ -2357,7 +2352,7 @@ def load_fast_public_summary(fingerprint: str, directory: Optional[str] = None,
 
 def save_fast_public_summary(fingerprint: str, doc: dict, directory: Optional[str] = None,
                               now: Optional[float] = None) -> None:
-    if _scan_incomplete:
+    if winsupport.unread:
         return
     cdir = directory or _cache_dir()
     path = os.path.join(cdir, "public-summary-last.json")
@@ -2539,7 +2534,7 @@ def load_fast_family_report(fingerprint: str, directory: Optional[str] = None,
 def save_fast_family_report(fingerprint: str, doc: dict, directory: Optional[str] = None,
                             now: Optional[float] = None, member_label: Optional[str] = None,
                             scope: Optional[dict] = None, device: Optional[dict] = None) -> None:
-    if _scan_incomplete:
+    if winsupport.unread:
         return
     cdir = directory or _cache_dir()
     path = os.path.join(cdir, "family-report-last.json")

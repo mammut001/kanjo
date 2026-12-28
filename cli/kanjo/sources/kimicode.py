@@ -82,7 +82,10 @@ def _load_json(path: str) -> dict:
         with open(path, "r", encoding="utf-8") as fh:
             data = json.load(fh)
             return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
+    except OSError as exc:
+        winsupport.note_unread(path, exc)
+        return {}
+    except ValueError:
         return {}
 
 
