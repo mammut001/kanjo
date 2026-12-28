@@ -235,3 +235,34 @@ class PricingCorrectness(unittest.TestCase):
                 self.assertAlmostEqual(cost, exp_cost)
 
         self.assertEqual(BUILTIN_PRICES['anthropic/claude-sonnet-5.5']['cache_read'], 0.1)
+
+    def test_context_window_suffix_is_not_part_of_the_model(self):
+        for raw, expected in (
+            ('claude-opus-5-6[1m]', 'anthropic/claude-opus-5.6'),
+            ('anthropic/claude-opus-5-6[1m]', 'anthropic/claude-opus-5.6'),
+            ('claude-opus-5-6-fast[1m]', 'anthropic/claude-opus-5.6-fast'),
+        ):
+            with self.subTest(model=raw):
+                self.assertEqual(self.book.resolve(raw, 'pi'), (expected, False))
+        self.assertTrue(self.book.resolve('[1m]', 'claude')[1])
+
+    def test_serving_prefixes_keep_the_model(self):
+        for raw, expected in (
+            ('openrouter/anthropic/claude-opus-5.6', 'anthropic/claude-opus-5.6'),
+            ('vertex_ai/claude-opus-5-6', 'anthropic/claude-opus-5.6'),
+            ('azure/gpt-6-sol', 'openai/gpt-6-sol'),
+            ('github_copilot/gpt-6-sol-fast', 'openai/gpt-6-sol-fast'),
+            ('accounts/fireworks/models/glm-5', 'z-ai/glm-5'),
+        ):
+            with self.subTest(model=raw):
+                self.assertEqual(self.book.resolve(raw, 'pi'), (expected, False))
+        # An unknown variant is still an estimate, but of the right model.
+        self.assertEqual(self.book.resolve('azure/gpt-6-sol-foo', 'pi'), ('openai/gpt-6-sol', True))
+        # Free variants stay free, and names without a model still fall back.
+        self.assertEqual(self.book.resolve('openrouter/foo/bar:free', 'pi'), (None, False))
+        for raw in ('/', 'a/b/c', 'openrouter/'):
+            self.assertTrue(self.book.resolve(raw, 'pi')[1])
+        # A local file path is not a serving prefix: its price stays an estimate.
+        for raw in ('/home/bob/models/glm-5', '~/models/glm-5', 'C:/models/glm-5'):
+            self.assertTrue(self.book.resolve(raw, 'pi')[1], raw)
+        self.assertTrue(self.book.resolve('a/' * 5000 + 'glm-5', 'pi')[1])
