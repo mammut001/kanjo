@@ -288,6 +288,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - When no quota server can be reached, Kanjo waits up to 10 seconds for them once every two minutes instead of on every refresh.
 
+
+### Fixed
+
+- Refreshes, publishing and family reports no longer stop when the computer's clock was ahead for a while and is then set back.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
