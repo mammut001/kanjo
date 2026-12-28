@@ -167,12 +167,8 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
                 if not cache or path in getattr(cache, "modified_keys", set()) or not ledger.is_known_key(marker_key(agent, path)):
                     ledger.note_unparsed(agent, path, error=_error_text(exc))
                 continue
-            if len(winsupport.unread) > before:
-                partial.add(path)
-                if path in winsupport.unread[before:]:
-                    stale.add(path)
             if not session.messages:
-                if path in partial:
+                if len(winsupport.unread) > before:
                     continue  # perhaps not empty at all; what the ledger has stays
                 m_key = marker_key(agent, path)
                 if not cache or path in getattr(cache, "modified_keys", set()) or not ledger.is_known_key(m_key):
@@ -188,6 +184,10 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
             sessions.append(session)
             grouped.setdefault(key, []).append(session)
             grouped_paths.setdefault(key, []).append(path)
+            if len(winsupport.unread) > before:
+                partial.add(path)
+                if path in winsupport.unread[before:]:
+                    stale.add(path)
         skipped = getattr(module, "skipped_paths", None)
         if callable(skipped):
             for path in skipped():
