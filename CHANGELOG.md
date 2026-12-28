@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+
+### Fixed
+
+- A deleted project is no longer counted as part of another one because both have a file with a common name such as `src/index.ts`. A deleted folder now counts as a worktree of a project only when at least half of the files used there exist in it.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

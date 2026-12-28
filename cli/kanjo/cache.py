@@ -323,7 +323,7 @@ class RepoCache:
                     pass
 
 
-WORKTREE_CACHE_VERSION = 1
+WORKTREE_CACHE_VERSION = 2  # 2: most files must match, not one
 
 
 class WorktreeCache:
