@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -1074,6 +1075,7 @@ public sealed class OverviewPage : ScrollPage, IRefreshablePage
     /// <summary>
     /// 「Temporary: N folders · $X · Show」（Mac <c>temporaryFooter</c>）。收起时一行都不建；
     /// 展开后列出轻量行（没有热力条、没有悬停按钮），点名字打开项目，点图钉置顶后回到项目列表。
+    /// 工具可能留下几千个目录：多的时候只创建看得见的行（Mac 的 <c>LazyVStack</c>）。
     /// </summary>
     private Control TemporaryFooter(UsageReport report, IReadOnlyList<Project> temporary, int visibleCount)
     {
@@ -1095,7 +1097,19 @@ public sealed class OverviewPage : ScrollPage, IRefreshablePage
         row.Margin = new Thickness(Inset, 8, Inset, 8);
         box.Children.Add(row);
 
-        if (_showTemporary)
+        if (_showTemporary && temporary.Count > ManyTemporaryRows)
+        {
+            var currency = report.Currency;
+            box.Children.Add(new ItemsControl
+            {
+                ItemsSource = temporary.Select((project, i) => new TemporaryItem(project, visibleCount + i)).ToList(),
+                ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel()),
+                // 滚出去的行回收时，模板会收到空的项。
+                ItemTemplate = new FuncDataTemplate<TemporaryItem>((item, _) =>
+                    item is null ? null : TemporaryRow(item.Project, currency, item.Index)),
+            });
+        }
+        else if (_showTemporary)
         {
             for (var i = 0; i < temporary.Count; i++)
             {
@@ -1105,6 +1119,10 @@ public sealed class OverviewPage : ScrollPage, IRefreshablePage
         }
         return box;
     }
+
+    private const int ManyTemporaryRows = 200;
+
+    private sealed record TemporaryItem(Project Project, int Index);
 
     /// <summary>
     /// 临时目录分组里的一行（Mac <c>TemporaryProjectRow</c>）：次要色的名字 …… 金额，右边的图钉置顶后回到项目列表。

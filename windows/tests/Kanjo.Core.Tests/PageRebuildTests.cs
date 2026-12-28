@@ -349,12 +349,12 @@ public sealed class PageRebuildTests : KanjoTestCase
     /// <summary>
     /// 在样本报告上加三个机器编号、全部缺失的临时目录（每个 2.5 美元，没有用量天数），范围开到 All。
     /// </summary>
-    private static AppServices ServicesWithTemporaryRuns()
+    private static AppServices ServicesWithTemporaryRuns(IReadOnlyList<string>? names = null)
     {
         var json = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(FixturePath))!;
         var projects = json["projects"]!.AsArray();
         var template = projects[0]!.AsObject().ToJsonString();
-        foreach (var name in TemporaryRuns)
+        foreach (var name in names ?? TemporaryRuns)
         {
             var copy = System.Text.Json.Nodes.JsonNode.Parse(template)!.AsObject();
             var path = @"C:\Users\me\x\" + name;
@@ -454,6 +454,47 @@ public sealed class PageRebuildTests : KanjoTestCase
             Assert.True(texts.IndexOf(TemporaryRuns[0]) < texts.IndexOf(Footer(2)));
             Assert.Equal(L10n.Tr("overview.action.unpin"),
                 ToolTip.GetTip(ButtonBeside(page, TemporaryRuns[0], L10n.Tr("overview.action.unpin"))) as string);
+        });
+    }
+
+    /// <summary>几千个临时目录：展开后只创建看得见的行，滚到列表末尾能看到最后一个。</summary>
+    [Fact]
+    public void TestThousandsOfTemporaryProjectsOnlyBuildTheRowsInView()
+    {
+        OnUi(() =>
+        {
+            var names = Enumerable.Range(0, 2000).Select(i => $"run-{100000 + i}").ToList();
+            var services = ServicesWithTemporaryRuns(names);
+            services.LoadQuietly();
+            var panel = Show(services, AppRoute.Overview);
+            var page = Assert.IsType<OverviewPage>(panel.CurrentPage);
+            List<string> Rows() => TextsOf(page).Where(names.Contains).ToList();
+            void Settle()
+            {
+                for (var i = 0; i < 4; i++)
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    panel.UpdateLayout();
+                }
+            }
+
+            Assert.Empty(Rows());
+            Activate(FindClickableText(page, L10n.Tr("common.show")));
+            Settle();
+            // 所有行的高度都算进了滚动区域，但没有都建出来。
+            Assert.True(page.Extent.Height > 2000 * 15, $"extent {page.Extent.Height}");
+            Assert.InRange(Rows().Count, 0, 200);
+
+            // 列表下面还有别的卡片：滚到列表的末尾，不是页面的末尾。
+            var list = page.GetVisualDescendants().OfType<VirtualizingStackPanel>().Single();
+            for (var i = 0; i < 2; i++)
+            {
+                var end = list.TranslatePoint(new Point(0, list.Bounds.Height), page)!.Value.Y;
+                page.Offset += new Vector(0, end - page.Viewport.Height);
+                Settle();
+            }
+            Assert.Contains(names[^1], Rows());
+            Assert.InRange(Rows().Count, 1, 200);
         });
     }
 
