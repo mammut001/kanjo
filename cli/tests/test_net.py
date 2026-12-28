@@ -196,6 +196,7 @@ class FamilyReportTlsTest(unittest.TestCase):
                       "KANJO_CACHE_DIR": os.path.join(self.tmp, "cache"),
                       "KANJO_DATA_DIR": os.path.join(self.tmp, "data")}),
                   mock.patch("kanjo.report_family.ssl_context", return_value=self.sentinel),
+                  mock.patch("kanjo.report_family.is_network_disabled", return_value=False),
                   mock.patch("kanjo.report_family.build_family_report",
                              return_value={"kind": "kanjo-family-report"})):
             p.start()

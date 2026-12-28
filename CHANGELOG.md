@@ -70,6 +70,12 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `kanjo usage`: the filter box (`/`) accepts Chinese, Japanese, accented letters and other text outside plain ASCII. Those keys were ignored before.
 
+### Fixed
+
+- Pressing Ctrl+C during `kanjo export` or `kanjo usage --once` now stops quietly with a line break instead of printing a Python traceback, and the command exits with code 130.
+- `kanjo usage` written to a file or piped to another command no longer fills it with colour codes. Set `FORCE_COLOR=1` to keep colour, for example with `kanjo usage | less -R`; `NO_COLOR` and `--no-color` still turn colour off.
+- `kanjo report-family` no longer sends anything when `KANJO_NO_NETWORK=1` or `no_network = true` is set, as the README says and as the app already did. It says so and exits with an error.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

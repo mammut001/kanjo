@@ -567,7 +567,10 @@ def cmd_usage(args) -> int:
     cfg = _config(args)
     cache = _cache(args)
     ascii_mode = getattr(args, "ascii", False)
-    no_color = getattr(args, "no_color", False) or ("NO_COLOR" in os.environ)
+    # Piped or redirected output gets no colour unless FORCE_COLOR asks for it (e.g. `| less -R`).
+    force_color = os.environ.get("FORCE_COLOR", "") not in ("", "0")
+    no_color = (getattr(args, "no_color", False) or ("NO_COLOR" in os.environ)
+                or (not sys.stdout.isatty() and not force_color))
     range_val = TimeRange(getattr(args, "range", "all"))
     view_val = ViewMode(getattr(args, "view", "projects"))
     interval = getattr(args, "interval", 60.0)
@@ -883,7 +886,7 @@ def build_parser() -> argparse.ArgumentParser:
         up = sub.add_parser(cmd_name, help=help_text)
         up.add_argument("--interval", type=float, default=60, help="auto-refresh interval in seconds (default 60)")
         up.add_argument("--once", action="store_true", help="print one snapshot and exit")
-        up.add_argument("--no-color", action="store_true", help="monochrome output (also respects NO_COLOR env)")
+        up.add_argument("--no-color", action="store_true", help="monochrome output (also NO_COLOR; piped output is monochrome unless FORCE_COLOR is set)")
         up.add_argument("--ascii", action="store_true", help="plain ASCII output, no Unicode")
         up.add_argument("--range", choices=("all", "today", "7d", "30d", "reset", "cycle"), default="all",
                         help="initial time range (default: all)")
@@ -923,3 +926,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 2
     except BrokenPipeError:
         return 0
+    except KeyboardInterrupt:
+        # 130 is the shell's code for "killed by SIGINT"; end the line the ^C left open.
+        print(file=sys.stderr)
+        return 130

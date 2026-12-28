@@ -459,7 +459,8 @@ class ReportFamilyCommandTest(unittest.TestCase):
         fake_resp.__enter__.return_value = fake_resp
         fake_resp.read.return_value = json.dumps({"status": "ok", "received_at": "2026-11-09T19:00:00Z"}).encode("utf-8")
 
-        with mock.patch("urllib.request.urlopen", return_value=fake_resp) as mock_open:
+        with mock.patch("urllib.request.urlopen", return_value=fake_resp) as mock_open, \
+             mock.patch("kanjo.report_family.is_network_disabled", return_value=False):
             code, out, err = self._run_cli(
                 "report-family", "--url", "http://192.168.1.10:8788",
                 extra_env={"KANJO_FAMILY_TOKEN": "lan-token-123"},
@@ -477,7 +478,8 @@ class ReportFamilyCommandTest(unittest.TestCase):
         fake_resp.__enter__.return_value = fake_resp
         fake_resp.read.return_value = json.dumps({"status": "ok", "received_at": "2026-11-09T19:00:00Z"}).encode("utf-8")
 
-        with mock.patch("urllib.request.urlopen", return_value=fake_resp) as mock_open:
+        with mock.patch("urllib.request.urlopen", return_value=fake_resp) as mock_open, \
+             mock.patch("kanjo.report_family.is_network_disabled", return_value=False):
             code, out, err = self._run_cli(
                 "report-family", "--url", "http://192.168.1.10:8788",
                 extra_env={"KANJO_FAMILY_TOKEN": "\ufeffbom-token-456"},
@@ -485,6 +487,23 @@ class ReportFamilyCommandTest(unittest.TestCase):
         self.assertEqual(code, 0, err)
         req = mock_open.call_args[0][0]
         self.assertEqual(req.unredirected_hdrs["Authorization"], "Bearer bom-token-456")
+
+    def test_no_network_sends_nothing_and_says_so(self):
+        from kanjo.config import Config
+        # Either switch is the user's promise that no request leaves the machine.
+        for by_env, by_config in ((True, False), (False, True)):
+            with self.subTest(env=by_env, config=by_config), \
+                 mock.patch("kanjo.report_family.is_network_disabled", return_value=by_env), \
+                 mock.patch("kanjo.report_family._config", return_value=Config(no_network=by_config)), \
+                 mock.patch("urllib.request.urlopen") as mock_open:
+                code, out, _ = self._run_cli(
+                    "report-family", "--url", "https://usage.example.com",
+                    extra_env={"KANJO_FAMILY_TOKEN": "test-token-123"},
+                )
+                self.assertEqual(code, 1)
+                mock_open.assert_not_called()
+                self.assertEqual(json.loads(out)["status"], "error")
+                self.assertIn("no_network", json.loads(out)["message"])
 
     def test_successful_report_to_local_server(self):
         # Start ephemeral local HTTP server on 127.0.0.1
@@ -495,10 +514,11 @@ class ReportFamilyCommandTest(unittest.TestCase):
         thread.start()
 
         url = f"http://127.0.0.1:{port}"
-        code, out, err = self._run_cli(
-            "report-family", "--url", url, "--member-label", "Bob (Mac mini)",
-            extra_env={"KANJO_FAMILY_TOKEN": "secret-family-token-xyz"}
-        )
+        with mock.patch("kanjo.report_family.is_network_disabled", return_value=False):
+            code, out, err = self._run_cli(
+                "report-family", "--url", url, "--member-label", "Bob (Mac mini)",
+                extra_env={"KANJO_FAMILY_TOKEN": "secret-family-token-xyz"}
+            )
         server.server_close()
         thread.join(timeout=2)
 
@@ -530,10 +550,11 @@ class ReportFamilyCommandTest(unittest.TestCase):
         thread.start()
 
         url = f"http://127.0.0.1:{port}"
-        code, out, _ = self._run_cli(
-            "report-family", "--url", url,
-            extra_env={"KANJO_FAMILY_TOKEN": "revoked-token"}
-        )
+        with mock.patch("kanjo.report_family.is_network_disabled", return_value=False):
+            code, out, _ = self._run_cli(
+                "report-family", "--url", url,
+                extra_env={"KANJO_FAMILY_TOKEN": "revoked-token"}
+            )
         server.server_close()
         thread.join(timeout=2)
 
@@ -1122,7 +1143,8 @@ class TestFamilyReportDevice(unittest.TestCase):
         thread.start()
         try:
             with mock.patch("kanjo.device._machine_id", return_value="mid-1"), \
-                 mock.patch("kanjo.device._os_username", return_value="u1"):
+                 mock.patch("kanjo.device._os_username", return_value="u1"), \
+                 mock.patch("kanjo.report_family.is_network_disabled", return_value=False):
                 code, out, err = self._run_cli(
                     "report-family",
                     "--url", f"http://127.0.0.1:{port}",
@@ -1177,7 +1199,8 @@ class TestFamilyReportDevice(unittest.TestCase):
             thread.start()
             try:
                 with mock.patch("kanjo.device._machine_id", return_value="mid-1"), \
-                     mock.patch("kanjo.device._os_username", return_value="u1"):
+                     mock.patch("kanjo.device._os_username", return_value="u1"), \
+                     mock.patch("kanjo.report_family.is_network_disabled", return_value=False):
                     code, out, err = self._run_cli(
                         "report-family",
                         "--url", f"http://127.0.0.1:{port}",
