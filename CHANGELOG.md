@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+
+### Fixed
+
+- Disk clean: cleaning sessions by age no longer takes old files out of a session that is still in use (project folder, title, attachments, sub-agent logs), and no longer moves Trae, QwenWork, Kimi Code, Muse Code and OpenClaw logs that were not imported yet. Kimi Code and Muse Code sessions could also be cleaned completely without being imported.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
