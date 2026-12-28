@@ -495,6 +495,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Totals of three agents: Copilot CLI output written after a session was resumed is counted right away instead of only after the next clean exit, Hermes helper tasks that ran through two providers are both counted, and Trae credits are no longer counted twice when a session continues after a restart or two windows are open.
 
+### Fixed
+
+- A full disk, a data folder that cannot be written or Ctrl+C now ends a `kanjo` command with one line or nothing instead of a Python traceback, which the app also showed.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

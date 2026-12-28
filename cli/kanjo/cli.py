@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import gc
 import gzip
 import json
@@ -909,6 +910,10 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+_DISK_ERRORS = tuple(getattr(errno, name) for name in (
+    "ENOSPC", "EDQUOT", "EACCES", "EPERM", "EROFS", "EEXIST", "ENOTDIR") if hasattr(errno, name))
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     winsupport.ignore_programs_in_current_folder()
     if winsupport.is_windows() and "PYTHONIOENCODING" not in os.environ:
@@ -940,6 +945,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         # 130 is the shell's code for "killed by SIGINT"; end the line the ^C left open.
         print(file=sys.stderr)
         return 130
+    except OSError as exc:
+        if exc.errno not in _DISK_ERRORS:
+            raise
+        # A full disk or a folder that cannot be written: say which, without a traceback.
+        print("kanjo: %s" % " ".join(str(exc).splitlines()), file=sys.stderr)
+        return 1
     finally:
         if collect:
             gc.enable()
