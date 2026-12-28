@@ -157,6 +157,22 @@ def save_quota_cache(data: dict) -> None:
     _atomic_write_json(quota_cache_path(), data)
 
 
+def forget_provider(agent: str) -> None:
+    """Drop a cached reading that belongs to a login no longer in use; the next run fetches again."""
+    cached = load_quota_cache()
+    providers = cached.get("providers") if cached else None
+    if not isinstance(providers, dict) or agent not in providers:
+        return
+    del providers[agent]
+    if isinstance(cached.get("provider_fetched_at"), dict):
+        cached["provider_fetched_at"].pop(agent, None)
+    cached["fetched_at"] = 0
+    try:
+        save_quota_cache(cached)
+    except OSError:
+        pass
+
+
 def _build_antigravity_quota_windows(result: dict) -> List[dict]:
     if not isinstance(result, dict):
         return []
@@ -1090,12 +1106,12 @@ def fetch_claude_quota(now: float, timeout: int = REQUEST_TIMEOUT) -> Optional[d
     # 2. Claude Desktop HTTP cache scan (~/Library/Application Support/Claude/Cache/Cache_Data)
     cache_result = scan_claude_desktop_cache(now=now, cache_dir=claude_cache_dir)
     if cache_result:
-        return cache_result
+        return dict(cache_result, _fallback=True)
 
     # 3. ~/.claude.json cachedUsageUtilization fallback (only if its window hasn't ended)
     cached_result = _claude_from_config(now)
     if cached_result:
-        return cached_result
+        return dict(cached_result, _fallback=True)
 
     _debug_log("claude", "no_credentials")
     return None
@@ -1653,6 +1669,19 @@ def _aged_cached(providers: dict, now: float) -> dict:
     return out
 
 
+def _is_earlier_reading(entry: dict, other: dict) -> bool:
+    """Whether ``entry`` was read before ``other``: usage only grows until a window resets."""
+    def key(quota: dict):
+        parts = []
+        for window in ("weekly", "five_hour"):
+            reset = _timestamp(quota.get(window + "_resets_at"))
+            percent = quota.get(window + "_used_percent")
+            # Reset times jitter by a second or so between answers.
+            parts += [round((reset or 0) / 3600), percent if isinstance(percent, (int, float)) else -1]
+        return parts
+    return key(entry) < key(other)
+
+
 def fetch_all_quotas(now: Optional[float] = None, no_network: bool = False) -> Dict[str, dict]:
     """Fetch live quotas for all supported providers, respecting cache TTL and security rules.
 
@@ -1707,10 +1736,20 @@ def fetch_all_quotas(now: Optional[float] = None, no_network: bool = False) -> D
     with lock:
         completed = dict(results)
 
-    if completed:
-        old_providers = (cached.get("providers") if cached else {}) or {}
-        if not isinstance(old_providers, dict):
-            old_providers = {}
+    old_providers = (cached.get("providers") if cached else {}) or {}
+    if not isinstance(old_providers, dict):
+        old_providers = {}
+    # Claude's own files can be days old. They must not replace what the API said since.
+    kept: Dict[str, dict] = {}
+    for agent, entry in list(completed.items()):
+        if entry.get("_fallback"):
+            completed[agent] = {k: v for k, v in entry.items() if k != "_fallback"}
+            known = _aged_cached(old_providers, now).get(agent)
+            if known and _is_earlier_reading(entry, known):
+                kept[agent] = known
+                del completed[agent]
+
+    if completed or kept:
         merged = dict(old_providers)
         merged.update(completed)
         old_pfa = cached.get("provider_fetched_at") if cached else None
@@ -1728,7 +1767,7 @@ def fetch_all_quotas(now: Optional[float] = None, no_network: bool = False) -> D
             "providers": merged,
             "provider_fetched_at": provider_fetched_at,
         })
-        return _tagged(completed, "live")
+        return {**_tagged(completed, "live"), **_tagged(kept, "cache")}
 
     if time.monotonic() - started > SLOW_FAILURE:
         save_quota_cache(dict(cached or {"version": CACHE_VERSION, "providers": {}}, failed_at=now))

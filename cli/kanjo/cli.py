@@ -393,6 +393,9 @@ def cmd_agy_account(args) -> int:
         email = getattr(args, "email", "")
         code, res = agy_login.switch(
             email, backend, quit_running=getattr(args, "quit_running", False))
+        if code == 0:
+            from .quota_fetch import forget_provider
+            forget_provider("antigravity")  # that quota is the previous account's
         if use_json:
             print(json.dumps(res, ensure_ascii=False, indent=2))
         else:
