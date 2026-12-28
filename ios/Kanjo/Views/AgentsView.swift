@@ -248,7 +248,7 @@ private struct AgentDetailView: View {
     }
 
     private func modelRow(_ model: AgentModelRow) -> some View {
-        HStack(spacing: 8) {
+        ValueRow(spacing: 8) {
             Text(model.model)
                 .font(.system(.subheadline, design: .monospaced))
                 .lineLimit(1)
@@ -258,7 +258,7 @@ private struct AgentDetailView: View {
                     .font(.caption2)
                     .foregroundStyle(IOSPalette.quotaWarn)
             }
-            Spacer(minLength: 8)
+        } value: {
             Text(Fmt.tokens(model.tokens.total))
                 .font(.caption)
                 .foregroundStyle(.secondary)
