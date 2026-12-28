@@ -1,4 +1,5 @@
 import os
+import tempfile
 import unittest
 
 from kanjo.sources import trae, trae_cn
@@ -48,6 +49,22 @@ class TraeSourceTest(unittest.TestCase):
         self.assertEqual(session.cwd, "/Users/alice/Projects/other")
         self.assertEqual(len(session.messages), 1)
         self.assertAlmostEqual(session.messages[0].credits, 2.5)
+
+    def test_the_folder_of_a_window_in_newer_logs(self):
+        # The lines of Trae CN 3 on Windows: with a folder open there is no "called" line.
+        head = "2026-01-01T10:00:0%d.000Z [info] "
+        lines = [
+            head % 0 + '[SlashCommandPortImpl] setRepoInfo: Local mode {"localRepoPath":"","isEmpty":true}',
+            head % 1 + '[SlashCommandPortImpl] setRepoInfo: Local mode {"localRepoPath":"c:\\\\work\\\\demo"}',
+            head % 2 + '[MentionPortImpl] setRepoInfo: ignored because sessionId exists 6b0000000000000000000009',
+            head % 3 + '[trae-chat-core] [MetadataHandler] received metadata {"sessionId":"6b0000000000000000000009",'
+                       '"message_id":"m1","created_at":1767261603000}',
+        ]
+        with tempfile.TemporaryDirectory() as root:
+            with open(os.path.join(root, "renderer.log"), "w", encoding="utf-8") as handle:
+                handle.write("\n".join(lines) + "\n")
+            (key, _), = trae.discover([root])
+            self.assertEqual(trae.parse_file(key).cwd, "c:\\work\\demo")
 
     def test_cn_wrapper_reports_its_own_agent(self):
         discovered = trae_cn.discover([FIXTURE_TRAE])

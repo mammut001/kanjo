@@ -33,7 +33,8 @@ AGENT = "trae"
 _LINE_RE = re.compile(r"^(\d{4}-\d{2}-\d{2}T[\d:.]+(?:[+-]\d{2}:\d{2}|Z)) \[\w+\] (.*)$")
 _SESSION_RE = re.compile(r'"(?:sessionId|session_id|currentSessionId)":"([0-9A-Za-z_-]{8,64})"')
 _CREDITS_RE = re.compile(r"credits mutation refresh completed (\{.*\})\s*$")
-_REPO_RE = re.compile(r"setRepoInfo called: (\{.*\})\s*$")
+# Newer versions leave out "called" once the window has a folder open.
+_REPO_RE = re.compile(r"setRepoInfo(?: called)?: (?:Local mode )?(\{.*\})\s*$")
 _METADATA_RE = re.compile(r"received metadata (\{.*\})\s*$")
 
 # One log file is read once per process even though every session in it is
@@ -187,7 +188,7 @@ def _read_file(path: str) -> dict:
                 turn["repo"] = window_repo
             continue
 
-        if "setRepoInfo called" in body:
+        if "setRepoInfo" in body:
             payload = _REPO_RE.search(body)
             if not payload:
                 continue
@@ -197,7 +198,7 @@ def _read_file(path: str) -> dict:
                 continue
             if not isinstance(obj, dict):
                 continue
-            repo = obj.get("repoPath")
+            repo = obj.get("repoPath") or obj.get("localRepoPath")
             if not isinstance(repo, str) or not repo:
                 continue
             window_repo = repo
