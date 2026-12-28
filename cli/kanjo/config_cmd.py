@@ -18,7 +18,7 @@ from .config import (
 )
 from .quota import parse_weekly_reset
 from .sources.base import AGENT_LABELS
-from .atomic_io import replace_with_retry
+from .atomic_io import link_target, replace_with_retry
 from .subscriptions import known_plans_payload, subscriptions
 
 AGENTS = tuple(AGENT_LABELS.keys())
@@ -131,6 +131,7 @@ def _locked_overrides(path):
 
 
 def _write(path, data):
+    path = link_target(path)
     tmp = None
     try:
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)

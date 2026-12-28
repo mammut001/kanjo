@@ -25,6 +25,15 @@ except ImportError:  # Windows
 RETRY_DELAYS = (0.05, 0.1, 0.2, 0.3, 0.5, 0.5, 1.0)
 
 
+def link_target(path: str) -> str:
+    """The file to replace when writing ``path``.
+
+    Replacing a symlink would turn it into a regular file and leave the file it
+    points to (for example in a dotfiles folder) out of date.
+    """
+    return os.path.realpath(path) if os.path.islink(path) else path
+
+
 def replace_with_retry(src: str, dst: str) -> None:
     """``os.replace(src, dst)``, retried on Windows while the destination is locked.
 

@@ -13,7 +13,7 @@ from typing import List, Optional
 from . import __version__, disk_cache, winsupport
 from .config import Config, ConfigError, apply_family_cli_overrides, family_scope, load as load_config, subscription_value
 from .config_cmd import cmd_config
-from .atomic_io import replace_with_retry
+from .atomic_io import link_target, replace_with_retry
 from .device import build_device_info
 from .disk import clean as disk_clean, parse_older_than, report as disk_report
 from .export import (
@@ -129,11 +129,12 @@ def cmd_export(args) -> int:
         text = json.dumps(doc, ensure_ascii=False, indent=None if args.compact else 2)
         data = (text + "\n").encode("utf-8", "replace")
     if args.output and args.output != "-":
-        tmp = "%s.%d.%s.tmp" % (args.output, os.getpid(), uuid.uuid4().hex[:8])
+        target = link_target(args.output)
+        tmp = "%s.%d.%s.tmp" % (target, os.getpid(), uuid.uuid4().hex[:8])
         try:
             with open(tmp, "wb") as handle:
                 handle.write(data)
-            replace_with_retry(tmp, args.output)
+            replace_with_retry(tmp, target)
         except OSError as exc:
             try:
                 os.remove(tmp)
