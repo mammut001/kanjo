@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+
+### Fixed
+
+- Antigravity: when the price of one account's plan is not known, the subscription shows "—" as its price instead of $0 or a sum without that account, which made the value multiplier too high.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

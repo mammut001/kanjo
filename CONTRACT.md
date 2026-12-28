@@ -92,7 +92,7 @@ UI 是 macOS 菜单栏 SwiftUI 应用。它有两种取数方式：
       "cycle_source": "subscription_date",    // subscription_date（从订阅创建日推出）| manual（用户设置）| rolling_30d（不知道续费日：cycle_start = 现在往前 30 天，cycle_end = 现在，anchor_day 为 null；UI 标「day assumed」并引导设置）
       "extra_usage_enabled": false,           // Claude 的 hasExtraUsageEnabled：true 表示超额会真实扣款，UI 要单独标出
       "source": "detected",                   // detected（本机读到）| manual（用户配置）
-      "accounts_priced": 2,                   // 可选（仅 antigravity 且至少为一个账号配置了计划时出现）：已配置计划的账号数；此时 monthly_price_usd 为各已配账号月费之和，plan_label 为汇总标签（如 "Google AI Ultra ×2 + Google AI Pro"）
+      "accounts_priced": 2,                   // 可选（仅 antigravity 且至少为一个账号配置了计划时出现）：已配置计划的账号数；此时 monthly_price_usd 为各已配账号月费之和（有账号月费未知时为 null），plan_label 为汇总标签（如 "Google AI Ultra ×2 + Google AI Pro"）
       "account": {                            // 可选：检测到的账号信息；拿不到时不出现；--mobile 导出不含该字段
         "email": "user@example.com",          // 账号邮箱
         "name": "Jane Doe"                    // 显示名或组织名；无对应信息时为 null
