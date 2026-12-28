@@ -47,6 +47,7 @@ from .sources.base import AGENT_LABELS
 from .subscriptions import KNOWN_PLANS, SUPPRESSED_PLAN, _known, known_monthly_price
 
 DEFAULT_THRESHOLD = 0.8
+MAX_WINDOW_HOURS = 8784  # a year; the longest quota periods are a month
 
 
 def _prefix_match(path: str, prefix: str) -> bool:
@@ -382,8 +383,9 @@ def _quota_windows(raw) -> Dict[str, dict]:
         if "weekly_resets_at" not in spec and "weekly_reset" not in spec:
             raise ConfigError("[%s] needs weekly_reset or weekly_resets_at" % where)
         hours = spec.get("weekly_window_hours", 168)
-        if isinstance(hours, bool) or not isinstance(hours, (int, float)) or hours != int(hours) or hours <= 0:
-            raise ConfigError("%s.weekly_window_hours must be a positive integer" % where)
+        if (isinstance(hours, bool) or not isinstance(hours, (int, float))
+                or not 0 < hours <= MAX_WINDOW_HOURS or hours != int(hours)):
+            raise ConfigError("%s.weekly_window_hours must be a whole number from 1 to %d" % (where, MAX_WINDOW_HOURS))
         five = spec.get("five_hour_resets_at")
         entry = {
             "weekly_window_hours": int(hours),

@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- A `weekly_window_hours` in the settings that is far too large, such as one with extra zeros, gives a clear message instead of stopping the report with an error about dates.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
