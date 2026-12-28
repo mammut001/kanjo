@@ -1015,21 +1015,53 @@ def sqlite_uri_path(path: str) -> str:
     return quote(os.path.abspath(path), safe="/")
 
 
+_SQLITE_QUIET_SECONDS = 10
+
+
+def _sqlite_wal_at_rest(path: str) -> bool:
+    """True for a WAL-mode database whose content is all in the main file and that
+    nobody wrote to just now.
+
+    Opening such a file with ``mode=ro`` still creates or rewrites its ``-shm`` (and an
+    empty ``-wal``) when no other program has it open. The app watches these folders, so
+    each refresh would announce a change and cause the next one, for ever.
+    """
+    try:
+        with open(path, "rb") as fh:
+            if fh.read(20)[18:20] != b"\x02\x02":
+                return False  # rollback journal: reading leaves no trace
+        changed = os.stat(path).st_mtime
+        try:
+            wal = os.stat(path + "-wal")
+        except FileNotFoundError:
+            pass
+        else:
+            if wal.st_size:
+                return False  # the newest rows are only in the -wal
+            changed = max(changed, wal.st_mtime)
+    except OSError:
+        return False
+    return abs(time.time() - changed) > _SQLITE_QUIET_SECONDS
+
+
 @contextlib.contextmanager
 def open_sqlite_ro(path: str):
     """Open SQLite db in read-only mode.
     Tries direct connection with mode=ro first, avoiding copying. Falls back to
     copying db + -wal + -shm to temp only on 'unable to open'/locked errors.
-    Never uses immutable=1 when a -wal exists.
+    Never uses immutable=1 when a -wal holds data.
     """
     if not os.path.isfile(path):
         raise ParseError("database file not found: %s" % path)
 
+    if os.path.islink(path):
+        path = os.path.realpath(path)  # SQLite keeps the -wal next to the real file
     abs_path = sqlite_uri_path(path)
     wal_exists = os.path.isfile(path + "-wal")
     direct_conn = None
+    leave_no_trace = "&immutable=1" if _sqlite_wal_at_rest(path) else ""
     try:
-        c = sqlite3.connect(f"file:{abs_path}?mode=ro", uri=True, timeout=1)
+        c = sqlite3.connect(f"file:{abs_path}?mode=ro{leave_no_trace}", uri=True, timeout=1)
         try:
             c.execute("SELECT 1 FROM sqlite_master LIMIT 1")
         except sqlite3.Error:

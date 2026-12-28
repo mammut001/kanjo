@@ -150,6 +150,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - When removing an Antigravity subscription fails halfway, the accounts show their plans again instead of "no plan" until the next launch, and can be removed again (Mac and Windows).
 
+
+### Fixed
+
+- An idle Mac no longer refreshes every minute because of its own reading: opening an agent's closed SQLite database (OpenCode, Copilot and others) changed a helper file next to it, which the app took for new usage.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
