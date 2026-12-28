@@ -154,6 +154,7 @@ public sealed class DiskPage : Grid, ISnapshotPage
         var report = _services.Disk.Report;
         _scanCaption = null;
         _bannerHost.Child = report is not null ? Banners(report) : null;
+        _scroll.KeepKeyboardFocus();
         _scroll.Content = report is not null ? LoadedContent(report)
             : _services.Disk.Error is { } error ? Failure(error)
             : Loading();

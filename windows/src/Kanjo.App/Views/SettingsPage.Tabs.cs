@@ -78,6 +78,7 @@ public sealed partial class SettingsPage
             var item = new Clickable(chip, () => SelectTab(tab), radius: 6, hoverFill: !active)
             {
                 Tag = new Ui.FieldTag($"tab:{tab.Anchor()}", ""),
+                Selected = active,
                 Margin = new Thickness(1, 0),
             };
             Avalonia.Automation.AutomationProperties.SetName(item, name);

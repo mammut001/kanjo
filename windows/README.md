@@ -200,6 +200,14 @@ Body 14 / Caption 12。Windows 上用 Segoe UI Variable（回退 Segoe UI）。
   系统关掉动画（`UISettings.AnimationsEnabled`）或 `--snapshot` 时一律不做动画。
   换页（包括返回总览）从顶部开始，和 Mac 一样；数据刷新时的原地重画保留滚动位置。
 
+### 键盘与讲述人
+
+- 自己排版的可点控件都从 `Theme/Pressable.cs` 派生（`Clickable` 也是）：能用 Tab 走到，回车或空格触发，有自动化对象。**不要**再给普通 `Border` 单独挂点击事件，那样只有鼠标能用。
+- 名称取自控件里看得见的文字；只有图标时用它的提示（`ToolTip`）。两样都没有的（例如方块图里的小块）用 `AutomationProperties.SetName` 写明。
+- 几个里选一个的（范围、分段、分页）设 `Selected`，讲述人会读出选中状态。
+- 整页重建前调 `KeepKeyboardFocus()`，键盘焦点会回到同名的控件上；鼠标点过的不动。
+- `AccessibilityTests` 会走遍每一页，可点的控件没有名称就失败。
+
 ## 设置与数据位置
 
 - 设置：`%APPDATA%\Kanjo\settings.json`（键名与 Mac 版 `SettingsKeys.swift` 一致）。

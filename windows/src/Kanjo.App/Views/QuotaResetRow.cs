@@ -66,6 +66,7 @@ public sealed class QuotaResetRow : StackPanel
 
     private void Build()
     {
+        var focus = KeyboardFocus.Capture(this);
         Children.Clear();
         var header = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
         var left = Ui.H(6);
@@ -131,7 +132,7 @@ public sealed class QuotaResetRow : StackPanel
         {
             _weekday = Weekdays[index].Key;
             Build();
-        }, enabled: CanEdit, minWidth: 96));
+        }, enabled: CanEdit, minWidth: 96).Named(_displayLabel));
 
         var times = AvailableTimes;
         var timeIndex = times.IndexOf(_time);
@@ -139,7 +140,7 @@ public sealed class QuotaResetRow : StackPanel
         {
             _time = times[index];
             Build();
-        }, enabled: CanEdit, minWidth: 92));
+        }, enabled: CanEdit, minWidth: 92).Named(_displayLabel));
 
         var buttons = Ui.H(8);
         buttons.HorizontalAlignment = HorizontalAlignment.Right;
@@ -185,6 +186,7 @@ public sealed class QuotaResetRow : StackPanel
             block.Margin = new Thickness(Metrics.RowInset, 0, Metrics.RowInset, 10);
             Children.Add(block);
         }
+        focus?.Restore(this);
     }
 
     private bool CanEdit => _services.CanEditSubscriptions && !_saving && !_services.IsLoading;

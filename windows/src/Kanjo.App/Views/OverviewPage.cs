@@ -71,6 +71,7 @@ public sealed class OverviewPage : ScrollPage, IRefreshablePage
         var before = animate ? TrackedPositions() : null;
         var previousTotal = _totalValue;
         // 不在这里收悬停卡：同一个 id 的行重建后会重新接上（点开钉住的卡片不因刷新消失）。
+        KeepKeyboardFocus();
         Content = _services.Report is null ? ErrorOrLoading() : LoadedContent();
         if (keepOffset > 0) RestoreOffsetLater(keepOffset);
         if (before is not null) Transition(before, previousTotal);
@@ -577,7 +578,7 @@ public sealed class OverviewPage : ScrollPage, IRefreshablePage
     /// 订阅行的额度卡 / 说明卡（悬停 0.35 秒后浮出）。有额度窗口（或 Antigravity 有账号明细）时
     /// 整行挂额度卡，否则只在第一行挂订阅价值说明卡。Antigravity 行点一下把卡钉住（Mac 同样）。
     /// </summary>
-    private void AttachSubscriptionHover(Border line, Control top, UsageReport report, SubscriptionRow row)
+    private void AttachSubscriptionHover(Pressable line, Control top, UsageReport report, SubscriptionRow row)
     {
         var timezone = RangeEngine.TimezoneOf(report);
         var quota = report.QuotaWindows?.TryGetValue(row.Agent, out var window) == true
@@ -626,8 +627,9 @@ public sealed class OverviewPage : ScrollPage, IRefreshablePage
     }
 
     /// <summary>左键原地按下松开才算点击；拖动超过几像素是拖拽排序。</summary>
-    private void PinQuotaOnClick(Border line, string agent)
+    private void PinQuotaOnClick(Pressable line, string agent)
     {
+        line.Press = () => TogglePinnedQuota(agent);
         Point? pressed = null;
         line.PointerPressed += (_, e) =>
             pressed = e.GetCurrentPoint(line).Properties.IsLeftButtonPressed ? e.GetPosition(line) : null;
@@ -764,7 +766,7 @@ public sealed class OverviewPage : ScrollPage, IRefreshablePage
         }
 
         // Border 才能挂上拖拽排序（MakeReorderable 只认 Border）。
-        var line = new Border { Background = Brushes.Transparent, Child = box };
+        var line = new Pressable { Background = Brushes.Transparent, Child = box };
         // 额度卡 / 说明卡：悬停 0.35 秒后浮出。
         AttachSubscriptionHover(line, top, report, row);
         return line;
@@ -877,8 +879,10 @@ public sealed class OverviewPage : ScrollPage, IRefreshablePage
         IReadOnlyDictionary<string, string> labels, bool pinned, int index)
     {
         // 1px 描边 + 内边距 = Mac 的 padding(h16, v7)；高亮铺满整节宽度。
-        var row = new Border
+        var row = new Pressable
         {
+            Press = () => _services.RequestNavigate(AppRoute.Project(project.Id, index)),
+            Tag = new Ui.FieldTag("project:" + project.Id, ""),
             BorderThickness = new Thickness(1),
             BorderBrush = Brushes.Transparent,
             Padding = new Thickness(Inset - 1, 6),
@@ -965,6 +969,8 @@ public sealed class OverviewPage : ScrollPage, IRefreshablePage
             L10n.Tr("overview.action.hide"), () => Hide(project.Id)));
         actions.IsVisible = false;
         actions.VerticalAlignment = VerticalAlignment.Center;
+        // 按钮比热力条高 2：不抵掉的话，一露出来这一行就变高，下面的行全往下跳（Mac 是叠在上层的）。
+        actions.Margin = new Thickness(0, -1);
 
         var bottom = Ui.Columns(
             (subtitle, new GridLength(1, GridUnitType.Star)),
@@ -974,13 +980,28 @@ public sealed class OverviewPage : ScrollPage, IRefreshablePage
 
         row.Child = box;
         // Mac RowButtonStyle：悬停高亮 + 浅描边 + 淡阴影 + 放大，按下更深并缩小。
+        var pointerOver = false;
+        var keyboardInside = false;
         RowScale.Attach(row, includeHandled: false, (hovered, pressed) =>
         {
+            pointerOver = hovered;
             row.Background = pressed ? Palette.RowPressed : hovered ? Palette.RowHover : Brushes.Transparent;
             row.BorderBrush = hovered ? new SolidColorBrush(Colors.White, 0.15) : Brushes.Transparent;
             row.BoxShadow = hovered ? BoxShadows.Parse("0 1 3 0 #1A000000") : default;
-            actions.IsVisible = hovered;
+            actions.IsVisible = hovered || keyboardInside;
         });
+        // 用键盘走到这一行时也露出置顶 / 隐藏，再按 Tab 就能到；焦点离开这一行再收起。
+        row.GotFocus += (_, e) =>
+        {
+            if (e.NavigationMethod is NavigationMethod.Tab or NavigationMethod.Directional) keyboardInside = true;
+            actions.IsVisible = pointerOver || keyboardInside;
+        };
+        row.PropertyChanged += (_, e) =>
+        {
+            if (e.Property != InputElement.IsKeyboardFocusWithinProperty || row.IsKeyboardFocusWithin) return;
+            keyboardInside = false;
+            actions.IsVisible = pointerOver;
+        };
         // 和 Mac 的按钮一样：按在行上、松开时还在行上才打开。拖出去就是取消；
         // 按在置顶 / 隐藏按钮上再拖到行的别处松开，也不算点了这一行。
         var pressedOnRow = false;
@@ -991,7 +1012,7 @@ public sealed class OverviewPage : ScrollPage, IRefreshablePage
             pressedOnRow = false;
             if (started && PointerClick.Released(row, e))
             {
-                _services.RequestNavigate(AppRoute.Project(project.Id, index));
+                row.Press();
             }
         };
         row.ContextMenu = ProjectContextMenu(project, pinned, hidden: false,

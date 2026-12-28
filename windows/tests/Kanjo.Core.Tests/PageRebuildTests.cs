@@ -233,9 +233,7 @@ public sealed class PageRebuildTests : KanjoTestCase
             var panel = Show(services, AppRoute.Overview);
             var button = panel.GetVisualDescendants().OfType<Clickable>()
                 .First(c => ToolTip.GetTip(c) as string == "Refresh now");
-            var click = (Action)typeof(Clickable)
-                .GetField("_onClick", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .GetValue(button)!;
+            var click = button.Press!;
 
             var seen = 0;
             var last = DateTime.UtcNow;

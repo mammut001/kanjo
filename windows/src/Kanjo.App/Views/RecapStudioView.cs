@@ -245,9 +245,19 @@ public sealed class RecapStudioView : Grid
     private void Apply()
     {
         var offset = _listScroll?.Offset ?? default;
+        var focus = KeyboardFocus.Capture(_controls);
         _tokenBlocks.Clear();
         _controls.Children.Clear();
         _controls.Children.Add(BuildControls());
+        // 项目列表在滚动容器里，布局之后才找得到；排在下面恢复滚动位置之前。
+        if (focus is not null)
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                UpdateLayout();
+                focus.Restore(_controls);
+            }, DispatcherPriority.Loaded);
+        }
         // 重建后把项目列表的滚动位置放回去（布局还没完成时直接设会被夹到 0，所以再排一次）。
         if (_listScroll is { } list && offset != default)
         {
@@ -335,7 +345,7 @@ public sealed class RecapStudioView : Grid
                 _custom = null;
             }
             Later(Refresh);
-        }));
+        }).Named(L10n.Tr("recap.period")));
         if (_custom is { } custom)
         {
             box.Children.Add(new CustomRangeFields(custom, next =>
@@ -389,6 +399,7 @@ public sealed class RecapStudioView : Grid
         Grid.SetColumn(count, 1);
         content.Children.Add(count);
         var box = new CheckBox { IsChecked = on, Content = content, HorizontalAlignment = HorizontalAlignment.Stretch };
+        box.Named(name, Fmt.Tokens(tokens));
         box.Padding = new Thickness(6, 2, 10, 2);
         box.IsCheckedChanged += (_, _) => onChange(box.IsChecked == true);
         return new Border { Padding = new Thickness(0, 2, 6, 2), Child = box };
@@ -399,9 +410,17 @@ public sealed class RecapStudioView : Grid
         var count = TopCount;
         var row = Ui.H(8);
         row.Children.Add(Ui.Text(L10n.Tr("recap.top_count", count), 12, null, Palette.Foreground, maxLines: 1));
-        row.Children.Add(Ui.StandardButton("−", () => Step(-1), enabled: count > RecapOptions.MinTopCount));
-        row.Children.Add(Ui.StandardButton("+", () => Step(1), enabled: count < RecapOptions.MaxTopCount));
+        row.Children.Add(StepButton("−", -1, count > RecapOptions.MinTopCount));
+        row.Children.Add(StepButton("+", 1, count < RecapOptions.MaxTopCount));
         return row;
+    }
+
+    private Control StepButton(string sign, int delta, bool enabled)
+    {
+        var button = Ui.StandardButton(sign, () => Step(delta), enabled: enabled);
+        button.Tag = new Ui.FieldTag($"recap:top:{delta}", "");
+        // 「−」读不出来：读按下后会显示前几个。
+        return button.Named(L10n.Tr("recap.top_count", RecapOptions.ClampTopCount(TopCount + delta)));
     }
 
     private void Step(int delta)
@@ -419,7 +438,7 @@ public sealed class RecapStudioView : Grid
         {
             _services.Settings.Set(SettingsKeys.RecapMaskNames, on);
             Later(Refresh);
-        }));
+        }).Named(L10n.Tr("recap.mask")));
         row.Children.Add(Ui.Text(L10n.Tr("recap.mask"), 12, null, Palette.Foreground, maxLines: 1));
         return row;
     }

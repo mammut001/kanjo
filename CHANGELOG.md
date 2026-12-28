@@ -101,6 +101,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `attribution.toml` on Python 3.9 and 3.10 (the Python that ships with macOS): `exclude` may span several lines, dates need no quotes, and paths with `\\` or non-English names are read correctly. On every version, a UTF-16 file from PowerShell loads, and other encodings give a clear message instead of a crash. As on newer Python versions, a single `\` inside double quotes is now an error: write `\\`, or use single quotes.
 
+### Fixed
+
+- Windows: the panel works with the keyboard and with a screen reader. Range pills, segmented controls, project rows and plan rows can be reached with Tab and pressed with Enter or Space. Narrator reads each one as a named button and says which range or tab is selected. Pick lists, switches and text fields in Settings and in the recap window are read with their labels. Keyboard focus stays where it was when the page reloads, and a focused project row shows its pin and hide buttons.
+- Windows: pointing at a project no longer moves the rows below it down by two pixels.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
