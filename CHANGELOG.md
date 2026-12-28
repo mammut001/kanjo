@@ -423,6 +423,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Quotas: when the Claude API does not answer, an older reading in Claude's own files no longer replaces a newer one, and after switching the Antigravity account the previous account's quota is no longer shown for up to five minutes.
 
+
+### Fixed
+
+- Terminal view: an open project no longer keeps another range's figures when it has no usage in the chosen range, the one-line quota meters show Copilot's monthly percentage and use the chosen language, and the filter accepts accented letters, Chinese, Japanese and Korean.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
