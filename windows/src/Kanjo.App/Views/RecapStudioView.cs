@@ -542,13 +542,17 @@ public sealed class RecapWindow : Window
 {
     private static RecapWindow? _shared;
 
+    private readonly RecapStudioView _view;
+    private bool _placed;
+
     private RecapWindow(AppServices services)
     {
         Title = L10n.Tr("recap.window_title");
         Width = RecapStudioView.ViewSize.Width;
         Height = RecapStudioView.ViewSize.Height;
         CanResize = false;
-        Content = new RecapStudioView(services);
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        Content = _view = new RecapStudioView(services);
         Closing += (_, e) =>
         {
             if (e.CloseReason != WindowCloseReason.WindowClosing) return;
@@ -557,12 +561,33 @@ public sealed class RecapWindow : Window
         };
     }
 
+    /// <summary>第一次居中（Mac 的 <c>center()</c>），以后留在原处；原处的屏幕已经拔掉时重新居中。</summary>
+    private void Place()
+    {
+        var current = _placed ? Screens.ScreenFromPoint(Position) : null;
+        var screen = current
+                     ?? (PanelWindow.TryGetCursorPosition() is { } cursor ? Screens.ScreenFromPoint(cursor) : null)
+                     ?? Screens.Primary;
+        if (screen is null) return;
+        var work = screen.WorkingArea;
+        var fit = WindowFit.Center(new ScreenRect(work.X, work.Y, work.Width, work.Height),
+            RecapStudioView.ViewSize.Width, RecapStudioView.ViewSize.Height, screen.Scaling);
+        Width = _view.Width = fit.Width;
+        Height = _view.Height = fit.Height;
+        if (current is null) Position = new PixelPoint(fit.X, fit.Y);
+        _placed = true;
+    }
+
     /// <summary>打开（或把已经开着的窗口提到前面）。</summary>
     public static void Show(AppServices services)
     {
         _shared ??= new RecapWindow(services);
         _shared.Title = L10n.Tr("recap.window_title");
-        if (!_shared.IsVisible) _shared.Show();
+        if (!_shared.IsVisible)
+        {
+            _shared.Place();
+            _shared.Show();
+        }
         _shared.Activate();
     }
 }

@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Windows: the usage recap window and the panel now fit on small or scaled-up screens. On a 1080p screen at 150% the recap's Copy and Save buttons ended up behind the taskbar. The recap window also opens in the middle of the screen.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

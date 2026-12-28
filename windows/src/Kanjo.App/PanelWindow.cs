@@ -216,6 +216,8 @@ public sealed class PanelWindow : Window
         if (screen is null) return;
         var bounds = screen.Bounds;
         var work = screen.WorkingArea;
+        Height = _panel.Height = WindowFit.Length(
+            PanelView.PanelHeight, work.Height, screen.Scaling, 2 * TrayPanelPlacement.EdgeMarginDip);
         var (x, y) = TrayPanelPlacement.Place(
             new ScreenRect(bounds.X, bounds.Y, bounds.Width, bounds.Height),
             new ScreenRect(work.X, work.Y, work.Width, work.Height),
@@ -223,7 +225,7 @@ public sealed class PanelWindow : Window
         Position = new PixelPoint(x, y);
     }
 
-    private static PixelPoint? TryGetCursorPosition()
+    internal static PixelPoint? TryGetCursorPosition()
     {
         if (!OperatingSystem.IsWindows()) return null;
         try
