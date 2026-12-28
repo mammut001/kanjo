@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+
+### Fixed
+
+- iPhone sync: when the small iCloud copy is a mix of uploads from two Macs, the iPhone now uses the CloudKit copy instead of showing an error, and damaged snapshots are recognised by their checksum.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
