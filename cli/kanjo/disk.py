@@ -1489,7 +1489,7 @@ def _git_head_index_mtimes(path: str) -> Optional[Tuple[int, int]]:
             if line.startswith("gitdir:"):
                 raw = line.split(":", 1)[1].strip()
                 gitdir = raw if os.path.isabs(raw) else os.path.normpath(os.path.join(path, raw))
-        except OSError:
+        except (OSError, UnicodeDecodeError):
             return None
     elif os.path.isdir(git_path):
         gitdir = git_path
@@ -1546,7 +1546,7 @@ def _main_repo(path: str) -> Optional[str]:
     try:
         with open(git_file, encoding="utf-8") as handle:
             line = handle.read().strip()
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return None
     if not line.startswith("gitdir:"):
         return None
@@ -1558,7 +1558,7 @@ def _main_repo(path: str) -> Optional[str]:
         try:
             with open(common_file, encoding="utf-8") as handle:
                 common = handle.read().strip()
-        except OSError:
+        except (OSError, UnicodeDecodeError):
             common = ""
         if common:
             if not os.path.isabs(common):

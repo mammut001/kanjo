@@ -61,6 +61,25 @@ class MergedWorktreeTest(unittest.TestCase):
         disk._WORKTREE_DIRTY_CACHE.clear()
         shutil.rmtree(self.tmp, ignore_errors=True)
 
+    def test_an_unreadable_git_file_blocks_only_its_own_worktree(self):
+        paths = {}
+        for name in ("good", "bad"):
+            paths[name] = os.path.join(self.repo, ".claude", "worktrees", name)
+            git(self.repo, "worktree", "add", "-q", "-b", name, paths[name])
+        git_file = os.path.join(paths["bad"], ".git")
+        os.remove(git_file)  # git hides it on Windows, and a hidden file cannot be opened for writing
+        with open(git_file, "wb") as handle:
+            handle.write(b"gitdir: \xff\xfe\x80")
+        for path in paths.values():
+            self.idle(path)
+
+        roots = dict(self.roots, repos=[self.repo])
+        entries = self.entries(disk.report(roots=roots, now=time.time(), rescan=True))
+
+        self.assertEqual(entries["claude:repo-worktree:repo/good"]["blocked"], [])
+        self.assertIn("uncommitted_changes", entries["claude:repo-worktree:repo/bad"]["blocked"])
+        self.assertIsNone(disk._main_repo(paths["bad"]))
+
     # ---- helpers ------------------------------------------------------------------------
     def init_repo(self, path, branch="main"):
         os.makedirs(path)
