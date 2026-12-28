@@ -60,6 +60,14 @@ class OddLogValuesTest(unittest.TestCase):
             self.assertEqual(module._parse_ts(1_790_000_000_000), 1_790_000_000.0)
             self.assertEqual(module._parse_ts("1790000000"), 1_790_000_000.0)
 
+    def test_grok_time_too_large_for_a_number(self):
+        path = os.path.join(self.tmp, "updates.jsonl")
+        row = {"timestamp": 1790000000, "params": {"_meta": {"agentTimestampMs": 10 ** 400},
+               "update": {"sessionUpdate": "turn_completed", "prompt_id": "p", "usage": {"inputTokens": 1}}}}
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(row))
+        self.assertEqual([turn[0] for turn in grok._turn_completed(path)], [1790000000.0])
+
     def odd_copies(self, source, change):
         """``source`` once per odd value, with ``change(row, value)`` applied to the first row it accepts."""
         with open(source, encoding="utf-8") as handle:

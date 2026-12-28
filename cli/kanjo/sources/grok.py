@@ -293,7 +293,7 @@ def _turn_completed(updates_path: str) -> List[Tuple[Optional[float], str, dict]
             meta = params.get("_meta") if isinstance(params.get("_meta"), dict) else {}
             ts: Optional[float] = None
             ms = meta.get("agentTimestampMs")
-            if isinstance(ms, (int, float)) and not isinstance(ms, bool) and ms > 0:
+            if isinstance(ms, (int, float)) and not isinstance(ms, bool) and 0 < ms < 1e18:
                 ts = ms / 1000.0
             else:
                 sec = obj.get("timestamp")
