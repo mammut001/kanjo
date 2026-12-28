@@ -294,18 +294,44 @@ def _parse_text(text: str, path: str) -> dict:
         try:
             return json.loads(text)
         except ValueError as exc:
-            raise ConfigError("%s: %s" % (path, exc))
+            raise _syntax_error(path, text, exc)
     try:
         import tomllib  # type: ignore  # Python 3.11+
         try:
             return tomllib.loads(text)
         except Exception as exc:  # tomllib.TOMLDecodeError
-            raise ConfigError("%s: %s" % (path, exc))
+            raise _syntax_error(path, text, exc)
     except ImportError:
         return parse_toml_subset(text)
 
 
+# A Windows path that follows a double quote with its backslashes not doubled.
+_PATH_NOT_ESCAPED = re.compile(r'"(?:(?:[A-Za-z]:|~)\\(?!\\)|\\\\(?!\\\\))')
+# What TOML and JSON make of the "\t" in "C:\temp"; no Windows path can hold these characters.
+_ESCAPED_LETTERS = {"\t": "\\t", "\n": "\\n", "\r": "\\r", "\b": "\\b", "\f": "\\f"}
+
+
+def _syntax_error(path: str, text: str, exc: Exception) -> ConfigError:
+    hint = ""
+    if _PATH_NOT_ESCAPED.search(text):
+        hint = '; a path in double quotes needs two backslashes each time: "C:\\\\code\\\\app"'
+        if not path.endswith(".json"):
+            hint += ", or write it in single quotes: 'C:\\code\\app'"
+    return ConfigError("%s: %s%s" % (path, exc, hint))
+
+
+def _as_typed(p: str) -> str:
+    """``p`` with the backslashes that an unescaped "C:\\temp\\new" lost in TOML or JSON."""
+    typed = "".join(_ESCAPED_LETTERS.get(ch, ch) for ch in p)
+    if re.match(r"(?:[A-Za-z]:|~)[\\/\t\n\r\b\f]", p):
+        return typed
+    if typed != p and re.match(r"\\[^\\]", p):
+        return "\\" + typed  # a share: "\\nas\temp" lost one of its first two as well
+    return p
+
+
 def _norm_prefix(p: str) -> str:
+    p = _as_typed(p)
     return os.path.expanduser(p) if p.startswith("~") else p
 
 
@@ -330,11 +356,11 @@ def from_dict(data: dict, source: Optional[str] = None) -> Config:
             members = [members]
         if not isinstance(members, list):
             raise ConfigError("alias %r must be a list" % canonical)
-        cfg.aliases[str(canonical)] = [str(m) for m in members]
+        cfg.aliases[_as_typed(str(canonical))] = [_as_typed(str(m)) for m in members]
     overrides = flat.get("overrides") or {}
     if not isinstance(overrides, dict):
         raise ConfigError("[overrides] must be a table")
-    cfg.overrides = {_norm_prefix(str(k)): str(v) for k, v in overrides.items()}
+    cfg.overrides = {_norm_prefix(str(k)): _as_typed(str(v)) for k, v in overrides.items()}
     exclude = flat.get("exclude") or []
     if isinstance(exclude, str):
         exclude = [exclude]

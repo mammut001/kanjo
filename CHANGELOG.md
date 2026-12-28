@@ -274,6 +274,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Windows: `kanjo` started from a project folder no longer runs a `git.exe`, `gh.exe` or `zstd.exe` that lies in that folder. Windows looks there before it looks at `PATH`.
 
+### Fixed
+
+- Windows: a path with single backslashes in `attribution.toml` or `attribution.json` now works or says how to write it. `"C:\temp\new"` was read as a path with a tab and a line break and silently matched nothing; `"C:\Users\me"` only reported `Invalid hex value`.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
