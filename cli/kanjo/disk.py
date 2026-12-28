@@ -1058,9 +1058,11 @@ def _collect(roots: dict, now: float, imported: Dict[str, set],
     for agent in ("trae", "trae_cn"):
         trae_root = roots.get(agent)
         if trae_root and _isdir(trae_root):
-            cand = os.path.join(trae_root, "logs") if _isdir(os.path.join(trae_root, "logs")) else trae_root
-            add(agent, take_id(f"{agent}:sessions"), "sessions", cand,
-                note=f"{LABELS[agent]} renderer logs.")
+            # Never the root itself: it is Trae's application folder, with its settings and database.
+            cand = trae_root if os.path.basename(trae_root) == "logs" else os.path.join(trae_root, "logs")
+            if _isdir(cand):
+                add(agent, take_id(f"{agent}:sessions"), "sessions", cand,
+                    note=f"{LABELS[agent]} renderer logs.")
 
     if winsupport.is_windows():
         # The in-use probe renames a folder, which NTFS refuses while this scan's own threads
@@ -1366,6 +1368,11 @@ def _git_head_index_mtimes(path: str) -> Optional[Tuple[int, int]]:
     return (head_mtime, index_mtime)
 
 
+# With ``status.showUntrackedFiles=no`` git leaves new files out of its status, then deletes them
+# together with the worktree.
+SHOW_UNTRACKED = "--untracked-files=normal"
+
+
 def _worktree_dirty(path: str, edited_after: Optional[float] = None) -> bool:
     """True when ``git status --porcelain`` is non-empty, or git cannot say.
 
@@ -1380,7 +1387,7 @@ def _worktree_dirty(path: str, edited_after: Optional[float] = None) -> bool:
     checked_at = time.time()
     try:
         proc = subprocess.run(
-            ["git", "-c", "core.hooksPath=" + _no_hooks(), "-C", path, "status", "--porcelain"],
+            ["git", "-c", "core.hooksPath=" + _no_hooks(), "-C", path, "status", "--porcelain", SHOW_UNTRACKED],
             capture_output=True, text=True, encoding="utf-8", timeout=60, env=_git_env(),
         )
     except (OSError, subprocess.TimeoutExpired):
@@ -1929,7 +1936,7 @@ def _clean_worktree(entry: dict, days: Optional[int], now: float, do_it: bool):
     if days is not None and _has_newer_file(path, now, days):
         return [], 0, "newer_than_cutoff", None
     # Recheck immediately before removal; the report's cached status can be stale.
-    status = _git(path, "status", "--porcelain")
+    status = _git(path, "status", "--porcelain", SHOW_UNTRACKED)
     if status is None or status.returncode != 0 or status.stdout.strip():
         return [], 0, "uncommitted_changes", None
     head = _git_text(path, "rev-parse", "--verify", "-q", "HEAD")
@@ -1951,7 +1958,7 @@ def _clean_worktree(entry: dict, days: Optional[int], now: float, do_it: bool):
     try:
         subprocess.run(
             ["git", "-c", "core.hooksPath=" + _no_hooks()] + long_paths
-            + ["-C", main, "worktree", "remove", path],
+            + ["-c", "status.showUntrackedFiles=normal", "-C", main, "worktree", "remove", path],
             check=True, capture_output=True, text=True, encoding="utf-8", timeout=120, env=_git_env(),
         )
     except subprocess.CalledProcessError as exc:

@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+
+### Fixed
+
+- `kanjo disk clean` no longer offers Trae's whole application folder, with its settings, as "session logs" once the logs are gone, and never removes a worktree with new files when git is set to hide untracked files.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

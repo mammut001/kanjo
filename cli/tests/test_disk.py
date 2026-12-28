@@ -522,7 +522,7 @@ class DiskTest(unittest.TestCase):
             "qodercli": "projects", "qodercli_cn": "projects", "kimicode": "sessions",
             "musecode": "sessions", "prime_agent": "sessions", "omp": "sessions",
             "qwenwork": os.path.join("logs", "sessions"), "grok_bot": "sand-client-persistence",
-            "openclaw": "agents",
+            "openclaw": "agents", "trae": "logs", "trae_cn": "logs",
         }
         for key, sub in subdirs.items():
             home = os.path.join(self.tmp, "home-" + key)
