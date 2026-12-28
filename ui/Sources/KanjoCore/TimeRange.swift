@@ -225,7 +225,7 @@ public struct FilteredProject: Identifiable, Equatable {
     }
 }
 
-/// unattributed / excluded 在范围内：只能按 sessions_detail 计（桶没有 by_day）。
+/// unattributed / excluded 在范围内：有 `by_model_by_day` 时按它计花费和 token，否则按 sessions_detail 计。
 public struct FilteredBucket: Equatable {
     public var byModelByDay: [ModelDayCost]? = nil
     public var cost: Double
@@ -235,6 +235,25 @@ public struct FilteredBucket: Equatable {
     public var sessionsDetail: [Session]
     public var firstActive: String?
     public var lastActive: String?
+
+    /// 按 agent 拆开的用量，与 `cost` / `tokens` / `credits` 同口径，各 agent 相加等于桶的合计。
+    /// 会话的份额只是按时长估的，有按日数据时不能用它来算花费和 token。
+    public func usageByAgent(in spec: RangeSpec) -> [String: (cost: Double, tokens: Int, credits: Double)] {
+        var out: [String: (cost: Double, tokens: Int, credits: Double)] = [:]
+        func add(_ agent: String, _ cost: Double, _ tokens: Int, _ credits: Double) {
+            let old = out[agent] ?? (0, 0, 0)
+            out[agent] = (old.cost + cost, old.tokens + tokens, old.credits + credits)
+        }
+        let rows = spec.isAll ? nil : byModelByDay
+        for row in rows ?? [] where spec.includes(row) {
+            add(row.agent, row.cost, row.tokens.total, 0)
+        }
+        for s in sessionsDetail {
+            let part = spec.inRangeCostAndTokens(for: s)
+            add(s.agent, rows == nil ? part.cost : 0, rows == nil ? part.tokens : 0, part.credits)
+        }
+        return out
+    }
 }
 
 public struct FilteredReport: Equatable {

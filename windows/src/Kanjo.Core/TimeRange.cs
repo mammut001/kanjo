@@ -263,7 +263,7 @@ public sealed record FilteredProject(
     }
 }
 
-/// <summary>unattributed / excluded 在范围内：只能按 sessions_detail 计（桶没有 by_day）。</summary>
+/// <summary>unattributed / excluded 在范围内：有 by_model_by_day 时按它计花费和 token，否则按 sessions_detail 计。</summary>
 public sealed record FilteredBucket(
     double Cost,
     long Tokens,
@@ -272,7 +272,37 @@ public sealed record FilteredBucket(
     string? FirstActive,
     string? LastActive,
     RoList<ModelDayCost>? ByModelByDay = null,
-    double Credits = 0);
+    double Credits = 0)
+{
+    /// <summary>
+    /// 按 agent 拆开的用量，与 Cost / Tokens / Credits 同口径，各 agent 相加等于桶的合计。
+    /// 会话的份额只是按时长估的，有按日数据时不能用它来算花费和 token。
+    /// </summary>
+    public IReadOnlyDictionary<string, (double Cost, long Tokens, double Credits)> UsageByAgent(RangeSpec spec)
+    {
+        var result = new Dictionary<string, (double Cost, long Tokens, double Credits)>(StringComparer.Ordinal);
+        void Add(string agent, double cost, long tokens, double credits)
+        {
+            var old = result.GetValueOrDefault(agent);
+            result[agent] = (old.Cost + cost, old.Tokens + tokens, old.Credits + credits);
+        }
+
+        var useDays = !spec.IsAll && ByModelByDay is not null;
+        if (useDays)
+        {
+            foreach (var row in ByModelByDay!.Where(spec.Includes))
+            {
+                Add(row.Usage.Agent, row.Usage.Cost, row.Usage.Tokens.Total, 0);
+            }
+        }
+        foreach (var s in SessionsDetail)
+        {
+            var (cost, tokens, credits) = spec.InRangeUsage(s);
+            Add(s.Agent, useDays ? 0 : cost, useDays ? 0 : tokens, credits);
+        }
+        return result;
+    }
+}
 
 public sealed record FilteredReport(
     RangeSpec Spec,

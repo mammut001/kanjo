@@ -583,6 +583,29 @@ def filter_bucket(b: dict, spec: RangeSpec, tz) -> FilteredBucket:
     )
 
 
+def bucket_usage_by_agent(bucket: FilteredBucket, spec: RangeSpec) -> Dict[str, Tuple[float, int]]:
+    """Cost and tokens per agent, adding up to the bucket's own totals.
+
+    A session's share is only an estimate from its duration, so the per-day rows win when
+    the report has them (as in ``filter_bucket``).
+    """
+    out: Dict[str, Tuple[float, int]] = {}
+
+    def add(agent: str, cost: float, tokens: int) -> None:
+        old = out.get(agent, (0.0, 0))
+        out[agent] = (old[0] + cost, old[1] + tokens)
+
+    if bucket.by_model_by_day is not None and not spec.is_all:
+        for row in bucket.by_model_by_day:
+            if spec.includes_model_day(row):
+                add(row["agent"], row["cost"], row["tokens"]["total"])
+        return out
+    for session in bucket.sessions_detail:
+        if isinstance(session, dict):
+            add(session.get("agent", ""), *spec.in_range_cost_and_tokens(session))
+    return out
+
+
 def filtered_usage(doc: dict, time_range=None, now: Optional[datetime] = None) -> FilteredUsage:
     doc = doc or {}
     tz = get_tz(doc)

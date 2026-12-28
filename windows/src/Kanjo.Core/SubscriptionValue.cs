@@ -258,7 +258,7 @@ public static class SubscriptionValue
             .ToList();
     }
 
-    /// <summary>按各 agent 自己的 cycle_start 过滤后的金额。项目走 by_day，两个桶走 sessions_detail。</summary>
+    /// <summary>按各 agent 自己的 cycle_start 过滤后的金额。项目走 by_day，两个桶走 by_model_by_day（旧报告没有时走 sessions_detail）。</summary>
     public static CycleUsage CycleUsageOf(UsageReport report, DateTimeOffset? now = null)
     {
         var spec = RangeEngine.Spec(TimeRange.BillingCycle, report, now);
@@ -277,10 +277,12 @@ public static class SubscriptionValue
             if (costs.Count > 0) byProject[p.Id] = costs;
         }
 
-        foreach (var s in filtered.Unattributed.SessionsDetail.Concat(filtered.Excluded.SessionsDetail))
+        foreach (var bucket in new[] { filtered.Unattributed, filtered.Excluded })
         {
-            var (c, _) = spec.InRangeCostAndTokens(s);
-            totals[s.Agent] = totals.GetValueOrDefault(s.Agent) + c;
+            foreach (var (agent, usage) in bucket.UsageByAgent(spec))
+            {
+                totals[agent] = totals.GetValueOrDefault(agent) + usage.Cost;
+            }
         }
 
         return new CycleUsage(totals, byProject);

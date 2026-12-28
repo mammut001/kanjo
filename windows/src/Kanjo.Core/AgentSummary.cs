@@ -142,12 +142,17 @@ public static class AgentSummary
         }
 
         // 2. 从 unattributed / excluded 桶中补齐对应 agent 的花费、token 与 credits
+        foreach (var bucket in new[] { filtered.Unattributed, filtered.Excluded })
+        {
+            foreach (var (agent, usage) in bucket.UsageByAgent(filtered.Spec))
+            {
+                agentCost[agent] = agentCost.GetValueOrDefault(agent) + usage.Cost;
+                agentTokens[agent] = agentTokens.GetValueOrDefault(agent) + usage.Tokens;
+                agentCredits[agent] = agentCredits.GetValueOrDefault(agent) + usage.Credits;
+            }
+        }
         foreach (var s in filtered.Unattributed.SessionsDetail.Concat(filtered.Excluded.SessionsDetail))
         {
-            var (c, t, cr) = filtered.Spec.InRangeUsage(s);
-            agentCost[s.Agent] = agentCost.GetValueOrDefault(s.Agent) + c;
-            agentTokens[s.Agent] = agentTokens.GetValueOrDefault(s.Agent) + t;
-            agentCredits[s.Agent] = agentCredits.GetValueOrDefault(s.Agent) + cr;
             if (!agentLabels.TryGetValue(s.Agent, out var existing) || existing == s.Agent)
             {
                 // 会话的 label 可能是来源名（如 Antigravity 的 "agy"），agent 行优先用 agent 的显示名
