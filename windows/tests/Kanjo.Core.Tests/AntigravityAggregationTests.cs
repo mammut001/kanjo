@@ -8,6 +8,20 @@ public sealed class AntigravityAggregationTests : KanjoTestCase
         new(email, 0, 0, 0, null, false, plan, null);
 
     [Fact]
+    public void TestUnknownPriceMakesTheSumUnknown()
+    {
+        var sum = AntigravityAggregation.Aggregate(new[]
+        {
+            Account("a@test.com", new AntigravityAccountPlan("pro", "Pro", 20)),
+            Account("b@test.com", new AntigravityAccountPlan("team", "team", null)),
+            Account("c@test.com", new AntigravityAccountPlan("pro", "Pro", 20)),
+        });
+        Assert.NotNull(sum);
+        Assert.Null(sum.MonthlyPriceUsd);
+        Assert.Equal(3, sum.AccountsPriced);
+    }
+
+    [Fact]
     public void TestAggregateMultiAccountPlans()
     {
         var accounts = new[]
@@ -23,7 +37,7 @@ public sealed class AntigravityAggregationTests : KanjoTestCase
         Assert.NotNull(agg);
         Assert.Equal("multi", agg.Plan);
         Assert.Equal("Ultra + Pro ×2", agg.PlanLabel);
-        Assert.Equal(240, agg.MonthlyPriceUsd);
+        Assert.Equal(240d, agg.MonthlyPriceUsd);
         Assert.Equal(3, agg.AccountsPriced);
     }
 

@@ -4,7 +4,8 @@ import Foundation
 public struct AntigravityAccountAggregation: Equatable, Sendable {
     public var plan: String
     public var planLabel: String
-    public var monthlyPriceUsd: Double
+    /// 有账号的月费未知时为 nil。
+    public var monthlyPriceUsd: Double?
     public var accountsPriced: Int
 }
 
@@ -21,7 +22,7 @@ public enum AntigravityAggregation {
         var counts: [String: Int] = [:]
         var maxPrice: [String: Double] = [:]
         var distinctKeys = Set<String>()
-        var totalPrice = 0.0
+        var totalPrice: Double? = 0
         var pricedCount = 0
 
         for acc in accounts {
@@ -30,7 +31,8 @@ public enum AntigravityAggregation {
             distinctKeys.insert(plan.plan)
             let label = plan.planLabel
             let price = plan.monthlyPriceUsd ?? 0.0
-            totalPrice += price
+            // 有一个价格未知，合计就未知：只加一部分会让倍数偏高。
+            totalPrice = plan.monthlyPriceUsd == nil ? nil : totalPrice.map { $0 + price }
             counts[label, default: 0] += 1
             maxPrice[label] = max(maxPrice[label] ?? 0.0, price)
         }
@@ -51,7 +53,7 @@ public enum AntigravityAggregation {
         return AntigravityAccountAggregation(
             plan: distinctKeys.count == 1 ? distinctKeys.first! : "multi",
             planLabel: parts.joined(separator: " + "),
-            monthlyPriceUsd: (totalPrice * 10000).rounded() / 10000,
+            monthlyPriceUsd: totalPrice.map { ($0 * 10000).rounded() / 10000 },
             accountsPriced: pricedCount
         )
     }

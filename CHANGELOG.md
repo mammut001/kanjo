@@ -371,6 +371,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - A quota window that has not been used yet shows 0% and "Not used yet" on Mac, Windows, the iPhone overview and in the terminal. It was shown as "Window ended" without a percentage.
 
+
+### Fixed
+
+- Antigravity: when the price of one account's plan is not known, the subscription shows "—" as its price instead of $0 or a sum without that account, which made the value multiplier too high.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

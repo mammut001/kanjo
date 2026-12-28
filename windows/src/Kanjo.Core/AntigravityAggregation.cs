@@ -3,7 +3,7 @@ namespace Kanjo.Core;
 public sealed record AntigravityAccountAggregation(
     string Plan,
     string PlanLabel,
-    double MonthlyPriceUsd,
+    double? MonthlyPriceUsd,
     int AccountsPriced);
 
 /// <summary>多账号 Antigravity 套餐合计（镜像 cli/kanjo/subscriptions.py）。</summary>
@@ -20,7 +20,7 @@ public static class AntigravityAggregation
         var counts = new Dictionary<string, int>(StringComparer.Ordinal);
         var maxPrice = new Dictionary<string, double>(StringComparer.Ordinal);
         var distinctKeys = new HashSet<string>(StringComparer.Ordinal);
-        var totalPrice = 0.0;
+        double? totalPrice = 0;
         var pricedCount = 0;
 
         foreach (var acc in accounts)
@@ -32,7 +32,8 @@ public static class AntigravityAggregation
             distinctKeys.Add(plan.Plan);
             var label = plan.PlanLabel;
             var price = plan.MonthlyPriceUsd ?? 0.0;
-            totalPrice += price;
+            // 有一个价格未知，合计就未知（null 加任何数仍是 null）：只加一部分会让倍数偏高。
+            totalPrice += plan.MonthlyPriceUsd;
             counts[label] = counts.GetValueOrDefault(label) + 1;
             maxPrice[label] = Math.Max(maxPrice.GetValueOrDefault(label), price);
         }
@@ -51,7 +52,7 @@ public static class AntigravityAggregation
         return new AntigravityAccountAggregation(
             distinctKeys.Count == 1 ? distinctKeys.First() : "multi",
             string.Join(" + ", parts),
-            Math.Round(totalPrice, 4),
+            totalPrice is { } total ? Math.Round(total, 4) : null,
             pricedCount);
     }
 
