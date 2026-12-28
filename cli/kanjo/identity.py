@@ -425,10 +425,10 @@ class Resolver:
         may no longer exist). Every directory visited is memoized, so a scan
         costs about one ``lstat`` per distinct directory. The leaf itself is
         not checked for ``.git`` when it looks like a file name."""
-        if self._off_limits(path):
-            return None
         if path in self._dir_repo:
             return self._dir_repo[path]
+        if self._off_limits(path):
+            return None
         if self.repo_cache is not None:
             hit, cached = self.repo_cache.get(path, self.fs_root)
             if hit:
