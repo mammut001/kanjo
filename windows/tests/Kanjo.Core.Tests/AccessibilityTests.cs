@@ -82,10 +82,14 @@ public sealed class AccessibilityTests : KanjoTestCase
             Clickable Hide() => row.GetVisualDescendants().OfType<Clickable>()
                 .Single(c => ToolTip.GetTip(c) as string == L10n.Tr("overview.action.hide"));
             Assert.False(Hide().IsEffectivelyVisible);
+            var height = row.Bounds.Height;
 
             Assert.True(row.Focus(NavigationMethod.Tab));
             Dispatcher.UIThread.RunJobs();
+            TopLevel.GetTopLevel(row)!.UpdateLayout();
             Assert.True(Hide().IsEffectivelyVisible);
+            // 按钮露出来时行高不变，下面的行不会跳。
+            Assert.Equal(height, row.Bounds.Height);
             // 焦点进到按钮上时还在这一行里，不能把按钮收掉。
             Assert.True(Hide().Focus(NavigationMethod.Tab));
             Dispatcher.UIThread.RunJobs();

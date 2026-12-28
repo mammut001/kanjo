@@ -947,6 +947,8 @@ public sealed class OverviewPage : ScrollPage, IRefreshablePage
             L10n.Tr("overview.action.hide"), () => Hide(project.Id)));
         actions.IsVisible = false;
         actions.VerticalAlignment = VerticalAlignment.Center;
+        // 按钮比热力条高 2：不抵掉的话，一露出来这一行就变高，下面的行全往下跳（Mac 是叠在上层的）。
+        actions.Margin = new Thickness(0, -1);
 
         var bottom = Ui.Columns(
             (subtitle, new GridLength(1, GridUnitType.Star)),
