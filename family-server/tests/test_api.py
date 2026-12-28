@@ -80,6 +80,19 @@ class TestAPIEndpoint(unittest.TestCase):
             resp_headers = dict(e.headers)
             return status, body, resp_headers
 
+    def test_half_a_character_is_replaced(self):
+        payload = copy.deepcopy(self.fixture_data)
+        payload["timezone"] = "Asia/\ud83d"
+        payload["device"] = {"id": "0123456789abcdef", "name": "PC \ud83d", "os": "linux"}
+        status, _, _ = self._api_request(
+            "POST", "/api/report", data=json.dumps(payload).encode("utf-8"),
+            headers={"Authorization": f"Bearer {self.token_alice}"})
+        self.assertEqual(status, 200)
+        with db.get_connection(self.db_path) as conn:
+            stored = db.get_member_latest_report(conn, self.m_alice)
+        self.assertEqual(json.loads(stored["payload_json"])["timezone"], "Asia/?")
+        self.assertEqual(json.loads(stored["payload_json"])["device"]["name"], "PC ?")
+
     def test_healthz(self):
         status, body, _ = self._api_request("GET", "/healthz")
         self.assertEqual(status, 200)

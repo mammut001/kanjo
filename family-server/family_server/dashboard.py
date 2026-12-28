@@ -1515,7 +1515,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self._send_response_with_headers(
             status,
             "text/html; charset=utf-8",
-            html_content.encode("utf-8"),
+            html_content.encode("utf-8", "replace"),
             headers=extra_headers,
             is_authenticated=is_authenticated,
         )
@@ -1827,7 +1827,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self._send_response_with_headers(
                     HTTPStatus.BAD_REQUEST,
                     "application/json; charset=utf-8",
-                    json.dumps({"error": val_err}, ensure_ascii=False).encode("utf-8"),
+                    json.dumps({"error": val_err}, ensure_ascii=False).encode("utf-8", "replace"),
                 )
             else:
                 self._render_settings_response(
@@ -1861,7 +1861,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send_response_with_headers(
                 HTTPStatus.OK,
                 "application/json; charset=utf-8",
-                json.dumps(resp_payload, ensure_ascii=False).encode("utf-8"),
+                json.dumps(resp_payload, ensure_ascii=False).encode("utf-8", "replace"),
             )
         else:
             self._send_response_with_headers(
@@ -1968,7 +1968,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self._send_response_with_headers(
                     HTTPStatus.OK,
                     "text/html; charset=utf-8",
-                    html_content.encode("utf-8"),
+                    html_content.encode("utf-8", "replace"),
                     is_authenticated=False,
                 )
                 return
@@ -2034,7 +2034,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send_response_with_headers(
                 HTTPStatus.OK,
                 "text/html; charset=utf-8",
-                html_content.encode("utf-8"),
+                html_content.encode("utf-8", "replace"),
                 is_authenticated=True,
             )
             return

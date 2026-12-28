@@ -141,6 +141,10 @@ class APIHandler(BaseHTTPRequestHandler):
             try:
                 body_str = raw_body.decode("utf-8")
                 payload = json.loads(body_str)
+                if "\\ud" in body_str.lower():
+                    # Half a character (a cut emoji) cannot be sent to a browser: store "?" instead.
+                    body_str = json.dumps(payload, ensure_ascii=False).encode("utf-8", "replace").decode("utf-8")
+                    payload = json.loads(body_str)
             except Exception:
                 logger.warning("Rejected report from '%s': failed to parse JSON payload", member_name)
                 self._send_json_response(HTTPStatus.BAD_REQUEST, {"status": "error", "error": "Invalid JSON payload"})
