@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Mac: refreshing, opening Settings and scanning the disk start faster. Kanjo's command-line tool is no longer compiled again on every call: the compiled files are kept in `~/Library/Caches/com.lanshuagent.kanjo/pycache`, outside the signed app.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

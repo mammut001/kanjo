@@ -91,6 +91,12 @@ public struct CLIDataSource: UsageDataSource {
         return out
     }
 
+    /// Python 字节码的缓存目录。内置的 CLI 属于签名资源，不能在旁边写 __pycache__；
+    /// 完全不缓存的话，每次调用都要把整个 CLI 重新编译一遍。
+    static let bytecodeCache: URL? = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+        .appendingPathComponent(Bundle.main.bundleIdentifier ?? "com.lanshuagent.kanjo", isDirectory: true)
+        .appendingPathComponent("pycache", isDirectory: true)
+
     public static func run(
         command: String,
         cwd: URL?,
@@ -104,9 +110,12 @@ public struct CLIDataSource: UsageDataSource {
         p.qualityOfService = qualityOfService
         p.executableURL = URL(fileURLWithPath: "/bin/zsh")
         p.arguments = ["-l", "-c", command]
-        // 内置 Python 包属于签名资源，运行时不能写入 __pycache__。
         var environment = ProcessInfo.processInfo.environment
-        environment["PYTHONDONTWRITEBYTECODE"] = "1"
+        if let bytecodeCache {
+            environment["PYTHONPYCACHEPREFIX"] = bytecodeCache.path
+        } else {
+            environment["PYTHONDONTWRITEBYTECODE"] = "1"
+        }
         for (k, v) in extraEnvironment {
             environment[k] = v
         }
