@@ -2,7 +2,9 @@ using Avalonia;
 using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Kanjo.App;
@@ -151,6 +153,48 @@ public sealed class AccessibilityTests : KanjoTestCase
             Assert.True(pill.Focus(NavigationMethod.Pointer));
             Press(pill, Key.Enter);
             Assert.False(Pills(panel)[index].IsFocused);
+        });
+    }
+
+    /// <summary>鼠标点露出一半的行：拿到焦点不能让页面滚走，不然松开时已经不在这一行上了。</summary>
+    [Fact]
+    public void ClickingAPartlyVisibleRowDoesNotScrollItAway()
+    {
+        OnUi(() =>
+        {
+            var clicks = 0;
+            var rows = Enumerable.Range(0, 6).Select(i => new Pressable
+            {
+                Height = 60,
+                Background = Brushes.Transparent,
+                Child = new TextBlock { Text = $"row {i}" },
+                Press = () => clicks++,
+            }).ToList();
+            var stack = new StackPanel();
+            stack.Children.AddRange(rows);
+            var scroll = new ScrollViewer { Content = stack };
+            var window = TestWindows.Show(scroll, 300, 100);
+            window.UpdateLayout();
+            var half = rows[1];
+            half.PointerReleased += (_, e) =>
+            {
+                if (PointerClick.Released(half, e)) half.Press!();
+            };
+
+            var at = half.TranslatePoint(new Point(20, 20), window)!.Value;
+            window.MouseDown(at, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            window.MouseUp(at, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(1, clicks);
+            Assert.Equal(0, scroll.Offset.Y);
+
+            // 键盘走到时照样滚进视口。
+            Assert.True(rows[4].Focus(NavigationMethod.Tab));
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.True(scroll.Offset.Y > 0);
         });
     }
 

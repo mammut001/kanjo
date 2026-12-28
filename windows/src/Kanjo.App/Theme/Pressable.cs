@@ -17,6 +17,14 @@ namespace Kanjo.App;
 public class Pressable : Border
 {
     private Action? _press;
+    private bool _focusedByPointer;
+
+    public Pressable() => AddHandler(RequestBringIntoViewEvent, (_, e) =>
+    {
+        // 鼠标点一下也会拿到焦点，滚动容器随即把整行滚进视口：露出一半的行会在按下和松开之间挪走，
+        // 这一下就点空了。只有键盘走到时才滚。
+        if (_focusedByPointer && ReferenceEquals(e.TargetObject, this)) e.Handled = true;
+    });
 
     /// <summary>键盘和屏幕阅读器触发的动作。不设就不能聚焦，也不算按钮。</summary>
     public Action? Press
@@ -31,6 +39,12 @@ public class Pressable : Border
 
     /// <summary>几个里选一个时（范围胶囊、分段、分页）是不是选中的那个；null 是普通按钮。</summary>
     public bool? Selected { get; init; }
+
+    protected override void OnGotFocus(GotFocusEventArgs e)
+    {
+        if (e.Source == this) _focusedByPointer = e.NavigationMethod == NavigationMethod.Pointer;
+        base.OnGotFocus(e);
+    }
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
