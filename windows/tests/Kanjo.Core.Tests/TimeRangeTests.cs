@@ -119,6 +119,15 @@ public sealed class TimeRangeTests : KanjoTestCase
         Assert.Equal(Day("2026-10-19"), Spec(TimeRange.LastWeek, now: Ts("2026-10-25T20:00:00Z")).Start);
     }
 
+    /// <summary>智利 2026-09-06 从 01:00 开始：当天的「7 天」仍从第一天的零点算起。</summary>
+    [Fact]
+    public void TestSevenDaysStartAtMidnightOnADayWithoutOne()
+    {
+        var santiago = TimeZoneInfo.FindSystemTimeZoneById("America/Santiago");
+        var spec = RangeEngine.DateInterval(TimeRange.Days7, Ts("2026-09-06T15:00:00Z"), santiago, null);
+        Assert.Equal(Ts("2026-08-31T04:00:00Z"), spec.Start);
+    }
+
     [Fact]
     public void TestSinceResetPerAgentStarts()
     {
