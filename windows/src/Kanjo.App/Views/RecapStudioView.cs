@@ -79,12 +79,24 @@ public sealed class RecapStudioView : Grid
         base.OnAttachedToVisualTree(e);
         Background = Palette.PanelBackground;
         Appearance.Changed += OnAppearanceChanged;
+        if (e.Root is Window window) window.PropertyChanged += OnWindowPropertyChanged;
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
         Appearance.Changed -= OnAppearanceChanged;
+        if (e.Root is Window window) window.PropertyChanged -= OnWindowPropertyChanged;
+    }
+
+    /// <summary>
+    /// 窗口关掉只是隐藏：收起期间不跟着每次后台刷新重算、重画整张图（在界面线程上），重新打开时再补。
+    /// </summary>
+    private bool IsPutAway => TopLevel.GetTopLevel(this) is Window { IsVisible: false };
+
+    private void OnWindowPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == IsVisibleProperty && e.GetNewValue<bool>()) Dispatcher.UIThread.Post(Refresh);
     }
 
     private void OnAppearanceChanged() => Dispatcher.UIThread.Post(() =>
@@ -146,6 +158,7 @@ public sealed class RecapStudioView : Grid
     /// <summary>选项、风格、语言或报告变了才重算（和 Mac 的 <c>.task(id: request)</c> 一样）。</summary>
     private void Refresh()
     {
+        if (IsPutAway) return;
         if (_services.Report is not { } report)
         {
             _ready = true;

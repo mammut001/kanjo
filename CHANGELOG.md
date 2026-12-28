@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Windows: after the usage recap window had been opened once, every background refresh drew its whole image again, even with the window closed, which froze the app for about 0.4 seconds each time. A closed window now waits until it is opened again.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

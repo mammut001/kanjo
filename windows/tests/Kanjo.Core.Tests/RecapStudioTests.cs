@@ -61,6 +61,40 @@ public sealed class RecapStudioTests : KanjoTestCase
         Dispatcher.UIThread.RunJobs();
     }
 
+    [Fact]
+    public void AClosedWindowWaitsUntilItIsOpenedAgain()
+    {
+        OnUi(() =>
+        {
+            var services = NewServices(AppSettings.InMemory());
+            var view = new RecapStudioView(services);
+            var window = TestWindows.Show(view, RecapStudioView.ViewSize.Width, RecapStudioView.ViewSize.Height);
+            try
+            {
+                WaitFor(view, () => view.CurrentOptions is not null);
+                Assert.Equal(5, view.CurrentOptions!.TopCount);
+
+                window.Hide();
+                services.Settings.Set(SettingsKeys.RecapTopCount, 3);
+                services.NotifyChanged();
+                for (var i = 0; i < 50; i++)
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    Thread.Sleep(10);
+                }
+                Assert.Equal(5, view.CurrentOptions.TopCount);
+
+                window.Show();
+                WaitFor(view, () => view.CurrentOptions.TopCount == 3);
+                Assert.Equal(3, view.CurrentOptions.TopCount);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
     // MARK: - 图
 
     [Fact]
