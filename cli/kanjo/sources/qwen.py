@@ -108,12 +108,12 @@ def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]
 
         # 1. Discover per-session chat transcript files
         chat_patterns = [
-            os.path.join(glob.escape(root), "projects", "*", "chats", "*.jsonl"),
-            os.path.join(glob.escape(root), "*", "chats", "*.jsonl"),
-            os.path.join(glob.escape(root), "chats", "*.jsonl"),
+            ("projects", "*", "chats", "*.jsonl"),
+            ("*", "chats", "*.jsonl"),
+            ("chats", "*.jsonl"),
         ]
         for pattern in chat_patterns:
-            for path in sorted(glob.glob(pattern)):
+            for path in sorted(winsupport.glob_below(root, *pattern)):
                 real = os.path.realpath(path)
                 if real in seen:
                     continue
@@ -138,7 +138,7 @@ def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]
                     # else branch below to leave them unbilled.
                     newest[sid] = u_path
                     # Check if a runtime.json file exists for this session
-                    r_candidates = glob.glob(os.path.join(glob.escape(root), "projects", "*", "chats", f"{sid}.runtime.json"))
+                    r_candidates = winsupport.glob_below(root, "projects", "*", "chats", f"{sid}.runtime.json")
                     if r_candidates:
                         real = os.path.realpath(r_candidates[0])
                         if real not in seen:
@@ -198,9 +198,9 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
     if usage_sid is None and path.endswith(".jsonl") and not base_name.startswith("token-usage-"):
         chat_path = path
     else:
-        candidates = glob.glob(os.path.join(glob.escape(root), "projects", "*", "chats", f"{sid}.jsonl"))
+        candidates = winsupport.glob_below(root, "projects", "*", "chats", f"{sid}.jsonl")
         if candidates:
-            chat_path = candidates[0]
+            chat_path = winsupport.openable_path(candidates[0])
 
     branches: Dict[str, int] = {}
     if chat_path and os.path.isfile(chat_path):
@@ -248,10 +248,10 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
 
     # 2. Fallbacks for cwd and branch from runtime.json or usage_record.jsonl
     if session.cwd is None:
-        runtime_files = glob.glob(os.path.join(glob.escape(root), "projects", "*", "chats", f"{sid}.runtime.json"))
+        runtime_files = winsupport.glob_below(root, "projects", "*", "chats", f"{sid}.runtime.json")
         for rf in runtime_files:
             try:
-                with open(rf, "r", encoding="utf-8") as handle:
+                with open(winsupport.openable_path(rf), "r", encoding="utf-8") as handle:
                     data = json.load(handle)
                 if isinstance(data, dict) and data.get("work_dir"):
                     session.note_cwd(data["work_dir"])

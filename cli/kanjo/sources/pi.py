@@ -9,7 +9,6 @@ Tool calls in content blocks (type ``toolCall``) are scanned for touched paths.
 
 from __future__ import annotations
 
-import glob
 import json
 import os
 from typing import Dict, List, Optional, Set, Tuple
@@ -82,11 +81,11 @@ def discover(dirs: Optional[List[str]] = None, agent: str = "pi") -> List[Tuple[
         if not os.path.isdir(root):
             continue
         candidates = (
-            glob.glob(os.path.join(glob.escape(root), "*", "*.jsonl"))
-            + glob.glob(os.path.join(glob.escape(root), "*.jsonl"))
+            winsupport.glob_below(root, "*", "*.jsonl")
+            + winsupport.glob_below(root, "*.jsonl")
         )
         if not candidates:
-            candidates = glob.glob(os.path.join(glob.escape(root), "**", "*.jsonl"), recursive=True)
+            candidates = winsupport.glob_below(root, "**", "*.jsonl")
         for path in sorted(candidates):
             real = os.path.realpath(path)
             if real not in seen:

@@ -8,7 +8,6 @@ Legacy desktop transcript mirrors (paths containing /transcript/) are excluded.
 
 from __future__ import annotations
 
-import glob
 import json
 import os
 import re
@@ -60,11 +59,11 @@ def discover(dirs: Optional[List[str]] = None, agent: str = "qodercli") -> List[
         if not os.path.isdir(root):
             continue
         candidates = (
-            glob.glob(os.path.join(glob.escape(root), "*", "*.jsonl"))
-            + glob.glob(os.path.join(glob.escape(root), "*", "*", "subagents", "*.jsonl"))
+            winsupport.glob_below(root, "*", "*.jsonl")
+            + winsupport.glob_below(root, "*", "*", "subagents", "*.jsonl")
         )
         if not candidates:
-            candidates = glob.glob(os.path.join(glob.escape(root), "**", "*.jsonl"), recursive=True)
+            candidates = winsupport.glob_below(root, "**", "*.jsonl")
 
         for path in sorted(candidates):
             # Exclude legacy desktop transcript mirrors
