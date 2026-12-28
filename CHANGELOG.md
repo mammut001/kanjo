@@ -351,6 +351,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `kanjo projects` had a column for each of the 30 supported agents and wrapped into an unreadable table. It now lists only the agents that the shown projects used, and project names in Chinese or Japanese no longer push the columns out of line
 
+
+### Fixed
+
+- `no_network = true` and `price_refresh = false` in `attribution.toml` also work at the end of the file, below a table such as `[subscriptions.claude]`. They were ignored there without a message, so Kanjo kept using the network.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
