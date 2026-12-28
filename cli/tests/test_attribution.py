@@ -232,6 +232,13 @@ dominant_threshold = 0.8
         self.assertEqual(cfg.match_override("/Users/dogecoin/scratch/y"), ("exclude", None))
         self.assertIsNone(cfg.match_override("/Users/dogecoin/other"))
 
+    def test_network_switches_work_below_any_table(self):
+        for table in ('[subscriptions.claude]\nplan = "pro"', '[overrides]\n"/a" = "github.com/x/y"', '[aliases]'):
+            cfg = from_dict(parse_toml_subset(table + "\n\nno_network = true\nprice_refresh = false\n"))
+            self.assertEqual((cfg.no_network, cfg.price_refresh), (True, False), table)
+            self.assertNotIn("no_network", cfg.overrides)
+            self.assertEqual(cfg.aliases, {})
+
     def test_json_file_and_validation(self):
         d = tempfile.mkdtemp()
         try:

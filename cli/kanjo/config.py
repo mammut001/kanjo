@@ -277,7 +277,7 @@ def from_dict(data: dict, source: Optional[str] = None) -> Config:
     stack = [v for v in data.values() if isinstance(v, dict)]
     while stack:  # nested tables too: [quota_windows.claude] then a bare exclude = [...]
         value = stack.pop()
-        for k in ("exclude", "dominant_threshold"):
+        for k in ("exclude", "dominant_threshold", "no_network", "price_refresh"):
             if k in value and k not in flat:
                 flat[k] = value.pop(k)
         stack.extend(v for v in value.values() if isinstance(v, dict))

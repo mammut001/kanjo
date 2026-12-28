@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+
+### Fixed
+
+- `no_network = true` and `price_refresh = false` in `attribution.toml` also work at the end of the file, below a table such as `[subscriptions.claude]`. They were ignored there without a message, so Kanjo kept using the network.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
