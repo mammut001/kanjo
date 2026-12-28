@@ -126,11 +126,11 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
         cache._evict_agents = None if dirs is None else set(dirs)
     if dirs is None:
         winsupport.unread.clear()
+    partial: Set[str] = set()  # logs whose result misses a file that could not be opened
+    stale: Set[str] = set()  # logs that could not be opened themselves, with the result of an earlier run
     seen = set()
     grouped: Dict[str, List[Session]] = {}
     grouped_paths: Dict[str, List[str]] = {}
-    partial: Set[str] = set()  # logs whose result misses a file that could not be opened
-    stale: Set[str] = set()  # logs that could not be opened themselves, with the result of an earlier run
     scope = ScanScope()
     if dirs is None or "antigravity" in dirs:
         _record_app_login()
@@ -145,10 +145,10 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
         stats[agent] = st
         scope.note_roots(agent, roots)
         for path, parent in module.discover(roots):
+            before = len(winsupport.unread)
             path = winsupport.openable_path(path)
             scope.note_path(agent, path)
             st.files += 1
-            before = len(winsupport.unread)
             try:
                 session = cache.get(agent, path, parent, module.parse_file) if cache else module.parse_file(path, parent)
             except ParseError as exc:
