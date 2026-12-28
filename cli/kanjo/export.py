@@ -40,7 +40,7 @@ from .sources import (
 )
 from . import __version__
 from .sources.base import (AGENT_LABELS, Message, ParseError, Session, drop_impossible_numbers, iso_utc,
-                           local_day, local_timezone_name, local_zone, replace_half_characters, session_label)
+                           local_day, local_timezone_name, local_zone, repair_text, session_label, valid_text)
 
 SCHEMA_VERSION = 1
 COST_NOTE = "API-equivalent cost estimated from public API prices. Not actual subscription spend."
@@ -142,6 +142,7 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
         scope.note_roots(agent, roots)
         for path, parent in module.discover(roots):
             path = winsupport.openable_path(path)
+            parent = valid_text(parent)
             scope.note_path(agent, path)
             st.files += 1
             try:
@@ -159,7 +160,7 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
                     ledger.note_unparsed(agent, path, error=_error_text(exc))
                 continue
             if not cache:  # the cache does this once, when it parses the file
-                replace_half_characters(session)
+                repair_text(session)
             drop_impossible_numbers(session)
             if not session.messages:
                 m_key = marker_key(agent, path)

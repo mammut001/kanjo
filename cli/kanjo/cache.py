@@ -20,7 +20,7 @@ import time
 import zlib
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
-from .sources.base import Message, ParseError, Session, replace_half_characters
+from .sources.base import Message, ParseError, Session, repair_text
 
 CACHE_VERSION = 10  # 9: Claude side calls from cost-state; 10: Codex fast and ultrafast tiers
 REPO_CACHE_VERSION = 2
@@ -595,7 +595,7 @@ class SessionCache:
                 self.dirty = True
                 self.dirty_keys.add(key)
             raise
-        replace_half_characters(session)
+        repair_text(session)
         if sig is not None:
             dumped = _dump_session(session)
             if entry is not None and entry.get("session") == dumped:

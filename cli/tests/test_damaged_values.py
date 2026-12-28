@@ -10,7 +10,7 @@ from unittest import mock
 
 from kanjo import export
 from kanjo.cache import SessionCache
-from kanjo.sources.base import MAX_COUNT, Message, Session, drop_impossible_numbers, replace_half_characters
+from kanjo.sources.base import MAX_COUNT, Message, Session, drop_impossible_numbers, repair_text
 
 INT64_MAX = 2 ** 63 - 1
 DAY = 1782900000.0  # 2026-07-01
@@ -59,20 +59,29 @@ class DropImpossibleNumbersTests(unittest.TestCase):
         self.assertEqual((session.started, session.ended, session.origin_ts), (DAY, DAY + 60, None))
 
 
-class HalfCharacterTests(unittest.TestCase):
+class RepairTextTests(unittest.TestCase):
     def test_every_text_can_be_written(self):
         half = "a\ud83d"
         session = Session(id=half, agent="claude", file="f", cwd=half, branch=half, subagent_of=half, title=half,
                           messages=[Message(ts=DAY, model=half, cwd=half, branch=half, key=half, account=half)],
                           tool_paths=[["/ok", half]], cwd_counts={half: 2, "/ok": 1}, remote_hints={half: half})
-        replace_half_characters(session)
+        repair_text(session)
         json.dumps(dataclasses.asdict(session), ensure_ascii=False).encode("utf-8")
         self.assertEqual(session.title, "a\ufffd")
         self.assertEqual(session.cwd_counts, {"a\ufffd": 2, "/ok": 1})
 
+    def test_values_that_are_not_text(self):
+        session = Session(id=7, agent="claude", file="f", cwd=["/x"], title={"a": 1},
+                          messages=[Message(ts=DAY, model=float("nan"), key=5)],
+                          tool_paths=[["/ok", 3]], cwd_counts={5: 1, "/ok": 1}, remote_hints={"/ok": 9})
+        repair_text(session)
+        self.assertEqual((session.id, session.cwd, session.title), ("7", None, None))
+        self.assertEqual((session.messages[0].model, session.messages[0].key), ("unknown", None))
+        self.assertEqual((session.tool_paths, session.cwd_counts, session.remote_hints), ([["/ok"]], {"/ok": 1}, {}))
+
     def test_whole_characters_are_untouched(self):
         session = Session(id="s", agent="claude", file="f", title="修复 😀 é", messages=[])
-        replace_half_characters(session)
+        repair_text(session)
         self.assertEqual(session.title, "修复 😀 é")
 
 

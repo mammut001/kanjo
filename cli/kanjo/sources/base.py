@@ -178,29 +178,33 @@ def drop_impossible_numbers(session: Session) -> None:
             setattr(session, name, pick(times) if pick and times else None)
 
 
-def _valid_text(value):
-    if not isinstance(value, str) or value.isascii():
-        return value
-    return _SURROGATE.sub("\ufffd", value)
+def valid_text(value) -> Optional[str]:
+    """``value`` with lone surrogates replaced; ``None`` when it is not text."""
+    if not isinstance(value, str):
+        return None
+    return value if value.isascii() else _SURROGATE.sub("\ufffd", value)
 
 
-def replace_half_characters(session: Session) -> None:
-    """Replace lone surrogates, which JSON can escape but no file can hold.
+def repair_text(session: Session) -> None:
+    """Make every text of a session one that can be written to a file.
 
-    An agent that cuts a text to a length can cut an emoji in half. One such title would
-    otherwise make every write of the ledger, the cache and the report fail.
+    JSON can escape half a character, UTF-8 cannot hold one, and an agent that cuts a text
+    to a length can cut an emoji in half. One such title would otherwise make every write
+    of the ledger, the cache and the report fail. A value that is not text counts as missing.
     """
-    for name in ("id", "cwd", "branch", "subagent_of", "title"):
-        setattr(session, name, _valid_text(getattr(session, name)))
+    session.id = valid_text(session.id) or valid_text(str(session.id))
+    for name in ("cwd", "branch", "subagent_of", "title"):
+        setattr(session, name, valid_text(getattr(session, name)))
     for m in session.messages:
-        for name in ("model", "cwd", "branch", "key", "account"):
+        m.model = valid_text(m.model) or "unknown"
+        for name in ("cwd", "branch", "key", "account"):
             value = getattr(m, name)
-            valid = _valid_text(value)
-            if valid is not value:
-                setattr(m, name, valid)
-    session.tool_paths = [[_valid_text(p) for p in call] for call in session.tool_paths]
-    session.cwd_counts = {_valid_text(path): n for path, n in session.cwd_counts.items()}
-    session.remote_hints = {_valid_text(path): _valid_text(url) for path, url in session.remote_hints.items()}
+            if value is not None:
+                setattr(m, name, valid_text(value))
+    session.tool_paths = [[p for p in map(valid_text, call) if p] for call in session.tool_paths]
+    session.cwd_counts = {valid_text(path): n for path, n in session.cwd_counts.items() if valid_text(path)}
+    session.remote_hints = {valid_text(path): valid_text(url) for path, url in session.remote_hints.items()
+                            if valid_text(path) and valid_text(url)}
 
 
 class ParseError(Exception):
