@@ -65,6 +65,8 @@ struct SessionRow: View {
                     Text(session.subagents == 1
                          ? L10n.tr("session.subagent.singular", session.subagents)
                          : L10n.tr("session.subagent.plural", session.subagents))
+                        .lineLimit(1)
+                        .fixedSize()
                         .hoverTip(L10n.tr("session.subagents_help"))
                 }
                 Spacer(minLength: 4)

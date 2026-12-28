@@ -358,6 +358,8 @@
 "overview.badge.local_help" = "Sin remoto git; se identifica por su ruta absoluta.";
 "overview.row.subtitle.singular" = "%d sesión · %@ tokens · activo %@";
 "overview.row.subtitle.plural" = "%d sesiones · %@ tokens · activo %@";
+"overview.row.subtitle_short.singular" = "%d sesión · %@ tokens · %@";
+"overview.row.subtitle_short.plural" = "%d sesiones · %@ tokens · %@";
 "overview.row.last_active" = "Última actividad %@";
 "overview.action.pin" = "Fijar arriba";
 "overview.action.unpin" = "Dejar de fijar";

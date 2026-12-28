@@ -831,14 +831,13 @@ struct ProjectRow: View {
                 VStack(alignment: .leading, spacing: 3) {
                     titleLine(dotsOnly: false)
                     HStack(alignment: .center, spacing: 8) {
-                        let sessStr = project.sessions == 1
-                            ? L10n.tr("overview.row.subtitle.singular", project.sessions, Fmt.tokens(project.tokens.total), ShortDate.relative(project.lastActive))
-                            : L10n.tr("overview.row.subtitle.plural", project.sessions, Fmt.tokens(project.tokens.total), ShortDate.relative(project.lastActive))
-                        Text(sessStr)
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .hoverTip(L10n.tr("overview.row.last_active", Fmt.day(project.lastActive)))
+                        // 从长到短挑一个放得下的：日期截成「aktiv 1…」会被读成别的日期。
+                        ViewThatFits(in: .horizontal) {
+                            ForEach(subtitles, id: \.self) { Text($0).lineLimit(1) }
+                        }
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                        .hoverTip(L10n.tr("overview.row.last_active", Fmt.day(project.lastActive)))
                         Spacer(minLength: 8)
                         strip.hidden()
                     }
@@ -877,6 +876,18 @@ struct ProjectRow: View {
             ProjectContextMenu(project: project, pinned: pinned, hidden: false,
                                onTogglePin: onTogglePin, onToggleHidden: onHide)
         }
+    }
+
+    /// 副标题的几种写法，从完整到最短。
+    private var subtitles: [String] {
+        let number = project.sessions == 1 ? "singular" : "plural"
+        let tokens = Fmt.tokens(project.tokens.total)
+        let active = ShortDate.relative(project.lastActive)
+        return [
+            L10n.tr("overview.row.subtitle.\(number)", project.sessions, tokens, active),
+            L10n.tr("overview.row.subtitle_short.\(number)", project.sessions, tokens, active),
+            L10n.tr("overview.tokens_count", tokens) + " · " + active,
+        ]
     }
 
     /// 标题行画两遍：按钮里一遍（圆点隐藏），上层只显示圆点，这样圆点的悬停卡片不被按钮挡住。

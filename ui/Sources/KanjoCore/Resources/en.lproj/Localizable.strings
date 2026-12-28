@@ -358,6 +358,8 @@
 "overview.badge.local_help" = "No git remote; identified by its absolute path.";
 "overview.row.subtitle.singular" = "%d session · %@ tokens · active %@";
 "overview.row.subtitle.plural" = "%d sessions · %@ tokens · active %@";
+"overview.row.subtitle_short.singular" = "%d session · %@ tokens · %@";
+"overview.row.subtitle_short.plural" = "%d sessions · %@ tokens · %@";
 "overview.row.last_active" = "Last active %@";
 "overview.action.pin" = "Pin to top";
 "overview.action.unpin" = "Unpin";
