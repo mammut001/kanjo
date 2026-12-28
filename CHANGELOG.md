@@ -318,6 +318,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Disk: one worktree with an unreadable `.git` file no longer makes the whole disk report fail; only that worktree is kept from being cleaned.
 
+
+### Fixed
+
+- Agents: input, output and cache tokens and the cache hit rate for a time range are now the range's own numbers. They were estimated from whole sessions, and on iPhone every range showed the all-time cache hit rate.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

@@ -2079,6 +2079,13 @@ def build_agent_detail(
             )
             multiplier_str = f"{cycle_usage / price:.1f}×" if cycle_usage > 0 else "—"
 
+    has_model_days = (
+        any("by_model_by_day" in p for p in (doc.get("projects") or []) if isinstance(p, dict))
+        or any("by_model_by_day" in b for b in (doc.get("buckets") or {}).values() if isinstance(b, dict)))
+    range_usage = filtered_usage(doc, time_range, now=now_dt) if has_model_days else None
+    range_models = ([m for m in aggregate_models(range_usage) if m["agent"] == agent]
+                    if range_usage is not None else [])
+
     # Token breakdown (input / output / cache_read / cache_write)
     exact_map = _exact_agent_breakdowns(doc)
     exact = exact_map.get(agent)
@@ -2101,6 +2108,15 @@ def build_agent_detail(
                       + (filtered.excluded.get("sessions_detail") or [])):
                 if isinstance(s, dict) and s.get("agent") == agent:
                     in_range_sessions.append(s)
+            # With model days for all of the range's usage the models' tokens are exact.
+            if range_usage is not None and all(
+                    fp.tokens <= 0 or fp.project.get("by_model_by_day") is not None
+                    for fp in range_usage.projects) and all(
+                    b.tokens <= 0 or b.by_model_by_day is not None
+                    for b in (range_usage.unattributed, range_usage.excluded)):
+                w_in, w_out, w_cr, w_cw = (float(sum(m["parts"][i] for m in range_models)) for i in range(4))
+                if w_in + w_out + w_cr + w_cw > 0:
+                    in_range_sessions = []
             for s in in_range_sessions:
                 _, st = session_in_range_cost_tokens(s)
                 if st <= 0:
@@ -2175,13 +2191,10 @@ def build_agent_detail(
             cur[5] += m_tot
             cur[6] = cur[6] or est
 
-    projects_with_model_days = any("by_model_by_day" in p for p in (doc.get("projects") or []) if isinstance(p, dict))
-    buckets_with_model_days = any("by_model_by_day" in b for b in (doc.get("buckets") or {}).values() if isinstance(b, dict))
-    if projects_with_model_days or buckets_with_model_days:
-        for m in aggregate_models(filtered_usage(doc, time_range, now=now_dt)):
-            if m["agent"] == agent:
-                mi, mo, mcr, mcw, _, mtot = m["parts"]
-                add_model_entry(m["model"], m["cost"], mi, mo, mcr, mcw, mtot, m["estimated"])
+    if range_usage is not None:
+        for m in range_models:
+            mi, mo, mcr, mcw, _, mtot = m["parts"]
+            add_model_entry(m["model"], m["cost"], mi, mo, mcr, mcw, mtot, m["estimated"])
     elif time_range == TimeRange.ALL:
         for p in (doc.get("projects") or []):
             if not isinstance(p, dict):

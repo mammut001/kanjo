@@ -67,6 +67,45 @@ public sealed class AgentSummaryTests : KanjoTestCase
         Assert.True(costs[^1] >= 0);
     }
 
+    /// <summary>会话跨两天：前一天几乎全是缓存，今天只有一半。今天的拆分不能按整个会话的比例算。</summary>
+    [Fact]
+    public void TestRangeBreakdownUsesTheModelDaysOfThatRange()
+    {
+        const string json = """
+            {"schema_version": 1, "generated_at": "2026-11-10T12:00:00Z", "timezone": "UTC", "currency": "USD", "cost_note": "",
+             "totals": {"cost": 2, "tokens": {"input": 1000, "output": 200, "cache_read": 10000, "cache_write": 0, "thinking": 0, "total": 11200}, "sessions": 1},
+             "projects": [{"id": "p", "name": "p", "remote": null, "paths": ["/p"], "cost": 2, "sessions": 1,
+              "tokens": {"input": 1000, "output": 200, "cache_read": 10000, "cache_write": 0, "thinking": 0, "total": 11200},
+              "first_active": "2026-11-09", "last_active": "2026-11-10",
+              "by_agent": [{"agent": "claude", "label": "Claude Code", "cost": 2, "sessions": 1,
+               "tokens": {"input": 1000, "output": 200, "cache_read": 10000, "cache_write": 0, "thinking": 0, "total": 11200}}],
+              "by_model": [],
+              "by_day": [
+               {"day": "2026-11-09", "cost": 1, "tokens": 9100, "by_agent": {"claude": 1}, "by_agent_tokens": {"claude": 9100}},
+               {"day": "2026-11-10", "cost": 1, "tokens": 2100, "by_agent": {"claude": 1}, "by_agent_tokens": {"claude": 2100}}],
+              "by_model_by_day": [
+               {"day": "2026-11-09", "model": "m", "agent": "claude", "cost": 1, "estimated": false,
+                "tokens": {"input": 0, "output": 100, "cache_read": 9000, "cache_write": 0, "thinking": 0, "total": 9100}},
+               {"day": "2026-11-10", "model": "m", "agent": "claude", "cost": 1, "estimated": false,
+                "tokens": {"input": 1000, "output": 100, "cache_read": 1000, "cache_write": 0, "thinking": 0, "total": 2100}}],
+              "sessions_detail": [{"id": "s", "agent": "claude", "label": "Claude Code", "started": "2026-11-09T10:00:00Z", "ended": "2026-11-10T11:00:00Z",
+               "cwd": "/p", "branch": null, "models": ["m"], "title": null, "cost": 2, "share": 1, "attribution": "files", "subagents": 0,
+               "tokens": {"input": 1000, "output": 200, "cache_read": 10000, "cache_write": 0, "thinking": 0, "total": 11200}}]}],
+             "buckets": {
+              "unattributed": {"cost": 0, "tokens": {"total": 0}, "sessions": 0, "sessions_detail": []},
+              "excluded": {"cost": 0, "tokens": {"total": 0}, "sessions": 0, "sessions_detail": []},
+              "parse_failed": {"sessions": 0, "files": []}}}
+            """;
+        var now = new DateTimeOffset(2026, 11, 10, 12, 0, 0, TimeSpan.Zero);
+        var report = ReportDecoder.Decode(json);
+        var filtered = RangeEngine.Filtered(
+            report, RangeEngine.Spec(TimeRange.Today, report, now), RangeContext.FallbackAgent);
+        var row = Assert.Single(AgentSummary.Build(report, filtered, now).Rows);
+
+        Assert.Equal(new Tokens(1000, 100, 1000, 0, 0, 2100), row.TokenBreakdown);
+        Assert.Equal(0.5, row.CacheHitRate!.Value, 9);
+    }
+
     [Fact]
     public void TestCacheHitRateMath()
     {

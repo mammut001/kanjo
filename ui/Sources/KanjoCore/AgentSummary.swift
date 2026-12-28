@@ -154,6 +154,7 @@ public enum AgentSummary {
         let tz = RangeEngine.timezone(of: report)
         let exactBreakdowns = exactAllTimeBreakdowns(report: report)
         let inRangeSessionsByAgent = collectInRangeSessions(filtered: filtered)
+        let modelsAreExact = hasModelDays(filtered)
 
         // 5. 构建每个 agent 的行数据
         var rows: [AgentSummaryRow] = []
@@ -172,6 +173,8 @@ public enum AgentSummary {
             } else {
                 breakdown = apportionedBreakdown(
                     targetTokens: tokens,
+                    exactBreakdown: modelsAreExact
+                        ? (modelsByAgent[agent] ?? []).reduce(Tokens.zero) { $0 + $1.tokens } : nil,
                     inRangeSessions: inRangeSessionsByAgent[agent] ?? [],
                     spec: filtered.spec,
                     fallbackBreakdown: exactBreakdowns[agent]
@@ -243,6 +246,12 @@ public enum AgentSummary {
         return out
     }
 
+    /// 范围内有用量的项目和桶都带按天的模型数据：各模型的 token 拆分是准确值，不必按会话估算。
+    private static func hasModelDays(_ filtered: FilteredReport) -> Bool {
+        filtered.projects.allSatisfy { $0.tokens == 0 || $0.project.byModelByDay != nil }
+            && [filtered.unattributed, filtered.excluded].allSatisfy { $0.tokens == 0 || $0.byModelByDay != nil }
+    }
+
     private static func collectInRangeSessions(filtered: FilteredReport) -> [String: [Session]] {
         var out: [String: [Session]] = [:]
         for fp in filtered.projects {
@@ -258,11 +267,19 @@ public enum AgentSummary {
 
     private static func apportionedBreakdown(
         targetTokens: Int,
+        exactBreakdown: Tokens?,
         inRangeSessions: [Session],
         spec: RangeSpec,
         fallbackBreakdown: Tokens?
     ) -> Tokens {
         guard targetTokens > 0 else { return .zero }
+        // 准确拆分优先；手机快照的会话只有总数，没有它就只能套用全部时间的比例。
+        var inRangeSessions = inRangeSessions
+        var fallbackBreakdown = fallbackBreakdown
+        if let exact = exactBreakdown, exact.input + exact.output + exact.cacheRead + exact.cacheWrite > 0 {
+            inRangeSessions = []
+            fallbackBreakdown = exact
+        }
         var wInput = 0.0
         var wOutput = 0.0
         var wCacheRead = 0.0

@@ -192,6 +192,7 @@ public static class AgentSummary
         var tz = RangeEngine.TimezoneOf(report);
         var exactBreakdowns = ExactAllTimeBreakdowns(report);
         var inRangeSessionsByAgent = CollectInRangeSessions(filtered);
+        var modelsAreExact = HasModelDays(filtered);
 
         // 5. 构建每个 agent 的行数据
         var rows = new List<AgentSummaryRow>(activeAgents.Count);
@@ -213,6 +214,9 @@ public static class AgentSummary
             {
                 breakdown = ApportionedBreakdown(
                     tokens,
+                    modelsAreExact
+                        ? (modelsByAgent.GetValueOrDefault(agent) ?? []).Aggregate(Tokens.Zero, (sum, m) => sum + m.Tokens)
+                        : null,
                     inRangeSessionsByAgent.GetValueOrDefault(agent) ?? [],
                     filtered.Spec,
                     exactBreakdowns.TryGetValue(agent, out var fb) ? fb : null);
@@ -520,6 +524,11 @@ public static class AgentSummary
         return output;
     }
 
+    /// <summary>范围内有用量的项目和桶都带按天的模型数据：各模型的 token 拆分是准确值，不必按会话估算。</summary>
+    private static bool HasModelDays(FilteredReport filtered) =>
+        filtered.Projects.All(p => p.Tokens == 0 || p.Project.ByModelByDay is not null)
+        && new[] { filtered.Unattributed, filtered.Excluded }.All(b => b.Tokens == 0 || b.ByModelByDay is not null);
+
     private static Dictionary<string, List<Session>> CollectInRangeSessions(FilteredReport filtered)
     {
         var output = new Dictionary<string, List<Session>>(StringComparer.Ordinal);
@@ -545,11 +554,19 @@ public static class AgentSummary
 
     private static Tokens ApportionedBreakdown(
         long targetTokens,
+        Tokens? exactBreakdown,
         IReadOnlyList<Session> inRangeSessions,
         RangeSpec spec,
         Tokens? fallbackBreakdown)
     {
         if (targetTokens <= 0) return Tokens.Zero;
+
+        // 准确拆分优先；没有它才按会话估算。
+        if (exactBreakdown is { } exact && exact.Input + exact.Output + exact.CacheRead + exact.CacheWrite > 0)
+        {
+            inRangeSessions = [];
+            fallbackBreakdown = exact;
+        }
 
         double wInput = 0;
         double wOutput = 0;
