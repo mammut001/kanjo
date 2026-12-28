@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+
+### Fixed
+
+- Quota reset times are read whatever their number of decimals. With macOS's own Python 3.9 a time such as `12:00:00.5Z` was not understood, so that quota went missing.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

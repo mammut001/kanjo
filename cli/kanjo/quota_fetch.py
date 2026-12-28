@@ -34,6 +34,7 @@ from typing import Dict, List, Optional, Tuple
 from . import atomic_io, winsupport
 from .net import ssl_context
 from .quota_claude_cache import scan_claude_desktop_cache
+from .sources.base import parse_iso
 
 CACHE_VERSION = 1
 CACHE_TTL = 300  # 5 minutes
@@ -86,22 +87,12 @@ def _iso_utc(ts: Optional[float]) -> Optional[str]:
         return None
 
 
-def _parse_iso(text: Optional[str]) -> Optional[float]:
-    if not isinstance(text, str) or not text.strip():
-        return None
-    raw = text.strip().replace("Z", "+00:00")
-    try:
-        return datetime.fromisoformat(raw).timestamp()
-    except (ValueError, TypeError):
-        return None
-
-
 def _timestamp(value):
     if isinstance(value, str):
         try:
             value = float(value)
         except ValueError:
-            return _parse_iso(value)
+            return parse_iso(value)
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         return None
     value = float(value)
@@ -282,7 +273,7 @@ def load_antigravity_account_quotas(now: Optional[float] = None) -> Dict[str, di
                 continue
             resets_at = w.get("resets_at")
             resets_str = resets_at if isinstance(resets_at, str) and resets_at.strip() else None
-            reset_ts = _parse_iso(resets_str) if resets_str else None
+            reset_ts = parse_iso(resets_str) if resets_str else None
             if reset_ts is None or reset_ts <= now_ts:
                 used_pct = None
             else:
@@ -659,17 +650,17 @@ def _parse_antigravity_cli_usage(output: str, now: float) -> Optional[dict]:
             continue
         try:
             percent = float(remaining[:-1])
-            reset_time = datetime.fromisoformat(reset.replace("Z", "+00:00"))
         except ValueError:
             continue
-        if not 0 <= percent <= 100 or reset_time.tzinfo is None:
+        reset_ts = parse_iso(reset)
+        if not 0 <= percent <= 100 or reset_ts is None:
             continue
         if label in buckets:
             return None
         buckets[label] = {
             "displayName": label,
             "remainingFraction": percent / 100.0,
-            "resetTime": reset_time.timestamp(),
+            "resetTime": reset_ts,
             "windowMinutes": minutes[label],
         }
 
@@ -1038,8 +1029,8 @@ def _claude_from_config(now: float) -> Optional[dict]:
             if isinstance(cached, dict):
                 util = cached.get("utilization")
                 if isinstance(util, dict):
-                    seven_reset = _parse_iso(util.get("seven_day", {}).get("resets_at")) if isinstance(util.get("seven_day"), dict) else None
-                    five_reset = _parse_iso(util.get("five_hour", {}).get("resets_at")) if isinstance(util.get("five_hour"), dict) else None
+                    seven_reset = parse_iso(util.get("seven_day", {}).get("resets_at")) if isinstance(util.get("seven_day"), dict) else None
+                    five_reset = parse_iso(util.get("five_hour", {}).get("resets_at")) if isinstance(util.get("five_hour"), dict) else None
                     if (seven_reset is None or seven_reset <= now) and (five_reset is None or five_reset <= now):
                         return None
                     res = parse_claude_usage(util, now=now)
@@ -1118,7 +1109,7 @@ def extract_claude_extra_windows(payload: dict, now: float) -> List[dict]:
         if not isinstance(bucket, dict):
             continue
         pct = _percentage(bucket.get("utilization"))
-        reset = _parse_iso(bucket.get("resets_at"))
+        reset = parse_iso(bucket.get("resets_at"))
         if reset is None and pct is None:
             continue
         if reset is not None and reset <= now:
@@ -1159,7 +1150,7 @@ def extract_claude_extra_windows(payload: dict, now: float) -> List[dict]:
                 continue
             raw_pct = item.get("percent_precise") if item.get("percent_precise") is not None else item.get("percent")
             pct = _percentage(raw_pct)
-            reset = _parse_iso(item.get("resets_at"))
+            reset = parse_iso(item.get("resets_at"))
             if reset is None and pct is None:
                 continue
             if reset is not None and reset <= now:
@@ -1188,7 +1179,7 @@ def parse_claude_usage(data: dict, now: float) -> Optional[dict]:
 
     # Weekly
     sec_pct = _percentage(seven.get("utilization"))
-    sec_reset = _parse_iso(seven.get("resets_at"))
+    sec_reset = parse_iso(seven.get("resets_at"))
     sec_hours = 168
     if sec_reset is not None and sec_reset <= now:
         period = sec_hours * 3600
@@ -1197,7 +1188,7 @@ def parse_claude_usage(data: dict, now: float) -> Optional[dict]:
 
     # 5h
     pri_pct = _percentage(five.get("utilization"))
-    pri_reset = _parse_iso(five.get("resets_at"))
+    pri_reset = parse_iso(five.get("resets_at"))
     pri_hours = 5
     if pri_reset is not None and pri_reset <= now:
         pri_reset = None
@@ -1254,7 +1245,7 @@ def _load_grok_auth() -> Optional[str]:
         if isinstance(token, str) and token.strip():
             expires_at = entry.get("expires_at")
             if isinstance(expires_at, str):
-                exp = _parse_iso(expires_at)
+                exp = parse_iso(expires_at)
                 if exp and exp <= time.time():
                     continue  # expired
             return token.strip()
@@ -1310,7 +1301,7 @@ def parse_grok_usage(data: dict, now: float) -> Optional[dict]:
         return None
     period = cfg.get("currentPeriod") if isinstance(cfg.get("currentPeriod"), dict) else {}
     end_raw = period.get("end") or cfg.get("billingPeriodEnd")
-    reset_ts = _parse_iso(end_raw)
+    reset_ts = parse_iso(end_raw)
 
     pct_raw = cfg.get("creditUsagePercent")
     if "creditUsagePercent" not in cfg:
@@ -1459,7 +1450,7 @@ def parse_copilot_usage(data: dict, now: float) -> Optional[dict]:
         text = reset_raw.strip()
         if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
             text = f"{text}T00:00:00Z"
-        reset_ts = _parse_iso(text)
+        reset_ts = parse_iso(text)
     if reset_ts is None:
         return None
 
