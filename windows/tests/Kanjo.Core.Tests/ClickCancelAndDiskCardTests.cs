@@ -230,7 +230,32 @@ public sealed class ClickCancelAndDiskCardTests : KanjoTestCase
         });
     }
 
-    /// <summary>计划固定列出 40 个路径（卡里的列表一定要滚）；<see cref="Fail"/> 时确认那一步报一条很长的错。</summary>
+    [Fact]
+    public void AVeryLongPlanOnlyCreatesTheRowsInView()
+    {
+        OnUi(() =>
+        {
+            var services = NewServices(new LongPlanDiskSource(LoadDiskFixture()) { Count = 20_000 });
+            services.Disk.RefreshBlocking();
+            var (page, window) = OpenPlanCard(services);
+            List<string?> Shown() => CardList(page).GetVisualDescendants().OfType<MiddleCopyText>()
+                .Select(t => ToolTip.GetTip(t) as string).ToList();
+
+            Assert.Contains("/tmp/fake/session-0.jsonl", Shown());
+            Assert.InRange(Shown().Count, 1, 200);
+
+            // 最后一条也能滚到。
+            for (var i = 0; i < 3; i++)
+            {
+                CardList(page).ScrollToEnd();
+                Settle(window);
+            }
+            Assert.Contains("/tmp/fake/session-19999.jsonl", Shown());
+            Assert.InRange(Shown().Count, 1, 200);
+        });
+    }
+
+    /// <summary>计划默认列出 40 个路径（卡里的列表一定要滚）；<see cref="Fail"/> 时确认那一步报一条很长的错。</summary>
     private sealed class LongPlanDiskSource(DiskReport report) : IDiskSource
     {
         private static readonly string Why = string.Join(" ", Enumerable.Repeat("session-id-0123456789", 200));
@@ -239,13 +264,15 @@ public sealed class ClickCancelAndDiskCardTests : KanjoTestCase
 
         public bool Fail;
 
+        public int Count = 40;
+
         public DiskReport Load() => report;
 
         public CleanResult Clean(IReadOnlyList<string> ids, string? olderThan, bool confirmed,
             IReadOnlyList<string>? onlyPaths = null)
         {
             if (confirmed && Fail) throw DataSourceError.LaunchFailed(Why);
-            var paths = Enumerable.Range(0, 40).Select(i => $"/tmp/fake/session-{i}.jsonl").ToList();
+            var paths = Enumerable.Range(0, Count).Select(i => $"/tmp/fake/session-{i}.jsonl").ToList();
             return new CleanResult(paths, 123, RoList<CleanSkip>.Empty);
         }
     }

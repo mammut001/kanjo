@@ -193,6 +193,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Mac app: the disk clean confirmation no longer freezes the app when an age-based clean lists thousands of files.
 
+
+### Fixed
+
+- Windows app: the disk clean confirmation no longer freezes the app when an age-based clean lists thousands of files.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
