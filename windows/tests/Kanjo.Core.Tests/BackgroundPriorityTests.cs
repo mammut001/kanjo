@@ -104,6 +104,11 @@ public sealed class BackgroundPriorityTests : KanjoTestCase
 
         Runner(cli).Run(CliRunner.DiskCleanArguments(["x"], null, confirmed: false));
         Assert.Equal([$"disk {Normal} {Normal}"], Lines(log));
+
+        // 日志目录和手机快照也没有人在等（假 CLI 的目录输出不完整，解不开，这里只看优先级）。
+        Assert.Throws<DecodeError>(() => Runner(cli).Paths());
+        Runner(cli).ExportMobile(hideProjectNames: false);
+        Assert.Equal([$"paths {BelowNormal} {BelowNormal}", $"export {BelowNormal} {BelowNormal}"], Lines(log));
     }
 
     /// <summary>第一次加载和用户点的刷新照常，之后的定时刷新才降低。</summary>

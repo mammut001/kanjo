@@ -203,7 +203,7 @@ public sealed class CliRunner : IReportCommandRunner
 
     /// <summary>
     /// 用户没在等结果的运行（定时刷新）：低优先级，不和前台程序抢 CPU（Mac 的 <c>qualityOfService: .background</c>）。
-    /// 磁盘扫描、日志目录和手机快照不看这一项，和 Mac 一样总是低优先级。
+    /// 磁盘扫描、日志目录和手机快照不看这一项，和 Mac 一样总是低优先级（<see cref="AlwaysBackground"/>）。
     /// </summary>
     public bool Background { get; init; }
 
@@ -299,10 +299,9 @@ public sealed class CliRunner : IReportCommandRunner
     }
 
     /// <summary>运行 `kanjo &lt;args...&gt;`。返回 stdout / stderr / 退出码。</summary>
-    public CliResult Run(IReadOnlyList<string> arguments, CancellationToken cancellationToken = default, string? stdinText = null,
-        bool background = false) =>
+    public CliResult Run(IReadOnlyList<string> arguments, CancellationToken cancellationToken = default, string? stdinText = null) =>
         Launch(arguments, Timeout, Environment, stdinText,
-            cancellationToken.CanBeCanceled ? cancellationToken : CancellationToken, background: background);
+            cancellationToken.CanBeCanceled ? cancellationToken : CancellationToken);
 
     /// <summary>错误信息里显示的命令（和 Mac 一样，自定义命令显示实际执行的那一行）。</summary>
     private string Display(IReadOnlyList<string> arguments) =>
@@ -310,12 +309,16 @@ public sealed class CliRunner : IReportCommandRunner
             ? line
             : "python -m kanjo " + string.Join(" ", arguments);
 
+    /// <summary>Mac 上固定用 <c>.background</c> 的命令：磁盘扫描（清理不算）、日志目录、手机快照。</summary>
+    private static bool AlwaysBackground(IReadOnlyList<string> arguments) =>
+        arguments is ["disk", "--json", ..] or ["paths", ..] or ["export", "--mobile", ..];
+
     /// <summary>所有子命令的唯一启动点：自定义命令经 shell，否则内置 Python `-m kanjo`。</summary>
     private CliResult Launch(IReadOnlyList<string> arguments, TimeSpan timeout,
         IReadOnlyDictionary<string, string> environment, string? stdinText, CancellationToken cancellationToken,
         bool binaryStdout = false, bool background = false)
     {
-        background |= Background;
+        background |= Background || AlwaysBackground(arguments);
         if (Command is { } custom && CustomCliCommand.Line(custom, arguments) is { } line)
         {
             return CustomCliCommand.Run(line, CommandWorkingDirectory, timeout, environment, stdinText,
@@ -338,11 +341,10 @@ public sealed class CliRunner : IReportCommandRunner
     }
 
     /// <summary>运行并把失败 / 超时 / 空输出转成 <see cref="DataSourceError"/>。</summary>
-    public CliResult RunChecked(IReadOnlyList<string> arguments, string emptyWhat = "Command output", CancellationToken cancellationToken = default, string? stdinText = null,
-        bool background = false)
+    public CliResult RunChecked(IReadOnlyList<string> arguments, string emptyWhat = "Command output", CancellationToken cancellationToken = default, string? stdinText = null)
     {
         var display = Display(arguments);
-        var result = Run(arguments, cancellationToken, stdinText, background);
+        var result = Run(arguments, cancellationToken, stdinText);
         if (result.TimedOut)
         {
             throw DataSourceError.CommandTimedOut(display, (int)Timeout.TotalSeconds);
@@ -378,7 +380,7 @@ public sealed class CliRunner : IReportCommandRunner
     {
         var args = MobileExportArguments(hideProjectNames);
         var result = Launch(args, Timeout, Environment, null,
-            cancellationToken.CanBeCanceled ? cancellationToken : CancellationToken, binaryStdout: true, background: true);
+            cancellationToken.CanBeCanceled ? cancellationToken : CancellationToken, binaryStdout: true);
         if (result.TimedOut) throw DataSourceError.CommandTimedOut(Display(args), (int)Timeout.TotalSeconds);
         if (result.ExitCode != 0) throw DataSourceError.CommandFailed(Display(args), result.ExitCode, result.Stderr);
         return result.RawStdout is { Length: > 0 } bytes
@@ -391,7 +393,7 @@ public sealed class CliRunner : IReportCommandRunner
         var args = new List<string> { "disk", "--json" };
         if (rescan) args.Add("--rescan");
         else if (maxAge is { } age) args.AddRange(["--max-age", ((int)age.TotalSeconds).ToString()]);
-        var result = RunChecked(args, cancellationToken: cancellationToken, background: true);
+        var result = RunChecked(args, cancellationToken: cancellationToken);
         return DiskDecoder.Decode(result.StdoutBytes);
     }
 
@@ -420,7 +422,7 @@ public sealed class CliRunner : IReportCommandRunner
 
     public IReadOnlyDictionary<string, IReadOnlyList<string>> Paths()
     {
-        var result = RunChecked(["paths", "--json"], background: true);
+        var result = RunChecked(["paths", "--json"]);
         return ReportDecoder.DecodePathsJson(result.StdoutBytes);
     }
 
