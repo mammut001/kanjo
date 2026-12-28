@@ -29,6 +29,9 @@ public class ScrollPage : ScrollViewer
     /// <summary>等布局完成后要恢复的滚动位置（返回上一页时用）。</summary>
     private double? _pendingOffset;
 
+    /// <summary>等布局完成后要放回去的键盘焦点。</summary>
+    private KeyboardFocus? _pendingFocus;
+
     public ScrollPage(bool snapshot)
     {
         HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
@@ -63,10 +66,24 @@ public class ScrollPage : ScrollViewer
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
             UpdateLayout();
+            if (_pendingFocus is { } focus)
+            {
+                _pendingFocus = null;
+                // 拿到焦点会让页面把它滚进视口，所以先放焦点，再滚回原来的位置。
+                focus.Restore(this);
+            }
             if (_pendingOffset is not { } pending) return;
             _pendingOffset = null;
             ScrollTo(pending);
         }, Avalonia.Threading.DispatcherPriority.Loaded);
+    }
+
+    /// <summary>换掉内容之前调用：键盘焦点在这一页里时，新内容布局好后放回同名的控件上。</summary>
+    public void KeepKeyboardFocus()
+    {
+        // 连着重建两次时，第二次已经没有焦点可记，用第一次记下的。
+        _pendingFocus ??= KeyboardFocus.Capture(this);
+        if (_pendingFocus is not null) RestoreOffsetLater(TargetOffset);
     }
 
     /// <summary>当前滚动位置（0 起）。</summary>

@@ -372,8 +372,10 @@ public sealed class PanelView : Grid
             return;
         }
         var selected = ShouldShowAgents() ? PanelViewMode.Agents : PanelViewMode.Projects;
+        var focus = KeyboardFocus.Capture(_modeHeaderHost);
         _modeHeaderHost.Child = BuildPanelModeHeader(selected);
         _modeHeaderHost.IsVisible = true;
+        focus?.Restore(_modeHeaderHost);
     }
 
     /// <summary>顶部 Projects | Agents 分段切换器（对应 Mac <c>MenuPanelView.panelModeHeader</c>）。</summary>
@@ -403,6 +405,7 @@ public sealed class PanelView : Grid
             };
             var button = new Clickable(chip, () => SelectPanelViewMode(captured), radius: 10, hoverFill: false)
             {
+                Selected = active,
                 VerticalAlignment = VerticalAlignment.Center,
             };
             row.Children.Add(button);

@@ -9,13 +9,13 @@ using Avalonia.Styling;
 namespace Kanjo.App;
 
 /// <summary>
-/// 可点区域：Border + 指针事件（不用 <see cref="Button"/>，因为行本身要自由排版）。
+/// 可点区域：Border + 指针事件（不用 <see cref="Button"/>，因为行本身要自由排版）。键盘和读屏在
+/// <see cref="Pressable"/> 里。
 /// 悬停 / 按下各给一层很淡的中性填充，用 90ms 的过渡（≤100ms，Windows 11 的手感）。
 /// 光标默认是箭头 —— Windows 只在链接上用小手，列表行 / 按钮都是普通箭头。
 /// </summary>
-public sealed class Clickable : Border
+public sealed class Clickable : Pressable
 {
-    private readonly Action _onClick;
     private readonly bool _hoverFill;
     private bool _hovered;
     private bool _pressed;
@@ -23,9 +23,8 @@ public sealed class Clickable : Border
     public Clickable(Control content, Action onClick, string? tip = null, double radius = 6, bool hoverFill = true,
         bool hand = false)
     {
-        _onClick = onClick;
+        Press = onClick;
         _hoverFill = hoverFill;
-        Focusable = true;
         Child = content;
         CornerRadius = new CornerRadius(radius);
         Background = Brushes.Transparent;
@@ -77,13 +76,7 @@ public sealed class Clickable : Border
             UpdateBackground();
             if (!wasPressed || !IsEnabled) return;
             e.Handled = true;
-            _onClick();
-        };
-        KeyDown += (_, e) =>
-        {
-            if (!IsEnabled || e.Source != this || e.Key is not (Key.Enter or Key.Space)) return;
-            e.Handled = true;
-            _onClick();
+            Press?.Invoke();
         };
     }
 

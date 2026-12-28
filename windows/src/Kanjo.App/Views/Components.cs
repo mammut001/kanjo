@@ -127,8 +127,9 @@ public sealed class RangePicker : Border
                 selected ? FontWeight.SemiBold : FontWeight.Normal,
                 selected ? Palette.Foreground : Palette.Secondary, maxLines: 1);
             label.TextWrapping = TextWrapping.NoWrap;
-            var chip = new Border
+            var chip = new Pressable
             {
+                Selected = selected,
                 CornerRadius = new CornerRadius(9),
                 Padding = new Thickness(4, 2.5),
                 Background = selected ? Palette.Tint(0.13) : Brushes.Transparent,
@@ -145,9 +146,10 @@ public sealed class RangePicker : Border
             else
             {
                 ToolTip.SetTip(chip, range.LongLabel());
+                chip.Press = () => onChange(range.RawValue());
                 chip.PointerReleased += (_, e) =>
                 {
-                    if (PointerClick.Released(chip, e)) onChange(range.RawValue());
+                    if (PointerClick.Released(chip, e)) chip.Press();
                 };
                 chip.PointerEntered += (_, _) =>
                 {
@@ -539,6 +541,9 @@ public sealed class MiddleTruncatedText : Control
     /// <summary>完整文字（画出来的可能中间省略了）。</summary>
     public string Text => _text;
 
+    protected override Avalonia.Automation.Peers.AutomationPeer OnCreateAutomationPeer() =>
+        new DrawnTextPeer(this, () => _text);
+
     public TextDecorationCollection? TextDecorations { get; set; }
 
     /// <summary>
@@ -837,7 +842,8 @@ public sealed class MosaicView : Panel
             view.PointerExited += (_, _) => wash.Opacity = 0;
         }
 
-        AutomationProperties.SetHelpText(view, tile.Tooltip(currency));
+        // Mac：.accessibilityLabel(tile.help)。小块里放不下文字，名称不能靠画出来的字。
+        AutomationProperties.SetName(view, tile.Tooltip(currency));
         HoverLayer.Attach(view, $"overview:tile:{rank}", () => HoverCards.Mosaic(tile, color, currency));
         return view;
     }
