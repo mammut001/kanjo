@@ -297,11 +297,12 @@ public sealed class ProcessRegressionTests : KanjoTestCase
     {
         var python = CliRunner.ResolvePython();
         Assert.NotNull(python);
-        var args = python.Value.Prefix.Concat(["-c", "import time; time.sleep(3)"]).ToArray();
+        var args = python.Value.Prefix.Concat(["-c", "import time; time.sleep(60)"]).ToArray();
         var watch = System.Diagnostics.Stopwatch.StartNew();
         var result = ProcessRunner.Run(python.Value.Executable, args, timeout: TimeSpan.FromMilliseconds(300), stdinText: new string('x', 2_000_000));
         Assert.True(result.TimedOut);
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2));
+        // 上限放宽给忙碌的 CI 机器；脚本睡 60 秒，超时没有生效时仍会失败。
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(20));
     }
 }
 
