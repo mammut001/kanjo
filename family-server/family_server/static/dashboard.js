@@ -293,6 +293,25 @@
     return null;
   }
 
+  // One agent's own amounts. tokens is null where the reports do not say which agent used the model.
+  function agentModelRows(source, allModels, totalTokens) {
+    var info = {};
+    (allModels || []).forEach(function (m) { info[String(m.model || "").toLowerCase()] = m; });
+    return source.model_usage.map(function (u, idx) {
+      var known = info[String(u.model).toLowerCase()] || {};
+      var provider = known.provider || inferProviderKey(u.model);
+      return {
+        model: u.model,
+        provider: provider,
+        provider_color: known.provider_color || modelProviderColor({ model: u.model, provider: provider }, idx),
+        tokens: u.tokens,
+        cost: u.cost,
+        share: totalTokens > 0 ? (Number(u.tokens || 0) / totalTokens * 100) : 0,
+        users: u.users
+      };
+    });
+  }
+
   function memberSliceForFilter(memberRow, kind, key, breakdownRow) {
     var raw = kind === "provider"
       ? lookupCI(memberRow.by_provider, key)
@@ -300,7 +319,9 @@
     if (raw) {
       var rawModels = Array.isArray(raw.models) ? raw.models : [];
       var normModels = [];
-      if (rawModels.length && typeof rawModels[0] === "string") {
+      if (kind === "agent" && Array.isArray(raw.model_usage)) {
+        normModels = agentModelRows(raw, memberRow.models, Number(raw.tokens || 0));
+      } else if (rawModels.length && typeof rawModels[0] === "string") {
         var nameSet = {};
         rawModels.forEach(function (mn) { nameSet[String(mn).toLowerCase()] = true; });
         var matched = (memberRow.models || []).filter(function (mr) {
@@ -1221,9 +1242,9 @@
       fill.style.background = color;
       if (tok > 0) fill.style.minWidth = "3px";
       add(el, add(barWrap, add(track, fill)),
-        h("div", "bd-pct", share.toFixed(1) + "%"),
-        h("div", "bd-tokens", fmtTokens(tok)),
-        h("div", "bd-cost", fmtApproxCost(row.cost || 0)));
+        h("div", "bd-pct", row.tokens === null ? "—" : share.toFixed(1) + "%"),
+        h("div", "bd-tokens", row.tokens === null ? "—" : fmtTokens(tok)),
+        h("div", "bd-cost", row.cost === null ? "—" : fmtApproxCost(row.cost || 0)));
 
       var usersBox = h("div", "mr-users");
       if (row.users !== null && row.users !== undefined) {
@@ -1256,6 +1277,9 @@
         return prov === low;
       });
     } else if (filterCtx.kind === "agent") {
+      if (filterCtx.row && Array.isArray(filterCtx.row.model_usage)) {
+        return agentModelRows(filterCtx.row, all, Number(filterCtx.row.tokens || 0));
+      }
       var agentModels = (filterCtx.row && Array.isArray(filterCtx.row.models)) ? filterCtx.row.models : [];
       if (!agentModels.length) return [];
       var set = {};
