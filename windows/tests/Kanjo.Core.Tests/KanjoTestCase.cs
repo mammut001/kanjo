@@ -62,6 +62,7 @@ public abstract class KanjoTestCase : IDisposable
         Session.Dispatch(() =>
         {
             AppSetup.ConfigureHeadless("light");
+            TestWindows.Watch();
             try
             {
                 body();

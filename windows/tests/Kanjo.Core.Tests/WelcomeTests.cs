@@ -185,6 +185,28 @@ public sealed class WelcomeTests : KanjoTestCase
         });
     }
 
+    /// <summary>设置里的按钮打开的是程序自己的窗口：用例收尾也得关掉它，不然会拖垮后面的用例。</summary>
+    [Fact]
+    public void TheSettingsButtonOpensItOnceAndTheTestCleanupClosesIt()
+    {
+        OnUi(() =>
+        {
+            var page = new SettingsPage(NewServices(load: true), null, null, snapshot: false, onBack: () => { });
+            var window = TestWindows.Show(page, Metrics.PanelWidth, Metrics.PanelHeight);
+            window.UpdateLayout();
+            var button = page.GetVisualDescendants().OfType<Button>()
+                .Single(b => b.Content as string == L10n.Tr("welcome.show_button"));
+            for (var i = 0; i < 2; i++)
+            {
+                button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(2, TestWindows.OpenCount);
+            }
+            TestWindows.CloseAll();
+            Assert.Equal(0, TestWindows.OpenCount);
+        });
+    }
+
     private AppServices NewServices(bool load)
     {
         var settings = AppSettings.InMemory();
