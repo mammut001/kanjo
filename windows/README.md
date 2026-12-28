@@ -401,7 +401,7 @@ Avalonia 的原生库必须和 exe 并排；**不做 trimming**，Avalonia 依�
   CLI 失败时显示 Mac 的错误状态（`OverviewPage.ErrorOrLoading`）。
 - 设置页的命令占位符就是实际执行的命令：有内置 Python 时是
   `<appdir>\python\python.exe -m kanjo export`（`DefaultPaths.DefaultCliCommand`）。
-- `cli\` 的内容除了多一个 `VERSION`，和 CI 里 `kanjo-cli.zip` 那一步完全一样（同一个目录结构、同样剔掉字节码）。
+- `cli\` 的源码除了多一个 `VERSION`，和 CI 里 `kanjo-cli.zip` 那一步完全一样；另外带上给内置 Python 3.12 编译好的字节码（`__pycache__`）。应用调用 CLI 时不写字节码，没有它的话每次都要把全部源码重新编译一遍，启动慢一倍。
 
 ### 安装
 

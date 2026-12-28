@@ -18,7 +18,8 @@
 # Python 3.12.8 archives, same SHA-256 pins) and the kanjo-cli.zip step in CI:
 #   python\   official embeddable Python, `._pth` extended with `../cli` so `python.exe -m kanjo`
 #             finds the CLI (the CLI is stdlib-only, so `import site` is not needed)
-#   cli\      cli/kanjo (no __pycache__ / *.pyc) + cli/pricing.json + cli/pricing_overrides.json
+#   cli\      cli/kanjo + cli/pricing.json + cli/pricing_overrides.json, with bytecode compiled
+#             when a Python 3.12 is available
 set -euo pipefail
 
 VERSION_ARG="${1:-}"
@@ -159,6 +160,21 @@ cp "$REPO/cli/pricing.json" "$REPO/cli/pricing_overrides.json" "$CLI_DIR/"
 # Settings shows "Bundled CLI <version>" by reading cli/VERSION (same as the Mac bundle).
 cp "$REPO/VERSION" "$CLI_DIR/VERSION"
 cp "$REPO/THIRD_PARTY_NOTICES.md" "$OUT/"
+
+# See build-release.ps1. Needs a 3.12 here because the bundled python.exe does not run on this host.
+echo "==> compile CLI bytecode"
+COMPILER=""
+for candidate in python3.12 python3; do
+  if [[ "$("$candidate" -c 'import sys; print(sys.implementation.cache_tag)' 2>/dev/null)" == "cpython-312" ]]; then
+    COMPILER="$candidate"
+    break
+  fi
+done
+if [[ -n "$COMPILER" ]]; then
+  "$COMPILER" -m compileall -q --invalidation-mode unchecked-hash "$CLI_DIR/kanjo" "$PY_DIR/Lib/site-packages"
+else
+  echo "warning: no python3.12 found; the bundled CLI will start slower" >&2
+fi
 
 echo "==> verify bundle layout"
 for required in \
