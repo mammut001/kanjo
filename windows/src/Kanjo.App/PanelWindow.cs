@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Controls.Platform;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -121,8 +122,25 @@ public sealed class PanelWindow : Window
     // 不看 IsActive：没抢到前台的窗口也会收到 WM_ACTIVATE。
     private bool IsForeground() => TryGetPlatformHandle()?.Handle is { } handle && GetForegroundWindow() == handle;
 
-    private bool ContainsCursor() => TryGetCursorPosition() is { } cursor &&
-        new PixelRect(Position, PixelSize.FromSize(ClientSize, RenderScaling)).Contains(cursor);
+    /// <summary>
+    /// 鼠标在面板上，或者在面板弹出的悬停卡片、菜单上：那些是另外的系统窗口，会伸到面板外面。
+    /// Kanjo 自己的其它窗口（账单、欢迎）算外面。
+    /// </summary>
+    private bool ContainsCursor()
+    {
+        const uint root = 2;
+        if (!GetCursorPos(out var at)) return false;
+        var windows = (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Windows;
+        return IsPanelOrPopup(GetAncestor(WindowFromPoint(at), root),
+            windows?.Where(w => w != this).Select(w => w.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero) ?? []);
+    }
+
+    /// <summary>本进程的窗口，但不是 <paramref name="others"/> 里的。仅 Windows。</summary>
+    public static bool IsPanelOrPopup(IntPtr window, IEnumerable<IntPtr> others)
+    {
+        _ = GetWindowThreadProcessId(window, out var process);
+        return process == Environment.ProcessId && !others.Contains(window);
+    }
 
     /// <summary>左键或右键正按着，或者上次问过之后按过。</summary>
     private static bool MouseJustPressed()
@@ -301,6 +319,15 @@ public sealed class PanelWindow : Window
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr WindowFromPoint(NativePoint point);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetAncestor(IntPtr window, uint which);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
 
     [DllImport("user32.dll")]
     private static extern short GetAsyncKeyState(int key);

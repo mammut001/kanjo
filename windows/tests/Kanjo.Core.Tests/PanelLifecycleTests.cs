@@ -300,6 +300,29 @@ public sealed class PanelLifecycleTests : KanjoTestCase
         });
     }
 
+    /// <summary>悬停卡片和菜单是另外的系统窗口：点它们不算点到面板外面。</summary>
+    [Fact]
+    public void APressOnAPopupOfThePanelIsNotOutside()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var popup = CreateWindowEx(0, "STATIC", null, 0x80000000 /* WS_POPUP */, 0, 0, 10, 10, 0, 0, 0, 0);
+        try
+        {
+            Assert.NotEqual(IntPtr.Zero, popup);
+            Assert.True(PanelWindow.IsPanelOrPopup(popup, []));
+            Assert.False(PanelWindow.IsPanelOrPopup(popup, [popup]));
+            Assert.False(PanelWindow.IsPanelOrPopup(GetDesktopWindow(), []));
+            Assert.False(PanelWindow.IsPanelOrPopup(IntPtr.Zero, []));
+        }
+        finally
+        {
+            DestroyWindow(popup);
+        }
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetDesktopWindow();
+
     /// <summary>面板弹出却没拿到焦点（后台进程抢不到前台）：在外面点一下也要收起。</summary>
     [Fact]
     public void APanelThatNeverGotTheFocusClosesOnAPressOutside()
