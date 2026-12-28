@@ -582,12 +582,11 @@ struct SessionListView: View {
                     .padding(14)
             } else {
                 let list = sorted
-                let shown = showAll ? list : Array(list.prefix(initialLimit))
-                ForEach(Array(shown.enumerated()), id: \.element.id) { index, session in
-                    if index > 0 {
-                        Divider().padding(.leading, 14)
-                    }
-                    SessionRowView(session: session, currency: currency)
+                if showAll {
+                    // 会话可能有几千个，全部创建会卡住：只创建看得见的行。
+                    LazyVStack(alignment: .leading, spacing: 0) { rows(list) }
+                } else {
+                    rows(Array(list.prefix(initialLimit)))
                 }
                 if list.count > initialLimit {
                     Divider().padding(.leading, 14)
@@ -607,6 +606,15 @@ struct SessionListView: View {
                     .buttonStyle(.plain)
                 }
             }
+        }
+    }
+
+    private func rows(_ shown: [Session]) -> some View {
+        ForEach(Array(shown.enumerated()), id: \.element.id) { index, session in
+            if index > 0 {
+                Divider().padding(.leading, 14)
+            }
+            SessionRowView(session: session, currency: currency)
         }
     }
 }

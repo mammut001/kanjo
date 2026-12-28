@@ -362,11 +362,21 @@ public sealed class RecapStudioView : Grid
     {
         var rows = Ui.V(0);
         var options = _options;
-        foreach (var candidate in _candidates)
+        // 刷新只改 token 数时列表不重建，滚回来的行要读新的数，所以按序号现取。
+        Control Row(int i)
         {
+            var candidate = _candidates[i];
             var on = options is null || !options.Excluded.Contains(candidate.Id);
-            rows.Children.Add(ProjectRow(candidate.Name, candidate.Tokens, on,
-                included => SetIncluded(candidate.Id, included), candidate.Id));
+            return ProjectRow(candidate.Name, candidate.Tokens, on,
+                included => SetIncluded(candidate.Id, included), candidate.Id);
+        }
+        if (_candidates.Count > LongList.Threshold)
+        {
+            rows.Children.Add(LongList.Make(_candidates.Count, Row));
+        }
+        else
+        {
+            for (var i = 0; i < _candidates.Count; i++) rows.Children.Add(Row(i));
         }
         if (_unassigned > 0)
         {
