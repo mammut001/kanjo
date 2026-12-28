@@ -279,7 +279,7 @@ public sealed class DiskTests : KanjoTestCase
             $$"""{"id":"{{id}}","kind":"cache","path":"{{path}}","bytes":1,"files":1,"oldest":"2026-06-30","newest":"2026-10-25","deletable":"always","blocked":[]}""";
         var report = DiskDecoder.Decode(
             """{"schema_version":1,"generated_at":"2026-10-25T10:00:00Z","total_bytes":3,"reclaimable_bytes":3,"agents":[{"agent":"claude","label":"Claude Code","bytes":3,"entries":["""
-            + Entry("outer", "/a") + "," + Entry("inner", "/a/b") + "," + Entry("win", "C:/w") + "]}]}");
+            + Entry("outer", "/a") + "," + Entry("inner", "/a/b") + "," + Entry("win", @"C:\\w") + "]}]}");
 
         var groups = CleanPlan.Groups(report, ["/a/b/1", "/a/2", "/a/b", "/ab/3", @"c:\W\4"]);
 
