@@ -1032,6 +1032,14 @@ final class SnapshotStoreTests: XCTestCase {
         let used = WidgetSnapshotCache.newest(fetched: fresh, cached: WidgetSnapshotCache.read(from: url), fileURL: url)
         XCTAssertEqual(used?.generatedAt, newer.generatedAt)
         XCTAssertEqual(WidgetSnapshotCache.read(from: url)?.generatedAt, newer.generatedAt)
+
+        // Mac 的时钟曾经走快：缓存停在未来，之后正常的快照要能替换它。
+        let formatter = ISO8601DateFormatter()
+        newer.generatedAt = formatter.string(from: Date().addingTimeInterval(30 * 86400))
+        XCTAssertTrue(try WidgetSnapshotCache.writeIfChanged(report: newer, deviceName: "Mac", to: url))
+        newer.generatedAt = formatter.string(from: Date())
+        XCTAssertTrue(try WidgetSnapshotCache.writeIfChanged(report: newer, deviceName: "Mac", to: url))
+        XCTAssertEqual(WidgetSnapshotCache.read(from: url)?.generatedAt, newer.generatedAt)
     }
 }
 

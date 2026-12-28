@@ -169,11 +169,13 @@ enum WidgetSnapshotCache {
     }
 
     /// 拉取到的快照比缓存更旧时保留缓存。任一端没有可解析的生成时间则采用拉取结果。
+    /// 缓存的时间比现在还晚一天以上（那次同步时 Mac 的时钟走快了）就不可信，否则要等到那个时间才会更新。
     private static func shouldReplaceCache(_ cached: WidgetSnapshot?, with fetched: WidgetSnapshot) -> Bool {
         if let cached,
            let cachedDate = cached.generatedDate,
            let fetchedDate = fetched.generatedDate,
-           fetchedDate < cachedDate {
+           fetchedDate < cachedDate,
+           cachedDate.timeIntervalSinceNow < 86400 {
             return false
         }
         return true
