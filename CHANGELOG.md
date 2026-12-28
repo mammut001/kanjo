@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+
+### Fixed
+
+- iPhone widgets: percentages and times are no longer cut short ("8…", "4 T…") when the system text size is large or the language uses longer words.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

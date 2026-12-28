@@ -36,6 +36,7 @@ struct QuotasBoardWidgetView: View {
         }
         .widgetURL(WidgetSnapshotCache.usageDeepLink)
         .fontDesign(.monospaced)
+        .widgetTextSizeLimit()
         .containerBackground(for: .widget) {
             IOSPalette.widgetPaper
         }
@@ -127,8 +128,8 @@ struct QuotasBoardWidgetView: View {
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-                // 德语 "2 T 15 h"、日语 "2時間15分" 比英文 "2h 15m" 长，列宽留够，进度条让出空间。
-                .frame(width: 46, alignment: .trailing)
+                // 德语 "2 h 15 Min."、日语 "2時間15分" 比英文 "2h 15m" 长，列宽留够，进度条让出空间。
+                .frame(width: 52, alignment: .trailing)
         }
     }
 

@@ -104,6 +104,7 @@ struct KanjoLockedWidgetView: View {
         content
             .widgetURL(ProEntitlement.proDeepLink)
             .fontDesign(.monospaced)
+            .widgetTextSizeLimit()
             .containerBackground(for: .widget) {
                 switch family {
                 case .accessoryCircular, .accessoryRectangular, .accessoryInline:
@@ -283,6 +284,13 @@ enum WidgetFormatting {
     }
 }
 
+extension View {
+    /// 小组件的尺寸不随字号变：系统字号调得很大时内容会被裁掉，百分比截成「8…」。布局按默认字号排满，再大一档就开始截断，所以封顶在默认字号。
+    func widgetTextSizeLimit() -> some View {
+        dynamicTypeSize(...DynamicTypeSize.large)
+    }
+}
+
 // MARK: - 未同步空状态
 
 struct WidgetEmptySyncView: View {
@@ -408,6 +416,7 @@ struct TodayWidgetView: View {
         }
         .widgetURL(WidgetSnapshotCache.usageDeepLink)
         .fontDesign(.monospaced)
+        .widgetTextSizeLimit()
         .containerBackground(for: .widget) {
             IOSPalette.widgetPaper
         }
@@ -605,6 +614,7 @@ struct QuotaWidgetView: View {
         }
         .widgetURL(WidgetSnapshotCache.usageDeepLink)
         .fontDesign(.monospaced)
+        .widgetTextSizeLimit()
         .containerBackground(for: .widget) {
             IOSPalette.widgetPaper
         }
@@ -948,6 +958,7 @@ struct QuotaRingWidgetView: View {
         content
             .widgetURL(WidgetSnapshotCache.usageDeepLink)
             .fontDesign(.monospaced)
+            .widgetTextSizeLimit()
             .containerBackground(.fill.tertiary, for: .widget)
     }
 
@@ -1029,6 +1040,7 @@ struct TodayQuotaRectangularWidgetView: View {
         }
         .widgetURL(WidgetSnapshotCache.overviewDeepLink)
         .fontDesign(.monospaced)
+        .widgetTextSizeLimit()
         .containerBackground(.fill.tertiary, for: .widget)
     }
 
@@ -1124,6 +1136,7 @@ struct TodayInlineWidgetView: View {
         }
         .widgetURL(WidgetSnapshotCache.overviewDeepLink)
         .fontDesign(.monospaced)
+        .widgetTextSizeLimit()
         .containerBackground(.fill.tertiary, for: .widget)
     }
 }

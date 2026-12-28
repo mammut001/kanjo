@@ -20,6 +20,7 @@ struct UsageWidgetView: View {
         }
         .widgetURL(WidgetSnapshotCache.overviewDeepLink)
         .fontDesign(.monospaced)
+        .widgetTextSizeLimit()
         .containerBackground(for: .widget) {
             IOSPalette.widgetPaper
         }
@@ -109,6 +110,7 @@ struct UsageWidgetView: View {
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                         .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                 }
             }
             if let bar {
