@@ -135,6 +135,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - TUI: project names with accents, kana marks or Korean letters stored as separate characters, as macOS often does, are shown whole and can be found with the filter. Control characters in a name no longer reach the terminal.
 
+
+### Fixed
+
+- `ui/package.sh` no longer asks for a GitHub password from the keychain while downloading Sparkle; cancelling that prompt made the build fail.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
