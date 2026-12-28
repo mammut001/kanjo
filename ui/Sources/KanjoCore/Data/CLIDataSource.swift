@@ -100,6 +100,9 @@ public struct CLIDataSource: UsageDataSource {
         stdin: Data? = nil,
         canceller: ProcessCanceller? = nil
     ) throws -> (Int32, Data, Data, Bool) {
+        // 登录 shell 会先跑用户的 .zprofile；它打印的内容排在标记之前，读完后整段丢掉。
+        let marker = "kanjo-output-\(UUID().uuidString)"
+        let command = "print -r -- \(marker)\n\(command)"
         let p = Process()
         p.qualityOfService = qualityOfService
         p.executableURL = URL(fileURLWithPath: "/bin/zsh")
@@ -131,20 +134,21 @@ public struct CLIDataSource: UsageDataSource {
         let group = DispatchGroup()
         let outBox = PipeDataBox()
         let errBox = PipeDataBox()
-        group.enter()
-        DispatchQueue.global().async {
-            outBox.data = outPipe.fileHandleForReading.readDataToEndOfFile()
-            group.leave()
-        }
-        group.enter()
-        DispatchQueue.global().async {
-            errBox.data = errPipe.fileHandleForReading.readDataToEndOfFile()
-            group.leave()
+        // .zprofile 启动的后台进程可能一直占着管道，所以不能只等 EOF：命令已退出且管道读空就算读完。
+        let exited = ExitFlag()
+        p.terminationHandler = { _ in exited.set() }
+        for (pipe, box) in [(outPipe, outBox), (errPipe, errBox)] {
+            group.enter()
+            DispatchQueue.global().async {
+                box.data = readOutput(of: pipe.fileHandleForReading, until: exited)
+                group.leave()
+            }
         }
 
         do {
             try p.run()
         } catch {
+            exited.set()
             try? outPipe.fileHandleForWriting.close()
             try? errPipe.fileHandleForWriting.close()
             throw DataSourceError.launchFailed(error.localizedDescription)
@@ -176,7 +180,7 @@ public struct CLIDataSource: UsageDataSource {
         }
         p.waitUntilExit()
         // Never read outBox/errBox unless the reader DispatchGroup finished (prevents Data data race).
-        let outData = groupFinished ? outBox.data : Data()
+        let outData = groupFinished ? output(in: outBox.data, after: marker) : Data()
         let errData = groupFinished ? errBox.data : Data()
         return (p.terminationStatus, outData, errData, timedOut)
     }
@@ -184,6 +188,47 @@ public struct CLIDataSource: UsageDataSource {
 
 private final class PipeDataBox: @unchecked Sendable {
     var data = Data()
+}
+
+private final class ExitFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+
+    var isSet: Bool { lock.lock(); defer { lock.unlock() }; return value }
+    func set() { lock.lock(); value = true; lock.unlock() }
+}
+
+/// 读到 EOF；或者进程已退出、管道又空了 200 毫秒（写端被别的进程占着，不会再有 EOF）。
+private func readOutput(of handle: FileHandle, until exited: ExitFlag) -> Data {
+    let fd = handle.fileDescriptor
+    var data = Data()
+    var buffer = [UInt8](repeating: 0, count: 65_536)
+    while true {
+        // 先看退出标志再 poll：退出前写进管道的内容，这次 poll 一定看得到。
+        let hadExited = exited.isSet
+        var descriptor = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+        let ready = poll(&descriptor, 1, 200)
+        if ready == 0 {
+            if hadExited { return data }
+            continue
+        }
+        if ready < 0 {
+            if errno == EINTR { continue }
+            return data
+        }
+        let count = read(fd, &buffer, buffer.count)
+        if count > 0 {
+            data.append(contentsOf: buffer[0..<count])
+        } else if count == 0 || errno != EINTR {
+            return data
+        }
+    }
+}
+
+/// 标记行之后的输出。没有标记说明命令没跑到（例如 .zprofile 里 exit 了），原样返回。
+private func output(in data: Data, after marker: String) -> Data {
+    guard let line = data.range(of: Data("\(marker)\n".utf8)) else { return data }
+    return Data(data[line.upperBound...])
 }
 
 /// 运行中命令的取消句柄：取消时向 zsh 及其所有子孙进程发 SIGTERM（`zsh -c` 不一定 exec 到 python）。

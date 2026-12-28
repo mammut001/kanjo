@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+
+### Fixed
+
+- Mac: Kanjo no longer fails to read its own data when a shell startup file such as `.zprofile` prints text, or waits until the timeout when one starts a background process.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

@@ -5,6 +5,41 @@ import XCTest
 @testable import KanjoCore
 
 final class CLIDataSourceTimeoutTests: KanjoTestCase {
+    /// Runs `command` in a login shell whose `.zprofile` is `profile`.
+    private func run(_ command: String, profile: String, timeout: TimeInterval = 8) throws
+        -> (status: Int32, out: String, err: String, timedOut: Bool, seconds: TimeInterval) {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("kanjo-profile-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try profile.write(to: dir.appendingPathComponent(".zprofile"), atomically: true, encoding: .utf8)
+        let start = Date()
+        let r = try CLIDataSource.run(command: command, cwd: nil, timeout: timeout,
+                                      extraEnvironment: ["ZDOTDIR": dir.path])
+        return (r.0, String(decoding: r.1, as: UTF8.self), String(decoding: r.2, as: UTF8.self), r.3,
+                Date().timeIntervalSince(start))
+    }
+
+    func testTextPrintedByTheShellProfileIsNotPartOfTheOutput() throws {
+        let r = try run("echo '{\"a\": 1}'; echo problem >&2; exit 3", profile: "echo Welcome back; printf 'no newline'")
+        XCTAssertEqual(r.out, "{\"a\": 1}\n")
+        XCTAssertEqual(r.err, "problem\n")
+        XCTAssertEqual(r.status, 3)
+    }
+
+    func testBackgroundProcessFromTheShellProfileDoesNotHoldUpTheCommand() throws {
+        let r = try run("echo done", profile: "sleep 20 &!")
+        XCTAssertFalse(r.timedOut)
+        XCTAssertEqual(r.out, "done\n")
+        XCTAssertLessThan(r.seconds, 5)
+    }
+
+    func testLargeOutputAndQuietPausesAreReadInFull() throws {
+        let r = try run("head -c 3000000 /dev/zero | tr '\\0' x; sleep 0.7; echo end", profile: "")
+        XCTAssertEqual(r.out.utf8.count, 3_000_004)
+        XCTAssertTrue(r.out.hasSuffix("xend\n"))
+    }
+
     func testTimeoutTerminatesChildProcessTreePromptly() throws {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("kanjo-timeout-term-\(UUID().uuidString)", isDirectory: true)
