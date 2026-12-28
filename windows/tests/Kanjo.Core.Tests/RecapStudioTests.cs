@@ -85,8 +85,16 @@ public sealed class RecapStudioTests : KanjoTestCase
                 Assert.Equal(5, view.CurrentOptions.TopCount);
 
                 window.Show();
+                // 选项变了：旧图马上收走，新图算好之前不能复制。
+                Assert.False(view.IsReady);
+                Assert.Null(view.CurrentImage);
                 WaitFor(view, () => view.CurrentOptions.TopCount == 3);
                 Assert.Equal(3, view.CurrentOptions.TopCount);
+
+                // 什么都没改：图一直在，不闪一下。
+                window.Hide();
+                window.Show();
+                Assert.True(view.IsReady);
             }
             finally
             {

@@ -96,7 +96,7 @@ public sealed class RecapStudioView : Grid
 
     private void OnWindowPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
-        if (e.Property == IsVisibleProperty && e.GetNewValue<bool>()) Dispatcher.UIThread.Post(Refresh);
+        if (e.Property == IsVisibleProperty && e.GetNewValue<bool>()) Refresh(reopened: true);
     }
 
     private void OnAppearanceChanged() => Dispatcher.UIThread.Post(() =>
@@ -156,7 +156,9 @@ public sealed class RecapStudioView : Grid
     // MARK: - 计算与刷新
 
     /// <summary>选项、风格、语言或报告变了才重算（和 Mac 的 <c>.task(id: request)</c> 一样）。</summary>
-    private void Refresh()
+    private void Refresh() => Refresh(reopened: false);
+
+    private void Refresh(bool reopened)
     {
         if (IsPutAway) return;
         if (_services.Report is not { } report)
@@ -173,6 +175,15 @@ public sealed class RecapStudioView : Grid
         var style = Style;
         var key = Key(report, options, style);
         if (key == _key) return;
+        // 收起期间改了选项（比如刚隐藏了一个项目）：新图算好之前，旧图不能再露出来，也不能被复制走。
+        var choices = key[key.IndexOf('|')..];
+        if (reopened && _key?.EndsWith(choices, StringComparison.Ordinal) != true)
+        {
+            _image = null;
+            _ready = false;
+            _controlKey = null;
+            Apply();
+        }
         _key = key;
         var request = ++_request;
         _ = ComputeAsync(request, report, options, style);
