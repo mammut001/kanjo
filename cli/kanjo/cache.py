@@ -18,7 +18,7 @@ import stat
 import tempfile
 import time
 import zlib
-from typing import Callable, Dict, List, Optional, Set, Tuple
+from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from .sources.base import Message, ParseError, Session
 
@@ -91,6 +91,11 @@ def _signature(path: str) -> Optional[list]:
 # drive was away. Such an error says nothing about what is in the file.
 _NOT_READABLE = re.compile(r"\[(?:Errno|WinError) \d+\]|database (?:table )?is locked|"
                            r"unable to open database|disk I/O error")
+
+
+def not_readable(error: object) -> bool:
+    """Whether ``error``, an exception or its text, says that a file could not be read just then."""
+    return bool(error) and _NOT_READABLE.search(str(error)) is not None
 
 
 def _dump_message(m: Message) -> list:
@@ -329,7 +334,7 @@ class RepoCache:
                     pass
 
 
-WORKTREE_CACHE_VERSION = 1
+WORKTREE_CACHE_VERSION = 2  # 2: guesses remember the git files that could not be read
 
 
 class WorktreeCache:
@@ -340,6 +345,7 @@ class WorktreeCache:
         self.path = os.path.join(self.dir, "worktree-cache-v%d.json" % WORKTREE_CACHE_VERSION)
         self.entries: Dict[str, dict] = {}
         self.bundle_entries: Dict[str, dict] = {}
+        self._readable: Dict[str, bool] = {}
         self.dirty = False
         try:
             with open(self.path, "r", encoding="utf-8") as handle:
@@ -351,10 +357,20 @@ class WorktreeCache:
             self.entries = {}
             self.bundle_entries = {}
 
+    def _outdated(self, entry: dict) -> bool:
+        """Whether a git file that was missing from this guess can be read by now."""
+        from . import winsupport
+        for path in entry.get("unread") or []:
+            if path not in self._readable:
+                self._readable[path] = winsupport.readable(path)
+            if self._readable[path]:
+                return True
+        return False
+
     def get_worktree(self, d: str, session_sigs: Dict[str, str],
                      known_projects: Dict[str, List[str]], exists_fn: Callable[[str], bool]) -> Optional[str]:
         entry = self.entries.get(d)
-        if entry is None:
+        if entry is None or self._outdated(entry):
             return None
         if exists_fn(d):
             return None
@@ -369,17 +385,20 @@ class WorktreeCache:
             return None
         return best_pid
 
-    def put_worktree(self, d: str, best_pid: Optional[str], session_sigs: Dict[str, str]) -> None:
+    def put_worktree(self, d: str, best_pid: Optional[str], session_sigs: Dict[str, str],
+                     unread: Iterable[str] = ()) -> None:
         self.entries[d] = {
             "best_pid": best_pid,
             "session_sigs": dict(session_sigs),
         }
+        if unread:
+            self.entries[d]["unread"] = sorted(unread)
         self.dirty = True
 
     def get_bundle(self, bproj_id: str, session_sigs: Dict[str, str],
                    known_projects: Dict[str, List[str]]) -> Optional[Tuple[str, List[str]]]:
         entry = self.bundle_entries.get(bproj_id)
-        if entry is None:
+        if entry is None or self._outdated(entry):
             return None
         best_pid = entry.get("best_pid")
         if not best_pid or best_pid not in known_projects:
@@ -390,12 +409,15 @@ class WorktreeCache:
                 return None
         return best_pid, entry.get("paths", [])
 
-    def put_bundle(self, bproj_id: str, best_pid: str, paths: List[str], session_sigs: Dict[str, str]) -> None:
+    def put_bundle(self, bproj_id: str, best_pid: str, paths: List[str], session_sigs: Dict[str, str],
+                   unread: Iterable[str] = ()) -> None:
         self.bundle_entries[bproj_id] = {
             "best_pid": best_pid,
             "paths": list(paths),
             "session_sigs": dict(session_sigs),
         }
+        if unread:
+            self.bundle_entries[bproj_id]["unread"] = sorted(unread)
         self.dirty = True
 
     def save(self) -> None:
@@ -425,7 +447,9 @@ class WorktreeCache:
                     pass
 
 
-ATTRIBUTION_CACHE_VERSION = 4  # 3: per-source Antigravity labels, non-git folder projects; 4: Windows folder ids on disk casing
+# 3: per-source Antigravity labels, non-git folder projects; 4: Windows folder ids on disk casing;
+# 5: signatures without the projects of the paths, once a deleted worktree was folded
+ATTRIBUTION_CACHE_VERSION = 5
 
 
 def _session_attribution_sig(session: Session) -> str:
@@ -534,6 +558,7 @@ class SessionCache:
         self.attr_cache = AttributionCache(self.dir)
         self.entries: Dict[str, dict] = {}
         self.used = set()
+        self.completed: Set[str] = set()  # logs whose earlier result missed a file beside them that opened now
         # None: a full scan (or a save that did not come from scan) drops every
         # unseen file. A set: only those agents were opened, so other agents stay.
         # scan() sets this; build_export() saves again afterwards and must see it.
@@ -578,7 +603,7 @@ class SessionCache:
         sig = _signature(path)
         entry = self.entries.get(key)
         if entry is not None and sig is not None and entry.get("sig") == sig and self._still_unread(entry):
-            if "error" in entry and not _NOT_READABLE.search(entry["error"]):
+            if "error" in entry and not not_readable(entry["error"]):
                 raise ParseError(entry["error"])
             if key in self._session_cache:
                 s = self._session_cache[key]
@@ -599,7 +624,7 @@ class SessionCache:
             session = parse(path, parent)
             unread = sorted(set(winsupport.unread[before:]))
         except (ParseError, OSError) as exc:
-            if _NOT_READABLE.search(str(exc)) or len(winsupport.unread) > before:
+            if not_readable(exc) or len(winsupport.unread) > before:
                 winsupport.note_unread(path, exc)
                 # Not recorded, so the next run reads it again. The last result stands until then.
                 if entry is None or "session" not in entry:
@@ -624,6 +649,8 @@ class SessionCache:
                     self._apply_antigravity_accounts(session)
                 return session
             self.modified_keys.add(path)
+            if entry is not None and entry.get("unread") and not unread:
+                self.completed.add(path)
             self.entries[key] = {"sig": sig, "session": dumped}
             if unread:
                 self.entries[key]["unread"] = unread

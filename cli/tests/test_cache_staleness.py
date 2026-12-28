@@ -4,17 +4,18 @@ inputs they summarize change (nested repos, new remotes, in-place updates)."""
 import json
 import os
 import shutil
+import sqlite3
 import tempfile
 import unittest
 from unittest import mock
 
-from kanjo import winsupport, zstdio
+from kanjo import disk, winsupport, zstdio
 from kanjo.cache import RepoCache, SessionCache, _dump_session
 from kanjo.export import ScanResult, build_export, build_family_report, build_public_summary, scan
 from kanjo.identity import Resolver
 from kanjo.ledger import Ledger
-from kanjo.sources import claude, grok_bot, kimicode
-from kanjo.sources.base import Message, ParseError, Session
+from kanjo.sources import claude, grok_bot, kimicode, qwen
+from kanjo.sources.base import Message, ParseError, Session, open_sqlite_ro
 from tests.support import ALICE, FIXTURES, FakeFS
 from tests.test_claude_side_calls import SID, SONNET, T0, cost, msg, write as claude_log
 
@@ -367,6 +368,89 @@ class UnreadableSideFileTest(unittest.TestCase):
         self.assertNotEqual(partial, after)
         self.assertEqual(after, self.scan("claude", root, "fresh"))
         self.assertFalse(winsupport.unread)
+
+    def rows(self, run):
+        entries = Ledger(os.path.join(self.tmp, run, "data")).entries
+        return {key.split("\0")[1]: bool(entry.get("partial")) for key, entry in entries.items() if "session" in entry}
+
+    def test_an_incomplete_result_gives_way_to_the_complete_one(self):
+        logs = os.path.join(self.tmp, "logs")
+        shutil.copytree(os.path.join(FIXTURES, "kimicode"), logs)
+        state = next(os.path.join(folder, "state.json") for folder, _, names in os.walk(logs) if "state.json" in names)
+        with open(state, "w", encoding="utf-8") as handle:
+            json.dump({"id": "real-id", "cwd": "/Users/alice/code/app"}, handle)
+        self.blocked = "state.json"
+        for _ in range(2):
+            self.scan("kimicode", logs, "run")
+            self.assertEqual(self.rows("run"), {"kimi-sess-1": True})
+        self.blocked = None
+        for _ in range(2):
+            self.scan("kimicode", logs, "run")
+            self.assertEqual(self.rows("run"), {"real-id": False})  # not two sessions once the logs are gone
+
+    def test_a_recorded_result_stays_while_a_file_beside_a_grown_log_is_closed(self):
+        logs = os.path.join(self.tmp, "logs")
+        shutil.copytree(os.path.join(FIXTURES, "qwen"), logs)
+        self.scan("qwen", logs, "run")
+        before = self.rows("run")
+        self.assertEqual(len(before), 1)
+        chat = next(os.path.join(folder, names[0]) for folder, _, names in os.walk(logs)
+                    if os.path.basename(folder) == "chats")
+        with open(chat, "a", encoding="utf-8") as handle:
+            handle.write('{"type": "user", "timestamp": "2026-10-15T14:10:00Z"}\n')
+        self.blocked = "token-usage-2026-10.jsonl"
+        qwen._USAGE_CACHE.clear()  # a new process has read nothing yet
+        qwen._USAGE_BY_SID.clear()
+        for _ in range(2):
+            self.scan("qwen", logs, "run")
+            self.assertTrue(winsupport.unread)
+            self.assertEqual(self.rows("run"), before)
+
+    def test_logs_that_were_not_read_do_not_count_as_imported(self):
+        ledger = Ledger(os.path.join(self.tmp, "ledger"))
+        for name, error in (("locked", "[Errno 13] Permission denied: 'a'"), ("odd", "not a log"), ("empty", None)):
+            ledger.note_unparsed("claude", os.path.join(self.tmp, name), error=error)
+        for name, partial in (("whole", False), ("part", True)):
+            ledger.note_file(make_session(name, ALICE, []), os.path.join(self.tmp, name), partial=partial)
+        self.assertEqual({os.path.basename(path) for path in disk._imported_index(ledger)["claude"]},
+                         {"odd", "empty", "whole"})
+
+    def test_a_log_that_could_not_be_opened_gets_no_row(self):
+        logs = os.path.join(self.tmp, "logs", "project")
+        claude_log(os.path.join(logs, SID + ".jsonl"), [msg(T0, "m1", 1000, 100)])
+        self.blocked = SID + ".jsonl"
+        self.scan("claude", os.path.dirname(logs), "run")
+        self.assertEqual(Ledger(os.path.join(self.tmp, "run", "data")).entries, {})
+
+    def test_replies_that_are_still_in_the_wal_file(self):
+        path = os.path.join(self.tmp, "a.db")
+        connection = sqlite3.connect(path)
+        connection.execute("CREATE TABLE t (x)")
+        connection.commit()
+        connection.close()
+        with open(path + "-wal", "wb") as handle:
+            handle.write(b"x")
+        copy = shutil.copy2
+
+        def held(source, target):
+            if source.endswith("-wal"):
+                raise PermissionError(13, "Permission denied", source)
+            return copy(source, target)
+
+        connect = sqlite3.connect
+
+        def busy(name, *args, **kwargs):
+            if str(name).startswith("file:"):
+                raise sqlite3.OperationalError("unable to open database file")
+            return connect(name, *args, **kwargs)
+
+        winsupport.unread.clear()
+        with mock.patch("shutil.copy2", held), mock.patch("sqlite3.connect", busy), open_sqlite_ro(path) as opened:
+            self.assertEqual(opened.execute("SELECT count(*) FROM t").fetchone(), (0,))
+        self.assertEqual(winsupport.unread, [path + "-wal"])
+
+    def test_a_session_that_is_a_folder_can_be_readable(self):
+        self.assertTrue(winsupport.readable(self.tmp))
 
     def test_what_counts_as_unread(self):
         for error, counts in ((PermissionError(13, "Permission denied"), True), (OSError(22, "Invalid argument"), True),

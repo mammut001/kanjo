@@ -22,7 +22,7 @@ from . import perf as perf_mod
 from . import quota
 from . import winsupport
 from .config import Config, default_config_paths, family_scope, normalize_family_agents
-from .cache import _cache_dir, _dump_session, _load_session, _signature, _FILE_LIKE, source_path
+from .cache import _cache_dir, _dump_session, _load_session, _signature, _FILE_LIKE, not_readable, source_path
 from .atomic_io import replace_with_retry
 from .device import build_device_info
 from .ledger import Ledger, ScanScope, entry_key, marker_key
@@ -129,6 +129,8 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
     seen = set()
     grouped: Dict[str, List[Session]] = {}
     grouped_paths: Dict[str, List[str]] = {}
+    partial: Set[str] = set()  # logs whose result misses a file that could not be opened
+    stale: Set[str] = set()  # logs that could not be opened themselves, with the result of an earlier run
     scope = ScanScope()
     if dirs is None or "antigravity" in dirs:
         _record_app_login()
@@ -146,21 +148,32 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
             path = winsupport.openable_path(path)
             scope.note_path(agent, path)
             st.files += 1
+            before = len(winsupport.unread)
             try:
                 session = cache.get(agent, path, parent, module.parse_file) if cache else module.parse_file(path, parent)
             except ParseError as exc:
                 st.failed += 1
                 failed.append(path)
+                if not_readable(exc):
+                    continue  # nothing is known about what is in it, so nothing is recorded
                 if not cache or path in getattr(cache, "modified_keys", set()) or not ledger.is_known_key(marker_key(agent, path)):
                     ledger.note_unparsed(agent, path, error=_error_text(exc))
                 continue
             except Exception as exc:  # unknown format change: count it, never abort the scan
                 st.failed += 1
                 failed.append(path)
+                if not_readable(exc):
+                    continue  # nothing is known about what is in it, so nothing is recorded
                 if not cache or path in getattr(cache, "modified_keys", set()) or not ledger.is_known_key(marker_key(agent, path)):
                     ledger.note_unparsed(agent, path, error=_error_text(exc))
                 continue
+            if len(winsupport.unread) > before:
+                partial.add(path)
+                if path in winsupport.unread[before:]:
+                    stale.add(path)
             if not session.messages:
+                if path in partial:
+                    continue  # perhaps not empty at all; what the ledger has stays
                 m_key = marker_key(agent, path)
                 if not cache or path in getattr(cache, "modified_keys", set()) or not ledger.is_known_key(m_key):
                     ledger.note_unparsed(agent, path)
@@ -183,8 +196,9 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
     if hasattr(ledger, "set_scan_scope"):
         ledger.set_scan_scope(scope)
     modified_keys = getattr(cache, "modified_keys", None) if cache else None
+    completed = getattr(cache, "completed", set())
     changed = [key for key, paths in grouped_paths.items()
-               if modified_keys is None or any(path in modified_keys for path in paths)]
+               if modified_keys is None or any(path in modified_keys or path in partial for path in paths)]
     if hasattr(ledger, "prepare_updates"):
         ledger.prepare_updates(changed)
     for key, group in grouped.items():
@@ -193,10 +207,17 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
         # Skip rewriting unchanged sessions already recorded in ledger.
         head = group[0]
         paths = grouped_paths[key]
-        if (modified_keys is not None and not any(p in modified_keys for p in paths)
-                and ledger.is_known(head.agent, head.id, head.subagent_of)):
+        fresh = modified_keys is None or any(p in modified_keys for p in paths)
+        incomplete = any(p in partial for p in paths)
+        known = ledger.is_known(head.agent, head.id, head.subagent_of)
+        if incomplete and (any(p in stale for p in paths) or fresh and known):
+            continue  # the next run can usually read everything; what the ledger has stays until then
+        if not fresh and not incomplete and known:
             continue
-        ledger.note_file(_merged_copy(group), paths)
+        ledger.note_file(_merged_copy(group), paths, partial=incomplete)
+        if not incomplete:
+            for path in completed.intersection(paths):
+                ledger.drop_partial(head.agent, path, key)
     for key, session in ledger.orphan_sessions(exclude_keys=seen):
         if key in seen:
             continue
@@ -750,7 +771,6 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
     # decision runs, so it is the same whether or not decisions come from cache.
     identity_sigs: Dict[int, str] = {}
     if attr_cache is not None:
-        fast_resolved = resolver._fast_resolve_cache
         for unit in units:
             top = unit.top
             seen_paths = set(top.cwd_counts)
@@ -762,7 +782,8 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
                     seen_paths.add(r)
             pairs = []
             for p in sorted(seen_paths):
-                proj = fast_resolved.get((p, False))
+                # Not just looked up: folding a deleted worktree empties the resolver's caches.
+                proj = resolver.resolve(p)
                 if proj is not None:
                     pairs.append(p + "\0" + proj.id)
             identity_sigs[id(top)] = "%s:%s" % (

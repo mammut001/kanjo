@@ -80,5 +80,59 @@ class UnreadableGitFileTest(unittest.TestCase):
         self.assertEqual(self.export(sessions), right)
 
 
+    def test_folders_that_were_looked_up_later_are_read_again_too(self):
+        app, tree, kit = ALICE + "/code/app", ALICE + "/wt/feature", ALICE + "/wt/feature/Packages/Kit"
+        self.fs.write(app + "/.git", "gitdir: " + ALICE + "/gitdirs/app\n")
+        self.fs.write(ALICE + "/gitdirs/app/HEAD", "ref: refs/heads/main\n")
+        self.fs.write(ALICE + "/gitdirs/app/config", '[remote "origin"]\n\turl = https://github.com/alice/app.git\n')
+        for name in ("/src/deep/a.py", "/lib/x/b.py"):
+            self.fs.write(app + name, "")
+        separate = [make_session("a", app, [[app + "/src/deep/a.py"], [app + "/lib/x/b.py"]]),
+                    make_session("b", app + "/src/deep", [[app + "/src/deep/a.py"]], t0=1790001000.0),
+                    make_session("c", ALICE, [[app + "/lib/x/b.py"]], t0=1790002000.0)]
+        big = ALICE + "/repos/big"
+        self.fs.repo(big, [("origin", "https://github.com/alice/big.git")])
+        self.fs.worktree(big, tree)
+        self.fs.repo(kit, [])
+        self.fs.write(kit + "/src/a.py", "")
+        nested = [make_session("k", kit, [[kit + "/src/a.py"]])]
+        for sessions, name, project in ((separate, app + "/.git", "github.com/alice/app"),
+                                        (nested, tree + "/.git", "github.com/alice/big")):
+            with self.subTest(name=name):
+                right = self.export(sessions, cached=False)
+                self.assertEqual([p[0] for p in right], [project])
+                self.assertNotEqual(self.export(sessions, os.path.normpath(self.fs.root + name)), right)
+                self.assertEqual(self.export(sessions), right)
+                self.assertEqual(self.export(sessions), right)
+
+    def test_an_unrelated_deleted_worktree_does_not_hide_a_change(self):
+        app, other, gone = ALICE + "/code/app", ALICE + "/elsewhere/other", ALICE + "/elsewhere/other-gone"
+        self.fs.repo(app)
+        self.fs.repo(other, [("origin", "https://github.com/alice/other.git")])
+        self.fs.write(app + "/src/a.py", "")
+        self.fs.write(other + "/src/o.py", "")
+        sessions = [make_session("s%d" % i, folder, [[folder + name]], t0=1790000000.0 + 1000 * i)
+                    for i, (folder, name) in enumerate(((app, "/src/a.py"), (other, "/src/o.py"), (gone, "/src/o.py")))]
+        self.export(sessions)
+        self.assertIn(app, {p[0] for p in self.export(sessions)})
+        self.fs.write(app + "/.git/config", '[remote "origin"]\n\turl = https://github.com/alice/app.git\n')
+        self.assertEqual({p[0] for p in self.export(sessions)}, {"github.com/alice/app", "github.com/alice/other"})
+
+    def test_guesses_are_kept_while_a_git_file_stays_closed(self):
+        app, other, gone = ALICE + "/code/app", ALICE + "/elsewhere/other", ALICE + "/elsewhere/other-gone"
+        for folder, name in ((app, "app"), (other, "other")):
+            self.fs.repo(folder, [("origin", "https://github.com/alice/%s.git" % name)])
+            self.fs.write(folder + "/src/%s.py" % name, "")
+        sessions = [make_session("s%d" % i, folder, [[folder + name]], t0=1790000000.0 + 1000 * i) for i, (folder, name) in
+                    enumerate(((app, "/src/app.py"), (other, "/src/other.py"), (gone, "/src/other.py")))]
+        blocked = os.path.normpath(self.fs.root + app + "/.git/config")
+        self.export(sessions, blocked)
+        with mock.patch("kanjo.cache.WorktreeCache.put_worktree") as guessed:
+            self.export(sessions, blocked)
+            guessed.assert_not_called()
+            self.export(sessions)
+            guessed.assert_called()
+
+
 if __name__ == "__main__":
     unittest.main()
