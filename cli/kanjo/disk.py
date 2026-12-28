@@ -1508,6 +1508,11 @@ def _git_head_index_mtimes(path: str) -> Optional[Tuple[int, int]]:
     return (head_mtime, index_mtime)
 
 
+# With ``status.showUntrackedFiles=no`` git leaves new files out of its status, then deletes them
+# together with the worktree.
+SHOW_UNTRACKED = "--untracked-files=normal"
+
+
 def _worktree_dirty(path: str, edited_after: Optional[float] = None) -> bool:
     """True when ``git status --porcelain`` is non-empty, or git cannot say.
 
@@ -1522,7 +1527,7 @@ def _worktree_dirty(path: str, edited_after: Optional[float] = None) -> bool:
     checked_at = time.time()
     try:
         proc = subprocess.run(
-            _git_command() + ["-C", path, "status", "--porcelain"],
+            _git_command() + ["-C", path, "status", "--porcelain", SHOW_UNTRACKED],
             capture_output=True, text=True, encoding="utf-8", errors="replace",
             timeout=60, env=_git_env(),
         )
@@ -2086,7 +2091,7 @@ def _clean_worktree(entry: dict, days: Optional[int], now: float, do_it: bool):
     if days is not None and _has_newer_file(path, now, days):
         return [], 0, "newer_than_cutoff", None
     # Recheck immediately before removal; the report's cached status can be stale.
-    status = _git(path, "status", "--porcelain")
+    status = _git(path, "status", "--porcelain", SHOW_UNTRACKED)
     if status is None or status.returncode != 0 or status.stdout.strip():
         return [], 0, "uncommitted_changes", None
     head = _git_text(path, "rev-parse", "--verify", "-q", "HEAD")
@@ -2108,7 +2113,7 @@ def _clean_worktree(entry: dict, days: Optional[int], now: float, do_it: bool):
     try:
         subprocess.run(
             _git_command() + long_paths
-            + ["-C", main, "worktree", "remove", path],
+            + ["-c", "status.showUntrackedFiles=normal", "-C", main, "worktree", "remove", path],
             check=True, capture_output=True, text=True, encoding="utf-8", errors="replace",
             timeout=120, env=_git_env(),
         )

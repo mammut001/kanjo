@@ -177,6 +177,19 @@ class MergedWorktreeTest(unittest.TestCase):
             self.idle(path)
         return cases
 
+    def test_new_files_git_is_told_to_hide_keep_the_worktree(self):
+        path = self.worktree("p/s1/scratchpad/wt-new", "new")
+        new_file = self.write(os.path.join(path, "new_module.py"), "work\n")
+        git(self.repo, "config", "status.showUntrackedFiles", "no")
+        self.idle(path)
+        entry = self.entries(self.report())[self.wt_id("p/s1/scratchpad/wt-new")]
+        self.assertIn("uncommitted_changes", entry["blocked"])
+        self.assertEqual(disk._clean_worktree(entry, None, time.time(), True)[2], "uncommitted_changes")
+        # Git's own check, the last one before the files go, must see them too.
+        with mock.patch.object(disk, "SHOW_UNTRACKED", "--untracked-files=no"):
+            self.assertEqual(disk._clean_worktree(entry, None, time.time(), True)[2], "worktree_remove_failed")
+        self.assertTrue(os.path.exists(new_file))
+
     # ---- saved dirty status ---------------------------------------------------------------
     def test_saved_clean_status_is_rechecked_after_later_edits(self):
         path = self.worktree("p/s1/scratchpad/wt-later", "later-edit")

@@ -20,7 +20,8 @@ def cache_path() -> str:
 # Bumped when the same roots produce different entries: 2 splits Claude scratch per
 # session and lists worktrees inside it, so entries cached by version 1 (one
 # scratch entry holding everything) must not be reused next to the new ones.
-CACHE_FORMAT = 2
+# 3: a worktree saved as clean may hold new files that git was told not to show.
+CACHE_FORMAT = 3
 
 
 # ``scanned_at`` is written as ISO 8601 with microsecond resolution, while the

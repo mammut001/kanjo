@@ -485,6 +485,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `kanjo export` is about a third faster when there are thousands of sessions and a log has grown, which is what every refresh of the app runs.
 
+
+### Fixed
+
+- `kanjo disk clean` no longer offers Trae's whole application folder, with its settings, as "session logs" once the logs are gone, and never removes a worktree with new files when git is set to hide untracked files.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
