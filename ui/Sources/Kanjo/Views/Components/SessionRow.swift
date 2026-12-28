@@ -142,6 +142,7 @@ struct SessionList: View {
                 }
                 .buttonStyle(.borderless)
                 .foregroundStyle(.secondary)
+                .accessibilityLabel(descending ? L10n.tr("session.sort.descending") : L10n.tr("session.sort.ascending"))
                 .hoverTip(descending ? L10n.tr("session.sort.descending") : L10n.tr("session.sort.ascending"))
                 Spacer()
                 AttributionLegendButton(threshold: threshold)

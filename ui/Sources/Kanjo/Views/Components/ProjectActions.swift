@@ -82,6 +82,7 @@ struct RowIconButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hover = $0 }
+        .accessibilityLabel(help)
         .hoverTip(help)
     }
 }

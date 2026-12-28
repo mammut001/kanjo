@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+
+### Fixed
+
+- Mac: VoiceOver reads what the pin, hide, sort, copy-image and dismiss buttons do, instead of the name of their icon.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
