@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+
+### Fixed
+
+- Terminal view: an open project no longer keeps another range's figures when it has no usage in the chosen range, the one-line quota meters show Copilot's monthly percentage and use the chosen language, and the filter accepts accented letters, Chinese, Japanese and Korean.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

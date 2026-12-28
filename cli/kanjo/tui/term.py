@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import codecs
 import json
 import math
 import os
@@ -576,8 +577,11 @@ class ViewModelCache:
                 current = next((p for p in filtered.projects
                                 if (p.get("id") == project_id if project_id
                                     else p.get("name") == selected.get("name"))), None)
+                if current is None:
+                    # Nothing in this range: the row it was opened from is another range's.
+                    current = dict(selected, cost=0, tokens=0, sessions=0, by_agent=[], by_model=[])
                 detail_vm = build_project_detail(
-                    current or selected, now_dt, tz,
+                    current, now_dt, tz,
                     ascii_mode=state.ascii_mode, lang=lang,
                 )
 
@@ -827,6 +831,7 @@ def run_curses_tui(
         switch_thread = threading.Thread(target=run_switch, daemon=True)
         switch_thread.start()
 
+    filter_decoder = codecs.getincrementaldecoder("utf-8")("ignore")
     vm_cache = ViewModelCache()
     doc = initial_doc
     filtered: Optional[FilteredData] = None
@@ -1141,6 +1146,10 @@ def run_curses_tui(
 
             # Handle Filter input mode
             if state.filter_active:
+                if 128 <= ch <= 255:  # one byte of a character outside ASCII
+                    state.filter_input += filter_decoder.decode(bytes((ch,)))
+                    continue
+                filter_decoder.reset()
                 if ch in (curses.KEY_BACKSPACE, 127, 8):
                     state.filter_input = state.filter_input[:-1]
                 elif ch in (10, 13, curses.KEY_ENTER):

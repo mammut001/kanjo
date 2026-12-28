@@ -446,7 +446,8 @@ def _weekly_windows(m: SubscriptionMeter) -> List[QuotaMeterWindow]:
         return [m.windows[0]]
     placeholders = [w for w in m.windows
                     if w.percent is None and w.level is None and w.detail]
-    return placeholders
+    # A plan counted by the month (Copilot) has neither: show what it has.
+    return placeholders or [w for w in m.windows if w.percent is not None][:1]
 
 
 def _meter_mode_windows(m: SubscriptionMeter, mode: str) -> List[QuotaMeterWindow]:
@@ -503,6 +504,10 @@ def _compact_meter_body(m: SubscriptionMeter, ascii_mode: bool, lang: str = "en"
         parts.append(label + " " + bar if bar else label)
     if five is not None and five.percent is not None:
         parts.append(f"{t('meter.five_short', lang)} {int(round(five.percent))}%")
+    if weekly is None and five is None:
+        other = next((w for w in m.windows if w.percent is not None), None)
+        if other is not None:
+            parts.append(other.name + " " + _mini_bar(other, ascii_mode))
     parts.append(m.multiplier_str)
     usage = m.usage_str
     prefix = t("meter.usage", lang, amount="")
@@ -600,7 +605,7 @@ def _draw_compact_meters(canvas: Canvas, y: int, meters: List[SubscriptionMeter]
     dot = "*" if state.ascii_mode else "●"
     for m in meters:
         canvas.draw_text(0, y, f"{dot} ", Style(fg=m.color, bold=True))
-        body = _compact_meter_body(m, state.ascii_mode)
+        body = _compact_meter_body(m, state.ascii_mode, state.lang)
         canvas.draw_text(2, y, truncate_str(body, max(0, width - 2)), Style())
         y += 1
     if add_more:

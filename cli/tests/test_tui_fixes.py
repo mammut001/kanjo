@@ -21,7 +21,9 @@ from kanjo.tui.model import (
     compute_8w_strip, filter_report,
 )
 from kanjo.tui.static import render_static_snapshot
-from kanjo.tui.render import SELECTED_ROW_BG, Style, TUIState
+from kanjo.tui.render import (
+    SELECTED_ROW_BG, Style, TUIState, _compact_meter_body, _meter_mode_windows,
+)
 from kanjo.tui.term import ColorManager, ViewModelCache, run_curses_tui
 
 from tests.test_tui import FakeStdscr, screen_frames, screen_text
@@ -136,6 +138,44 @@ class ProjectDetailByModelRangeTest(unittest.TestCase):
         state = TUIState(version="test", time_range=TimeRange.ALL, detail_open=True, detail_project=doc["projects"][0])
         vm = ViewModelCache().get_or_build(doc, state, now=NOW).detail_vm
         self.assertEqual([m[2] for m in vm.by_model], ["$101.00"])
+
+
+class ProjectDetailOutsideRangeTest(unittest.TestCase):
+    def test_a_project_without_usage_in_the_range_shows_none(self):
+        doc = synthetic_doc()  # alpha was last used two days before NOW
+        state = TUIState(version="test", time_range=TimeRange.TODAY, detail_open=True, detail_project=doc["projects"][0])
+        vm = ViewModelCache().get_or_build(doc, state, now=NOW).detail_vm
+        self.assertEqual((vm.name, vm.cost_str, vm.sessions_str, vm.by_agent, vm.by_model),
+                         ("alpha", "$0.00", "0", [], []))
+
+
+class MonthlyQuotaMeterTest(unittest.TestCase):
+    def _meter(self, lang="en"):
+        doc = synthetic_doc()
+        doc["subscriptions"] = {"copilot": {"plan_label": "Copilot Pro", "monthly_price_usd": 10}}
+        doc["quota_windows"] = {"copilot": {"weekly_resets_at": "2026-12-01T00:00:00Z", "weekly_window_hours": 720,
+                                            "weekly_used_percent": 93.0, "source": "live"}}
+        return build_subscription_meters(doc, now=NOW, lang=lang)[0]
+
+    def test_short_layouts_show_the_percentage(self):
+        self.assertIn("93%", _compact_meter_body(self._meter(), True))
+        self.assertEqual([w.percent for w in _meter_mode_windows(self._meter(), "weekly")], [93.0])
+
+
+@unittest.skipIf(curses is None, "requires curses")
+class FilterInputTest(unittest.TestCase):
+    def test_letters_outside_ascii_reach_the_filter(self):
+        doc = synthetic_doc()
+        doc["projects"][0]["name"] = "看账"
+        beta = copy.deepcopy(doc["projects"][0])
+        beta["id"], beta["name"] = "p2", "beta"
+        doc["projects"].append(beta)
+        typed = list("看账x".encode("utf-8")) + [127]  # the last key takes the x back
+        scr = FakeStdscr(width=120, height=30, keys=[ord("/")] + typed + [10, ord("q")])
+        run_curses_tui(scr, initial_doc=doc, data_path="fake.json", no_color=True, mouse=False)
+        last = screen_text(scr).replace(" ", "")  # a wide character takes two cells
+        self.assertIn("看账", last)
+        self.assertNotIn("beta", last)
 
 
 class SlowFakeStdscr(FakeStdscr):
