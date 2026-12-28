@@ -10,7 +10,7 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - Mac and iPhone: date fields, and "last reported" and "last published" times in Settings, follow the language chosen in Kanjo instead of the system language.
-- Mac and iPhone: dates under the daily cost chart follow the language chosen in Kanjo, are not repeated when only a few days are shown, and on the Mac are not cut off at the right edge.
+- Mac and iPhone: dates under the daily cost chart follow the language chosen in Kanjo, are not repeated when only a few days are shown, and are not cut off.
 - Mac: in the project list the agent dots no longer cover the cost or the "path missing" label when a project name is long.
 
 ## [0.6.26] - 2026-12-25

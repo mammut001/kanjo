@@ -308,9 +308,12 @@ struct ProjectDetailView: View {
         }
     }
 
-    private func isShortSpan(_ points: [DayPoint]) -> Bool {
-        guard let first = points.first, let last = points.last else { return false }
-        return last.date.timeIntervalSince(first.date) < 5 * 86_400
+    /// 横轴范围：前后各留一天，只有一天数据时也有刻度（和 Mac 一致）。
+    private func dayDomain(_ points: [DayPoint]) -> ClosedRange<Date> {
+        let calendar = Calendar.current
+        let first = points.first?.date ?? Date(), last = points.last?.date ?? first
+        let lower = calendar.date(byAdding: .day, value: -1, to: first) ?? first
+        return lower...max(lower, calendar.date(byAdding: .day, value: 2, to: last) ?? last)
     }
 
     private func dayChartSection(_ result: FilteredProject) -> some View {
@@ -318,6 +321,9 @@ struct ProjectDetailView: View {
             guard let date = ReportDates.parseDay(day.day) else { return nil }
             return DayPoint(id: day.day, date: date, cost: day.cost)
         }
+        let domain = dayDomain(points)
+        let span = domain.upperBound.timeIntervalSince(domain.lowerBound)
+        let step = max(1, Int((span / 86_400 / 4).rounded(.up)))
         return VStack(alignment: .leading, spacing: 8) {
             SectionHeader(title: L10n.tr("project.section.by_day"))
             VStack {
@@ -329,24 +335,35 @@ struct ProjectDetailView: View {
                 } else {
                     Chart(points) { point in
                         BarMark(
-                            x: .value(L10n.tr("chart.day"), point.date),
+                            x: .value(L10n.tr("chart.day"), point.date, unit: .day),
                             y: .value(L10n.tr("chart.cost"), point.cost)
                         )
                         .foregroundStyle(IOSPalette.agent(dominantKey(result)))
                         .cornerRadius(2)
                     }
+                    .chartXScale(domain: domain)
                     .chartXAxis {
-                        // 只有几天时自动刻度会落在小时上，同一天的日期重复出现。
-                        AxisMarks(values: isShortSpan(points) ? .stride(by: .day) : .automatic(desiredCount: 5)) { _ in
+                        // 自动刻度在只有几天时会落在小时上，同一天的日期重复出现；这里按天算，最多四段。
+                        AxisMarks(values: .stride(by: .day, count: step)) { value in
                             AxisGridLine()
                             AxisTick()
-                            AxisValueLabel(format: .dateTime.month(.abbreviated).day()
-                                                   .locale(Locale(identifier: L10n.currentLanguage)))
+                            if let date = value.as(Date.self),
+                               domain.upperBound.timeIntervalSince(date) > span * 0.2 {
+                                AxisValueLabel(anchor: .topLeading) {
+                                    // 固定尺寸：不然标签限在两个刻度之间，德语会截成「24. Au…」。
+                                    // 用现成的字符串：Text(date, format:) 会改用系统语言。
+                                    Text(date.formatted(.dateTime.month(.abbreviated).day()
+                                        .locale(Locale(identifier: L10n.currentLanguage))))
+                                        .fixedSize()
+                                }
+                            }
                         }
                     }
                     .chartYAxis {
                         AxisMarks(position: .leading)
                     }
+                    // 坐标轴上的字再大就互相重叠了。
+                    .dynamicTypeSize(...DynamicTypeSize.xLarge)
                     .frame(height: 180)
                 }
             }
