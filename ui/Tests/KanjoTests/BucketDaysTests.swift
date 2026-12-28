@@ -52,6 +52,16 @@ final class BucketDaysTests: KanjoTestCase {
         }
     }
 
+    func testRecordedCreditsKeepTheirDay() throws {
+        var bucket = try report(withModelDays: true).buckets.unattributed
+        bucket.byModelByDay?[0].credits = 5
+        bucket.byModelByDay?[1].credits = 1
+        let calendar = RangeEngine.calendar(timezone: TimeZone(identifier: "Asia/Tokyo")!)
+        let days = ["2026-11-25", "2026-11-26"].compactMap { HeatStrip.parseDay($0, calendar: calendar) }
+        let usage = BucketDays.usage(of: [bucket], dayStarts: days, calendar: calendar)
+        XCTAssertEqual(usage.mapValues(\.credits), ["2026-11-25": 5, "2026-11-26": 1])
+    }
+
     func testYesterdayIsCountedWhateverTheDayCount() throws {
         let report = try report(withModelDays: false)
         let now = try XCTUnwrap(ReportDates.parseTimestamp(report.generatedAt)).addingTimeInterval(86400)

@@ -1,7 +1,7 @@
 import Foundation
 
 /// 未归属 / 已排除桶按天拆开的用量，口径与 `RangeEngine.filter(_:range:)` 对单日范围的结果一致：
-/// 有 `by_model_by_day` 就用它的花费和 token，没有时按会话在当天的份额算；credits 总是按会话份额算。
+/// 有 `by_model_by_day` 就用它的花费和 token，没有时按会话在当天的份额算；旧报告的 `by_model_by_day` 不带 credits，这时 credits 也按会话份额算。
 enum BucketDays {
     struct Usage: Equatable {
         var cost = 0.0
@@ -30,11 +30,12 @@ enum BucketDays {
             if cost > 0 { out[key, default: Usage()].costByAgent[agent, default: 0] += cost }
         }
         for bucket in buckets {
+            let recordedCredits = bucket.byModelByDay?.contains { $0.credits > 0 } ?? false
             let sessions = bucket.sessionsDetail.filter { whole.includes($0) }
             for (key, spec) in days {
                 for session in sessions {
                     let part = spec.inRangeCostAndTokens(for: session)
-                    if part.credits.isFinite, part.credits > 0 {
+                    if !recordedCredits, part.credits.isFinite, part.credits > 0 {
                         out[key, default: Usage()].credits += part.credits
                     }
                     if bucket.byModelByDay == nil {
@@ -45,6 +46,7 @@ enum BucketDays {
             let keys = Set(days.map(\.key))
             for row in bucket.byModelByDay ?? [] where keys.contains(row.day) {
                 add(row.day, agent: row.agent, cost: row.cost, tokens: row.tokens.total)
+                if row.credits > 0 { out[row.day, default: Usage()].credits += row.credits }
             }
         }
         return out
