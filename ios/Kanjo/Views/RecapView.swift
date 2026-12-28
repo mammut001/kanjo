@@ -90,7 +90,7 @@ struct RecapView: View {
                         DatePicker(L10n.tr("ios.recap.to"), selection: $customTo, in: customFrom...Date(),
                                    displayedComponents: .date)
                     }
-                    .environment(\.locale, Locale(identifier: L10n.currentLanguage))
+                    .environment(\.locale, L10n.dateFieldLocale)
                 }
                 Toggle(L10n.tr("ios.recap.mask"), isOn: $maskNames)
             }

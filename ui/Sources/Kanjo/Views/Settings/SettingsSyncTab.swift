@@ -441,7 +441,7 @@ struct SettingsSyncTab: View {
                             ),
                             displayedComponents: [.date]
                         )
-                        .environment(\.locale, Locale(identifier: L10n.currentLanguage))
+                        .environment(\.locale, L10n.dateFieldLocale)
                         .font(.system(size: 11))
                         .disabled(!store.canEditSubscriptions)
 
