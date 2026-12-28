@@ -1001,6 +1001,41 @@ public sealed class AppServices
 
     public void NotifyChanged() => Changed?.Invoke();
 
+    /// <summary>打开设置的同步页；托盘运行时接到 <see cref="TrayController.ShowSyncSettings"/>。</summary>
+    public Action ShowSyncSettings { get; set; } = () => { };
+
+    /// <summary>iCloud 同步的开关（设置页和欢迎窗口共用）：变了就重置上传状态并刷新一次。</summary>
+    public void SetCloudSyncEnabled(bool value)
+    {
+        Settings.Set(SettingsKeys.CloudSyncEnabled, value);
+        CloudSync.SetEnabled(value);
+        if (value) CloudSync.ResetUploadState();
+        else CloudSignIn.Cancel();
+        LoadCloudAccountCode();
+        NotifyChanged();
+        if (value) RefreshForSync();
+    }
+
+    /// <summary>刷新一次用量，成功后会走到上传（跑 CLI 要几秒，放后台）。</summary>
+    public void RefreshForSync() => Task.Run(() => Refresh(RefreshTrigger.UserInitiated));
+
+    public void LoadCloudAccountCode()
+    {
+        if (SnapshotMode) return;
+        var sync = CloudSync;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await sync.LoadAccountCodeAsync();
+            }
+            catch (Exception)
+            {
+                // 识别码拿不到：设置的同步页给「重试」。
+            }
+        });
+    }
+
     /// <summary>把回调切到 UI 线程；测试可换成直接执行（默认走 Avalonia 的 Dispatcher）。</summary>
     public Action<Action> DispatchAction { get; set; } = Dispatch;
 

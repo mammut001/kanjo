@@ -321,7 +321,7 @@ public sealed partial class SettingsPage : Grid, IRefreshablePage
 
         _root.Margin = new Thickness(Metrics.PagePadding, 12, Metrics.PagePadding, 16);
         // 进到同步页时取一次账户识别码（Mac 的 .task { loadAccountCode }）。
-        if (Tab == SettingsTab.Sync && _builtTab != Tab) LoadCloudAccountCode();
+        if (Tab == SettingsTab.Sync && _builtTab != Tab) _services.LoadCloudAccountCode();
         _builtTab = Tab;
     }
 
@@ -849,7 +849,7 @@ public sealed partial class SettingsPage : Grid, IRefreshablePage
 
         var column = Ui.V(6);
         var status = sync.Status;
-        column.Children.Add(CloudText(CloudStatusText(status),
+        column.Children.Add(CloudText(CloudStatusText(_services),
             status.State == CloudSyncState.Failed ? Palette.Bad : null));
         var code = enabled ? sync.AccountCode : null;
         if (code is not null)
@@ -868,7 +868,7 @@ public sealed partial class SettingsPage : Grid, IRefreshablePage
                 : WindowsL10n.Tr("settings.sync.confirm_prompt")));
             column.Children.Add(CloudButtons(
                 code is null
-                    ? Ui.StandardButton(L10n.Tr("common.retry"), LoadCloudAccountCode)
+                    ? Ui.StandardButton(L10n.Tr("common.retry"), _services.LoadCloudAccountCode)
                     : Ui.AccentButton(WindowsL10n.Tr("settings.sync.confirm"), () => ConfirmCloudAccount(code)),
                 Ui.StandardButton(WindowsL10n.Tr("settings.sync.sign_out"), SignOutOfCloud)));
         }
@@ -919,25 +919,25 @@ public sealed partial class SettingsPage : Grid, IRefreshablePage
         return row;
     }
 
-    private string CloudStatusText(CloudSyncStatus status) => status.State switch
+    internal static string CloudStatusText(AppServices services) => services.CloudSync.Status switch
     {
-        CloudSyncState.Off => L10n.Tr("settings.sync.status.off"),
-        CloudSyncState.WaitingForICloud => L10n.Tr("settings.sync.status.waiting"),
-        CloudSyncState.AwaitingConfirmation => WindowsL10n.Tr("settings.sync.status.confirm"),
-        CloudSyncState.Uploaded => L10n.Tr("settings.sync.status.uploaded",
-            status.UploadedAt is { } at ? CloudClock(at) : ""),
+        { State: CloudSyncState.Off } => L10n.Tr("settings.sync.status.off"),
+        { State: CloudSyncState.WaitingForICloud } => L10n.Tr("settings.sync.status.waiting"),
+        { State: CloudSyncState.AwaitingConfirmation } => WindowsL10n.Tr("settings.sync.status.confirm"),
+        { State: CloudSyncState.Uploaded } uploaded => L10n.Tr("settings.sync.status.uploaded",
+            uploaded.UploadedAt is { } at ? CloudClock(at, services.Now) : ""),
         // 固定的两句按当前语言重取：状态里存的是上传当时的语言。
-        _ => L10n.Tr("settings.sync.status.failed", status.Failure switch
+        var failed => L10n.Tr("settings.sync.status.failed", failed.Failure switch
         {
             CloudSyncFailure.NotConfigured => WindowsL10n.Tr("settings.sync.status.not_configured"),
             CloudSyncFailure.QuotaExceeded => L10n.Tr("settings.sync.status.quota_exceeded"),
-            _ => status.Message ?? "",
+            _ => failed.Message ?? "",
         }),
     };
 
     /// <summary>当天只写时刻，否则带上月日（Mac 的 <c>SettingsView.clock</c>）。</summary>
-    private string CloudClock(DateTimeOffset at) =>
-        at.ToLocalTime().Date == _services.Now.ToLocalTime().Date
+    private static string CloudClock(DateTimeOffset at, DateTimeOffset now) =>
+        at.ToLocalTime().Date == now.ToLocalTime().Date
             ? ShortDate.Clock(at)
             : Fmt.MonthDayTime(at, TimeZoneInfo.Local);
 
@@ -953,14 +953,8 @@ public sealed partial class SettingsPage : Grid, IRefreshablePage
 
     private void SetCloudSync(bool value)
     {
-        S.Set(SettingsKeys.CloudSyncEnabled, value);
-        _services.CloudSync.SetEnabled(value);
-        if (value) _services.CloudSync.ResetUploadState();
-        else _services.CloudSignIn.Cancel();
-        LoadCloudAccountCode();
-        _services.NotifyChanged();
+        _services.SetCloudSyncEnabled(value);
         Rebuild();
-        if (value) RefreshForSync();
     }
 
     private void SetCloudHideNames(bool value)
@@ -969,14 +963,14 @@ public sealed partial class SettingsPage : Grid, IRefreshablePage
         _services.CloudSync.ResetUploadState();
         _services.NotifyChanged();
         Rebuild();
-        if (_services.CloudSync.IsEnabled) RefreshForSync();
+        if (_services.CloudSync.IsEnabled) _services.RefreshForSync();
     }
 
     private void ConfirmCloudAccount(string code)
     {
         if (!_services.CloudSync.ConfirmAccount(code)) return;
         Rebuild();
-        RefreshForSync();
+        _services.RefreshForSync();
     }
 
     private void SignOutOfCloud()
@@ -984,26 +978,6 @@ public sealed partial class SettingsPage : Grid, IRefreshablePage
         _services.CloudSignIn.Cancel();
         _services.CloudSync.SignOut();
         Rebuild();
-    }
-
-    /// <summary>刷新一次用量，成功后会走到上传（跑 CLI 要几秒，放后台）。</summary>
-    private void RefreshForSync() => Task.Run(() => _services.Refresh(RefreshTrigger.UserInitiated));
-
-    private void LoadCloudAccountCode()
-    {
-        if (_snapshot) return;
-        var sync = _services.CloudSync;
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                await sync.LoadAccountCodeAsync();
-            }
-            catch (Exception)
-            {
-                // 识别码拿不到：这一节给「重试」。
-            }
-        });
     }
 
     private void OnCloudChange()

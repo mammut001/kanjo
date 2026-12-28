@@ -10,6 +10,8 @@ public static class SettingsKeys
     /// 同一个 settings.json 里多一个字段对 Mac 无害（它只读自己认识的 key）。
     /// </summary>
     public const string Appearance = "appearance";
+    /// <summary>欢迎窗口已经展示过（或者是老用户，不用再展示）。</summary>
+    public const string WelcomeShown = "welcomeShown";
     public const string SourceKind = "sourceKind";
     public const string FilePath = "filePath";
     public const string CliCommand = "cliCommand";

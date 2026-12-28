@@ -73,6 +73,27 @@ public static class WindowsL10n
             ["es"] = "No se pudo mover el archivo o la carpeta (por ejemplo, porque está en uso). Lo que ya se movió queda en la Papelera de reciclaje; el resto se dejó como estaba.",
             ["hi"] = "फ़ाइल या फ़ोल्डर हटाया नहीं जा सका (जैसे वह इस्तेमाल में है)। जो पहले हट चुका वह रीसायकल बिन में है; बाकी जैसा था वैसा छोड़ दिया गया।",
         },
+        // 欢迎窗口：Mac 说的是菜单栏和「这台 Mac」。Windows 11 默认把新图标收在 ^ 里，要告诉人去哪找。
+        ["welcome.title"] = new(StringComparer.Ordinal)
+        {
+            ["en"] = "Kanjo is running in the system tray",
+            ["zh-Hans"] = "Kanjo 已在系统托盘运行",
+            ["fr"] = "Kanjo s’exécute dans la zone de notification",
+            ["ja"] = "Kanjo はシステムトレイで実行中です",
+            ["de"] = "Kanjo läuft im Infobereich",
+            ["es"] = "Kanjo se ejecuta en la bandeja del sistema",
+            ["hi"] = "Kanjo सिस्टम ट्रे में चल रहा है",
+        },
+        ["welcome.subtitle"] = new(StringComparer.Ordinal)
+        {
+            ["en"] = "Look for it next to the clock, or behind the ^ arrow there. It reads logs on this PC only.",
+            ["zh-Hans"] = "图标在时钟旁边，没看到就点那里的 ^ 箭头。只读取这台电脑上的日志。",
+            ["fr"] = "Retrouvez-le à côté de l’horloge, ou derrière la flèche ^. Il lit uniquement les journaux de ce PC.",
+            ["ja"] = "時計の横、またはその ^ の中にあります。このPCのログだけを読み込みます。",
+            ["de"] = "Du findest es neben der Uhr oder hinter dem Pfeil ^. Es liest nur Protokolle auf diesem PC.",
+            ["es"] = "Encuéntralo junto al reloj o tras la flecha ^. Solo lee registros en este PC.",
+            ["hi"] = "इसे घड़ी के पास या वहाँ के ^ तीर के पीछे देखें। यह केवल इस PC पर मौजूद लॉग पढ़ता है।",
+        },
         ["disk.badge.reclaimable_help"] = new(StringComparer.Ordinal)
         {
             ["en"] = "The CLI can move this to the Recycle Bin. Numbers stay in the ledger after the files are gone.",

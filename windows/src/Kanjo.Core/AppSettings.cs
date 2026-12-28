@@ -92,6 +92,7 @@ public sealed class AppSettings : ILanguageSettings
             return trimmed;
         }
         if (arguments.Contains("--window") ||
+            arguments.Contains("--welcome") ||
             arguments.Contains("--snapshot") ||
             arguments.Any(a => a.StartsWith("--snapshot=", StringComparison.Ordinal)) ||
             arguments.Contains("--share-image") ||
@@ -255,6 +256,15 @@ public sealed class AppSettings : ILanguageSettings
     }
 
     // MARK: - 读取
+
+    /// <summary>存过的键。</summary>
+    public IReadOnlyList<string> Keys
+    {
+        get
+        {
+            lock (_lock) return [.. _values.Keys];
+        }
+    }
 
     public JsonNode? Raw(string key)
     {
