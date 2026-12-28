@@ -40,8 +40,6 @@ _TOOL_HOME_DIRS = frozenset({"library", "appdata"})
 # itself (not projects): the Codex desktop app's ``~/Documents/Codex/<date>/<slug>``
 # and ``~/Documents/Codex/<date>-<slug>``. Compared case-insensitively.
 _TOOL_HOME_PREFIXES = (("documents", "codex"),)
-# "name.ext": treated as a file, so it is not itself checked for a .git entry
-_FILE_LIKE = re.compile(r"[^.]\.[A-Za-z0-9]{1,10}$")
 
 _CLEAN_CACHE: Dict[str, Optional[str]] = {}
 _WINDOWS_ABS_PATH = re.compile(r"^(?:[A-Za-z]:[\\/]|\\\\)")
@@ -403,11 +401,12 @@ class Resolver:
             self._exists[path] = os.path.exists(self._fs(path))
         return self._exists[path]
 
-    def _repo_for_path(self, path: str, leaf_is_dir: bool) -> Optional[RepoInfo]:
+    def _repo_for_path(self, path: str) -> Optional[RepoInfo]:
         """Nearest enclosing git working tree, walking up from ``path`` (which
         may no longer exist). Every directory visited is memoized, so a scan
-        costs about one ``lstat`` per distinct directory. The leaf itself is
-        not checked for ``.git`` when it looks like a file name."""
+        costs about one ``lstat`` per distinct path. A leaf that looks like a
+        file name is checked too: ``next.js`` or ``name.github.io`` may be a
+        repository, and its answer also counts for everything below it."""
         if path in self._dir_repo:
             return self._dir_repo[path]
         if self.repo_cache is not None:
@@ -421,36 +420,32 @@ class Resolver:
                 return info
 
         win = _is_win_path(path)
-        leaf_checked = leaf_is_dir or not _FILE_LIKE.search(_path_basename(path))
         chain = []
         cur = path
         result = None
         unread = False
-        check = leaf_checked
         while True:
-            if check and cur in self._dir_repo:
+            if cur in self._dir_repo:
                 result = self._dir_repo[cur]
                 unread = unread or (result is None and cur in self._unread_dirs)
                 break
-            if check and self.repo_cache is not None:
+            if self.repo_cache is not None:
                 hit, cached = self.repo_cache.get(cur, self.fs_root)
                 if hit:
                     result = _load_repo(cached)
                     break
-            if check:
-                chain.append(cur)
-                dotgit = winsupport.join(cur, ".git") if win else os.path.join(cur, ".git")
-                if os.path.lexists(self._fs(dotgit)):
-                    try:
-                        info = self._read_repo(cur, dotgit)
-                    except OSError as exc:
-                        winsupport.note_unread(self._fs(dotgit), exc)
-                        self._unread.add(self._fs(dotgit))
-                        info, unread = None, True
-                    if info is not None:
-                        result = info
-                        break
-            check = True
+            chain.append(cur)
+            dotgit = winsupport.join(cur, ".git") if win else os.path.join(cur, ".git")
+            if os.path.lexists(self._fs(dotgit)):
+                try:
+                    info = self._read_repo(cur, dotgit)
+                except OSError as exc:
+                    winsupport.note_unread(self._fs(dotgit), exc)
+                    self._unread.add(self._fs(dotgit))
+                    info, unread = None, True
+                if info is not None:
+                    result = info
+                    break
             # A Windows path must be walked with Windows rules even when the scan
             # runs on another OS (tests) or the path came from another machine.
             parent = winsupport.dirname(cur) if win else os.path.dirname(cur)
@@ -589,7 +584,7 @@ class Resolver:
         parent = winsupport.dirname(info.main_root)
         if parent == info.main_root:
             return None
-        outer = self._repo_for_path(parent, True)
+        outer = self._repo_for_path(parent)
         if outer is None or outer.common_dir == info.common_dir:
             return None
         return outer
@@ -760,8 +755,7 @@ class Resolver:
 
     def resolve(self, path: str, allow_missing_fallback: bool = False) -> Optional[Project]:
         """Path -> Project or None (not a project). ``allow_missing_fallback``
-        marks ``path`` as a working directory: it is checked for ``.git`` even
-        if it looks like a file name, and a deleted directory becomes its own
+        marks ``path`` as a working directory: a deleted one becomes its own
         project (ATTRIBUTION.md section 9)."""
         if not path:
             return None
@@ -827,9 +821,9 @@ class Resolver:
     def _resolve_uncached(self, p: str, allow_missing_fallback: bool) -> Optional[Project]:
         alt = _private_alias(p)
         # 1. nearest .git above the path
-        info = self._repo_for_path(p, allow_missing_fallback)
+        info = self._repo_for_path(p)
         if info is None and alt != p:
-            info = self._repo_for_path(alt, allow_missing_fallback)
+            info = self._repo_for_path(alt)
         if info is not None:
             proj = self._project_for_repo(info)
             if proj is not None:
@@ -893,7 +887,7 @@ class Resolver:
             pid = self._resolve_cache[key]
             return self.projects.get(pid) if pid else None
         project = None
-        if os.path.isdir(self._fs(p)) and self._repo_for_path(p, True) is None:
+        if os.path.isdir(self._fs(p)) and self._repo_for_path(p) is None:
             ident = self._disk_path(p)
             project = self._get_project(ident, _path_basename(ident) or ident, None, [ident])
         self._resolve_cache[key] = project.id if project else None

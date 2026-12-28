@@ -23,7 +23,7 @@ from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
 from .sources.base import Message, ParseError, Session, repair_text
 
 CACHE_VERSION = 10  # 9: Claude side calls from cost-state; 10: Codex fast and ultrafast tiers
-REPO_CACHE_VERSION = 3  # 3: no repository whose git files could not be read
+REPO_CACHE_VERSION = 3  # 3: git files that could not be read; folder names like next.js
 NEGATIVE_TTL_MIN = 1800.0  # 30 min
 NEGATIVE_TTL_MAX = 7200.0  # 2 h
 
@@ -195,7 +195,7 @@ class RepoCache:
             # Directories passed over on the way to a cached ancestor. Any of them
             # may hold its own repository (submodule, inner clone, a repo at ~
             # cached above a project), which is nearer than the ancestor's.
-            skipped = [] if _FILE_LIKE.search(os.path.basename(path)) else [path]
+            skipped = [path]
             while True:
                 parent = os.path.dirname(cur)
                 if not parent or parent == cur:
@@ -214,9 +214,6 @@ class RepoCache:
                             if ts is not None and isinstance(ts, (int, float)):
                                 current_time = time.time() if now is None else now
                                 if current_time - ts < _negative_ttl(cur):
-                                    if _FILE_LIKE.search(os.path.basename(path)):
-                                        self.entries[path] = cand
-                                        return True, None
                                     stat_path = (fs_root + path) if fs_root else path
                                     if not os.path.lexists(os.path.join(stat_path, ".git")):
                                         self.entries[path] = cand
@@ -267,6 +264,11 @@ class RepoCache:
 
         # Invalidate: .git was moved, deleted, or changed
         return False, None
+
+    def is_root(self, path: Optional[str]) -> bool:
+        """Whether ``path`` is known as the folder of a repository (``next.js``), not as a file in one."""
+        repo = (self.entries.get(path) or {}).get("repo")
+        return bool(repo) and re.split(r"[\\/]", repo.get("root") or "")[-1] == re.split(r"[\\/]", path)[-1]
 
     def _has_dotgit(self, directory: str, fs_root: str) -> bool:
         stat_path = os.path.join((fs_root + directory) if fs_root else directory, ".git")
