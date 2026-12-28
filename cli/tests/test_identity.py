@@ -18,6 +18,28 @@ class NormalizeRemoteTest(unittest.TestCase):
         self.assertEqual(normalize_remote("https://user:token@gitlab.com/Group/Sub/Repo.git"),
                          "gitlab.com/group/sub/repo")
 
+    def test_no_part_of_a_password_is_kept(self):
+        for url in ("https://me:pa@ss@github.com/o/r.git", "https://me:p:w@github.com:443/o/r",
+                    "ssh://git@github.com/o/r"):
+            self.assertEqual(normalize_remote(url), "github.com/o/r")
+
+    def test_other_names_of_the_same_server(self):
+        self.assertEqual(normalize_remote("ssh://git@ssh.github.com:443/o/r.git"), "github.com/o/r")
+        self.assertEqual(normalize_remote("https://www.github.com/o/r"), "github.com/o/r")
+        self.assertEqual(normalize_remote("git@altssh.gitlab.com:o/r.git"), "gitlab.com/o/r")
+        self.assertEqual(normalize_remote("ssh://git@[2001:db8::1]:22/o/r"), "[2001:db8::1]/o/r")
+
+    def test_hand_written_git_config(self):
+        for text, url in (
+                ('[remote "origin"]\n\tURL = https://a/b\n', "https://a/b"),
+                ('[Remote "origin"] url = https://a/b\n', "https://a/b"),
+                ('[remote "origin"] # mine\n\turl = https://a/b ; note\n', "https://a/b"),
+                ('[remote "origin"]\n\turl = "https://a/b#c" # note\n', "https://a/b#c"),
+                ('[remote "origin"]\n\turl = C:\\\\src\\\\r\n', "C:\\src\\r")):
+            with self.subTest(text=text):
+                self.assertEqual(parse_git_config_remotes(text), [("origin", url)])
+        self.assertEqual(parse_git_config_remotes('[remote "origin"]\n[branch "x"]\nurl = y\n'), [])
+
     def test_origin_preferred_else_first(self):
         cfg = '[remote "upstream"]\n url = https://github.com/a/x\n[remote "origin"]\n url = git@github.com:b/x.git\n'
         self.assertEqual(pick_remote(parse_git_config_remotes(cfg)), "git@github.com:b/x.git")
@@ -63,6 +85,30 @@ class ResolverTest(unittest.TestCase):
         r.resolve(GITHUB + "/FocusApp")  # discovering the main repo reads its worktree list
         self.assertEqual(r.resolve(wt + "/Focus/x.swift").id, "github.com/alice/focusapp")
         self.assertEqual(r.resolve(wt.replace("/private/tmp", "/tmp") + "/y").id, "github.com/alice/focusapp")
+
+    def test_deleted_worktree_registered_with_a_relative_path(self):
+        admin = self.fs.root + self.main + "/.git/worktrees/rel"
+        os.makedirs(admin)
+        with open(admin + "/gitdir", "w", encoding="utf-8") as fh:
+            fh.write("../../../../FocusApp-rel/.git\n")
+        r = self.resolver()
+        r.resolve(self.main)
+        self.assertEqual(r.resolve(GITHUB + "/FocusApp-rel/src/a.swift").id, "github.com/alice/focusapp")
+
+    def test_damaged_worktree_files_do_not_stop_the_run(self):
+        for name, data in (("gitdir", b"\xff\xfe"), ("commondir", b"\xff\xfe"), ("gitdir", b"\0" * 8), ("commondir", b"\0")):
+            with self.subTest(name=name, data=data):
+                admin = self.fs.root + self.main + "/.git/worktrees/bad"
+                os.makedirs(admin, exist_ok=True)
+                with open(os.path.join(admin, name), "wb") as fh:
+                    fh.write(data)
+                folder = GITHUB + "/FocusApp-bad"
+                os.makedirs(self.fs.root + folder, exist_ok=True)
+                with open(self.fs.root + folder + "/.git", "w", encoding="utf-8") as fh:
+                    fh.write("gitdir: " + self.main + "/.git/worktrees/bad\n")
+                r = self.resolver()
+                self.assertEqual(r.resolve(self.main).id, "github.com/alice/focusapp")
+                r.resolve(folder)
 
     def test_repo_without_remote_uses_root_path(self):
         self.fs.repo(GITHUB + "/tcf-canada")

@@ -33,7 +33,7 @@ https://github.com/cclank/tokei
 https://github.com/cclank/tokei.git
 ```
 
-三者都规范化为 `github.com/cclank/tokei`。规则：去掉协议和用户名、`.git` 后缀、尾部斜杠，host 和路径转小写。
+三者都规范化为 `github.com/cclank/tokei`。规则：去掉协议和用户名、`.git` 后缀、尾部斜杠，host 和路径转小写。`ssh.github.com`（443 端口的 SSH 地址）等同一服务器的别名算作 `github.com`。
 
 取 `origin` 远程。没有 `origin` 时取第一个远程。
 

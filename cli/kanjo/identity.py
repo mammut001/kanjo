@@ -154,6 +154,11 @@ def _private_alias(path: str) -> str:
     return path
 
 
+# The same server under another name: SSH over port 443, and the web site.
+_HOST_ALIASES = {"ssh.github.com": "github.com", "www.github.com": "github.com",
+                 "altssh.gitlab.com": "gitlab.com", "altssh.bitbucket.org": "bitbucket.org"}
+
+
 def normalize_remote(url: str) -> Optional[str]:
     """``git@github.com:cclank/tokei.git`` / ``https://github.com/cclank/tokei(.git)``
     -> ``github.com/cclank/tokei``. Protocol, user name, ``.git`` suffix and
@@ -175,10 +180,9 @@ def normalize_remote(url: str) -> Optional[str]:
     m = re.match(r"^[A-Za-z][A-Za-z0-9+.\-]*://(.*)$", u)
     if m:
         rest = m.group(1)
-        if "@" in rest.split("/", 1)[0]:
-            rest = rest.split("@", 1)[1]
         host, _, path = rest.partition("/")
-        host = host.split(":", 1)[0]  # drop port
+        host = host.rsplit("@", 1)[-1]  # a password may contain "@"
+        host = re.sub(r":\d*$", "", host)  # drop port
     else:
         # scp-like syntax: [user@]host:path
         m = re.match(r"^(?:[^@/]+@)?([^:/]+):(.*)$", u)
@@ -193,7 +197,8 @@ def normalize_remote(url: str) -> Optional[str]:
     path = path.strip("/")
     if not host:
         return None
-    return (host + ("/" + path if path else "")).lower()
+    host = host.lower()
+    return _HOST_ALIASES.get(host, host) + ("/" + path.lower() if path else "")
 
 
 def _remote_display_name(url: str) -> Optional[str]:
@@ -205,6 +210,30 @@ def _remote_display_name(url: str) -> Optional[str]:
     return tail or None
 
 
+def _git_config_value(text: str) -> str:
+    """A git config value without its quotes, escapes and trailing comment."""
+    out = []
+    keep = 0  # length up to the last character that is not trailing blank space
+    quoted = False
+    chars = iter(text.strip())
+    for char in chars:
+        if char == '"':
+            quoted = not quoted
+            keep = len(out)
+            continue
+        if char in "#;" and not quoted:
+            break
+        if char == "\\":
+            following = next(chars, "")
+            out.append(following if following in ('"', "\\") else char + following)
+            keep = len(out)
+            continue
+        out.append(char)
+        if quoted or not char.isspace():
+            keep = len(out)
+    return "".join(out[:keep])
+
+
 def parse_git_config_remotes(text: str) -> List[tuple]:
     """Return [(remote name, url)] in file order."""
     remotes = []
@@ -213,19 +242,15 @@ def parse_git_config_remotes(text: str) -> List[tuple]:
         line = raw.strip()
         if not line or line.startswith(("#", ";")):
             continue
-        sec = re.match(r'^\[\s*remote\s+"([^"]+)"\s*\]$', line)
+        sec = re.match(r'^\[\s*remote\s+"([^"]+)"\s*\]\s*(.*)$', line, re.IGNORECASE)
         if sec:
-            current = sec.group(1)
-            continue
-        if line.startswith("["):
+            current, line = sec.groups()
+        elif line.startswith("["):
             current = None
-            continue
         if current is not None:
-            kv = re.match(r"^url\s*=\s*(.+)$", line)
-            if kv:
-                value = kv.group(1).strip()
-                if len(value) >= 2 and value[0] == value[-1] == '"':
-                    value = value[1:-1]
+            kv = re.match(r"^url\s*=\s*(.+)$", line, re.IGNORECASE)
+            value = _git_config_value(kv.group(1)) if kv else ""
+            if value:
                 remotes.append((current, value))
     return remotes
 
@@ -458,7 +483,7 @@ class Resolver:
                     result = _load_repo(cached)
                     break
             chain.append(cur)
-            dotgit = winsupport.join(cur, ".git") if win else os.path.join(cur, ".git")
+            dotgit = winsupport.join(cur, ".git")
             if os.path.lexists(self._fs(dotgit)):
                 try:
                     info = self._read_repo(cur, dotgit)
@@ -565,7 +590,7 @@ class Resolver:
         commondir_file = j(gitdir, "commondir")
         if os.path.isfile(self._fs(commondir_file)):
             try:
-                with open(self._fs(commondir_file), "r", encoding="utf-8") as handle:
+                with open(self._fs(commondir_file), "r", encoding="utf-8", errors="replace") as handle:
                     rel = handle.read().strip()
                 common = norm(j(gitdir, rel))
             except OSError as exc:
@@ -700,13 +725,17 @@ class Resolver:
             return
         added = []
         for name in names:
+            admin = winsupport.join(wt_root, name)
             try:
-                with open(self._fs(winsupport.join(wt_root, name, "gitdir")), "r", encoding="utf-8") as handle:
+                with open(self._fs(winsupport.join(admin, "gitdir")), "r", encoding="utf-8",
+                          errors="replace") as handle:
                     target = handle.read().strip()
             except OSError:
                 continue
             # git writes "C:/dir/.git" on Windows; accept either separator here.
             target = re.sub(r"[\\/]\.git$", "", target) if target else target
+            if target and not (target.startswith("/") or _is_win_path(target)):
+                target = winsupport.join(admin, target)  # worktree.useRelativePaths
             if target:
                 target = _canon_win(target) if _is_win_path(target) else winsupport.normpath(target)
                 self._worktrees[target] = pid
@@ -1139,7 +1168,7 @@ class Resolver:
                             for r in bproj.local_paths:
                                 rel = _rel_under(clean_tp, r)
                                 if rel:
-                                    first_comp = re.split(r"[\\/]", rel, 1)[0]
+                                    first_comp = re.split(r"[\\/]", rel, maxsplit=1)[0]
                                     if re.search(r"[\\/]", rel) and first_comp not in (".git", "node_modules"):
                                         distinct_rels.add(rel)
 
@@ -1262,7 +1291,7 @@ class Resolver:
                 for norm_tp in get_session_tool_paths(s):
                     rel = _rel_under(norm_tp, d)
                     if rel:
-                        first_comp = re.split(r"[\\/]", rel, 1)[0]
+                        first_comp = re.split(r"[\\/]", rel, maxsplit=1)[0]
                         if re.search(r"[\\/]", rel) and first_comp not in (".git", "node_modules"):
                             distinct_rels.add(rel)
 

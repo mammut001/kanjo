@@ -23,7 +23,7 @@ from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
 from .sources.base import Message, ParseError, Session, repair_text
 
 CACHE_VERSION = 11  # 10: Codex fast and ultrafast tiers; 11: odd times and counts in logs
-REPO_CACHE_VERSION = 3  # 3: git files that could not be read; folder names like next.js
+REPO_CACHE_VERSION = 3  # 3: git files that could not be read; folder names like next.js; git config escapes
 NEGATIVE_TTL_MIN = 1800.0  # 30 min
 NEGATIVE_TTL_MAX = 7200.0  # 2 h
 
@@ -487,8 +487,8 @@ class WorktreeCache:
                     pass
 
 
-# 3: per-source Antigravity labels, non-git folder projects; 4: Windows folder ids on disk casing;
-# 5: signatures without the projects of the paths, once a deleted worktree was folded
+# 4: Windows folder ids on disk casing; 5: signatures without the projects of the paths, once a
+# deleted worktree was folded; one id for ssh.github.com and github.com
 ATTRIBUTION_CACHE_VERSION = 5
 
 
