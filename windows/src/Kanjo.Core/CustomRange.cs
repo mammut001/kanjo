@@ -75,12 +75,13 @@ public sealed record CustomRange
             new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal));
     }
 
-    /// <summary>「Mar 3 – Dec 24, 2026」，按语言排；同一年只写一次年份。</summary>
+    /// <summary>「Mar 3 – Dec 24, 2026」，按语言排；同一年只写一次年份，只有一天时只写那一天。</summary>
     public string Label(string? language = null)
     {
         var lang = language ?? L10n.CurrentLanguage;
         var a = Midnight(First);
         var b = Midnight(Last);
+        if (First == Last) return Fmt.DayText(b, lang);
         var left = a.Year == b.Year ? Fmt.MonthDayText(a, lang) : Fmt.DayText(a, lang);
         return left + " – " + Fmt.DayText(b, lang);
     }

@@ -52,6 +52,13 @@ public sealed class CustomRangeTests : KanjoTestCase
     }
 
     [Fact]
+    public void TestOneDayIsNotWrittenAsARange()
+    {
+        Assert.Equal("Mar 3, 2026", CustomRange.Parse("custom:2026-03-03..2026-03-03")!.Label("en"));
+        Assert.Equal("Mar 3 – Mar 4, 2026", CustomRange.Parse("custom:2026-03-03..2026-03-04")!.Label("en"));
+    }
+
+    [Fact]
     public void TestCustomIsNotAFixedRange()
     {
         Assert.DoesNotContain(TimeRange.Custom, TimeRanges.All);
