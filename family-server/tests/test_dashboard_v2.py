@@ -285,6 +285,16 @@ class DashboardV2HttpTests(unittest.TestCase):
                 self.assertIn(f'data-range="{key}" aria-current="page"', body)
                 self.assertNotIn("<script>", body)
 
+    def test_half_a_character_in_a_stored_report_does_not_break_the_page(self):
+        with open(os.path.join(os.path.dirname(__file__), "fixtures", "report.json"), encoding="utf-8") as handle:
+            data = json.load(handle)
+        data["timezone"] = "Asia/\ud83d"
+        with db.get_connection(self.db_path) as conn:
+            now = datetime.now(timezone.utc).isoformat()
+            db.insert_report(conn, db.get_member_by_name(conn, "Alice")["id"], data["generated_at"],
+                             json.dumps(data), received_at=now)
+        self.assertEqual(self._get("/")[0], 200)
+
     def test_dashboard_js_served_as_javascript_and_public_like_other_static(self):
         status, headers, body = self._get("/static/dashboard.js", auth=False)
         self.assertEqual(status, 200)

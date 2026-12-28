@@ -441,6 +441,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Terminal view (`kanjo top`): Esc responds at once instead of after a second, and key combinations it does not know, such as Alt with a letter, no longer quit it.
 
+### Fixed
+
+- Family server: a report with a broken character, such as a cut emoji in a device name, no longer makes the dashboard fail for everyone.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
