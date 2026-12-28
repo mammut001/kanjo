@@ -204,7 +204,7 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         let cal = RangeEngine.calendar(timezone: tz)
         let todayStart = cal.startOfDay(for: now)
         let todayKey = RangeEngine.dayString(todayStart, calendar: cal)
-        let yesterdayStart = cal.date(byAdding: .day, value: -1, to: todayStart) ?? todayStart
+        let yesterdayStart = cal.dayStart(-1, from: todayStart) ?? todayStart
         let yesterdayKey = RangeEngine.dayString(yesterdayStart, calendar: cal)
 
         var costByDay: [String: Double] = [:]
@@ -234,7 +234,7 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         let count = max(0, dayCount)
         let recentDays: [WidgetDayCost] = (0..<count).compactMap { index in
             let offset = -(count - 1 - index)
-            guard let date = cal.date(byAdding: .day, value: offset, to: todayStart) else { return nil }
+            guard let date = cal.dayStart(offset, from: todayStart) else { return nil }
             let key = RangeEngine.dayString(date, calendar: cal)
             let cost = costByDay[key] ?? 0
             let byAgent = agentCostByDay[key]
@@ -316,7 +316,7 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     public func yesterdayCost(now: Date = Date()) -> Double {
         let cal = RangeEngine.calendar(timezone: resolvedTimezone)
         let todayStart = cal.startOfDay(for: now)
-        guard let yesterdayStart = cal.date(byAdding: .day, value: -1, to: todayStart) else { return 0 }
+        guard let yesterdayStart = cal.dayStart(-1, from: todayStart) else { return 0 }
         let yesterdayKey = RangeEngine.dayString(yesterdayStart, calendar: cal)
         return days.first(where: { $0.day == yesterdayKey })?.cost ?? 0
     }
@@ -353,7 +353,7 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         }
         return (0..<count).compactMap { index in
             let offset = -(count - 1 - index)
-            guard let date = cal.date(byAdding: .day, value: offset, to: todayStart) else { return nil }
+            guard let date = cal.dayStart(offset, from: todayStart) else { return nil }
             let key = RangeEngine.dayString(date, calendar: cal)
             return byKey[key] ?? WidgetDayCost(day: key, cost: 0)
         }
