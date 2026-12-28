@@ -335,7 +335,7 @@ class Ledger:
                 with mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as data:
                     dec = json.JSONDecoder()
                     for k in missing:
-                        needle = json.dumps(k, ensure_ascii=False).encode("utf-8") + b":"
+                        needle = json.dumps(k, ensure_ascii=False).encode("utf-8", "replace") + b":"
                         pos = data.find(needle)
                         if pos < 0:
                             continue
@@ -668,7 +668,7 @@ class Ledger:
                         with open(self.journal_path, "rb") as handle:
                             handle.seek(-1, os.SEEK_END)
                             needs_newline = handle.read(1) != b"\n"
-                    with open(self.journal_path, "a", encoding="utf-8", opener=_private) as handle:
+                    with open(self.journal_path, "a", encoding="utf-8", errors="replace", opener=_private) as handle:
                         if needs_newline:
                             handle.write("\n")
                         for key in sorted(self.dirty_keys):
@@ -688,7 +688,7 @@ class Ledger:
         tmp = "%s.%d.%s.tmp" % (self.path, os.getpid(), uuid.uuid4().hex[:8])
         try:
             data = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-            with open(tmp, "w", encoding="utf-8", opener=_private) as handle:
+            with open(tmp, "w", encoding="utf-8", errors="replace", opener=_private) as handle:
                 handle.write(data)
                 handle.write("\n")
             del data
@@ -742,7 +742,7 @@ class Ledger:
                 "orphans": orphans,
             }
             tmp = "%s.%d.part" % (self.meta_path, os.getpid())
-            with open(tmp, "w", encoding="utf-8", opener=_private) as handle:
+            with open(tmp, "w", encoding="utf-8", errors="replace", opener=_private) as handle:
                 handle.write(json.dumps(meta, ensure_ascii=False, separators=(",", ":")))
             replace_with_retry(tmp, self.meta_path)
         except OSError:

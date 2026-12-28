@@ -3,12 +3,13 @@
 import dataclasses
 import json
 import os
+import re
 import shutil
 import tempfile
 import unittest
 from unittest import mock
 
-from kanjo import export
+from kanjo import cli, export
 from kanjo.cache import SessionCache
 from kanjo.sources.base import MAX_COUNT, Message, Session, drop_impossible_numbers, repair_text
 
@@ -131,6 +132,23 @@ class DamagedLogTests(unittest.TestCase):
             text = json.dumps(doc, ensure_ascii=False)
             text.encode("utf-8")
             self.assertIn("fix this \ufffd", text)
+
+    def test_a_session_id_that_is_part_of_the_file_name(self):
+        qwen = os.path.join(self.tmp, "qwen")
+        shutil.copytree(os.path.join(os.path.dirname(__file__), "fixtures", "qwen"), qwen)
+        for folder, _, names in os.walk(qwen):
+            for name in names:
+                path = os.path.join(folder, name)
+                with open(path, encoding="utf-8") as fh:
+                    text = fh.read()
+                with open(path, "w", encoding="utf-8") as fh:
+                    fh.write(re.sub(r'("sessionId": ?")', r"\1\\ud83d", text))
+        with mock.patch.dict(os.environ, {"KANJO_QWEN_DIR": qwen}):
+            out = os.path.join(self.tmp, "out.json")
+            for _ in range(2):  # a new file, then a cached one
+                self.assertEqual(cli.main(["export", "--compact", "-o", out]), 0)
+                with open(out, encoding="utf-8") as fh:
+                    self.assertGreater(json.load(fh)["totals"]["tokens"]["total"], 0)
 
     def test_history_recorded_by_an_older_version(self):
         path = self.write_log()

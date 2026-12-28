@@ -9,7 +9,9 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
-- One damaged number in a log (a token count of 19 digits, or a value that is not a number) no longer makes the whole report unreadable for the apps. That number counts as 0; the rest of the session is kept.
+- One damaged value in a log no longer stops every export. A prompt cut in the middle of an
+  emoji, a date outside any calendar, a token count of 19 digits or text that is not text now
+  costs that value, not the whole report.
 
 ## [0.6.26] - 2026-12-25
 

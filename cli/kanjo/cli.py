@@ -123,11 +123,11 @@ def cmd_export(args) -> int:
             doc = mobile_document(doc, hide_project_names=args.hide_project_names)
 
     if args.gzip:
-        payload = json.dumps(doc, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        payload = json.dumps(doc, ensure_ascii=False, separators=(",", ":")).encode("utf-8", "replace")
         data = gzip.compress(payload, mtime=0)
     else:
         text = json.dumps(doc, ensure_ascii=False, indent=None if args.compact else 2)
-        data = (text + "\n").encode("utf-8")
+        data = (text + "\n").encode("utf-8", "replace")
     if args.output and args.output != "-":
         tmp = "%s.%d.%s.tmp" % (args.output, os.getpid(), uuid.uuid4().hex[:8])
         try:

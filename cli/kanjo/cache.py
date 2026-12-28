@@ -308,7 +308,7 @@ class RepoCache:
             fd, tmp = tempfile.mkstemp(prefix=".repo-cache-", dir=self.dir)
             data = json.dumps({"version": REPO_CACHE_VERSION, "paths": self.entries},
                               ensure_ascii=False, separators=(",", ":"))
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            with os.fdopen(fd, "w", encoding="utf-8", errors="replace") as handle:
                 handle.write(data)
             del data
             os.replace(tmp, self.path)
@@ -404,7 +404,7 @@ class WorktreeCache:
                 "worktrees": self.entries,
                 "bundles": self.bundle_entries,
             }, ensure_ascii=False, separators=(",", ":"))
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            with os.fdopen(fd, "w", encoding="utf-8", errors="replace") as handle:
                 handle.write(data)
             del data
             os.replace(tmp, self.path)
@@ -496,7 +496,7 @@ class AttributionCache:
                 "config_sig": self.config_sig,
                 "entries": self.entries,
             }, ensure_ascii=False, separators=(",", ":"))
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            with os.fdopen(fd, "w", encoding="utf-8", errors="replace") as handle:
                 handle.write(data)
             del data
             os.replace(tmp, self.path)
@@ -656,7 +656,7 @@ class SessionCache:
             try:
                 j_size = os.path.getsize(self.journal_path) if os.path.isfile(self.journal_path) else 0
                 if j_size < 5 * 1024 * 1024:
-                    with open(self.journal_path, "a", encoding="utf-8") as handle:
+                    with open(self.journal_path, "a", encoding="utf-8", errors="replace") as handle:
                         for key in sorted(self.dirty_keys):
                             if key in self.entries:
                                 handle.write(json.dumps({"k": key, "v": self.entries[key]}, ensure_ascii=False) + "\n")
@@ -679,7 +679,7 @@ class SessionCache:
             fd, tmp = tempfile.mkstemp(prefix=".parse-cache-", dir=self.dir)
             data = json.dumps({"version": CACHE_VERSION, "files": self.entries},
                               ensure_ascii=False, separators=(",", ":"))
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            with os.fdopen(fd, "w", encoding="utf-8", errors="replace") as handle:
                 handle.write(data)
             del data
             os.replace(tmp, self.path)

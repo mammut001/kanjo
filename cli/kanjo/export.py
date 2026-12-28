@@ -1799,7 +1799,7 @@ def save_fast_export(fingerprint: str, doc: dict, directory: Optional[str] = Non
         fd, tmp = tempfile.mkstemp(prefix=".export-last-", dir=cdir)
         payload = {"fingerprint": fingerprint, "scanned_at": current, "doc": doc}
         data = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        with os.fdopen(fd, "w", encoding="utf-8", errors="replace") as handle:
             handle.write(data)
         del data
         replace_with_retry(tmp, path)
@@ -2362,7 +2362,7 @@ def save_fast_public_summary(fingerprint: str, doc: dict, directory: Optional[st
         fd, tmp = tempfile.mkstemp(prefix=".public-summary-last-", dir=cdir)
         payload = {"fingerprint": fingerprint, "scanned_at": current, "doc": doc}
         data = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        with os.fdopen(fd, "w", encoding="utf-8", errors="replace") as handle:
             handle.write(data)
         del data
         replace_with_retry(tmp, path)
@@ -2551,7 +2551,7 @@ def save_fast_family_report(fingerprint: str, doc: dict, directory: Optional[str
             "device": saved_device,
         }
         data = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        with os.fdopen(fd, "w", encoding="utf-8", errors="replace") as handle:
             handle.write(data)
         del data
         replace_with_retry(tmp, path)
