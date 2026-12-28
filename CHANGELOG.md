@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+
+### Fixed
+
+- QwenWork: history stays when a session's log files are deleted but its empty folder is left behind.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

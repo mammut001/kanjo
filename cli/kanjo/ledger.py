@@ -172,8 +172,9 @@ class ScanScope:
 
 
 def _path_gone(path: str, agent: Optional[str] = None, scope: Optional[ScanScope] = None) -> bool:
-    if "::" not in path:
+    if "::" not in path and not os.path.isdir(path):
         return not os.path.exists(path)
+    # A database or a session folder can outlive the session in it.
     if not os.path.exists(path.split("::", 1)[0]):
         return True
     return scope is not None and scope.session_gone(agent, path)
