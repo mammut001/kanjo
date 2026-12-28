@@ -14,6 +14,8 @@ from unittest.mock import patch
 
 from kanjo.agy_login import (
     KeychainBackend,
+    AgyLoginError,
+    SLOT_SERVICE,
     SecurityKeychainBackend,
     _read_slot_write_record,
     _record_slot_write,
@@ -533,6 +535,62 @@ class AgyLoginSafetyTest(unittest.TestCase):
                 self.fail("should have raised RuntimeError")
             except RuntimeError as exc:
                 self.assertNotIn(secret_bytes.decode(), str(exc))
+
+    def test_a_login_the_security_tool_would_cut_off_is_not_written(self):
+        backend = SecurityKeychainBackend(security_bin="/fake/bin/security")
+        sent = []
+
+        def fake_run(args, **kwargs):
+            sent.append(kwargs["input"])
+            return subprocess.CompletedProcess(args, 0, stdout=b"", stderr=b"")
+
+        with patch("subprocess.run", side_effect=fake_run):
+            backend.write_slot(b"x")
+            longest = 4095 - len(sent[0]) + 1
+            backend.write_slot(b"x" * longest)
+            self.assertEqual(len(sent[1]), 4095)
+            for secret, code in ((b"x" * (longest + 1), "login_too_large"),
+                                 (b'"' * (longest // 2 + 1), "login_too_large"),
+                                 (b"one\ntwo", "unrecognized_login"),
+                                 (b"\xff\xfe", "unrecognized_login")):
+                with self.assertRaises(AgyLoginError) as caught:
+                    backend.write_slot(secret)
+                self.assertEqual(caught.exception.code, code)
+            self.assertEqual(len(sent), 2)
+
+    def test_a_keychain_that_refuses_the_write_is_reported(self):
+        class Locked(SecurityKeychainBackend):
+            def read_slot(self):
+                return b"alice_secret"
+
+            def read_saved(self, email):
+                return {"alice@example.com": b"alice_secret", "bob@example.com": b"bob_secret"}[email]
+
+            def list_saved(self):
+                return ["alice@example.com", "bob@example.com"]
+
+        failed = subprocess.CompletedProcess([], 1, stdout=b"", stderr=b"")
+        with tempfile.TemporaryDirectory() as cache, patch("subprocess.run", return_value=failed), \
+                patch("kanjo.agy_login.get_slot_owner", return_value="alice@example.com"):
+            code, result = switch("bob@example.com", Locked(), index=FakeAccountIndex(), cache_dir=cache)
+        self.assertEqual((code, result["error"]), (1, "credential_error"))
+
+    def test_a_keychain_that_cannot_be_read_is_not_an_empty_slot(self):
+        backend = SecurityKeychainBackend(security_bin="/fake/bin/security")
+
+        def fake_run(args, **kwargs):
+            if "-i" in args:
+                self.fail("wrote over a login that could not be read")
+            if "-w" in args and SLOT_SERVICE not in args:
+                return subprocess.CompletedProcess(args, 0, stdout=b"bob_secret\n", stderr=b"")
+            return subprocess.CompletedProcess(args, status, stdout=b"" if "-w" in args else "", stderr=b"")
+
+        with tempfile.TemporaryDirectory() as cache, patch("subprocess.run", side_effect=fake_run):
+            status = 44
+            self.assertIsNone(backend.read_slot())
+            for status in (36, 51, 128):
+                code, result = switch("bob@example.com", backend, index=FakeAccountIndex(), cache_dir=cache)
+                self.assertEqual((code, result["error"]), (1, "credential_error"))
 
     def test_cli_command_agy_account_dispatch(self):
         from kanjo.cli import main
