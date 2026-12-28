@@ -8,6 +8,7 @@ replace is retried briefly. Every other platform gets a plain ``os.replace``.
 
 from __future__ import annotations
 
+import errno
 import os
 import time
 from contextlib import contextmanager
@@ -43,7 +44,13 @@ def replace_with_retry(src: str, dst: str) -> None:
     os.replace(src, dst)
 
 
+# Another process holds the lock. Any other error means locks do not work here (some
+# network drives), and waiting would not help.
+_HELD = (errno.EAGAIN, errno.EWOULDBLOCK, errno.EACCES, errno.EDEADLK, errno.EINTR)
+
+
 def _try_lock(fd: int) -> bool:
+    """False while another process holds the lock."""
     try:
         if fcntl is not None:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -51,8 +58,8 @@ def _try_lock(fd: int) -> bool:
             import msvcrt
             msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
         return True
-    except OSError:
-        return False
+    except OSError as exc:
+        return exc.errno not in _HELD
 
 
 @contextmanager
@@ -60,7 +67,7 @@ def file_lock(path: str, timeout: float = 5.0):
     """Hold ``path`` as a lock between processes. Closing the file releases it, so a
     killed process never leaves it held.
 
-    After ``timeout``, or where the file cannot be made, the block runs without the
+    After ``timeout``, or where files cannot be made or locked, the block runs without the
     lock: a stuck process must not stop every other one from saving.
     """
     try:

@@ -1,5 +1,6 @@
 """Two exports at the same time (the menu bar app and a terminal) share one ledger."""
 
+import errno
 import json
 import os
 import shutil
@@ -9,7 +10,7 @@ import time
 import unittest
 from unittest import mock
 
-from kanjo import export
+from kanjo import atomic_io, export
 from kanjo.atomic_io import file_lock
 from kanjo.cache import SessionCache
 from kanjo.export import scan
@@ -88,6 +89,16 @@ class ConcurrentLedgerTests(unittest.TestCase):
             with file_lock(path, timeout=0.05):
                 order.append("without")
         self.assertEqual(order[-1], "without")
+
+    @unittest.skipIf(atomic_io.fcntl is None, "uses flock")
+    def test_a_drive_without_locks_does_not_make_every_run_wait(self):
+        ran = []
+        unsupported = OSError(errno.ENOTSUP, "Operation not supported")
+        with mock.patch.object(atomic_io.fcntl, "flock", side_effect=unsupported), \
+                mock.patch.object(atomic_io.time, "sleep", side_effect=AssertionError("waited")):
+            with file_lock(os.path.join(self.tmp, "ledger.lock")):
+                ran.append(1)
+        self.assertEqual(ran, [1])
 
     def test_a_folder_that_cannot_be_written_does_not_stop_the_run(self):
         ran = []
