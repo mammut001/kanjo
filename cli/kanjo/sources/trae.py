@@ -146,7 +146,6 @@ def _read_file(path: str) -> dict:
         match = _LINE_RE.match(line)
         if not match:
             continue
-        line_ts = parse_iso(match.group(1))
         body = match.group(2)
 
         session_match = _SESSION_RE.search(body)
@@ -173,7 +172,7 @@ def _read_file(path: str) -> dict:
             created = obj.get("created_at")
             ts = (float(created) / 1000.0
                   if isinstance(created, (int, float)) and not isinstance(created, bool)
-                  else line_ts)
+                  else parse_iso(match.group(1)))  # only here: a log has thousands of other lines
             context = obj.get("user_message_context")
             turn = turns.setdefault(sid, {}).setdefault(str(mid), {"ts": ts})
             if ts is not None and (turn.get("ts") is None or ts < turn["ts"]):
