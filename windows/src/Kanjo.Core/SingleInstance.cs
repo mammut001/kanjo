@@ -1,5 +1,7 @@
 using System.IO.Pipes;
+using System.Runtime.InteropServices;
 using System.Text;
+using Microsoft.Win32.SafeHandles;
 
 namespace Kanjo.Core;
 
@@ -170,6 +172,12 @@ public sealed class NamedPipeSingleInstanceTransport : ISingleInstanceTransport
     /// <summary>一个连接从连上到收完一行的最长时间。超过就断开，继续等下一个连接。</summary>
     public static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(1);
 
+    /// <summary>第二个进程等主实例接听的最长时间。它没有界面，机器忙时多等几秒好过把请求丢掉。</summary>
+    public static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(5);
+
+    /// <summary>同时处理的连接数。</summary>
+    private const int MaxConnections = 4;
+
     private Mutex? _mutex;
     private bool _ownsMutex;
     private CancellationTokenSource? _cts;
@@ -211,38 +219,20 @@ public sealed class NamedPipeSingleInstanceTransport : ISingleInstanceTransport
         {
             while (!token.IsCancellationRequested)
             {
+                NamedPipeServerStream? server = null;
                 try
                 {
-                    await using var server = new NamedPipeServerStream(pipeName, PipeDirection.In, 1,
+                    server = new NamedPipeServerStream(pipeName, PipeDirection.In, MaxConnections,
                         PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
                     await server.WaitForConnectionAsync(token).ConfigureAwait(false);
-                    using var reader = new StreamReader(server, Encoding.UTF8, false, 256, leaveOpen: true);
-                    // 对端连上了却不把这一行发完：超时就丢掉这个连接，别让它一直占着唯一的管道实例。
-                    string? line;
-                    using (var readCts = CancellationTokenSource.CreateLinkedTokenSource(token))
-                    {
-                        readCts.CancelAfter(ReadTimeout);
-                        try
-                        {
-                            line = await ReadLineAsync(reader, readCts.Token).ConfigureAwait(false);
-                        }
-                        catch (OperationCanceledException) when (!token.IsCancellationRequested)
-                        {
-                            line = null;
-                        }
-                    }
-                    if (line is not null && SingleInstanceMessage.Parse(line) is { } message)
-                    {
-                        onMessage(message);
-                    }
-                }
-                catch (OperationCanceledException) when (token.IsCancellationRequested)
-                {
-                    return;
+                    // 收消息放到一边，马上回来等下一个连接：对端卡住时，后来的「打开面板」不用排队等它超时。
+                    _ = ReceiveAsync(server, onMessage, token);
                 }
                 catch (Exception)
                 {
-                    // 管道被别人占用 / 关闭：稍等一下再等一下一个连接。
+                    if (server is not null) await server.DisposeAsync().ConfigureAwait(false);
+                    if (token.IsCancellationRequested) return;
+                    // 管道被别人占用 / 连接数满了：稍等一下再来。
                     try
                     {
                         await Task.Delay(TimeSpan.FromMilliseconds(100), token).ConfigureAwait(false);
@@ -256,6 +246,27 @@ public sealed class NamedPipeSingleInstanceTransport : ISingleInstanceTransport
         }, token);
     }
 
+    /// <summary>收一个连接的一行消息。对端连上了却不把这一行发完：超时就断开。</summary>
+    private static async Task ReceiveAsync(NamedPipeServerStream server, Action<SingleInstanceMessage> onMessage,
+        CancellationToken token)
+    {
+        try
+        {
+            await using (server.ConfigureAwait(false))
+            {
+                using var reader = new StreamReader(server, Encoding.UTF8, false, 256, leaveOpen: true);
+                using var readCts = CancellationTokenSource.CreateLinkedTokenSource(token);
+                readCts.CancelAfter(ReadTimeout);
+                var line = await ReadLineAsync(reader, readCts.Token).ConfigureAwait(false);
+                if (line is not null && SingleInstanceMessage.Parse(line) is { } message) onMessage(message);
+            }
+        }
+        catch (Exception)
+        {
+            // 超时 / 对端断开 / 正在退出：丢掉这个连接。
+        }
+    }
+
     public bool Send(string name, SingleInstanceMessage message)
     {
         var pipeName = PipeNameFor(name);
@@ -264,7 +275,8 @@ public sealed class NamedPipeSingleInstanceTransport : ISingleInstanceTransport
             // 带令牌的消息只交给本用户建的管道（管道名能被别的用户抢先占用）。
             var options = message.Argument is null ? PipeOptions.None : PipeOptions.CurrentUserOnly;
             using var client = new NamedPipeClientStream(".", pipeName, PipeDirection.Out, options);
-            client.Connect(2000);
+            client.Connect(ConnectTimeout);
+            if (OperatingSystem.IsWindows()) PassForegroundRight(client);
             using var writer = new StreamWriter(client, new UTF8Encoding(false), 256, leaveOpen: true)
             {
                 AutoFlush = true,
@@ -278,6 +290,23 @@ public sealed class NamedPipeSingleInstanceTransport : ISingleInstanceTransport
         }
     }
 
+    /// <summary>
+    /// 把「可以抢前台」的资格转给主实例：用户刚打开的是本进程，主实例在后台，
+    /// 不转的话它弹出的面板拿不到焦点，点别处也就不会自动收起。失败不影响送消息。
+    /// </summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static void PassForegroundRight(NamedPipeClientStream client)
+    {
+        if (GetNamedPipeServerProcessId(client.SafePipeHandle, out var processId)) AllowSetForegroundWindow(processId);
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetNamedPipeServerProcessId(SafePipeHandle pipe, out uint processId);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool AllowSetForegroundWindow(uint processId);
     /// <summary>读一行，超过长度上限就放弃（不能让对端把内存撑满）。</summary>
     private static async Task<string?> ReadLineAsync(StreamReader reader, CancellationToken token)
     {

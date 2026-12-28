@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Platform;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Kanjo.App.Views;
 using Kanjo.Core;
 
@@ -23,6 +24,7 @@ public sealed class PanelWindow : Window
     private readonly bool _taskbar;
     private long _lastDeactivatedTicks = long.MinValue;
     private int _holds;
+    private DispatcherTimer? _unfocusedWatch;
 
     public PanelWindow(AppServices services, bool taskbar = false, AppRoute? route = null)
     {
@@ -64,6 +66,7 @@ public sealed class PanelWindow : Window
         Closed += (_, _) =>
         {
             Appearance.Changed -= OnAppearanceChanged;
+            _unfocusedWatch?.Stop();
             if (ReferenceEquals(ProjectActions.ClipboardWriter, clipboardWriter))
             {
                 ProjectActions.ClipboardWriter = null;
@@ -88,6 +91,43 @@ public sealed class PanelWindow : Window
         if (_taskbar || !IsVisible || IsHeldOpen) return;
         _lastDeactivatedTicks = Environment.TickCount64;
         Hide();
+    }
+
+    /// <summary>
+    /// 系统不一定让后台进程抢到前台（比如被脚本或浏览器再次打开时），这时面板浮在最上层却没有焦点，
+    /// 永远等不到 <c>Deactivated</c>。拿到焦点之前自己盯着鼠标：在面板外按下就当作失焦。
+    /// </summary>
+    private void WatchUntilFocused()
+    {
+        if (_taskbar || !OperatingSystem.IsWindows()) return;
+        MouseJustPressed(); // 打开面板的那一下不算。
+        if (_unfocusedWatch is null)
+        {
+            _unfocusedWatch = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+            _unfocusedWatch.Tick += (_, _) => UnfocusedTick(IsForeground(), MouseJustPressed() && !ContainsCursor());
+        }
+        _unfocusedWatch.Start();
+    }
+
+    /// <summary><see cref="WatchUntilFocused"/> 的一次检查。</summary>
+    public void UnfocusedTick(bool focused, bool pressedOutside)
+    {
+        if (focused || !IsVisible) _unfocusedWatch?.Stop();
+        else if (pressedOutside) OnFocusLost();
+    }
+
+    // 不看 IsActive：没抢到前台的窗口也会收到 WM_ACTIVATE。
+    private bool IsForeground() => TryGetPlatformHandle()?.Handle is { } handle && GetForegroundWindow() == handle;
+
+    private bool ContainsCursor() => TryGetCursorPosition() is { } cursor &&
+        new PixelRect(Position, PixelSize.FromSize(ClientSize, RenderScaling)).Contains(cursor);
+
+    /// <summary>左键或右键正按着，或者上次问过之后按过。</summary>
+    private static bool MouseJustPressed()
+    {
+        const int left = 1, right = 2;
+        // 两个都要问，否则另一个键的「按过」会留到下次。
+        return GetAsyncKeyState(left) != 0 | GetAsyncKeyState(right) != 0;
     }
 
     /// <summary>自己弹出的系统对话框还开着。</summary>
@@ -185,7 +225,11 @@ public sealed class PanelWindow : Window
     {
         base.OnPropertyChanged(change);
         // 重新弹出时页面会整页重建（PanelView 盯着 IsVisible）：要在那之前就算活动窗口。
-        if (change.Property == IsVisibleProperty && change.NewValue is true) WindowActivation.SetActive(true);
+        if (change.Property == IsVisibleProperty && change.NewValue is true)
+        {
+            WindowActivation.SetActive(true);
+            WatchUntilFocused();
+        }
         // Mica 真的套上了：把不透明的那层底去掉，让系统材质露出来。
         if (change.Property == TopLevel.ActualTransparencyLevelProperty &&
             ActualTransparencyLevel == WindowTransparencyLevel.Mica)
@@ -252,4 +296,10 @@ public sealed class PanelWindow : Window
 
     [DllImport("user32.dll")]
     private static extern bool SetForegroundWindow(IntPtr window);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int key);
 }

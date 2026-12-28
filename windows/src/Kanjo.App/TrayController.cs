@@ -185,6 +185,7 @@ public sealed class TrayController : IDisposable
             created.Panel.ClockTicked += UpdateTray;
             _panel = created;
             _panel.Show();
+            _panel.BringForward();
         }
         else
         {
