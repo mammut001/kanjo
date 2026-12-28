@@ -27,7 +27,6 @@ usable time to first token, so ``ttft_s`` stays unset.
 
 from __future__ import annotations
 
-import glob
 import json
 import os
 from typing import Dict, List, Optional, Tuple
@@ -161,7 +160,7 @@ def _session_file(session_dir: str) -> Optional[str]:
     """
     for name in ("updates.jsonl", "usage.json"):
         path = os.path.join(session_dir, name)
-        if os.path.isfile(path):
+        if os.path.isfile(winsupport.openable_path(path)):
             return path
     return None
 
@@ -175,8 +174,8 @@ def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]
             continue
         session_dirs = set()
         for name in ("usage.json", "updates.jsonl"):
-            for pattern in (os.path.join(glob.escape(root), "*", "*", name), os.path.join(glob.escape(root), "*", name)):
-                session_dirs.update(os.path.dirname(p) for p in glob.glob(pattern))
+            for pattern in (("*", "*", name), ("*", name)):
+                session_dirs.update(os.path.dirname(p) for p in winsupport.glob_below(root, *pattern))
         for session_dir in sorted(session_dirs):
             path = _session_file(session_dir)
             if path is None:
@@ -186,7 +185,7 @@ def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]
                 continue
             seen.add(real)
             subagent_of = None
-            sum_path = os.path.join(session_dir, "summary.json")
+            sum_path = winsupport.openable_path(os.path.join(session_dir, "summary.json"))
             if os.path.isfile(sum_path):
                 try:
                     with open(sum_path, "r", encoding="utf-8") as f:

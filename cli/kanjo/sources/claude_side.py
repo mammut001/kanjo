@@ -18,7 +18,6 @@ be read.
 
 from __future__ import annotations
 
-import glob
 import json
 import os
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
@@ -93,9 +92,14 @@ def _sibling_snapshots(path: str) -> List[Tuple[str, Snapshot]]:
     """The snapshots near the end of the other logs beside ``path``, with their file names."""
     found: List[Tuple[str, Snapshot]] = []
     folder = os.path.dirname(path)
-    for other in glob.glob(os.path.join(glob.escape(folder), "*.jsonl")):
-        if os.path.basename(other) == os.path.basename(path):
+    try:
+        names = os.listdir(winsupport.extended_path(folder) if os.name == "nt" else folder)
+    except OSError:
+        return found
+    for name in names:
+        if name == os.path.basename(path) or name.startswith(".") or not name.endswith(".jsonl"):
             continue
+        other = os.path.join(folder, name)
         try:
             with open(winsupport.openable_path(other), "rb") as handle:
                 handle.seek(0, os.SEEK_END)
@@ -108,7 +112,7 @@ def _sibling_snapshots(path: str) -> List[Tuple[str, Snapshot]]:
                 continue
             snapshot = read_snapshot(raw, 0.0)
             if snapshot is not None:
-                found.append((os.path.basename(other), snapshot))
+                found.append((name, snapshot))
     return found
 
 

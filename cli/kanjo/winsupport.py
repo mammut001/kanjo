@@ -14,6 +14,7 @@ from __future__ import annotations
 import ctypes
 from ctypes import wintypes
 from dataclasses import dataclass, field
+import glob
 import ntpath
 import os
 import posixpath
@@ -367,6 +368,19 @@ def extended_path(path: str) -> str:
     if full.startswith("\\\\"):
         return "\\\\?\\UNC\\" + full[2:]
     return "\\\\?\\" + full
+
+
+def glob_below(root: str, *pattern: str) -> List[str]:
+    """``glob`` for ``pattern`` below ``root``. On Windows it also finds what ordinary paths
+    cannot list: folders over 260 characters, common for agents that name a folder after the
+    project's URL-encoded path (one Chinese character becomes nine). The results are spelled
+    like ``root``; open them with ``openable_path``."""
+    recursive = "**" in pattern
+    if os.name != "nt":
+        return glob.glob(os.path.join(glob.escape(root), *pattern), recursive=recursive)
+    base = extended_path(root)
+    return [os.path.join(root, path[len(base):].lstrip("\\"))
+            for path in glob.glob(os.path.join(glob.escape(base), *pattern), recursive=recursive)]
 
 
 def openable_path(path: str) -> str:

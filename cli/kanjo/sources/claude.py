@@ -11,7 +11,7 @@ each line holds a different block.
 
 from __future__ import annotations
 
-import glob
+import fnmatch
 import json
 import os
 import re
@@ -84,6 +84,26 @@ def roots() -> List[str]:
     return relocated_dirs("KANJO_CLAUDE_DIR", ["~/.claude/projects"], "CLAUDE_CONFIG_DIR", ["projects"])
 
 
+def _walk(folder: str):
+    """``os.walk`` that also lists folders whose path is over Windows' 260 characters, which a
+    sub-agent folder of a deeply nested project easily is. Yields the path below ``folder``
+    ("" for itself), the folder names and the file names."""
+    root = winsupport.extended_path(folder) if os.name == "nt" else folder
+    for path, folders, files in os.walk(root):
+        folders.sort()
+        yield "" if path == root else os.path.relpath(path, root), folders, files
+
+
+def _folders(root: str) -> List[str]:
+    for _, folders, _ in _walk(root):
+        return [name for name in folders if not name.startswith(".")]
+    return []
+
+
+def _logs(names: List[str]) -> List[str]:
+    return [name for name in fnmatch.filter(names, "*.jsonl") if not name.startswith(".")]
+
+
 def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]]:
     """[(file, parent session id for sub-agents)]"""
     found = []
@@ -91,37 +111,26 @@ def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]
     for root in dirs if dirs is not None else roots():
         if not os.path.isdir(root):
             continue
-        for path in sorted(glob.glob(os.path.join(glob.escape(root), "*", "*.jsonl"))):
-            norm = os.path.normpath(path)
-            if norm not in seen:
-                seen.add(norm)
-                found.append((path, None))
-        for path in sorted(glob.glob(os.path.join(glob.escape(root), "*", "*", "subagents", "*.jsonl"))):
-            norm = os.path.normpath(path)
-            if norm not in seen:
-                seen.add(norm)
-                parent = os.path.basename(os.path.dirname(os.path.dirname(path)))
-                found.append((path, parent))
-        for sub_dir in sorted(glob.glob(os.path.join(glob.escape(root), "*", "*", "subagents"))):
-            if not os.path.isdir(sub_dir):
-                continue
-            parent = os.path.basename(os.path.dirname(sub_dir))
-            nested = []
-            walk_root = winsupport.extended_path(sub_dir) if os.name == "nt" else sub_dir
-            for dirpath, dirnames, filenames in os.walk(walk_root):
-                dirnames.sort()
-                if dirpath == walk_root:
+        sessions, agents, nested = [], [], []
+        for project in _folders(root):
+            folder = os.path.join(root, project)
+            _, names, files = next(_walk(folder), ("", [], []))
+            sessions.extend((os.path.join(folder, name), None) for name in _logs(files))
+            for parent in names:
+                if parent.startswith("."):
                     continue
-                inside = os.path.relpath(dirpath, walk_root)
-                for name in filenames:
-                    if name.startswith("agent-") and name.endswith(".jsonl"):
-                        if os.path.isfile(os.path.join(dirpath, name)):
-                            nested.append(os.path.join(sub_dir, inside, name))
-            for path in sorted(nested):
-                norm = os.path.normpath(path)
-                if norm not in seen:
-                    seen.add(norm)
-                    found.append((path, parent))
+                sub_dir = os.path.join(folder, parent, "subagents")
+                for inside, _, files in _walk(sub_dir):
+                    if not inside:
+                        agents.extend((os.path.join(sub_dir, name), parent) for name in _logs(files))
+                        continue
+                    nested.extend((os.path.join(sub_dir, inside, name), parent) for name in files
+                                  if name.startswith("agent-") and name.endswith(".jsonl"))
+        for path, parent in sorted(sessions) + sorted(agents) + sorted(nested):
+            norm = os.path.normpath(path)
+            if norm not in seen:
+                seen.add(norm)
+                found.append((path, parent))
     return found
 
 

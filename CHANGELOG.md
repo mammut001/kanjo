@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Windows: usage of projects in long paths was partly or completely missing for Claude Code, Grok, Command Code, Pi, Qoder and Qwen Code, because Windows does not list a log folder whose own path passes 260 characters. Grok reaches that with quite short Chinese or Japanese project paths, since each such character takes nine in its folder names. Finding Claude Code's logs also takes about half the time now.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
