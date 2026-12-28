@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+
+### Fixed
+
+- iPhone: long project names in the overview's cost chart end with "…" instead of being cut off in the middle of a letter.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
