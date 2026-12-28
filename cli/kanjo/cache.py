@@ -20,7 +20,6 @@ import time
 import zlib
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
-from .checkpoints import Checkpoints
 from .sources.base import Message, ParseError, Session
 
 CACHE_VERSION = 10  # 9: Claude side calls from cost-state; 10: Codex fast and ultrafast tiers
@@ -527,6 +526,7 @@ class SessionCache:
         self.repo_cache = RepoCache(self.dir)
         self.worktree_cache = WorktreeCache(self.dir)
         self.attr_cache = AttributionCache(self.dir)
+        from .checkpoints import Checkpoints
         self.checkpoints = Checkpoints(self.dir, CACHE_VERSION, lambda agent, path, parent:
                                        self._key(agent, path, parent) in self.entries)
         self.entries: Dict[str, dict] = {}
