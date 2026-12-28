@@ -407,7 +407,7 @@ UI 遇到更高的 `schema_version` 显示警告但继续渲染。
 
 CLI 把每个解析过的会话永久存入账本 `~/.local/share/kanjo/ledger.json`（目录可用 `KANJO_DATA_DIR` 覆盖）。
 原始日志文件被删除后，它的会话仍从账本读出并计入导出，所以**清理磁盘不会丢统计**。
-账本损坏时，读得出的行和 `ledger.meta.json` 里的副本会用来重建；原文件改名为 `ledger.json.unreadable-<时间>` 保留，不会被覆盖。
+账本损坏时，读得出的行和 `ledger.meta.json` 里的副本会用来重建；原文件改名为 `ledger.json.unreadable-<时间>` 保留，不会被覆盖。`ledger.journal.jsonl` 里读不出的行会跳过，合并前整个文件同样改名保留。
 导出文档顶层多一个可选对象：
 
 ```jsonc

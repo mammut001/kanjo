@@ -227,6 +227,7 @@ class Ledger:
         self._loaded = False
         self._scope: Optional[ScanScope] = None
         self._unread = False  # ledger.json exists but its rows were not (all) loaded
+        self._journal_unread = False  # the journal has rows that could not be read
         self._damaged = False  # ... because of what is in it, so appending to the journal cannot help
         self._load()
 
@@ -261,7 +262,7 @@ class Ledger:
                     self._meta_orphans = dict(meta.get("orphans") or {})
                     self._loaded = False
                     if os.path.isfile(self.journal_path):
-                        with open(self.journal_path, "r", encoding="utf-8") as handle:
+                        with open(self.journal_path, "r", encoding="utf-8", errors="replace") as handle:
                             for line in handle:
                                 line = line.strip()
                                 if not line:
@@ -304,6 +305,7 @@ class Ledger:
     def _load_full(self) -> None:
         dirty_entries = dict(self._entries) if hasattr(self, "_entries") and self.dirty else {}
         self._loaded = True
+        self._journal_unread = False
         self._unread = self._damaged = False  # another run may have repaired the file since
         data = None
         damaged = None
@@ -334,19 +336,18 @@ class Ledger:
 
         if os.path.isfile(self.journal_path):
             try:
-                with open(self.journal_path, "r", encoding="utf-8") as handle:
+                with open(self.journal_path, "r", encoding="utf-8", errors="replace") as handle:
                     for line in handle:
                         line = line.strip()
                         if not line:
                             continue
                         try:
                             row = json.loads(line)
-                        except ValueError:
-                            continue
-                        if not isinstance(row, dict):
-                            continue
-                        k = row.get("k")
-                        if not k:
+                        except (ValueError, RecursionError):
+                            row = None
+                        k = row.get("k") if isinstance(row, dict) else None
+                        if not isinstance(k, str) or not k:
+                            self._journal_unread = True
                             continue
                         if row.get("d"):
                             self.entries.pop(k, None)
@@ -389,16 +390,15 @@ class Ledger:
             _migrate_entry(entry)
         self.entries = entries
 
-    def _set_aside(self) -> None:
-        """Keep a ledger.json this run could not read: it may hold the only copy of old sessions."""
-        base = "%s.unreadable-%s" % (self.path, time.strftime("%Y%m%dT%H%M%S", time.gmtime()))
+    def _set_aside(self, path: str) -> None:
+        """Keep a file this run could not (fully) read: it may hold the only copy of old sessions."""
+        base = "%s.unreadable-%s" % (path, time.strftime("%Y%m%dT%H%M%S", time.gmtime()))
         target, n = base, 2
         while os.path.lexists(target):
             target, n = "%s-%d" % (base, n), n + 1
-        replace_with_retry(self.path, target)
-        self._unread = self._damaged = False
+        replace_with_retry(path, target)
         sys.stderr.write("kanjo: could not read %s; kept it as %s and wrote a new one with %d recovered rows\n"
-                         % (self.path, os.path.basename(target), len(self._entries)))
+                         % (path, os.path.basename(target), len(self._entries)))
 
     def _find_entries(self, target_keys: Iterable[str]) -> Dict[str, dict]:
         results = {}
@@ -768,11 +768,16 @@ class Ledger:
                 handle.write("\n")
             del data
             if self._unread and os.path.lexists(self.path):
-                self._set_aside()
+                self._set_aside(self.path)
+                self._unread = self._damaged = False
             replace_with_retry(tmp, self.path)
             try:
                 if os.path.isfile(self.journal_path):
-                    os.unlink(self.journal_path)
+                    if self._journal_unread:
+                        self._set_aside(self.journal_path)
+                        self._journal_unread = False
+                    else:
+                        os.unlink(self.journal_path)
             except OSError:
                 pass
         except Exception:

@@ -115,6 +115,31 @@ class DamagedLedgerTest(unittest.TestCase):
         self.assertEqual(self.kept(), [])
         self.assertEqual(self.names(), ["a", "b", "c", "d"])
 
+    def test_damaged_journal_costs_only_the_damaged_row(self):
+        for name in ("d", "e", "f"):
+            ledger = Ledger()
+            self.note(ledger, name)
+            self.save(ledger)
+        journal = os.path.join(self.tmp, "ledger.journal.jsonl")
+        with open(journal, "rb") as handle:
+            lines = handle.read().splitlines(True)
+        self.assertEqual(len(lines), 3)
+        lines[0] = lines[0].replace("\u9879".encode("utf-8"), b"\xff")  # still a row
+        lines[1] = b"\xff\xfe" + lines[1][20:]
+        with open(journal, "wb") as handle:
+            handle.writelines(lines)
+        self.assertEqual(self.names(), ["a", "b", "c", "d", "f"])
+        os.unlink(os.path.join(self.tmp, "ledger.meta.json"))
+        self.assertEqual(self.names(), ["a", "b", "c", "d", "f"])
+        ledger = Ledger()
+        ledger._ensure_loaded()
+        ledger.dirty = True  # no single changed row: writes ledger.json anew
+        self.assertIn("could not read", self.save(ledger))
+        self.assertEqual(self.names(), ["a", "b", "c", "d", "f"])
+        self.assertFalse(os.path.exists(journal))
+        with open(os.path.join(self.tmp, self.kept()[0]), "rb") as handle:
+            self.assertEqual(handle.read(), b"".join(lines))
+
     def test_forgotten_sessions_do_not_come_back(self):
         ledger = Ledger()
         key = entry_key("claude", "a", None)
