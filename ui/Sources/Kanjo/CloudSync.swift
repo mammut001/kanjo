@@ -190,11 +190,26 @@ final class CloudSyncStore: ObservableObject {
                 command: CLILaunch.command(defaults: defaults),
                 workingDirectory: CLILaunch.workingDirectory(defaults: defaults)
             )
-            Self.logger.info("export started: hide project names \(self.hideProjectNames, privacy: .public)")
+            let hideNames = hideProjectNames
+            Self.logger.info("export started: hide project names \(hideNames, privacy: .public)")
             let exportStart = Date()
-            let payload = try await source.loadMobileSnapshot(hideProjectNames: hideProjectNames)
+            let payload = try await source.loadMobileSnapshot(hideProjectNames: hideNames)
             let exportMs = Int(Date().timeIntervalSince(exportStart) * 1000)
             Self.logger.info("export finished: bytes \(payload.count, privacy: .public), ms \(exportMs, privacy: .public)")
+
+            switch SyncExportDecision.make(enabledNow: isEnabled, hidNames: hideNames, hideNamesNow: hideProjectNames) {
+            case .upload:
+                break
+            case .stop:
+                Self.logger.info("sync stopped: turned off during export")
+                status = .off
+                return
+            case .exportAgain:
+                Self.logger.info("sync restarted: hide project names changed during export")
+                forceNextUpload = true
+                if pendingReport == nil { pendingReport = report }
+                return
+            }
 
             let lastUploadHash = defaults.string(forKey: SettingsKeys.cloudSyncLastUploadHash)
             let deviceID = SnapshotDevice.deviceID(defaults: defaults)
@@ -269,10 +284,13 @@ final class CloudSyncStore: ObservableObject {
             defaults.set(hash, forKey: SettingsKeys.cloudSyncLastUploadHash)
             defaults.set(fingerprint, forKey: SettingsKeys.cloudSyncLastFingerprint)
             defaults.set(uploaded.timeIntervalSince1970, forKey: SettingsKeys.cloudSyncLastUploadedAt)
-            status = .uploaded(uploaded)
+            // 上传途中关掉了同步：状态留在「关」。
+            status = isEnabled ? .uploaded(uploaded) : .off
         } catch {
             Self.logFailure(error)
-            if Self.isQuotaExceeded(error) {
+            if !isEnabled {
+                status = .off
+            } else if Self.isQuotaExceeded(error) {
                 status = .failed(L10n.tr("settings.sync.status.quota_exceeded"))
             } else {
                 let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription

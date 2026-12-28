@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+
+### Fixed
+
+- iCloud sync (Mac): turning sync off, or turning on "hide project names", while an upload is being prepared now applies to that upload too. It used to go out with the old settings, project names included.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
