@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from kanjo import cli
+from kanjo import cli, publish
 from tests.support import FIXTURE_DIRS
 
 
@@ -177,6 +177,17 @@ class PublishUsageTest(unittest.TestCase):
         self.assertEqual(self._git_out(self.work_repo, "branch", "--show-current"), "feature-x")
         self.assertEqual(self._head(self.work_repo), head_before)
         self.assertEqual(self._git_out(self.work_repo, "status", "--porcelain"), status_before)
+
+    def test_repo_in_the_home_folder_written_with_a_tilde(self):
+        self.env.update(HOME=self.tmp, USERPROFILE=self.tmp)
+        code, out, _ = self._run_cli("publish-usage", "--repo", "~/work", "--dry-run")
+        self.assertEqual(code, 0, out)
+        self.assertIn("all_time", json.loads(out))
+
+    def test_git_output_that_is_not_utf8(self):
+        with open(os.path.join(self.work_repo, "README.md"), "wb") as f:
+            f.write(b"caf\xe9")
+        self.assertIn("caf", publish._git(self.work_repo, "diff").stdout)
 
     def test_missing_remote_branch_and_non_git_repo(self):
         non_git = os.path.join(self.tmp, "not_git")

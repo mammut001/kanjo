@@ -169,6 +169,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - QwenWork: history stays when a session's log files are deleted but its empty folder is left behind.
 
+
+### Fixed
+
+- Publishing usage to a website repository accepts a folder written with `~`, and no longer stops when git prints text that is not UTF-8.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
