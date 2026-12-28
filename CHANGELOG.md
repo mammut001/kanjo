@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+
+### Fixed
+
+- Codex, Grok, pi, omp, Prime Agent, Command Code, WorkBuddy, CodeBuddy and Qoder: one log entry with an unexpected value no longer drops the whole session from the totals, and a negative token count is read as 0 instead of lowering the cost.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

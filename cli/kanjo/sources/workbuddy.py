@@ -27,6 +27,7 @@ from .base import (
     paths_from_args,
     unique,
     split_path_list,
+    text_or_none,
 )
 
 AGENT = "workbuddy"
@@ -82,7 +83,7 @@ def _number(obj: Any, *keys: str) -> Optional[int]:
                 continue
             try:
                 return max(int(val), 0)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 continue
     return None
 
@@ -310,7 +311,7 @@ def parse_file(path: str, subagent_of: Optional[str] = None, agent: str = "workb
                             except Exception:
                                 args = {}
                         found = paths_from_args(args, session.cwd, PATH_KEYS, CMD_KEYS)
-                        call_id = tc.get("id") or tc.get("name") or f"tool_{line_no}"
+                        call_id = text_or_none(tc.get("id")) or text_or_none(tc.get("name")) or f"tool_{line_no}"
                         if call_id not in tools:
                             tools[call_id] = set()
                             tool_order.append(call_id)

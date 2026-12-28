@@ -29,7 +29,7 @@ import re
 from typing import List, Optional, Tuple
 
 from ..zstdio import open_zstd
-from .base import Message, ParseError, Session, absolutize, extract_paths, paths_from_args, parse_iso, relocated_dirs, short_title, unique
+from .base import Message, ParseError, Session, absolutize, extract_paths, paths_from_args, parse_iso, relocated_dirs, short_title, unique, text_or_none, token_count
 
 AGENT = "codex"
 PATH_KEYS = {"workdir", "path", "file_path", "cwd", "paths", "dir", "directory", "working_directory"}
@@ -218,7 +218,7 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
                 if not have_meta:
                     have_meta = True
                     session.id = payload.get("id") or payload.get("session_id") or stem
-                    cwd = payload.get("cwd") or cwd
+                    cwd = text_or_none(payload.get("cwd")) or cwd
                     session.note_cwd(cwd, 0)
                     source = payload.get("source")
                     parent = payload.get("parent_thread_id")
@@ -229,15 +229,15 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
                     if parent and parent != session.id:
                         session.subagent_of = parent
                     git = payload.get("git") if isinstance(payload.get("git"), dict) else {}
-                    branch = git.get("branch") or None
+                    branch = text_or_none(git.get("branch"))
                     if git.get("repository_url") and cwd:
                         session.remote_hints[cwd] = git["repository_url"]
                     session.origin_ts = parse_iso(payload.get("timestamp")) or ts
                     session.note_time(session.origin_ts)
                 continue
             if kind == "turn_context":
-                cwd = payload.get("cwd") or cwd
-                model = payload.get("model") or model
+                cwd = text_or_none(payload.get("cwd")) or cwd
+                model = text_or_none(payload.get("model")) or model
                 session.note_cwd(cwd, 0)
                 continue
             if kind == "event_msg":
@@ -283,11 +283,13 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
                     info = payload.get("info")
                     if not isinstance(info, dict) or ts is None:
                         continue
-                    last = info.get("last_token_usage") or {}
-                    inp = int(last.get("input_tokens") or 0)
-                    cached = int(last.get("cached_input_tokens") or 0)
-                    out = int(last.get("output_tokens") or 0)
-                    reasoning = int(last.get("reasoning_output_tokens") or 0)
+                    last = info.get("last_token_usage")
+                    if not isinstance(last, dict):
+                        continue
+                    inp = token_count(last.get("input_tokens"))
+                    cached = token_count(last.get("cached_input_tokens"))
+                    out = token_count(last.get("output_tokens"))
+                    reasoning = token_count(last.get("reasoning_output_tokens"))
                     if not (inp or out or cached):
                         continue
                     end_ms = ts * 1000.0

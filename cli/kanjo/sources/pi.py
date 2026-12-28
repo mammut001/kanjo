@@ -25,6 +25,7 @@ from .base import (
     paths_from_args,
     unique,
     split_path_list,
+    text_or_none,
 )
 
 AGENT = "pi"
@@ -190,7 +191,7 @@ def parse_file(path: str, subagent_of: Optional[str] = None, agent: str = "pi") 
             if isinstance(content, list):
                 for block in content:
                     if isinstance(block, dict) and block.get("type") == "toolCall":
-                        tid = block.get("id") or f"tool_{len(tool_order)}"
+                        tid = text_or_none(block.get("id")) or f"tool_{len(tool_order)}"
                         args = block.get("arguments")
                         found_paths = paths_from_args(args, session.cwd, PATH_KEYS, CMD_KEYS)
                         if tid not in tools:
@@ -205,11 +206,11 @@ def parse_file(path: str, subagent_of: Optional[str] = None, agent: str = "pi") 
                 continue
 
             try:
-                inp = int(usage.get("input") or 0)
-                out = int(usage.get("output") or 0)
-                cache_read = int(usage.get("cacheRead") or usage.get("cache_read") or 0)
-                cache_write = int(usage.get("cacheWrite") or usage.get("cache_write") or 0)
-                reasoning = int(usage.get("reasoning") or usage.get("reasoningTokens") or usage.get("reason") or 0)
+                inp = max(int(usage.get("input") or 0), 0)
+                out = max(int(usage.get("output") or 0), 0)
+                cache_read = max(int(usage.get("cacheRead") or usage.get("cache_read") or 0), 0)
+                cache_write = max(int(usage.get("cacheWrite") or usage.get("cache_write") or 0), 0)
+                reasoning = max(int(usage.get("reasoning") or usage.get("reasoningTokens") or usage.get("reason") or 0), 0)
             except (TypeError, ValueError, OverflowError):
                 continue
             thinking = min(reasoning, out) if out else reasoning

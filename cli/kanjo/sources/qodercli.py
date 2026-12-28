@@ -84,7 +84,7 @@ def discover(dirs: Optional[List[str]] = None, agent: str = "qodercli") -> List[
 def _safe_int(val: Any) -> int:
     try:
         return max(int(val or 0), 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0
 
 
