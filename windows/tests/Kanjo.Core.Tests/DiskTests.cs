@@ -273,6 +273,24 @@ public sealed class DiskTests : KanjoTestCase
     private static string Lines(params string[] lines) => string.Join("\n", lines);
 
     [Fact]
+    public void TestCleanPlanUsesTheClosestOfNestedEntries()
+    {
+        static string Entry(string id, string path) =>
+            $$"""{"id":"{{id}}","kind":"cache","path":"{{path}}","bytes":1,"files":1,"oldest":"2026-06-30","newest":"2026-10-25","deletable":"always","blocked":[]}""";
+        var report = DiskDecoder.Decode(
+            """{"schema_version":1,"generated_at":"2026-10-25T10:00:00Z","total_bytes":3,"reclaimable_bytes":3,"agents":[{"agent":"claude","label":"Claude Code","bytes":3,"entries":["""
+            + Entry("outer", "/a") + "," + Entry("inner", "/a/b") + "," + Entry("win", "C:/w") + "]}]}");
+
+        var groups = CleanPlan.Groups(report, ["/a/b/1", "/a/2", "/a/b", "/ab/3", @"c:\W\4"]);
+
+        Assert.Equal(new[] { "outer", "inner", "win", "" }, groups.Select(g => g.EntryId));
+        Assert.Equal(new[] { "/a/2" }, groups[0].Paths.ToArray());
+        Assert.Equal(new[] { "/a/b/1", "/a/b" }, groups[1].Paths.ToArray());
+        Assert.Equal(new[] { @"c:\W\4" }, groups[2].Paths.ToArray());
+        Assert.Equal(new[] { "/ab/3" }, groups[3].Paths.ToArray());
+    }
+
+    [Fact]
     public void TestCleanPlanGroupsWindowsPathsUnderTheirEntry()
     {
         // `kanjo disk clean --older-than` on Windows lists files with "\": they must

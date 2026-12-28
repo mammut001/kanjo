@@ -198,15 +198,20 @@ public static class CleanPlan
         var order = new List<string>();
         var other = new List<string>();
 
+        // 路径最长的条目排最前：第一个包含这条路径的就是最贴近的那个。一次清理可能有几万条路径。
+        var owners = index
+            .Select((item, position) => (item.Entry, Owner: new Owner(item.Entry.Path), Position: position))
+            .OrderByDescending(o => o.Entry.Path.Length).ThenByDescending(o => o.Position)
+            .ToList();
         foreach (var path in moved)
         {
-            var hits = index.Where(i => Owns(i.Entry, path)).ToList();
-            if (hits.Count == 0)
+            var found = owners.FindIndex(o => o.Owner.Owns(path));
+            if (found < 0)
             {
                 other.Add(path);
                 continue;
             }
-            var hit = hits.OrderBy(h => h.Entry.Path.Length).Last();
+            var hit = owners[found];
             if (!buckets.TryGetValue(hit.Entry.Id, out var list))
             {
                 list = [];
@@ -257,18 +262,27 @@ public static class CleanPlan
         return bytes is { } b ? $"{count} {noun} · {Fmt.Bytes(b)}" : $"{count} {noun}";
     }
 
-    private static bool Owns(DiskEntry entry, string path)
+    /// <summary>
+    /// 条目路径下的文件前缀。POSIX 报告是 "&lt;entry.Path&gt;/&lt;file&gt;"；Windows 上 disk clean 用 "\\" 报同一棵树，
+    /// 所以两种分隔符都算，盘符不分大小写。
+    /// </summary>
+    private sealed class Owner(string path)
     {
-        if (path == entry.Path) return true;
-        // POSIX reports list "<entry.Path>/<file>"; on Windows disk clean reports the
-        // same tree with "\", so both separators count and the drive letter is folded.
-        var comparison = IsWindowsPath(entry.Path) ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        foreach (var separator in IsWindowsPath(entry.Path) ? new[] { '\\', '/' } : ['/'])
+        private readonly StringComparison _comparison =
+            IsWindowsPath(path) ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        private readonly string[] _folders = IsWindowsPath(path)
+            ? [path.TrimEnd('/', '\\') + '\\', path.TrimEnd('/', '\\') + '/']
+            : [path.TrimEnd('/', '\\') + '/'];
+
+        public bool Owns(string file)
         {
-            var prefix = entry.Path.TrimEnd('/', '\\') + separator;
-            if (path.Length > prefix.Length && path.StartsWith(prefix, comparison)) return true;
+            if (file == path) return true;
+            foreach (var folder in _folders)
+            {
+                if (file.Length > folder.Length && file.StartsWith(folder, _comparison)) return true;
+            }
+            return false;
         }
-        return false;
     }
 
     /// <summary>"C:\..." or "\\server\share": a path whose separator is "\".</summary>
