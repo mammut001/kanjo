@@ -123,64 +123,87 @@ class Config:
 
 
 # ---- minimal TOML subset -----------------------------------------------------
-_BARE_DATETIME = re.compile(r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?$")
+_BARE_DATETIME = re.compile(r"^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?)?$")
+_STRING = re.compile(r'"((?:[^"\\]|\\.)*)"|\'([^\']*)\'')
+_ESCAPE = re.compile(r"\\(u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|.)")
+_ESCAPES = {"b": "\b", "t": "\t", "n": "\n", "f": "\f", "r": "\r", '"': '"', "\\": "\\"}
+
+
+def _string_value(m, lineno: int) -> str:
+    """The text of a ``_STRING`` match, with the escapes of a double-quoted one resolved."""
+    if m.group(1) is None:
+        return m.group(2)
+
+    def unescape(esc):
+        code = esc.group(1)
+        if len(code) > 1:
+            try:
+                return chr(int(code[1:], 16))
+            except (ValueError, OverflowError):
+                pass
+        elif code in _ESCAPES:
+            return _ESCAPES[code]
+        raise ConfigError("line %d: unknown escape %s (write a backslash as \\\\, or use single quotes)"
+                          % (lineno, esc.group(0)))
+    return _ESCAPE.sub(unescape, m.group(1))
+
+
+def _parse_item(text: str, lineno: int):
+    """The value at the start of ``text`` and what follows it."""
+    if text[:1] in ("\"", "'"):
+        m = _STRING.match(text)
+        if not m or text.startswith(("\"\"\"", "'''")):
+            raise ConfigError("line %d: unterminated string" % lineno)
+        return _string_value(m, lineno), text[m.end():].lstrip()
+    if text[:1] == "[":
+        items = []
+        rest = text[1:].lstrip()
+        while not rest.startswith("]"):
+            item, rest = _parse_item(rest, lineno)
+            items.append(item)
+            if rest.startswith(","):
+                rest = rest[1:].lstrip()
+            elif not rest.startswith("]"):
+                raise ConfigError("line %d: missing , or ] in array" % lineno)
+        return items, rest[1:].lstrip()
+    m = re.match(r"[^,\]]*", text)
+    word = m.group(0).strip()
+    rest = text[m.end():]
+    if word in ("true", "false"):
+        return word == "true", rest
+    if _BARE_DATETIME.match(word):
+        return word, rest  # TOML date or date-time; kept as a string, parsed by _parse_time
+    try:
+        return (float(word) if any(c in word for c in ".eE") else int(word)), rest
+    except ValueError:
+        raise ConfigError("line %d: cannot parse value %r" % (lineno, word))
 
 
 def _parse_value(text: str, lineno: int):
     text = text.strip()
     if not text:
         raise ConfigError("line %d: missing value" % lineno)
-    if text[0] in "\"'":
-        quote = text[0]
-        end = text.find(quote, 1)
-        if end < 0:
-            raise ConfigError("line %d: unterminated string" % lineno)
-        raw = text[1:end]
-        return raw.encode("utf-8").decode("unicode_escape") if quote == '"' and "\\" in raw else raw
-    if text[0] == "[":
-        if not text.endswith("]"):
-            raise ConfigError("line %d: arrays must fit on one line" % lineno)
-        inner = text[1:-1].strip()
-        items = []
-        while inner:
-            if inner[0] in "\"'":
-                quote = inner[0]
-                end = inner.find(quote, 1)
-                if end < 0:
-                    raise ConfigError("line %d: unterminated string" % lineno)
-                items.append(inner[1:end])
-                inner = inner[end + 1:].lstrip()
-            else:
-                piece, _, inner = inner.partition(",")
-                items.append(_parse_value(piece, lineno))
-                inner = inner.lstrip()
-                continue
-            if inner.startswith(","):
-                inner = inner[1:].lstrip()
-        return items
-    if text in ("true", "false"):
-        return text == "true"
-    if _BARE_DATETIME.match(text):
-        return text  # TOML offset date-time; kept as a string, parsed by _parse_time
-    try:
-        return float(text) if any(c in text for c in ".eE") else int(text)
-    except ValueError:
-        raise ConfigError("line %d: cannot parse value %r" % (lineno, text))
+    value, rest = _parse_item(text, lineno)
+    if rest:
+        raise ConfigError("line %d: unexpected %r after the value" % (lineno, rest))
+    return value
 
 
 def _strip_comment(line: str) -> str:
     out = []
-    quote = None
-    for ch in line:
-        if quote:
-            if ch == quote:
-                quote = None
-        elif ch in "\"'":
-            quote = ch
-        elif ch == "#":
-            break
-        out.append(ch)
+    pos = 0
+    while pos < len(line) and line[pos] != "#":
+        m = _STRING.match(line, pos)
+        end = m.end() if m else pos + 1
+        out.append(line[pos:end])
+        pos = end
     return "".join(out).strip()
+
+
+def _array_open(text: str) -> bool:
+    """True while the array that starts ``text`` still lacks its closing bracket."""
+    bare = _STRING.sub("", text)
+    return bare.startswith("[") and bare.count("[") > bare.count("]")
 
 
 def _parse_table_header(line: str, lineno: int) -> Optional[List[str]]:
@@ -198,12 +221,11 @@ def _parse_table_header(line: str, lineno: int) -> Optional[List[str]]:
         if i >= n:
             raise ConfigError("line %d: trailing dot in [%s]" % (lineno, inner))
         if inner[i] in "\"'":
-            quote = inner[i]
-            end = inner.find(quote, i + 1)
-            if end < 0:
+            m = _STRING.match(inner, i)
+            if not m:
                 raise ConfigError("line %d: unterminated string in [%s]" % (lineno, inner))
-            parts.append(inner[i + 1:end])
-            i = end + 1
+            parts.append(_string_value(m, lineno))
+            i = m.end()
         else:
             start = i
             while i < n and (inner[i].isalnum() or inner[i] in "_-"):
@@ -225,7 +247,8 @@ def _parse_table_header(line: str, lineno: int) -> Optional[List[str]]:
 def parse_toml_subset(text: str) -> dict:
     data: dict = {}
     table = data
-    for lineno, raw in enumerate(text.splitlines(), 1):
+    lines = iter(enumerate(text.split("\n"), 1))
+    for lineno, raw in lines:
         line = _strip_comment(raw)
         if not line:
             continue
@@ -237,12 +260,31 @@ def parse_toml_subset(text: str) -> dict:
                 if not isinstance(table, dict):
                     raise ConfigError("line %d: [%s] redefines a value" % (lineno, ".".join(parts)))
             continue
-        m = re.match(r'^(?:"([^"]*)"|\'([^\']*)\'|([A-Za-z0-9_\-]+))\s*=\s*(.+)$', line)
-        if not m:
+        m = _STRING.match(line)
+        if m:
+            key = _string_value(m, lineno)
+        else:
+            m = re.match(r"[A-Za-z0-9_\-]+", line)
+            key = m.group(0) if m else ""
+        rest = line[m.end():].lstrip() if m else ""
+        if not rest.startswith("="):
             raise ConfigError("line %d: cannot parse %r" % (lineno, raw))
-        key = m.group(1) if m.group(1) is not None else (m.group(2) if m.group(2) is not None else m.group(3))
-        table[key] = _parse_value(m.group(4), lineno)
+        value = rest[1:].strip()
+        while _array_open(value):  # an array may go on over several lines
+            following = next(lines, None)
+            if following is None:
+                raise ConfigError("line %d: array has no closing ]" % lineno)
+            value = (value + " " + _strip_comment(following[1])).strip()
+        table[key] = _parse_value(value, lineno)
     return data
+
+
+def _read_text(path: str) -> str:
+    from . import winsupport
+    try:
+        return winsupport.read_user_text(path)
+    except UnicodeDecodeError:
+        raise ConfigError("%s is not UTF-8 text; save it again as UTF-8" % path)
 
 
 def _parse_text(text: str, path: str) -> dict:
@@ -297,6 +339,8 @@ def from_dict(data: dict, source: Optional[str] = None) -> Config:
     exclude = flat.get("exclude") or []
     if isinstance(exclude, str):
         exclude = [exclude]
+    if not isinstance(exclude, list):
+        raise ConfigError("exclude must be a list of paths")
     # Empty or blank entries are ignored: "" would match every session. Existing
     # configs keep loading; the entry is simply not a rule.
     cfg.exclude = [_norm_prefix(str(p)) for p in exclude if str(p).strip()]
@@ -382,7 +426,7 @@ def _quota_windows(raw) -> Dict[str, dict]:
         if "weekly_resets_at" not in spec and "weekly_reset" not in spec:
             raise ConfigError("[%s] needs weekly_reset or weekly_resets_at" % where)
         hours = spec.get("weekly_window_hours", 168)
-        if isinstance(hours, bool) or not isinstance(hours, (int, float)) or hours != int(hours) or hours <= 0:
+        if isinstance(hours, bool) or not isinstance(hours, (int, float)) or not hours > 0 or hours % 1 != 0:
             raise ConfigError("%s.weekly_window_hours must be a positive integer" % where)
         five = spec.get("five_hour_resets_at")
         entry = {
@@ -643,8 +687,7 @@ def default_config_paths() -> List[str]:
 
 def read_overrides(path: str) -> dict:
     try:
-        with open(path, "r", encoding="utf-8-sig") as handle:
-            data = _parse_text(handle.read(), path)
+        data = _parse_text(_read_text(path), path)
     except FileNotFoundError:
         return {}
     except OSError as exc:
@@ -658,8 +701,11 @@ def load(path: Optional[str] = None, overrides: Optional[dict] = None) -> Config
     """Explicit ``path`` must exist; otherwise the default locations are optional."""
     primary, override_path = config_paths(path)
     if os.path.isfile(primary):
-        with open(primary, "r", encoding="utf-8-sig") as handle:
-            cfg = from_dict(_parse_text(handle.read(), primary), source=primary)
+        try:
+            text = _read_text(primary)
+        except OSError as exc:
+            raise ConfigError("cannot read %s: %s" % (primary, exc))
+        cfg = from_dict(_parse_text(text, primary), source=primary)
     elif path:
         raise ConfigError("config file not found: %s" % path)
     else:
