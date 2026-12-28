@@ -28,6 +28,7 @@ import time
 import uuid
 from typing import Dict, Iterable, List, Optional, Set, Tuple, Union
 
+from . import wsl
 from .cache import _dump_session, _load_session, _signature
 from .atomic_io import replace_with_retry
 from .sources.base import Session, iso_utc
@@ -172,6 +173,11 @@ class ScanScope:
 
 
 def _path_gone(path: str, agent: Optional[str] = None, scope: Optional[ScanScope] = None) -> bool:
+    state = wsl.log_state(path)
+    if state == wsl.AWAY:
+        return True  # counted from here; looking for the file would start the distribution
+    if state == wsl.OFF:
+        return False
     if "::" not in path:
         return not os.path.exists(path)
     if not os.path.exists(path.split("::", 1)[0]):
@@ -638,6 +644,8 @@ class Ledger:
         self._ensure_loaded()
         gone = []
         for key, entry in self.entries.items():
+            if any(wsl.log_state(path) in (wsl.AWAY, wsl.OFF) for path in paths_of(entry)):
+                continue  # out of reach is not gone
             if _is_session_entry(entry) and (key in recorded or _all_missing(entry, agent_of(key, entry), self._scope)):
                 gone.append(key)
         for key in gone:

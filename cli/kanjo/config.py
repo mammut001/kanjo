@@ -42,6 +42,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Dict, List, Optional
 
+from . import wsl
 from .quota import parse_weekly_reset
 from .sources.base import AGENT_LABELS
 from .subscriptions import KNOWN_PLANS, SUPPRESSED_PLAN, _known, known_monthly_price
@@ -96,6 +97,8 @@ class Config:
     family_accounts: Optional[List[str]] = None
     family_device_name: Optional[str] = None
     family_origins: Dict[str, str] = field(default_factory=dict)
+    wsl_enabled: bool = False  # also read the logs of agents inside WSL (wsl.py)
+    wsl_origin: str = "default"
     source: Optional[str] = None
 
     def match_override(self, path: Optional[str]):
@@ -311,6 +314,9 @@ def from_dict(data: dict, source: Optional[str] = None) -> Config:
         cfg.no_network = bool(flat["no_network"])
     if "price_refresh" in flat:
         cfg.price_refresh = bool(flat["price_refresh"])
+    if flat.get("wsl"):
+        cfg.wsl_enabled = _wsl(flat["wsl"])
+        cfg.wsl_origin = "toml"
     if flat.get("quota_windows"):
         cfg.quota_windows = _quota_windows(flat["quota_windows"])
         cfg.quota_origins = {
@@ -341,6 +347,12 @@ def from_dict(data: dict, source: Optional[str] = None) -> Config:
             cfg.family_device_name = fam["device_name"]
             cfg.family_origins["device_name"] = "toml"
     return cfg
+
+
+def _wsl(raw) -> bool:
+    if not isinstance(raw, dict) or not isinstance(raw.get("enabled", False), bool):
+        raise ConfigError("wsl.enabled must be true or false")
+    return raw.get("enabled", False)
 
 
 def _parse_time(value, where: str) -> float:
@@ -728,6 +740,10 @@ def load(path: Optional[str] = None, overrides: Optional[dict] = None) -> Config
         cfg.family_device_name = _validate_family_device_name(raw_fam["device_name"])
         cfg.family_origins["device_name"] = "overrides"
 
+    if data.get("wsl"):
+        cfg.wsl_enabled = _wsl(data["wsl"])
+        cfg.wsl_origin = "overrides"
+    wsl.use(cfg.wsl_enabled)
     return cfg
 
 

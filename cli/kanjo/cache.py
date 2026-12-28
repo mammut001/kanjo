@@ -20,6 +20,7 @@ import time
 import zlib
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
+from . import wsl
 from .sources.base import Message, ParseError, Session
 
 CACHE_VERSION = 10  # 9: Claude side calls from cost-state; 10: Codex fast and ultrafast tiers
@@ -180,6 +181,13 @@ class RepoCache:
         """
         entry = self.entries.get(path)
         cur = path
+        if not fs_root and wsl.away(path):
+            # Inside a stopped WSL distribution: what was found last time still holds.
+            while entry is None and os.path.dirname(cur) != cur:
+                cur = os.path.dirname(cur)
+                entry = self.entries.get(cur)
+            repo = entry.get("repo") if entry else None
+            return repo is not None, repo
         if entry is None:
             # Directories passed over on the way to a cached ancestor. Any of them
             # may hold its own repository (submodule, inner clone, a repo at ~
@@ -206,7 +214,7 @@ class RepoCache:
                                     if _FILE_LIKE.search(os.path.basename(path)):
                                         self.entries[path] = cand
                                         return True, None
-                                    stat_path = (fs_root + path) if fs_root else path
+                                    stat_path = (fs_root + path) if fs_root else wsl.disk_path(path)
                                     if not os.path.lexists(os.path.join(stat_path, ".git")):
                                         self.entries[path] = cand
                                         return True, None
@@ -230,7 +238,7 @@ class RepoCache:
         if not dotgit or not sig or not isinstance(sig, list) or len(sig) != 2:
             return False, None
 
-        stat_path = (fs_root + dotgit) if fs_root else dotgit
+        stat_path = (fs_root + dotgit) if fs_root else wsl.disk_path(dotgit)
         if stat_path in self._stat_sig_cache:
             current_sig = self._stat_sig_cache[stat_path]
             is_dir = self._stat_isdir_cache.get(stat_path, False)
@@ -258,7 +266,7 @@ class RepoCache:
         return False, None
 
     def _has_dotgit(self, directory: str, fs_root: str) -> bool:
-        stat_path = os.path.join((fs_root + directory) if fs_root else directory, ".git")
+        stat_path = os.path.join((fs_root + directory) if fs_root else wsl.disk_path(directory), ".git")
         found = self._lexists_cache.get(stat_path)
         if found is None:
             found = os.path.lexists(stat_path)
@@ -272,7 +280,7 @@ class RepoCache:
         out = []
         while isinstance(repo, dict):
             common = repo.get("common_dir") or ""
-            cfg_path = os.path.join((fs_root + common) if fs_root else common, "config")
+            cfg_path = os.path.join((fs_root + common) if fs_root else wsl.disk_path(common), "config")
             if cfg_path not in self._config_sig_cache:
                 try:
                     st = os.stat(cfg_path)
@@ -285,6 +293,8 @@ class RepoCache:
 
     def put(self, path: str, repo: Optional[dict], dotgit: Optional[str] = None,
             sig: Optional[list] = None, now: Optional[float] = None, fs_root: str = "") -> None:
+        if not fs_root and wsl.away(path):
+            return
         if repo is None:
             current_time = time.time() if now is None else now
             self.entries[path] = {"repo": None, "ts": current_time}
@@ -635,7 +645,7 @@ class SessionCache:
         except OSError:
             pass
 
-        unused = set(self.entries) - self.used
+        unused = {key for key in set(self.entries) - self.used if wsl.log_state(key.split("\0")[1]) != wsl.AWAY}
         scope = self._evict_agents
         if scope is None:
             stale = unused

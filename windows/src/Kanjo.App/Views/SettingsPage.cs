@@ -44,6 +44,10 @@ public sealed partial class SettingsPage : Grid, IRefreshablePage
     private string? _addingSubscriptionAgent;
     private SettingsTab? _builtTab;
     private string? _familyScopeError;
+    private readonly object _wslWriteLock = new();
+    private bool? _pendingWsl;
+    private string? _wslError;
+    private int _wslWrites;
     private PendingSince? _pendingSince;
     /// <summary>还没跑完的 <c>family.since</c> 写入数（只在 UI 线程上改）。</summary>
     private int _familySinceWrites;
@@ -503,6 +507,39 @@ public sealed partial class SettingsPage : Grid, IRefreshablePage
 
     // MARK: - Data source
 
+    /// <summary>写 <c>wsl.enabled</c>：重读报告要一会儿，先按新值显示；失败时撤回并把原因写在下面。</summary>
+    private void SetWsl(bool enabled)
+    {
+        _wslError = null;
+        _pendingWsl = enabled;
+        var write = ++_wslWrites;
+        Task.Run(() =>
+        {
+            string? error = null;
+            try
+            {
+                // 连着点几下时按点的顺序写，只有最后一次需要重读报告。
+                lock (_wslWriteLock)
+                {
+                    if (write == Volatile.Read(ref _wslWrites)) _services.Config.SetWsl(enabled);
+                }
+                if (write == Volatile.Read(ref _wslWrites)) _services.Refresh();
+            }
+            catch (Exception e)
+            {
+                error = e.Message;
+            }
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                if (write != _wslWrites) return;
+                _pendingWsl = null;
+                _wslError = error;
+                if (!_detached) Rebuild();
+            });
+            _services.NotifyChanged();
+        });
+    }
+
     private Control DataSourceSection()
     {
         var kind = SourceResolution.Resolve(S.GetString(SettingsKeys.SourceKind));
@@ -524,6 +561,12 @@ public sealed partial class SettingsPage : Grid, IRefreshablePage
         if (kind == SourceKind.Cli)
         {
             rows.Add(InfoRow(SettingsNote(CliDescription())));
+            if (_services.Report?.Config.Wsl is { } wsl)
+            {
+                rows.Add(ToggleRow(WindowsL10n.Tr("settings.wsl"), WindowsL10n.Tr("settings.wsl_note"),
+                    _pendingWsl ?? wsl, SetWsl));
+                if (_wslError is { } wslError) rows.Add(InfoRow(CloudText(wslError, Palette.Bad)));
+            }
 
             // 改过命令或工作目录的人默认看到这组（Mac 的初始展开规则），其余默认收起。
             var expanded = _showCliOptions ??= HasCustomCliOptions;

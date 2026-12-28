@@ -20,7 +20,7 @@ from . import attribution as attr
 from . import balances
 from . import perf as perf_mod
 from . import quota
-from . import winsupport
+from . import winsupport, wsl
 from .config import Config, default_config_paths, family_scope, normalize_family_agents
 from .cache import _cache_dir, _dump_session, _load_session, _signature, _FILE_LIKE, source_path
 from .atomic_io import replace_with_retry
@@ -136,16 +136,17 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
         else:
             # On Windows a macOS-only agent's roots() returns [] unless the user
             # points a KANJO_*_DIR at real logs, so an override is still honoured.
-            roots = module.roots()
+            roots = module.roots() + wsl.roots(agent)
         st = SourceStats(agent=agent, dirs=[r for r in roots])
         stats[agent] = st
+        parse = wsl.reader(module.parse_file)
         scope.note_roots(agent, roots)
         for path, parent in module.discover(roots):
             path = winsupport.openable_path(path)
             scope.note_path(agent, path)
             st.files += 1
             try:
-                session = cache.get(agent, path, parent, module.parse_file) if cache else module.parse_file(path, parent)
+                session = cache.get(agent, path, parent, parse) if cache else parse(path, parent)
             except ParseError as exc:
                 st.failed += 1
                 failed.append(path)
@@ -196,7 +197,7 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
             continue
         ledger.note_file(_merged_copy(group), paths)
     for key, session in ledger.orphan_sessions(exclude_keys=seen):
-        if key in seen:
+        if key in seen or wsl.log_state(session.file) == wsl.OFF:
             continue
         if session.agent == "antigravity":
             try:
@@ -1343,6 +1344,7 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
                 "since": config.family_since,
                 "agents": normalize_family_agents(config.family_agents),
             },
+            **({"wsl": {"enabled": config.wsl_enabled}} if wsl.installed() else {}),
         },
         "quota_windows": quota.quota_windows(config.quota_windows, now.timestamp(),
                                              timezone_name=tz_name,
@@ -1650,13 +1652,15 @@ def source_fingerprint(dirs: Optional[Dict[str, List[str]]] = None,
             pass
     backing_files = defaultdict(list)
     for agent, module in SOURCES.items():
-        roots = dirs.get(agent, []) if dirs is not None else module.roots()
+        roots = dirs.get(agent, []) if dirs is not None else module.roots() + wsl.roots(agent)
         for path, parent in module.discover(roots):
             path = winsupport.openable_path(path)
             backing_files[source_path(path)].append((agent, path, parent))
     for path, sessions in backing_files.items():
         items.append((path, _signature(path), sorted(sessions, key=lambda s: (s[0], s[1], s[2] or ""))))
 
+    if wsl.installed():
+        items.append(("wsl", wsl.installed(), wsl.enabled()))
     cfg = config or Config()
     config_paths = []
     if cfg.source:

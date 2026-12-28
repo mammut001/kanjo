@@ -17,7 +17,7 @@ from datetime import datetime, timedelta, timezone, tzinfo
 from functools import lru_cache
 from typing import Dict, Iterable, List, Optional
 
-from .. import winsupport
+from .. import winsupport, wsl
 
 AGENT_LABELS = {
     "claude": "Claude Code",
@@ -952,6 +952,10 @@ def open_sqlite_ro(path: str):
     """
     if not os.path.isfile(path):
         raise ParseError("database file not found: %s" % path)
+    try:
+        path = wsl.local_copy(path)
+    except OSError as exc:
+        raise ParseError("cannot copy database %s: %s" % (path, exc))
 
     abs_path = sqlite_uri_path(path)
     wal_exists = os.path.isfile(path + "-wal")

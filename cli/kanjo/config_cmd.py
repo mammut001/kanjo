@@ -44,11 +44,13 @@ def _key(text):
         section, field = parts[0], parts[1]
         if section == "family" and field in ("since", "agents", "accounts", "device_name"):
             return section, None, field
+        if section == "wsl" and field == "enabled":
+            return section, None, field
     raise ConfigError(
         "key must be subscriptions.<agent>.<anchor_day|plan|monthly_price_usd>, "
         "quota_windows.<agent>.weekly_reset, "
         "antigravity_accounts.<email>.<plan|monthly_price_usd>, "
-        "or family.<since|agents|accounts|device_name>"
+        "family.<since|agents|accounts|device_name>, or wsl.enabled"
     )
 
 
@@ -63,6 +65,10 @@ def _value(section, agent, key, text):
             return value
         validated = _antigravity_accounts({agent: {"plan": text}})
         return validated[agent]["plan"]
+    if section == "wsl":
+        if text.strip().lower() not in ("true", "false"):
+            raise ConfigError("wsl.enabled must be true or false")
+        return text.strip().lower() == "true"
     if section == "family":
         if key == "since":
             return _validate_family_since(text)
@@ -192,7 +198,7 @@ def cmd_config(args):
             raw = data.setdefault(section, {})
             if not isinstance(raw, dict):
                 raise ConfigError("overrides %s must be an object" % section)
-            if section == "family":
+            if section in ("family", "wsl"):
                 if args.config_cmd == "set":
                     raw[key] = value
                 else:
@@ -245,6 +251,8 @@ def cmd_config(args):
             print("%s = unset (%s)" % (args.key, origin))
         else:
             print("%s = %s (%s)" % (args.key, json.dumps(value, ensure_ascii=False), origin))
+    elif section == "wsl":
+        print("%s = %s (%s)" % (args.key, json.dumps(cfg.wsl_enabled), cfg.wsl_origin))
     elif section == "family":
         value, origin = family_value(cfg, key)
         if value is None:

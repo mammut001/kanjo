@@ -71,6 +71,23 @@ Claude Code, Codex CLI and Copilot CLI can also move their data directory with t
 
 An empty variable counts as unset. The `KANJO_*_DIR` overrides above still win and replace both locations. `KANJO_DATA_DIR` disables these locations, as it does the defaults. `kanjo disk` and quota or credential lookups still use only the default locations.
 
+### Agents in WSL (Windows)
+
+`kanjo config set wsl.enabled true` also reads the logs of command line agents that run in
+WSL. It is off by default. For every installed distribution, Kanjo looks in the default
+folders of the default Linux user.
+
+- **WSL 1** is read at any time. **WSL 2** is read only while the distribution runs,
+  because opening its files would start it. While it is stopped, its sessions come from
+  the ledger. `kanjo ledger --forget-orphans` leaves them alone.
+- `/mnt/c/code/app` counts as `C:\code\app`. Other Linux paths are shown as
+  `/wsl.localhost/<distribution>/home/me/app`. A repository with a Git remote joins the
+  project with that remote, wherever it is.
+- Nothing is written inside WSL. SQLite databases are copied to a temporary folder first,
+  and `kanjo disk` does not look there.
+- Not read: Antigravity, MiniMax, the DeepSeek harness, desktop apps, other Linux users,
+  and folders moved with variables set inside Linux, such as `CLAUDE_CONFIG_DIR`.
+
 ### Cache
 
 Parsed sessions are cached per file in `~/.cache/kanjo/parse-cache-v3.json`, keyed on
@@ -247,7 +264,9 @@ kanjo config path
 back to the next source. Supported agents are `claude`, `codex`, and `antigravity`;
 editable fields are `anchor_day` (integer 1–28), `plan` (a known key, or a custom
 key with a configured price), and `monthly_price_usd` (a finite number ≥ 0).
-Validation errors exit with code 2 and a one-line message.
+Validation errors exit with code 2 and a one-line message. `wsl.enabled` (`true` or
+`false`) works the same way; see [Agents in WSL](#agents-in-wsl-windows). In TOML it is
+`enabled = true` under `[wsl]`.
 
 The command atomically writes `~/.config/kanjo/overrides.json`, preserving other
 keys and leaving the attribution file untouched. For example:
