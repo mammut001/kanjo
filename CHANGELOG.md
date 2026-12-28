@@ -9,7 +9,7 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
-- Showing all sessions of a project with thousands of them no longer freezes the panel for seconds, and neither does the project list of the usage recap (Mac and Windows). Only the rows in view are created.
+- Showing all sessions of a project with thousands of them no longer freezes the panel for seconds (Mac, Windows and iPhone), and neither does the project list of the usage recap (Mac and Windows). Only the rows in view are created.
 
 ## [0.6.26] - 2026-12-25
 
