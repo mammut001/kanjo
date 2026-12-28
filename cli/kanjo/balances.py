@@ -8,6 +8,8 @@ Security rules:
 3. Short request timeouts and a bounded overall fetch budget; never raise.
 4. Results cached in ~/.local/share/kanjo/balance_cache.json with 5-minute TTL,
    storing only public balance/currency/timestamp information (mode 0600).
+   A check that failed everywhere is remembered as long, so it is not repeated
+   on every export.
 5. KANJO_NO_NETWORK=1 disables all outbound requests.
 6. KANJO_BALANCE_DEBUG=1 prints only provider name + failure category to stderr.
 """
@@ -499,6 +501,20 @@ BALANCE_FETCHERS = {
 }
 
 
+_KEY_LOADERS = (_load_deepseek_key, _load_openrouter_key, _load_moonshot_key)
+
+
+def _has_credentials() -> bool:
+    """True when some provider was really asked, not just skipped for want of a key."""
+    for load_key in _KEY_LOADERS:
+        try:
+            if load_key():
+                return True
+        except Exception:
+            continue
+    return False
+
+
 def _sort_entries(entries: List[dict]) -> List[dict]:
     return sorted(
         entries,
@@ -584,6 +600,11 @@ def fetch_all_balances(now: Optional[float] = None, no_network: bool = False) ->
             items = _fresh_cached_entries(cached, now, source_tag="cache")
             if items:
                 return items
+        # The last check failed for every provider: an unreachable server costs up to
+        # FETCH_BUDGET, so it is not asked again on every export.
+        checked_at = _float_val(cached.get("checked_at"))
+        if checked_at is not None and 0 <= now - checked_at < CACHE_TTL:
+            return _fresh_cached_entries(cached, now, source_tag="cache")
 
     if no_network or is_network_disabled():
         return _fresh_cached_entries(cached, now, source_tag="cache")
@@ -659,4 +680,6 @@ def fetch_all_balances(now: Optional[float] = None, no_network: bool = False) ->
                 out_entries.append(copy)
         return private_provider_balances(out_entries)
 
+    if _has_credentials():
+        save_balance_cache(dict(cached or {"version": CACHE_VERSION, "providers": {}}, checked_at=now))
     return _fresh_cached_entries(cached, now, source_tag="cache")

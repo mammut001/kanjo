@@ -143,6 +143,37 @@ class BalancesTest(unittest.TestCase):
         self.assertEqual(cached[0]["source"], "cache")
         self.assertEqual(cached[0]["balance"], 36.63)
 
+    def test_failed_check_is_not_repeated_on_every_export(self):
+        now = 1765760400.0
+        calls = []
+
+        def unreachable(req, timeout=None, context=None):
+            calls.append(req.full_url)
+            raise TimeoutError("timed out")
+
+        entry = {"provider": "deepseek", "label": "DeepSeek", "balance": 36.63, "currency": "CNY",
+                 "fetched_at": "2026-12-15T00:00:00Z", "source": "live"}
+        old = {"version": 1, "fetched_at": now - 3600, "providers": {"deepseek": [entry]},
+               "provider_fetched_at": {"deepseek": now - 3600}}
+        for before, shown in ((None, []), (old, [36.63])):
+            with self.subTest(cached=bool(before)):
+                calls.clear()
+                if before:
+                    balances.save_balance_cache(before)
+                with mock.patch.dict(os.environ, {"KANJO_NO_NETWORK": "0", "KANJO_DEEPSEEK_API_KEY": "sk-x"}), \
+                        mock.patch("urllib.request.urlopen", side_effect=unreachable):
+                    for later in (0, 60, 299):
+                        found = balances.fetch_all_balances(now=now + later)
+                        self.assertEqual([item["balance"] for item in found], shown)
+                    self.assertEqual(len(calls), 1)
+                    balances.fetch_all_balances(now=now + 301)
+                    self.assertEqual(len(calls), 2)
+
+    def test_no_key_leaves_no_cache_file(self):
+        with mock.patch.dict(os.environ, {"KANJO_NO_NETWORK": "0"}):
+            self.assertEqual(balances.fetch_all_balances(now=1765760400.0), [])
+        self.assertFalse(os.path.exists(balances.balance_cache_path()))
+
     def test_stale_balance_evicted_after_14_days(self):
         now = 1765760400.0
         old = now - 15 * 86400
