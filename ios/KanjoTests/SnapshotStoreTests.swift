@@ -1006,6 +1006,41 @@ final class SnapshotStoreTests: XCTestCase {
         XCTAssertEqual(outcome, .failed("boom"))
     }
 
+    func testWidgetCacheIsNotReplacedByAnOlderSnapshot() throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+            .appendingPathComponent("widget-snapshot.json")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        var older = try sample()
+        older.generatedAt = "2026-10-01T00:00:00Z"
+        var newer = older
+        newer.generatedAt = "2026-10-02T00:00:00Z"
+
+        // 后台刷新：旧的不写，一样的不算变化。
+        XCTAssertTrue(try WidgetSnapshotCache.writeIfChanged(report: newer, deviceName: "Mac", to: url))
+        XCTAssertFalse(try WidgetSnapshotCache.writeIfChanged(report: older, deviceName: "Mac", to: url))
+        XCTAssertFalse(try WidgetSnapshotCache.writeIfChanged(report: newer, deviceName: "Mac", to: url))
+        XCTAssertEqual(WidgetSnapshotCache.read(from: url)?.generatedAt, newer.generatedAt)
+
+        // 小组件拉取：拉到旧的就用缓存，拉到新的才写。
+        let old = WidgetSnapshot(report: older, deviceName: "Mac")
+        let kept = WidgetSnapshotCache.newest(fetched: old, cached: WidgetSnapshotCache.read(from: url), fileURL: url)
+        XCTAssertEqual(kept?.generatedAt, newer.generatedAt)
+        XCTAssertEqual(WidgetSnapshotCache.read(from: url)?.generatedAt, newer.generatedAt)
+        newer.generatedAt = "2026-10-03T00:00:00Z"
+        let fresh = WidgetSnapshot(report: newer, deviceName: "Mac")
+        let used = WidgetSnapshotCache.newest(fetched: fresh, cached: WidgetSnapshotCache.read(from: url), fileURL: url)
+        XCTAssertEqual(used?.generatedAt, newer.generatedAt)
+        XCTAssertEqual(WidgetSnapshotCache.read(from: url)?.generatedAt, newer.generatedAt)
+
+        // Mac 的时钟曾经走快：缓存停在未来，之后正常的快照要能替换它。
+        let formatter = ISO8601DateFormatter()
+        newer.generatedAt = formatter.string(from: Date().addingTimeInterval(30 * 86400))
+        XCTAssertTrue(try WidgetSnapshotCache.writeIfChanged(report: newer, deviceName: "Mac", to: url))
+        newer.generatedAt = formatter.string(from: Date())
+        XCTAssertTrue(try WidgetSnapshotCache.writeIfChanged(report: newer, deviceName: "Mac", to: url))
+        XCTAssertEqual(WidgetSnapshotCache.read(from: url)?.generatedAt, newer.generatedAt)
+    }
 }
 
 final class CloudKitMetadataTests: XCTestCase {
