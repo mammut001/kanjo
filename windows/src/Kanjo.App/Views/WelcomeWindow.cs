@@ -233,6 +233,8 @@ public sealed class WelcomeWindow : Window
 {
     private static WelcomeWindow? _shared;
 
+    private readonly ScrollViewer _scroll;
+
     public WelcomeWindow(AppServices services)
     {
         Title = L10n.Tr("welcome.window_title");
@@ -240,7 +242,24 @@ public sealed class WelcomeWindow : Window
         SizeToContent = SizeToContent.Height;
         CanResize = false;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        Content = new WelcomeView(services, Close);
+        Content = _scroll = new ScrollViewer { Content = new WelcomeView(services, Close) };
+        Opened += (_, _) => KeepOnScreen();
+        SizeChanged += (_, _) => KeepOnScreen();
+    }
+
+    /// <summary>
+    /// 窗口按「正在读取」的高度居中，用量到了会往下长：底边越过工作区时重新居中，
+    /// 屏幕实在放不下就滚动，「完成」按钮不会落到任务栏后面。
+    /// </summary>
+    private void KeepOnScreen()
+    {
+        if (!IsVisible || (Screens.ScreenFromWindow(this) ?? Screens.Primary) is not { } screen) return;
+        var work = screen.WorkingArea;
+        var titleBar = Math.Max(0, (FrameSize?.Height ?? ClientSize.Height) - ClientSize.Height);
+        _scroll.MaxHeight = Math.Max(1, Math.Floor(work.Height / screen.Scaling - titleBar));
+        var height = (int)Math.Ceiling((ClientSize.Height + titleBar) * screen.Scaling);
+        if (Position.Y + height <= work.Bottom) return;
+        Position = Position.WithY(work.Y + Math.Max(0, (work.Height - height) / 2));
     }
 
     /// <summary>打开（或把已经开着的提到前面）。</summary>
