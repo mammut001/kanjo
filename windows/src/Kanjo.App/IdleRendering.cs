@@ -40,8 +40,11 @@ public static class IdleRendering
         return true;
     }
 
-    /// <summary>有窗口出现或收起：叫醒渲染线程，再按现在有没有窗口开着决定什么时候可以歇。</summary>
-    private static void Wake()
+    /// <summary>
+    /// 有窗口出现或收起：叫醒渲染线程，再按现在有没有窗口开着决定什么时候可以歇。
+    /// 退出前也要叫醒：关掉一个收起着的窗口要等渲染线程走完一两拍，歇着的话每个窗口会卡近一秒。
+    /// </summary>
+    public static void Wake()
     {
         Volatile.Write(ref _idleFrom, Visible.Count > 0 ? long.MaxValue : Environment.TickCount64 + LingerMilliseconds);
         WakeUp.Set();
