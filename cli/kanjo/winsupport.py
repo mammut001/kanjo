@@ -23,7 +23,7 @@ import re
 import stat
 import subprocess
 import sys
-from typing import Callable, Iterable, List, Optional
+from typing import Callable, List, Optional
 
 
 # Credential Manager constants (wincred.h)
@@ -517,33 +517,6 @@ def abspath_of(path: str, cwd: Optional[str] = None) -> str:
     if path.startswith("/"):
         return posixpath.normpath(path)
     return os.path.abspath(path)
-
-
-# ---- agents without a Windows build ---------------------------------------------------
-# Sources whose desktop app / CLI is macOS-only (or whose Windows storage location is
-# unknown): skipped silently on Windows instead of crashing, and listed in
-# ``kanjo paths --json`` under ``windows_unsupported``.
-WINDOWS_UNSUPPORTED = {
-    "grok_bot": "Grok Bot is a macOS-only desktop app",
-    "qoderwork": "QoderWork is a macOS-only desktop app",
-    "qoder_ide": "Qoder IDE is not available on Windows",
-    "mimocode": "MiMo Code is a macOS-only desktop app",
-}
-
-
-def unsupported_agents() -> dict:
-    """``agent -> reason`` when running on Windows, empty elsewhere."""
-    return dict(WINDOWS_UNSUPPORTED) if is_windows() else {}
-
-
-def is_supported(agent: str) -> bool:
-    """False on Windows for agents that have no Windows build."""
-    return not (is_windows() and agent in WINDOWS_UNSUPPORTED)
-
-
-def supported_agents(agents: Iterable[str]) -> list:
-    """Drop the unsupported agents, keeping the input order."""
-    return [agent for agent in agents if is_supported(agent)]
 
 
 def _get_advapi32():

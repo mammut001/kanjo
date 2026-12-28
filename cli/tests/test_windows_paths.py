@@ -21,7 +21,10 @@ from unittest import mock
 
 from kanjo import cache, config, disk, ledger, quota, winsupport
 from kanjo.identity import Resolver
-from kanjo.sources import antigravity, base, claude, codex, devin, musecode, opencode, qoder_ide
+from kanjo.sources import (
+    antigravity, base, claude, codex, devin, grok_bot, mimocode, musecode, opencode, qoder_ide,
+    qoderwork, trae, trae_cn,
+)
 
 PROFILE = "C:\\Users\\alice"
 APPDATA = PROFILE + "\\AppData\\Roaming"
@@ -210,11 +213,24 @@ class WindowsSourceRootsTest(unittest.TestCase):
             self.assertEqual(musecode.roots(), [ntpath.join(LOCALAPPDATA, "muse")])
             self.assertEqual(devin.roots(), [ntpath.join(LOCALAPPDATA, "devin", "cli")])
 
-    def test_macos_only_agents_are_skipped(self):
+    def test_desktop_apps_move_to_app_data(self):
         with mock.patch("kanjo.winsupport.is_windows", return_value=True), fake_windows_env():
-            self.assertEqual(qoder_ide.roots(), [])
-            for agent in ("grok_bot", "qoderwork", "mimocode"):
-                self.assertFalse(winsupport.is_supported(agent), agent)
+            self.assertEqual(grok_bot.roots(), [ntpath.join(APPDATA, "Grok Bot", "sand-client-persistence")])
+            self.assertEqual(qoderwork.roots(), [ntpath.join(APPDATA, "QoderWork", "data")])
+            self.assertEqual(qoder_ide.roots(),
+                             [ntpath.join(APPDATA, "Qoder", "SharedClientCache", "cache", "db")])
+            self.assertEqual(trae.roots(), [ntpath.join(APPDATA, "Trae", "logs")])
+            self.assertEqual(trae_cn.roots(), [ntpath.join(APPDATA, "Trae CN", "logs")])
+            self.assertEqual(mimocode.roots(), [ntpath.join(LOCALAPPDATA, "mimocode")])
+
+    def test_mimocode_is_read_from_wherever_it_keeps_a_database(self):
+        documented = ntpath.join(LOCALAPPDATA, "mimocode")
+        xdg = ntpath.join(PROFILE, ".local", "share", "mimocode")
+        for with_db, expected in (({xdg}, [xdg]), ({documented, xdg}, [documented, xdg])):
+            with mock.patch("kanjo.winsupport.is_windows", return_value=True), fake_windows_env(), \
+                 mock.patch.object(mimocode, "_db_paths_for_root", lambda root: ["x"] if root in with_db else []):
+                self.assertEqual(mimocode.roots(), expected)
+                self.assertEqual(disk.default_roots()["mimocode"], expected[0])
 
     def test_macos_locations_are_unchanged(self):
         # KANJO_DATA_DIR is set by the test harness; roots() returns [] then by design.
@@ -239,10 +255,13 @@ class WindowsSourceRootsTest(unittest.TestCase):
             self.assertEqual(roots["claude_app"], ntpath.join(APPDATA, "Claude"))
             self.assertEqual(roots["musecode"], ntpath.join(LOCALAPPDATA, "muse"))
             self.assertEqual(roots["devin"], ntpath.join(LOCALAPPDATA, "devin", "cli"))
-            self.assertIsNone(roots["grok_bot"])
-            self.assertIsNone(roots["qoderwork"])
-            self.assertIsNone(roots["qoder_ide"])
-            self.assertIsNone(roots["mimocode"])
+            self.assertEqual(roots["grok_bot"], ntpath.join(APPDATA, "Grok Bot"))
+            self.assertEqual(roots["qoderwork"], ntpath.join(APPDATA, "QoderWork"))
+            self.assertEqual(roots["qoder_ide"],
+                             ntpath.join(APPDATA, "Qoder", "SharedClientCache", "cache", "db"))
+            self.assertEqual(roots["mimocode"], ntpath.join(LOCALAPPDATA, "mimocode"))
+            self.assertEqual(roots["trae"], ntpath.join(APPDATA, "Trae"))
+            self.assertEqual(roots["trae_cn"], ntpath.join(APPDATA, "Trae CN"))
             self.assertEqual(roots["claude_projects"], [ntpath.join(PROFILE, ".claude", "projects")])
         with mock.patch("kanjo.winsupport.is_windows", return_value=False), \
              mock.patch.dict(os.environ, {}, clear=True):
@@ -312,21 +331,8 @@ class WindowsTimezoneTest(unittest.TestCase):
         self.assertEqual((winter.hour, summer.hour), (12, 12))
 
 
-class WindowsUnsupportedAgentsTest(unittest.TestCase):
-    def test_unsupported_list_is_empty_off_windows(self):
-        # The POSIX branch of this check: force it instead of reading the host.
-        with mock.patch("kanjo.winsupport.is_windows", return_value=False):
-            self.assertEqual(winsupport.unsupported_agents(), {})
-            self.assertTrue(winsupport.is_supported("grok_bot"))
-
-    def test_unsupported_list_on_windows(self):
-        with mock.patch("kanjo.winsupport.is_windows", return_value=True):
-            agents = winsupport.unsupported_agents()
-            self.assertEqual(set(agents), {"grok_bot", "qoderwork", "qoder_ide", "mimocode"})
-            for reason in agents.values():
-                self.assertTrue(reason)
-
-    def test_paths_json_stays_a_map_of_lists(self):
+class WindowsPathsCommandTest(unittest.TestCase):
+    def test_paths_json_is_a_map_of_lists_with_every_agent(self):
         from kanjo import cli
         import contextlib
         import io
@@ -337,13 +343,10 @@ class WindowsUnsupportedAgentsTest(unittest.TestCase):
                 code = cli.cmd_paths(mock.Mock(json=True))
             self.assertEqual(code, 0)
             doc = jsonlib.loads(out.getvalue())
-            self.assertIsInstance(doc, dict)
+            self.assertEqual(set(doc), set(cli.SOURCES))
             for agent, paths in doc.items():
                 self.assertIsInstance(paths, list, agent)
                 self.assertFalse(any(isinstance(p, dict) for p in paths), agent)
-            # the macOS-only agents are absent instead of being reported as broken
-            self.assertNotIn("grok_bot", doc)
-            self.assertNotIn("mimocode", doc)
 
 
 class FakeRecycleBackend:

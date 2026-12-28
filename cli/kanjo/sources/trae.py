@@ -33,7 +33,8 @@ AGENT = "trae"
 _LINE_RE = re.compile(r"^(\d{4}-\d{2}-\d{2}T[\d:.]+(?:[+-]\d{2}:\d{2}|Z)) \[\w+\] (.*)$")
 _SESSION_RE = re.compile(r'"(?:sessionId|session_id|currentSessionId)":"([0-9A-Za-z_-]{8,64})"')
 _CREDITS_RE = re.compile(r"credits mutation refresh completed (\{.*\})\s*$")
-_REPO_RE = re.compile(r"setRepoInfo called: (\{.*\})\s*$")
+# Newer versions leave out "called" once the window has a folder open.
+_REPO_RE = re.compile(r"setRepoInfo(?: called)?: (?:Local mode )?(\{.*\})\s*$")
 _METADATA_RE = re.compile(r"received metadata (\{.*\})\s*$")
 
 # One log file is read once per process even though every session in it is
@@ -45,20 +46,16 @@ _ROOT_CACHE: Dict[str, Tuple[tuple, dict]] = {}
 def roots(agent: str = AGENT) -> List[str]:
     if agent == "trae_cn":
         env_val = os.environ.get("KANJO_TRAE_CN_DIR")
-        default = "~/Library/Application Support/Trae CN/logs"
+        app = "Trae CN"
     else:
         env_val = os.environ.get("KANJO_TRAE_DIR")
-        default = "~/Library/Application Support/Trae/logs"
+        app = "Trae"
 
     if env_val:
         return [winsupport.abspath(winsupport.expanduser(p)) for p in split_path_list(env_val) if p]
     if os.environ.get("KANJO_DATA_DIR"):
         return []
-    if winsupport.is_windows():
-        # The desktop app is macOS-only here; an explicit KANJO_TRAE*_DIR is the
-        # only way to scan logs copied from another machine.
-        return []
-    return [winsupport.abspath(winsupport.expanduser(default))]
+    return [winsupport.abspath(winsupport.join(winsupport.app_support_dir(app), "logs"))]
 
 
 def _log_files(root: str) -> List[str]:
@@ -149,7 +146,6 @@ def _read_file(path: str) -> dict:
         match = _LINE_RE.match(line)
         if not match:
             continue
-        line_ts = parse_iso(match.group(1))
         body = match.group(2)
 
         session_match = _SESSION_RE.search(body)
@@ -176,7 +172,7 @@ def _read_file(path: str) -> dict:
             created = obj.get("created_at")
             ts = (float(created) / 1000.0
                   if isinstance(created, (int, float)) and not isinstance(created, bool)
-                  else line_ts)
+                  else parse_iso(match.group(1)))  # only here: a log has thousands of other lines
             context = obj.get("user_message_context")
             turn = turns.setdefault(sid, {}).setdefault(str(mid), {"ts": ts})
             if ts is not None and (turn.get("ts") is None or ts < turn["ts"]):
@@ -191,7 +187,7 @@ def _read_file(path: str) -> dict:
                 turn["repo"] = window_repo
             continue
 
-        if "setRepoInfo called" in body:
+        if "setRepoInfo" in body:
             payload = _REPO_RE.search(body)
             if not payload:
                 continue
@@ -201,7 +197,7 @@ def _read_file(path: str) -> dict:
                 continue
             if not isinstance(obj, dict):
                 continue
-            repo = obj.get("repoPath")
+            repo = obj.get("repoPath") or obj.get("localRepoPath")
             if not isinstance(repo, str) or not repo:
                 continue
             window_repo = repo

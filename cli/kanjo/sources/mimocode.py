@@ -42,9 +42,14 @@ def roots() -> List[str]:
     if os.environ.get("KANJO_DATA_DIR"):
         return []
     if winsupport.is_windows():
-        # MiMo Code is a macOS-only desktop app; an explicit KANJO_MIMOCODE_DIR is
-        # the only way to scan it on Windows.
-        return []
+        # The first is what MiMo Code documents, the second what the XDG library in its
+        # source answers on Windows. An empty folder must not hide a database elsewhere.
+        candidates = [
+            winsupport.local_data_dir("mimocode"),
+            winsupport.expanduser("~/.local/share/mimocode"),
+            winsupport.app_support_dir("mimocode"),
+        ]
+        return [c for c in candidates if _db_paths_for_root(c)] or candidates[:1]
     candidates = [
         winsupport.expanduser("~/Library/Application Support/mimocode"),
         winsupport.expanduser("~/Library/Application Support/mimocode/data"),
@@ -60,7 +65,7 @@ def _db_paths_for_root(root: str) -> List[str]:
         return [root]
     results: List[str] = []
     for pattern in ("mimocode.db", "data/mimocode.db", "mimocode-*.db", "data/mimocode-*.db", "*.db", "*.sqlite"):
-        for p in glob.glob(os.path.join(glob.escape(root), pattern)):
+        for p in glob.glob(os.path.join(glob.escape(root), *pattern.split("/"))):
             if os.path.isfile(p) and p not in results:
                 results.append(p)
     return results

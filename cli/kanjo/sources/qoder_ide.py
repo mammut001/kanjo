@@ -33,20 +33,12 @@ def roots() -> List[str]:
         return [winsupport.abspath(winsupport.expanduser(p)) for p in split_path_list(explicit) if p]
     if os.environ.get("KANJO_DATA_DIR"):
         return []
-    if winsupport.is_windows():
-        # Qoder IDE is a macOS-only desktop build; an explicit KANJO_QODER_IDE_DIR is
-        # the only way to scan it on Windows.
-        return []
-    candidates = [
-        winsupport.expanduser("~/Library/Application Support/Qoder/SharedClientCache/cache/db"),
-        winsupport.expanduser("~/Library/Application Support/QoderCN/SharedClientCache/cache/db"),
-    ]
+    app_roots = [winsupport.app_support_dir("Qoder"), winsupport.app_support_dir("QoderCN")]
+    candidates = [winsupport.join(root, "SharedClientCache", "cache", "db") for root in app_roots]
     existing = [winsupport.abspath(c) for c in candidates if os.path.isdir(c)]
     if existing:
         # Qoder and Qoder CN are separate installs with their own database.
         return existing
-    app_roots = [winsupport.expanduser("~/Library/Application Support/Qoder"),
-                 winsupport.expanduser("~/Library/Application Support/QoderCN")]
     fallbacks = [winsupport.abspath(c) for c in app_roots if os.path.exists(c)]
     return fallbacks[:1] if fallbacks else [winsupport.abspath(candidates[0])]
 

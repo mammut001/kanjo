@@ -314,11 +314,6 @@ def cmd_doctor(args) -> int:
             print("  " + f)
         if len(result.failed_files) > 20:
             print("  ... and %d more" % (len(result.failed_files) - 20))
-    unsupported = winsupport.unsupported_agents()
-    if unsupported:
-        print("\nnot supported on Windows:")
-        for agent, reason in unsupported.items():
-            print("  %s: %s" % (AGENT_LABELS.get(agent, agent), reason))
     return 0
 
 
@@ -471,22 +466,16 @@ def _format_disk(doc: dict) -> str:
 def cmd_paths(args) -> int:
     result = {}
     for agent, module in SOURCES.items():
-        if not winsupport.is_supported(agent):
-            continue  # no Windows build: not silently broken, just absent
         existing = [os.path.abspath(r) for r in module.roots() if os.path.exists(r)]
         result[agent] = existing
-    unsupported = winsupport.unsupported_agents()
     if args.json:
         # Every value must stay a list of paths: the app decodes this map as
-        # agent -> [path]. The unsupported agents are listed by `kanjo doctor` and
-        # in the text (non-JSON) output instead.
+        # agent -> [path].
         sys.stdout.write(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
     else:
         for agent, paths in result.items():
             for p in paths:
                 print("%s\t%s" % (agent, p))
-        for agent, reason in unsupported.items():
-            print("%s\tnot supported on Windows: %s" % (agent, reason))
     return 0
 
 
