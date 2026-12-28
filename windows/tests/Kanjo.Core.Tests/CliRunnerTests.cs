@@ -297,11 +297,12 @@ public sealed class ProcessRegressionTests : KanjoTestCase
     {
         var python = CliRunner.ResolvePython();
         Assert.NotNull(python);
-        var args = python.Value.Prefix.Concat(["-c", "import time; time.sleep(3)"]).ToArray();
+        var args = python.Value.Prefix.Concat(["-c", "import time; time.sleep(60)"]).ToArray();
         var watch = System.Diagnostics.Stopwatch.StartNew();
         var result = ProcessRunner.Run(python.Value.Executable, args, timeout: TimeSpan.FromMilliseconds(300), stdinText: new string('x', 2_000_000));
         Assert.True(result.TimedOut);
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2));
+        // 不测速度，只看有没有等脚本自己结束：CI 机器忙时，光启动 Python 就可能超过两秒。
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(30));
     }
 }
 
