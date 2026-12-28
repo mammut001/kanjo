@@ -40,7 +40,6 @@ _TOOL_HOME_DIRS = frozenset({"library", "appdata"})
 # itself (not projects): the Codex desktop app's ``~/Documents/Codex/<date>/<slug>``
 # and ``~/Documents/Codex/<date>-<slug>``. Compared case-insensitively.
 _TOOL_HOME_PREFIXES = (("documents", "codex"),)
-# "name.ext": treated as a file, so it is not itself checked for a .git entry
 
 _CLEAN_CACHE: Dict[str, Optional[str]] = {}
 _WINDOWS_ABS_PATH = re.compile(r"^(?:[A-Za-z]:[\\/]|\\\\)")
