@@ -76,7 +76,15 @@ def which(name: str) -> Optional[str]:
     """``shutil.which`` that never answers with a file of the current folder; on Windows Python
     before 3.12 does, whatever ``ignore_programs_in_current_folder`` asked for."""
     found = shutil.which(name)
-    return None if found and is_windows() and not ntpath.isabs(found) else found
+    if not found or not is_windows() or ntpath.isabs(found):
+        return found
+    # That file hides the real one further down PATH: ask for each folder's by its full path.
+    for folder in os.environ.get("PATH", "").split(";"):
+        folder = folder.strip('"')
+        found = shutil.which(ntpath.join(folder, name)) if ntpath.isabs(folder) else None
+        if found:
+            return found
+    return None
 
 
 # ---- per-user directories ------------------------------------------------------------

@@ -385,8 +385,15 @@ class ProgramLookupTest(unittest.TestCase):
         for windows, found, expected in ((True, ".\\gh.EXE", None), (True, "C:\\tools\\gh.EXE", "C:\\tools\\gh.EXE"),
                                          (True, None, None), (False, "./gh", "./gh")):
             with mock.patch("kanjo.winsupport.is_windows", return_value=windows), \
-                 mock.patch("kanjo.winsupport.shutil.which", return_value=found):
+                 mock.patch("kanjo.winsupport.shutil.which", side_effect={"gh": found}.get):
                 self.assertEqual(winsupport.which("gh"), expected)
+
+    def test_which_finds_the_real_program_behind_one_in_the_current_folder(self):
+        files = {"gh": ".\\gh.EXE", "C:\\tools\\gh": "C:\\tools\\gh.EXE", "bin\\gh": "bin\\gh.EXE"}
+        with mock.patch("kanjo.winsupport.is_windows", return_value=True), \
+             mock.patch.dict(os.environ, {"PATH": 'bin;;C:\\empty;"C:\\tools"'}), \
+             mock.patch("kanjo.winsupport.shutil.which", side_effect=files.get):
+            self.assertEqual(winsupport.which("gh"), "C:\\tools\\gh.EXE")
 
 
 class WindowsPathHandlingTest(unittest.TestCase):
