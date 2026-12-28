@@ -1,6 +1,7 @@
 using System.Text;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Kanjo.App;
@@ -169,6 +170,35 @@ public sealed class WelcomeTests : KanjoTestCase
             var signIn = Buttons(window).Single(b => (string?)b.Content == WindowsL10n.Tr("settings.sync.sign_in"));
             signIn.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             Assert.Equal(1, opened);
+        });
+    }
+
+    /// <summary>读取完成会重画：键盘焦点留在开关上，接着按 Enter 不能把窗口关掉。</summary>
+    [Fact]
+    public void KeyboardFocusStaysWhereItWasWhenTheUsageArrives()
+    {
+        OnUi(() =>
+        {
+            var services = NewServices(load: true);
+            services.UseCloudSync(new CloudKitWebClient(new InMemoryCloudKitTokenStorage(), () => "test-token"),
+                new WindowsUrlSchemeRegistrar(), _ => false);
+            var window = new WelcomeWindow(services);
+            window.Show();
+            window.UpdateLayout();
+            ToggleSwitch Sync() => window.GetVisualDescendants().OfType<ToggleSwitch>().First();
+            var before = Sync();
+            Assert.True(before.Focus(NavigationMethod.Tab));
+
+            services.NotifyChanged();
+            Dispatcher.UIThread.RunJobs();
+            Assert.NotSame(before, Sync());
+            Assert.True(Sync().IsFocused);
+
+            // 鼠标点过的不管：没有焦点框，Enter 照样是「完成」。
+            window.FocusManager!.ClearFocus();
+            services.NotifyChanged();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(Sync().IsFocused);
         });
     }
 

@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Kanjo.Core;
 
 namespace Kanjo.App.Views;
@@ -49,7 +50,22 @@ public sealed class WelcomeView : Border
 
     private void OnChanged() => Dispatcher.UIThread.Post(Rebuild);
 
+    /// <summary>
+    /// 重画会换掉所有控件。键盘焦点要放回同一个：没有焦点时按 Enter 就是「完成」，会把窗口关掉。
+    /// </summary>
     private void Rebuild()
+    {
+        var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
+        var byKeyboard = focused is not null && ((IPseudoClasses)focused.Classes).Contains(":focus-visible");
+        var index = byKeyboard ? SameKind(focused!).IndexOf(focused!) : -1;
+        BuildContent();
+        if (index >= 0) SameKind(focused!).ElementAtOrDefault(index)?.Focus(NavigationMethod.Tab);
+    }
+
+    private List<Control> SameKind(Control control) =>
+        this.GetVisualDescendants().OfType<Control>().Where(c => c.GetType() == control.GetType()).ToList();
+
+    private void BuildContent()
     {
         if (TopLevel.GetTopLevel(this) is Window window) window.Title = L10n.Tr("welcome.window_title");
         Background = Palette.PanelBackground;
