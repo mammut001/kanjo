@@ -25,7 +25,7 @@ struct ByModelView: View {
                             .listRowInsets(EdgeInsets())
                     }
                 } header: {
-                    Text(range.longLabel)
+                    Text(resolvedRange(range, in: report).range.longLabel)
                 } footer: {
                     Text(L10n.tr("ios.updated", Fmt.timestamp(report.generatedAt)))
                 }

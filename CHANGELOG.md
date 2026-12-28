@@ -403,6 +403,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Family dashboard: when the tracking start date is more than two months ago, "All" now says that its month is counted as a whole, and the daily average uses the same days. Reports no longer hold the single days of that month.
 
+
+### Fixed
+
+- iPhone: the model lists are headed with the range they show when the chosen one is not available in the current data.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

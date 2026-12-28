@@ -285,7 +285,7 @@ struct ProjectDetailView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 SectionHeader(title: L10n.tr("project.section.by_model"))
-                Text(range.longLabel)
+                Text(resolvedRange(range, in: report).range.longLabel)
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
             }
