@@ -1,5 +1,6 @@
-"""One damaged number in a log must not make the whole report unreadable for the apps."""
+"""One damaged value in a log must not cost the whole report."""
 
+import dataclasses
 import json
 import os
 import shutil
@@ -8,9 +9,11 @@ import unittest
 from unittest import mock
 
 from kanjo import export
-from kanjo.sources.base import MAX_COUNT, Message, Session, drop_impossible_counts
+from kanjo.cache import SessionCache
+from kanjo.sources.base import MAX_COUNT, Message, Session, drop_impossible_numbers, replace_half_characters
 
 INT64_MAX = 2 ** 63 - 1
+DAY = 1782900000.0  # 2026-07-01
 
 
 def no_constant(name):
@@ -25,10 +28,10 @@ def largest_int(value):
     return abs(value) if isinstance(value, int) and not isinstance(value, bool) else 0
 
 
-class DropImpossibleCountsTests(unittest.TestCase):
+class DropImpossibleNumbersTests(unittest.TestCase):
     def clean(self, **fields):
-        m = Message(ts=1.0, model="m", **fields)
-        drop_impossible_counts(Session(id="s", agent="claude", file="f", messages=[m]))
+        m = Message(ts=DAY, model="m", **fields)
+        drop_impossible_numbers(Session(id="s", agent="claude", file="f", messages=[m]))
         return m
 
     def test_only_the_impossible_field_is_dropped(self):
@@ -45,6 +48,32 @@ class DropImpossibleCountsTests(unittest.TestCase):
         for bad in (float("nan"), float("inf")):
             m = self.clean(credits=bad, gen_s=bad, ttft_s=bad)
             self.assertEqual((m.credits, m.gen_s, m.ttft_s), (0.0, None, None))
+
+
+    def test_responses_without_a_real_date(self):
+        times = [DAY, float("nan"), float("inf"), -1e18, 253402300800.0, -62135596800.0, DAY + 60]
+        session = Session(id="s", agent="claude", file="f", started=-1e18, ended=float("inf"), origin_ts=float("nan"),
+                          messages=[Message(ts=t, model="m", output=1) for t in times])
+        drop_impossible_numbers(session)
+        self.assertEqual([m.ts for m in session.messages], [DAY, DAY + 60])
+        self.assertEqual((session.started, session.ended, session.origin_ts), (DAY, DAY + 60, None))
+
+
+class HalfCharacterTests(unittest.TestCase):
+    def test_every_text_can_be_written(self):
+        half = "a\ud83d"
+        session = Session(id=half, agent="claude", file="f", cwd=half, branch=half, subagent_of=half, title=half,
+                          messages=[Message(ts=DAY, model=half, cwd=half, branch=half, key=half, account=half)],
+                          tool_paths=[["/ok", half]], cwd_counts={half: 2, "/ok": 1}, remote_hints={half: half})
+        replace_half_characters(session)
+        json.dumps(dataclasses.asdict(session), ensure_ascii=False).encode("utf-8")
+        self.assertEqual(session.title, "a\ufffd")
+        self.assertEqual(session.cwd_counts, {"a\ufffd": 2, "/ok": 1})
+
+    def test_whole_characters_are_untouched(self):
+        session = Session(id="s", agent="claude", file="f", title="修复 😀 é", messages=[])
+        replace_half_characters(session)
+        self.assertEqual(session.title, "修复 😀 é")
 
 
 class DamagedLogTests(unittest.TestCase):
@@ -80,9 +109,23 @@ class DamagedLogTests(unittest.TestCase):
         self.write_log()
         self.check(export.build_export())
 
+    def test_a_prompt_cut_in_the_middle_of_an_emoji(self):
+        path = self.write_log()
+        with open(path, encoding="utf-8") as fh:
+            log = fh.read()
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps({"type": "user", "sessionId": "a", "cwd": "/x", "timestamp": "2026-07-01T09:00:00Z",
+                                 "message": {"role": "user", "content": "fix this \ud83d"}}) + "\n" + log)
+        for cache in (None, SessionCache(), SessionCache()):  # no cache, a new file, a cached one
+            doc = export.build_export(cache=cache)
+            self.check(doc)
+            text = json.dumps(doc, ensure_ascii=False)
+            text.encode("utf-8")
+            self.assertIn("fix this \ufffd", text)
+
     def test_history_recorded_by_an_older_version(self):
         path = self.write_log()
-        with mock.patch.object(export, "drop_impossible_counts"):
+        with mock.patch.object(export, "drop_impossible_numbers"):
             export.build_export()
         os.remove(path)
         self.check(export.build_export())

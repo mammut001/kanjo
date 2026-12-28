@@ -137,15 +137,20 @@ class Session:
 
 # More than any single response (or any session an agent logs as one total) can use.
 MAX_COUNT = 10 ** 12
+# 2000-01-01 to 2100-01-01 UTC. No agent wrote a log outside it, and Python cannot turn
+# every number into a date.
+_MIN_TIME, _MAX_TIME = 946684800, 4102444800
+_SURROGATE = re.compile("[\ud800-\udfff]")
 
 
-def drop_impossible_counts(session: Session) -> None:
-    """Set counts no response can have to 0 (timings to None), one field at a time.
+def drop_impossible_numbers(session: Session) -> None:
+    """Set counts no response can have to 0 (timings to None) and drop responses without a real date.
 
-    A damaged log line can hold any number. One of 19 digits does not fit the apps'
-    64-bit integers, and NaN or Infinity is not JSON: either makes the whole report
-    unreadable for them, not just this session.
+    A damaged log line can hold any number. A count of 19 digits does not fit the apps'
+    64-bit integers, NaN or Infinity is not JSON, and an impossible time has no day to be
+    counted under: each would cost the whole report, not just this session.
     """
+    dated = True
     for m in session.messages:
         if (m.input > MAX_COUNT or m.output > MAX_COUNT or m.cache_read > MAX_COUNT or m.cache_write > MAX_COUNT
                 or m.cache_write_1h > MAX_COUNT or m.thinking > MAX_COUNT):
@@ -161,6 +166,41 @@ def drop_impossible_counts(session: Session) -> None:
             m.gen_s = None
         if m.ttft_s is not None and not 0 <= m.ttft_s < MAX_COUNT:
             m.ttft_s = None
+        if not _MIN_TIME <= m.ts < _MAX_TIME:
+            dated = False
+    if not dated:
+        session.messages = [m for m in session.messages if _MIN_TIME <= m.ts < _MAX_TIME]
+    times = None
+    for name, pick in (("started", min), ("ended", max), ("origin_ts", None)):
+        value = getattr(session, name)
+        if value is not None and not _MIN_TIME <= value < _MAX_TIME:
+            times = times or [m.ts for m in session.messages]
+            setattr(session, name, pick(times) if pick and times else None)
+
+
+def _valid_text(value):
+    if not isinstance(value, str) or value.isascii():
+        return value
+    return _SURROGATE.sub("\ufffd", value)
+
+
+def replace_half_characters(session: Session) -> None:
+    """Replace lone surrogates, which JSON can escape but no file can hold.
+
+    An agent that cuts a text to a length can cut an emoji in half. One such title would
+    otherwise make every write of the ledger, the cache and the report fail.
+    """
+    for name in ("id", "cwd", "branch", "subagent_of", "title"):
+        setattr(session, name, _valid_text(getattr(session, name)))
+    for m in session.messages:
+        for name in ("model", "cwd", "branch", "key", "account"):
+            value = getattr(m, name)
+            valid = _valid_text(value)
+            if valid is not value:
+                setattr(m, name, valid)
+    session.tool_paths = [[_valid_text(p) for p in call] for call in session.tool_paths]
+    session.cwd_counts = {_valid_text(path): n for path, n in session.cwd_counts.items()}
+    session.remote_hints = {_valid_text(path): _valid_text(url) for path, url in session.remote_hints.items()}
 
 
 class ParseError(Exception):
