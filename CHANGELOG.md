@@ -178,6 +178,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Windows: while the panel is closed, Kanjo no longer wakes the processor at the refresh rate of the screen. The drawing thread now runs twice a second then, and at full speed as soon as a window opens.
 
+
+### Fixed
+
+- Usage history is complete after an agent deletes its old logs. Responses written while Kanjo was scanning, or while two copies of it ran at once (the app and a terminal), could be missing from the permanent ledger; the numbers were right only as long as the logs existed.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

@@ -32,7 +32,7 @@ import uuid
 from typing import Dict, Iterable, List, Optional, Set, Tuple, Union
 
 from .cache import _dump_session, _load_session, _signature
-from .atomic_io import replace_with_retry
+from .atomic_io import file_lock, replace_with_retry
 from .sources.base import Session, iso_utc
 
 LEDGER_VERSION = 1
@@ -227,6 +227,14 @@ class Ledger:
         self.updated_at: Optional[str] = None
         self.dirty = False
         self.dirty_keys: Set[str] = set()
+        self._read_from: Optional[list] = None  # _files_now() when _load_full() read them
+        self._opened_at = self._files_now()
+        # logs of the sessions save() left to a later run
+        self.left_out: Set[str] = set()
+        # path -> its signature from before the scan parsed it. A log can grow between the
+        # two: with the signature of now, the lines written meanwhile would count as
+        # recorded and never be.
+        self.signatures: Dict[str, Optional[list]] = {}
         self._loaded = False
         self._scope: Optional[ScanScope] = None
         self._unread = False  # ledger.json exists but its rows were not (all) loaded
@@ -243,6 +251,30 @@ class Ledger:
     @entries.setter
     def entries(self, val: Dict[str, dict]) -> None:
         self._entries = val
+
+    def _signature_when_read(self, path: str) -> Optional[list]:
+        return self.signatures[path] if path in self.signatures else _signature(path)
+
+    def _files_now(self) -> list:
+        found = []
+        for path in (self.path, self.journal_path):
+            try:
+                st = os.stat(path)
+                found.append((st.st_size, st.st_mtime_ns))
+            except OSError:
+                found.append(None)
+        return found
+
+    def locked(self):
+        """Hold the ledger while it and the parse cache are saved.
+
+        Two exports can run at once (the menu bar app and a terminal). Saved one after
+        the other, the pair stays in step; interleaved, the cache could keep the newer
+        version of a session and the ledger the older one, which no later run corrects.
+        """
+        if self.dirty:
+            os.makedirs(self.dir, mode=0o700, exist_ok=True)
+        return file_lock(os.path.join(self.dir, "ledger.lock"))
 
     def _ensure_loaded(self) -> None:
         if not self._loaded:
@@ -306,6 +338,7 @@ class Ledger:
         self._load_full()
 
     def _load_full(self) -> None:
+        self._read_from = self._files_now()
         dirty_entries = dict(self._entries) if hasattr(self, "_entries") and self.dirty else {}
         self._loaded = True
         self._journal_unread = False
@@ -473,7 +506,7 @@ class Ledger:
             return
         for path in deduped:
             self._drop_marker(session.agent, path)
-        sigs_now = {path: _signature(path) for path in deduped}
+        sigs_now = {path: self._signature_when_read(path) for path in deduped}
         key = entry_key(session.agent, session.id, session.subagent_of)
         old = self._entries.get(key)
         if old is None and not self._loaded and hasattr(self, "_known_keys") and key in self._known_keys:
@@ -537,7 +570,7 @@ class Ledger:
         is not exported as a session later.
         """
         self._ensure_loaded()
-        sig = _signature(source_path)
+        sig = self._signature_when_read(source_path)
         key = marker_key(agent, source_path)
         paths = [source_path]
         old = self.entries.get(key)
@@ -741,11 +774,31 @@ class Ledger:
         if gone:
             self.dirty = True
             self.dirty_keys.update(gone)
-            self.save()
+            with self.locked():
+                self.save()
         return len(gone)
+
+    def _leave_newer_entries(self) -> None:
+        """Another process saved since this one started: do not write a session whose log
+        has changed since it was read here. The other process may have read the newer log;
+        if it did not, the next run has to: ``left_out`` tells the caller to take these logs out
+        of the parse cache, or that run would find them unchanged and record nothing."""
+        for key in list(self.dirty_keys):
+            entry = self._entries.get(key)
+            if not _is_session_entry(entry):
+                continue
+            for path, sig in _known_sigs(entry).items():
+                now = _signature(path)
+                if now is not None and now != sig:
+                    self.dirty_keys.discard(key)
+                    self.dirty = bool(self.dirty_keys)
+                    self.left_out.update(paths_of(entry))
+                    break
 
     def save(self) -> None:
         """Atomic replace, or append to journal when change is proportional."""
+        if self.dirty and self._files_now() != self._opened_at:
+            self._leave_newer_entries()
         if not self.dirty:
             return
         os.makedirs(self.dir, mode=0o700, exist_ok=True)
@@ -775,11 +828,13 @@ class Ledger:
                     self.updated_at = stamp
                     self.dirty = False
                     self.dirty_keys.clear()
+                    self._opened_at = self._files_now()
                     return
             except OSError:
                 pass
 
-        self._ensure_loaded()
+        if not self._loaded or self._files_now() != self._read_from:
+            self._load_full()  # keeps what another process saved since; this run's changes win
         payload = {"version": LEDGER_VERSION, "updated_at": stamp, "entries": self.entries}
         tmp = "%s.%d.%s.tmp" % (self.path, os.getpid(), uuid.uuid4().hex[:8])
         try:
@@ -810,6 +865,7 @@ class Ledger:
         self.updated_at = stamp
         self.dirty = False
         self.dirty_keys.clear()
+        self._opened_at = self._read_from = self._files_now()
         self._save_meta()
 
     def _save_meta(self) -> None:

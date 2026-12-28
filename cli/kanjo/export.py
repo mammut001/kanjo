@@ -13,6 +13,7 @@ import sys
 import tempfile
 import time
 from collections import defaultdict
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime, timezone, timedelta
 from typing import Callable, Dict, List, Optional, Set, Tuple
@@ -132,6 +133,7 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
     seen = set()
     grouped: Dict[str, List[Session]] = {}
     grouped_paths: Dict[str, List[str]] = {}
+    signatures = ledger.signatures = getattr(cache, "signatures", {}) if cache else {}
     scope = ScanScope()
     if dirs is None or "antigravity" in dirs:
         _record_app_login()
@@ -157,6 +159,8 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
             parent = valid_text(parent)
             scope.note_path(agent, path)
             st.files += 1
+            if not cache:
+                signatures[path] = _signature(path)
             try:
                 session = cache.get(agent, path, parent, parse) if cache else parse(path, parent)
             except ParseError as exc:
@@ -249,9 +253,13 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
         else:
             st.sessions += 1
     _follow_parents(sessions)
-    ledger.save()
-    if cache:
-        cache.save()
+    with getattr(ledger, "locked", nullcontext)():
+        ledger.save()
+        if cache:
+            left_out = getattr(ledger, "left_out", None)
+            if left_out:
+                cache.forget(left_out)
+            cache.save()
     return ScanResult(sessions=sessions, failed_files=failed, stats=stats, ledger=ledger.summary())
 
 
