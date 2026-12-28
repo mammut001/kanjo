@@ -65,7 +65,9 @@ class MergedWorktreeTest(unittest.TestCase):
         for name in ("good", "bad"):
             paths[name] = os.path.join(self.repo, ".claude", "worktrees", name)
             git(self.repo, "worktree", "add", "-q", "-b", name, paths[name])
-        with open(os.path.join(paths["bad"], ".git"), "wb") as handle:
+        git_file = os.path.join(paths["bad"], ".git")
+        os.remove(git_file)  # git hides it on Windows, and a hidden file cannot be opened for writing
+        with open(git_file, "wb") as handle:
             handle.write(b"gitdir: \xff\xfe\x80")
         for path in paths.values():
             self.idle(path)
