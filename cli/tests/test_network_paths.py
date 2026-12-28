@@ -13,7 +13,7 @@ from unittest import mock
 
 from kanjo import export, winsupport
 from kanjo.config import Config
-from kanjo.identity import Resolver
+from kanjo.identity import RepoInfo, Resolver
 from kanjo.sources.base import Message, Session
 
 ALICE = "C:\\Users\\alice"
@@ -86,6 +86,13 @@ class ResolverTest(unittest.TestCase):
             r.resolve("\\\\nas2\\code\\x")
         self.assertIn("\\\\NAS\\code\\other\\src\\.git", probe.network)
         self.assertTrue(all(p.lower().startswith("\\\\nas\\code\\") for p in probe.network), probe.network)
+
+    def test_the_folders_around_a_repository_on_a_mapped_drive_are_looked_up(self):
+        # The session said "Z:\\pkg"; the repository's real path is on the share.
+        pkg = NAS + "\\pkg"
+        with DiskProbe() as probe:
+            Resolver(home=ALICE)._outer_repo(RepoInfo(root=pkg, main_root=pkg, common_dir=pkg + "\\.git", remote_url=None))
+        self.assertIn(NAS + "\\.git", probe.network)
 
     def test_a_home_folder_on_the_network_is_looked_up(self):
         with DiskProbe() as probe:

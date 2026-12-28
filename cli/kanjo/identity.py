@@ -584,6 +584,8 @@ class Resolver:
         parent directory up). The outer repo's own ``outer`` is filled in the
         same way, so a chain of remote-less repos ends at the first one with a
         remote or at the outermost one."""
+        # On a mapped drive the real path is on the share itself, which the session never spelled out.
+        self.allow_shares([info.root])
         parent = winsupport.dirname(info.main_root)
         if parent == info.main_root:
             return None
