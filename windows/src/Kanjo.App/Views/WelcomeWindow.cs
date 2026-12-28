@@ -141,6 +141,9 @@ public sealed class WelcomeView : Border
         var hidden = ProjectPrefs.Parse(_services.Settings.Str(SettingsKeys.HiddenProjects, ""));
         var visible = ProjectPrefs.Arrange(report.Projects.OrderByDescending(p => p.Cost).ToList(),
             p => p.Id, new HashSet<string>(), hidden).Visible;
+        // 和 Mac 的 WelcomeView 一样，临时目录不画进拼图。
+        var temporary = TemporaryProjects.Ids(report.Projects, new HashSet<string>());
+        visible = visible.Where(p => !temporary.Contains(p.Id)).ToList();
         var hasTiles = visible.Any(p => p.Cost > 0);
         if (report.Totals.Cost <= 0 && !hasTiles)
         {

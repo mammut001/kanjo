@@ -50,7 +50,7 @@ class PlainWriteErrorsTest(unittest.TestCase):
             self._run(OSError(errno.EIO, "Input/output error"))
 
     def test_ctrl_c(self):
-        self.assertEqual(self._run(KeyboardInterrupt()), (130, ""))
+        self.assertEqual(self._run(KeyboardInterrupt()), (130, "\n"))  # ends the line the ^C left open
 
 
 if __name__ == "__main__":

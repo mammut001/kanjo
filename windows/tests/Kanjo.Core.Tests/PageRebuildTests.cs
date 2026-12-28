@@ -345,9 +345,9 @@ public sealed class PageRebuildTests : KanjoTestCase
     private static readonly string[] TemporaryRuns = ["run-111111", "run-222222", "run-333333"];
 
     /// <summary>
-    /// 在样本报告上加三个机器编号、全部缺失的临时目录（每个 2.5 美元，没有用量天数），范围开到 All。
+    /// 在样本报告上加三个机器编号、全部缺失的临时目录（每个 <paramref name="cost"/> 美元，没有用量天数），范围开到 All。
     /// </summary>
-    private static AppServices ServicesWithTemporaryRuns(IReadOnlyList<string>? names = null)
+    private static AppServices ServicesWithTemporaryRuns(IReadOnlyList<string>? names = null, double cost = 2.5)
     {
         var json = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(FixturePath))!;
         var projects = json["projects"]!.AsArray();
@@ -361,7 +361,7 @@ public sealed class PageRebuildTests : KanjoTestCase
             copy["remote"] = null;
             copy["paths"] = new System.Text.Json.Nodes.JsonArray(System.Text.Json.Nodes.JsonValue.Create(path));
             copy["path_missing"] = true;
-            copy["cost"] = 2.5;
+            copy["cost"] = cost;
             copy["by_day"] = new System.Text.Json.Nodes.JsonArray();
             projects.Add(copy);
         }
@@ -601,6 +601,24 @@ public sealed class PageRebuildTests : KanjoTestCase
             foreach (var path in temporaryPaths) Assert.DoesNotContain(path, listedIds);
             Assert.Equal(baseline.Totals, summary.Totals);
             Assert.Equal(baseline.Currency, summary.Currency);
+        });
+    }
+
+    /// <summary>欢迎窗口（Mac <c>WelcomeView</c>）的拼图也不画临时目录，总额照算。</summary>
+    [Fact]
+    public void TestWelcomeMosaicLeavesTemporaryProjectsOut()
+    {
+        OnUi(() =>
+        {
+            var services = ServicesWithTemporaryRuns(cost: 100); // 色块够大才写名字
+            services.LoadQuietly();
+            var report = services.Report!;
+            var everything = new MosaicView(report.Projects.OrderByDescending(p => p.Cost).ToList(), 340, report.Currency);
+            Assert.Contains(TextsOf(everything), TemporaryRuns.Contains);
+
+            var texts = TextsOf(TestWindows.ShowSizedToContent(new WelcomeView(services, () => { })));
+            Assert.Contains(Fmt.Money(report.Totals.Cost, report.Currency), texts);
+            Assert.DoesNotContain(texts, TemporaryRuns.Contains);
         });
     }
 

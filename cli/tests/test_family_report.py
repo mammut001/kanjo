@@ -407,7 +407,7 @@ class ReportFamilyCommandTest(unittest.TestCase):
         threading.Thread(target=server.serve_forever, daemon=True).start()
         base = "http://127.0.0.1:%d" % server.server_port
         for status in (301, 302, 303, 307, 308):
-            with self.subTest(status=status):
+            with self.subTest(status=status), mock.patch("kanjo.report_family.is_network_disabled", return_value=False):
                 code, out, _ = self._run_cli("report-family", "--url", "%s/%d" % (base, status),
                                              extra_env={"KANJO_FAMILY_TOKEN": "test-token-123"})
                 self.assertEqual(code, 1)
@@ -417,7 +417,8 @@ class ReportFamilyCommandTest(unittest.TestCase):
         for body, ok in ((b"<html>Sign in</html>", False), (b"5", False), (b"[1]", False), (b"", True), (b"{}", True)):
             reply = mock.MagicMock()
             reply.__enter__.return_value.read.return_value = body
-            with self.subTest(body=body), mock.patch("urllib.request.urlopen", return_value=reply):
+            with self.subTest(body=body), mock.patch("urllib.request.urlopen", return_value=reply), \
+                    mock.patch("kanjo.report_family.is_network_disabled", return_value=False):
                 code, out, _ = self._run_cli(
                     "report-family", "--url", "http://127.0.0.1:9",
                     extra_env={"KANJO_FAMILY_TOKEN": "test-token-123"}

@@ -65,7 +65,8 @@ class NullWeeklyResetTest(unittest.TestCase):
         self.addCleanup(lambda: __import__("shutil").rmtree(cdir, ignore_errors=True))
         doc = {"quota_windows": {"claude": {"weekly_resets_at": None},
                                  "codex": {"weekly_resets_at": "2026-11-25T00:00:00Z"}}}
-        export.save_fast_export("fp", doc, directory=cdir, now=1000)
+        with mock.patch("kanjo.winsupport.unread", []):  # other tests leave files there
+            export.save_fast_export("fp", doc, directory=cdir, now=1000)
         loaded = export.load_fast_export("fp", directory=cdir, now=1001)
         self.assertEqual(sorted(loaded["quota_windows"]), ["codex"])
 

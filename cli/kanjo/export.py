@@ -151,8 +151,6 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
         if dirs is not None:
             roots = dirs.get(agent, [])
         else:
-            # On Windows a macOS-only agent's roots() returns [] unless the user
-            # points a KANJO_*_DIR at real logs, so an override is still honoured.
             roots = module.roots() + wsl.roots(agent)
         st = SourceStats(agent=agent, dirs=[r for r in roots])
         stats[agent] = st
@@ -170,6 +168,11 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
             failed.extend(roots)
             continue
         scope.note_roots(agent, roots)
+        # Outside everything else, because the ledger holds the paths as wsl.reader writes them.
+        # Bound now: the loop variable moves on.
+        def read(path, parent, parse=parse):
+            return ledger.restore_lost(parse(path, parent), path)
+
         for path, parent in found:
             before = len(winsupport.unread)
             path = winsupport.openable_path(path)
@@ -179,7 +182,7 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
             if not cache:
                 signatures[path] = _signature(path)
             try:
-                session = cache.get(agent, path, parent, parse) if cache else parse(path, parent)
+                session = cache.get(agent, path, parent, read) if cache else read(path, parent)
             except ParseError as exc:
                 st.failed += 1
                 failed.append(path)
