@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+
+### Fixed
+
+- The daily cost chart labels its cost axis correctly when a project costs only cents a day; it used to show "$0.0" more than once. On Windows the dates now cover the whole chart when it spans more than eleven months.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

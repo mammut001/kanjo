@@ -110,7 +110,7 @@ struct DayChart: View {
                 AxisGridLine().foregroundStyle(Color.primary.opacity(0.08))
                 AxisValueLabel {
                     if let d = v.as(Double.self) {
-                        Text(axisMoney(d)).font(.system(size: 9).monospacedDigit())
+                        Text(Fmt.axisMoney(d, currency: currency)).font(.system(size: 9).monospacedDigit())
                             .foregroundStyle(Color(nsColor: .secondaryLabelColor))
                     }
                 }
@@ -218,11 +218,5 @@ struct DayChart: View {
                            < abs($1.date.addingTimeInterval(43_200).timeIntervalSince(date)) }
         guard let b = best, abs(b.date.addingTimeInterval(43_200).timeIntervalSince(date)) <= 43_200 * 1.2 else { return nil }
         return b
-    }
-
-    private func axisMoney(_ v: Double) -> String {
-        let symbol = currency.uppercased() == "USD" ? "$" : currency.uppercased() + " "
-        if v == v.rounded() { return symbol + String(Int(v)) }
-        return symbol + String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), v)
     }
 }

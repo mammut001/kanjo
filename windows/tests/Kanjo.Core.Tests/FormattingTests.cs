@@ -249,4 +249,22 @@ public sealed class FormattingTests : KanjoTestCase
         Assert.Contains("80%", AttributionInfo.Explanation("dominant", 0.8));
         Assert.Contains("Unknown", AttributionInfo.Explanation("weird", 0.8));
     }
+
+    /// <summary>刻度之间要分得开：每天只花几分钱时不能都写成 "$0.0"。</summary>
+    [Theory]
+    [InlineData(0, "$0")]
+    [InlineData(5, "$5")]
+    [InlineData(2.5, "$2.5")]
+    [InlineData(1250, "$1250")]
+    [InlineData(0.5, "$0.5")]
+    [InlineData(0.25, "$0.25")]
+    [InlineData(0.05, "$0.05")]
+    [InlineData(0.025, "$0.025")]
+    [InlineData(0.001, "$0.001")]
+    [InlineData(0.06000000000000001, "$0.06")]
+    public void AxisMoneyKeepsSmallTicksApart(double value, string expected)
+    {
+        Assert.Equal(expected, Fmt.AxisMoney(value));
+        Assert.Equal(expected.Replace("$", "EUR "), Fmt.AxisMoney(value, "eur"));
+    }
 }

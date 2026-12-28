@@ -20,6 +20,20 @@ public enum Fmt {
         return (v < 0 ? "-" : "") + symbol + body
     }
 
+    /// 图表金额轴的刻度：整数不带小数，其余写到看得出差别为止（"$2.5"、"$0.25"、"$0.02"），不留末尾的 0。
+    /// 每天只花几分钱时，固定一位小数会把几个刻度都写成 "$0.0"。
+    public static func axisMoney(_ v: Double, currency: String = "USD") -> String {
+        guard v.isFinite else { return "—" }
+        let symbol = currency.uppercased() == "USD" ? "$" : currency.uppercased() + " "
+        let magnitude = abs(v)
+        var digits = 2
+        if magnitude > 0, magnitude < 1 { digits = min(12, Int((-log10(magnitude)).rounded(.up)) + 1) }
+        var body = String(format: "%.\(digits)f", locale: Locale(identifier: "en_US_POSIX"), v)
+        while body.hasSuffix("0") { body.removeLast() }
+        if body.hasSuffix(".") { body.removeLast() }
+        return symbol + (body == "-0" ? "0" : body)
+    }
+
     /// 账号余额：支持 USD (`$`)、CNY/RMB/JPY (`¥`)、EUR (`€`)、GBP (`£`) 等，保留两位小数并带千分位。
     public static func balance(_ v: Double, currency: String) -> String {
         guard v.isFinite else { return "—" }
