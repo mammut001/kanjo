@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+
+### Fixed
+
+- `kanjo export` is about a third faster when there are thousands of sessions and a log has grown, which is what every refresh of the app runs.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
