@@ -340,6 +340,8 @@ class Resolver:
         self.worktree_cache = worktree_cache
         self._repo_dict_projects: Dict[Tuple, Optional[Project]] = {}
         self._hint_paths_added: Optional[List[Tuple[str, str]]] = None
+        self._shares: Set[str] = set()            # network shares that may be opened
+        self.allow_shares([self.home])
         for canonical, members in (aliases or {}).items():
             for member in members or []:
                 self._alias_of[self._alias_key(member)] = canonical
@@ -374,6 +376,25 @@ class Resolver:
                     return canonical
         return pid
 
+    # ---- network paths ---------------------------------------------------
+    def allow_shares(self, paths: Iterable[str]) -> None:
+        """``paths`` are folders an agent worked in: a network share one of them is on
+        may be opened."""
+        for path in paths:
+            share = winsupport.network_share(path)
+            if share:
+                self._shares.add(share)
+
+    def _off_limits(self, path: str) -> bool:
+        """A network path no agent worked in. Shell text in the logs is full of things that
+        look like one (``\\\\u001b``, ``\\\\server\\share`` in an example). On Windows, merely
+        checking whether it exists contacts that host, which takes seconds and may send
+        the user's credentials, so it is never touched."""
+        if self.fs_root or not winsupport.is_windows():
+            return False
+        share = winsupport.network_share(path)
+        return share is not None and share not in self._shares
+
     # ---- filesystem helpers ---------------------------------------------
     def _fs(self, path: str) -> str:
         return self.fs_root + path if self.fs_root else path
@@ -404,6 +425,8 @@ class Resolver:
         may no longer exist). Every directory visited is memoized, so a scan
         costs about one ``lstat`` per distinct directory. The leaf itself is
         not checked for ``.git`` when it looks like a file name."""
+        if self._off_limits(path):
+            return None
         if path in self._dir_repo:
             return self._dir_repo[path]
         if self.repo_cache is not None:
@@ -745,7 +768,7 @@ class Resolver:
             return self._fast_resolve_cache[fast_key]
 
         p = self.clean(path)
-        if not p:
+        if not p or self._off_limits(p):
             self._fast_resolve_cache[fast_key] = None
             return None
         cache_key = p + ("\0m" if allow_missing_fallback else "")

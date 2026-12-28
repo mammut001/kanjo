@@ -704,6 +704,8 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
     search_file_like = _FILE_LIKE.search
     dirname = os.path.dirname
     for s in sessions:
+        resolver.allow_shares(s.cwd_counts)
+        resolver.allow_shares(s.remote_hints)
         prewarm_paths.update(s.cwd_counts)
         for call in s.tool_paths:
             for p in call:
