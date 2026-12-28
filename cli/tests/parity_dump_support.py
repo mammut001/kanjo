@@ -24,6 +24,8 @@ from kanjo.tui.range_engine import (
     filtered_usage,
     parse_iso_dt,
     window_start,
+    filter_bucket,
+    RangeSpec,
     build_range_helpers,
     filtered_usage as _filtered_usage,
 )
@@ -321,7 +323,7 @@ def weekly_tokens_reference(now: datetime, generated_at: Optional[datetime]) -> 
     return now
 
 
-def weekly_tokens_since(monday_instant: datetime, projects: List[dict], tz) -> int:
+def weekly_tokens_since(monday_instant: datetime, projects: List[dict], buckets: dict, tz) -> int:
     monday = cal.monday_on_or_before(cal.local_date(tz, monday_instant))
     total = 0
     for p in projects or []:
@@ -337,6 +339,9 @@ def weekly_tokens_since(monday_instant: datetime, projects: List[dict], tz) -> i
                 total += int(d.get("tokens") or 0)
             except (TypeError, ValueError):
                 pass
+    spec = RangeSpec(ParityTimeRange.DAYS7, tz, start=cal.at_day(tz, monday))
+    for name in ("unattributed", "excluded"):
+        total += filter_bucket((buckets or {}).get(name) or {}, spec, tz).tokens
     return total
 
 
@@ -574,7 +579,8 @@ def build_parity_dump(doc: dict) -> dict:
             "ranges": ranges,
             "subscriptions": subs,
             "quotas": quotas,
-            "weeklyTokens": weekly_tokens_since(monday, report.get("projects") or [], tz),
+            "weeklyTokens": weekly_tokens_since(monday, report.get("projects") or [],
+                                               report.get("buckets") or {}, tz),
             "heat": heat,
         }
     return result

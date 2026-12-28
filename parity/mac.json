@@ -1367,7 +1367,7 @@
         "value": 0
       }
     },
-    "weeklyTokens": 260946524
+    "weeklyTokens": 266159878
   },
   "America/New_York|2026-03-08T07:30:00Z": {
     "heat": {
@@ -2737,7 +2737,7 @@
         "value": 0
       }
     },
-    "weeklyTokens": 260946524
+    "weeklyTokens": 266159878
   },
   "America/New_York|2026-10-24T07:00:00Z": {
     "heat": {
@@ -5115,7 +5115,7 @@
         "value": 420
       }
     },
-    "weeklyTokens": 24742871
+    "weeklyTokens": 25617171
   },
   "America/New_York|2026-10-26T04:30:00Z": {
     "heat": {
@@ -7366,7 +7366,7 @@
         "value": 420
       }
     },
-    "weeklyTokens": 24742871
+    "weeklyTokens": 25617171
   },
   "Asia/Shanghai|2026-01-31T12:00:00Z": {
     "heat": {
@@ -8736,7 +8736,7 @@
         "value": 0
       }
     },
-    "weeklyTokens": 260946524
+    "weeklyTokens": 266159878
   },
   "Asia/Shanghai|2026-10-24T07:00:00Z": {
     "heat": {
@@ -11109,7 +11109,7 @@
         "value": 420
       }
     },
-    "weeklyTokens": 24742871
+    "weeklyTokens": 25617171
   },
   "Europe/Berlin|2025-02-28T12:00:00Z": {
     "heat": {
@@ -12479,7 +12479,7 @@
         "value": 0
       }
     },
-    "weeklyTokens": 260946524
+    "weeklyTokens": 266159878
   },
   "Europe/Berlin|2026-10-24T07:00:00Z": {
     "heat": {
@@ -14852,6 +14852,6 @@
         "value": 420
       }
     },
-    "weeklyTokens": 24742871
+    "weeklyTokens": 25617171
   }
 }

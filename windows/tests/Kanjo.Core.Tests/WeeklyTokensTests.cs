@@ -13,7 +13,7 @@ public sealed class WeeklyTokensTests : KanjoTestCase
             days.Select(d => new DayCost(d.Day, 0, d.Tokens, null, null)).ToArray(), [], []);
 
     private static long Since(DateTimeOffset now, IReadOnlyList<Project> projects, TimeZoneInfo timeZone) =>
-        WeeklyTokens.Since(now, projects, timeZone);
+        WeeklyTokens.Since(now, projects, [], timeZone);
 
     /// <summary>上海时间 2026-10-19 00:00 整点翻周：前一秒仍算 10-12 那周。</summary>
     [Fact]
@@ -64,6 +64,29 @@ public sealed class WeeklyTokensTests : KanjoTestCase
         Assert.Equal(now, WeeklyTokens.Reference(now, Ts("2026-11-21T00:00:00Z")));
         Assert.Equal(now, WeeklyTokens.Reference(now, null));
         Assert.Equal(now, WeeklyTokens.Reference(now, now));
+    }
+
+    /// <summary>没有归属到项目的用量也算：按日数据只取本周的天，没有时按会话在本周内的时长。</summary>
+    [Fact]
+    public void TestUsageOutsideProjectsCounts()
+    {
+        var json = """
+            {"cost":0,"tokens":{"total":400},"sessions":1ROWS,"sessions_detail":[
+              {"id":"s","agent":"codex","started":"2026-10-18T22:00:00Z","ended":"2026-10-19T02:00:00Z",
+               "models":["m"],"cost":0,"tokens":{"total":400},"share":1,"attribution":"none","subagents":0}]}
+            """;
+        const string rows = """
+            ,"by_model_by_day":[
+              {"day":"2026-10-18","model":"m","agent":"codex","cost":0,"tokens":{"total":390},"estimated":false},
+              {"day":"2026-10-19","model":"m","agent":"codex","cost":0,"tokens":{"total":10},"estimated":false}]
+            """;
+        foreach (var (extra, expected) in new[] { ("", 200L), (rows, 10L) })
+        {
+            using var document = System.Text.Json.JsonDocument.Parse(json.Replace("ROWS", extra));
+            var bucket = SessionBucket.Decode(document.RootElement, "buckets.unattributed");
+            Assert.Equal(7 + expected, WeeklyTokens.Since(Ts("2026-10-20T00:00:00Z"),
+                [Project("a", ("2026-10-19", 7))], [bucket], TimeZoneInfo.Utc));
+        }
     }
 
     [Fact]

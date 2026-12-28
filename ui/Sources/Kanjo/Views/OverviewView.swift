@@ -39,7 +39,9 @@ struct OverviewView: View {
         let now = Date()
         let generated = ReportDates.parseTimestamp(report.generatedAt)
         let reference = WeeklyTokens.reference(now: now, generatedAt: generated)
-        return WeeklyTokens.since(mondayOfWeekContaining: reference, projects: report.projects, calendar: report.heatCalendar)
+        return WeeklyTokens.since(mondayOfWeekContaining: reference, projects: report.projects,
+                                  buckets: [report.buckets.unattributed, report.buckets.excluded],
+                                  calendar: report.heatCalendar)
     }
 
     /// 当前范围内有花费或 token 的所有 agent（按花费降序），用于图例。
