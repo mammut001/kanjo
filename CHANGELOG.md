@@ -450,6 +450,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Most agents (not yet Claude Code): one log entry with an unexpected value no longer drops the whole session from the totals, and a negative token count is read as 0 instead of lowering the cost.
 
+
+### Fixed
+
+- Sessions of Qwen Code, Grok, GitHub Copilot and Kimi Code no longer stay incomplete when an export runs while they are being written. These agents keep the billed tokens (Qwen) or the project folder and title (the others) in a second file; one that arrived later was ignored until the session changed again. If that second file is deleted later, what Kanjo already knew from it now survives an update and a log clean.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

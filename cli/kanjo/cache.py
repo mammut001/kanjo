@@ -53,6 +53,43 @@ def source_path(path: str) -> str:
     return path
 
 
+# Log file -> the file next to its session that holds the project folder and title
+# (Grok, Grok, Copilot, Kimi).
+_SIDE_FILES = {"updates.jsonl": "summary.json", "usage.json": "summary.json",
+               "events.jsonl": "workspace.yaml", "wire.jsonl": "state.json"}
+
+
+def _side_sig(path: str):
+    """What a parser reads for ``path`` from other files, which may be written later."""
+    folder, name = os.path.split(path)
+    side = _SIDE_FILES.get(name)
+    if side is None:
+        from .sources.qwen import usage_count
+        return usage_count(path) or None
+    if os.path.basename(os.path.dirname(folder)) == "agents":  # Kimi subagents
+        folder = os.path.dirname(os.path.dirname(folder))
+    try:
+        st = os.stat(os.path.join(folder, side))
+    except OSError:
+        return None
+    return [st.st_size, st.st_mtime_ns]
+
+
+def _side_file_lost(old, new, path: str) -> bool:
+    """Whether the log is unchanged and only its side file was deleted or lost records.
+    Reading the log again would then forget what is already known."""
+    if not (isinstance(old, list) and new and len(old) == 2 and old[0] == new[0] and old[1]):
+        return False
+    if isinstance(old[1], int):  # Qwen's record count
+        return (new[1] or 0) < old[1]
+    return new[1] is None and os.path.basename(source_path(path)) in _SIDE_FILES
+
+
+def side_file_missing(path: str) -> bool:
+    """Whether ``path`` is a log of an agent that writes a side file, and it is not there now."""
+    return os.path.basename(path) in _SIDE_FILES and _side_sig(path) is None
+
+
 def _signature(path: str) -> Optional[list]:
     stat_path = source_path(path)
     try:
@@ -84,7 +121,7 @@ def _signature(path: str) -> Optional[list]:
                     continue
                 wal_sig.append([sub, name, st_seg.st_size, st_seg.st_mtime_ns])
     else:
-        wal_sig = None
+        wal_sig = _side_sig(stat_path)
     return [main_sig, wal_sig]
 
 
@@ -616,6 +653,8 @@ class SessionCache:
         self.used.add(key)
         sig = self.signatures[path] = _signature(path)
         entry = self.entries.get(key)
+        if entry is not None and _side_file_lost(entry.get("sig"), sig, path):
+            sig = entry["sig"]
         if entry is not None and sig is not None and entry.get("sig") == sig and self._still_unread(entry):
             if "error" in entry and not not_readable(entry["error"]):
                 raise ParseError(entry["error"])

@@ -31,7 +31,7 @@ import time
 import uuid
 from typing import Dict, Iterable, List, Optional, Set, Tuple, Union
 
-from .cache import _dump_session, _load_session, _signature
+from .cache import _dump_session, _load_session, _signature, side_file_missing
 from .atomic_io import file_lock, replace_with_retry
 from .sources.base import Session, iso_utc
 
@@ -240,6 +240,7 @@ class Ledger:
         self._unread = False  # ledger.json exists but its rows were not (all) loaded
         self._journal_unread = False  # the journal has rows that could not be read
         self._damaged = False  # ... because of what is in it, so appending to the journal cannot help
+        self._keys_by_path: Optional[Dict[str, List[str]]] = None
         self._load()
 
     @property
@@ -505,6 +506,7 @@ class Ledger:
         if not deduped:
             return
         for path in deduped:
+            self._drop_folder_name_row(session, path)
             self._drop_marker(session.agent, path)
         sigs_now = {path: self._signature_when_read(path) for path in deduped}
         key = entry_key(session.agent, session.id, session.subagent_of)
@@ -613,6 +615,95 @@ class Ledger:
                 self._known_keys.discard(key)
             self.dirty = True
             self.dirty_keys.add(key)
+
+    def _drop_folder_name_row(self, session: Session, path: str) -> None:
+        """Kimi names a session after its folder until ``state.json`` gives the id. The row
+        saved before that is the same session and would count twice once the log is gone."""
+        if session.agent != "kimicode":
+            return
+        folder = os.path.dirname(path)
+        name = os.path.basename(folder)
+        above = os.path.dirname(folder)
+        if os.path.basename(above) == "agents":
+            name = "%s_%s" % (os.path.basename(os.path.dirname(above)), name)
+        if name == session.id:
+            return
+        key = entry_key(session.agent, name, session.subagent_of)
+        if key not in self._entries and (self._loaded or key not in getattr(self, "_known_keys", ())):
+            return
+        row = self._entries.get(key) or self._find_single_entry(key)
+        if not _is_session_entry(row) or paths_of(row) != [path]:
+            return
+        self._entries.pop(key, None)
+        if hasattr(self, "_known_keys"):
+            self._known_keys.discard(key)
+        if hasattr(self, "_meta_orphans"):
+            self._meta_orphans.pop(key, None)
+        self.dirty = True
+        self.dirty_keys.add(key)
+
+    def restore_lost(self, session: Session, path: str) -> Session:
+        """``session`` was just read from ``path``. Put back what an earlier run learned from
+        files that are gone since: Qwen's usage files, or the side file with the id, project
+        folder and title. The parse cache cannot tell after an upgrade or a cleared cache."""
+        qwen = session.agent == "qwen"
+        if not qwen and not side_file_missing(path):
+            return session
+        rows = [row for row in self._rows_for_path(path)
+                if agent_of(None, row) == session.agent and isinstance(row["session"].get("messages"), list)]
+        if not rows:
+            return session
+        if qwen:
+            row = max(rows, key=lambda r: len(r["session"]["messages"]))
+            before, now = _known_sigs(row).get(path), _signature(path)
+            same_chat = isinstance(before, list) and now and before[:1] == now[:1]
+            if same_chat and len(row["session"]["messages"]) > len(session.messages):
+                return _load_session(row["session"])
+            return session
+        # Without its side file a session is named after its folder: prefer the row with the real id.
+        known = _load_session(max(rows, key=lambda r: r["session"].get("id") != session.id)["session"])
+        if known.id != session.id:
+            old, new = (":%s:" % sid.rsplit("/", 1)[-1] for sid in (session.id, known.id))
+            for message in session.messages:
+                message.key = message.key.replace(old, new, 1) if message.key else message.key
+            session.id, session.subagent_of = known.id, known.subagent_of
+        session.title = session.title or known.title
+        if known.cwd and not session.cwd:
+            session.cwd = known.cwd
+            session.cwd_counts = session.cwd_counts or known.cwd_counts
+            session.branch = session.branch or known.branch
+            session.remote_hints = session.remote_hints or known.remote_hints
+            for message in session.messages:
+                message.cwd = message.cwd or known.cwd
+                message.branch = message.branch or known.branch
+        return session
+
+    def _rows_for_path(self, path: str) -> List[dict]:
+        """Session rows that list ``path``, without loading the whole ledger for a few files."""
+        if self._keys_by_path is None:
+            self._keys_by_path = {}
+            listed = {} if self._loaded else dict(getattr(self, "_meta_source_paths", {}))
+            listed.update((key, paths_of(entry)) for key, entry in self._entries.items() if _is_session_entry(entry))
+            for key, paths in listed.items():
+                for each in paths if isinstance(paths, list) else ():
+                    if isinstance(each, str):
+                        self._keys_by_path.setdefault(each, []).append(key)
+            self._searches = 0
+        rows = []
+        for key in self._keys_by_path.get(path, ()):
+            if not self.is_known_key(key):
+                continue
+            row = self._entries.get(key)
+            if row is None and not self._loaded:
+                self._searches += 1
+                if self._searches > 32:
+                    self._ensure_loaded()
+                    row = self._entries.get(key)
+                else:
+                    row = self._find_single_entry(key)
+            if _is_session_entry(row):
+                rows.append(row)
+        return rows
 
     def _detach_path(self, agent: str, source_path: str) -> None:
         """Remove ``source_path`` from session rows. Drop a row whose last path it was."""

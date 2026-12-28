@@ -38,6 +38,8 @@ AGENT = "qwen"
 _USAGE_CACHE: Dict[Tuple[str, int, int], List[dict]] = {}
 # filepath -> (records list it was built from, {sessionId: [records in file order]})
 _USAGE_BY_SID: Dict[str, Tuple[List[dict], Dict[str, List[dict]]]] = {}
+# root -> its usage files, as the last discover() found them
+_USAGE_FILES: Dict[str, List[str]] = {}
 
 
 def roots() -> List[str]:
@@ -96,6 +98,24 @@ def _usage_by_sid(path: str) -> Dict[str, List[dict]]:
     return by_sid
 
 
+def usage_count(chat_path: str) -> int:
+    """How many billed requests the usage files hold for a chat; 0 for any other file.
+
+    They are written after the chat, to other files: a chat that did not change may
+    still have usage that was not there when it was parsed.
+    """
+    folder, name = os.path.split(os.path.abspath(chat_path))
+    if not name.endswith(".jsonl") or name.startswith("token-usage-") or os.path.basename(folder) != "chats":
+        return 0
+    # Other agents have "chats" folders too: only a file inside a Qwen folder counts.
+    root = next((r for r in map(os.path.abspath, roots()) if folder.startswith(os.path.join(r, ""))), None)
+    if root is None:
+        return 0
+    sid = os.path.splitext(name)[0]
+    usage_files = _USAGE_FILES[root] if root in _USAGE_FILES else _find_usage_files(root)
+    return sum(len(_usage_by_sid(path).get(sid, ())) for path in usage_files)
+
+
 def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]]:
     """[(session_file_path, parent session id)]"""
     found = []
@@ -124,7 +144,8 @@ def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]
 
         # 2. Check token-usage files for any session not having a chat file
         newest: Dict[str, str] = {}  # sessionId -> last usage file that has it
-        for u_path in _find_usage_files(root):
+        usage_files = _USAGE_FILES[os.path.abspath(root)] = _find_usage_files(root)
+        for u_path in usage_files:
             for rec in _read_usage_records(u_path):
                 if not isinstance(rec, dict):
                     continue

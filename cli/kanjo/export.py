@@ -121,6 +121,7 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
     failed: List[str] = []
     stats: Dict[str, SourceStats] = {}
     ledger = ledger or Ledger()
+    ledger._keys_by_path = None  # this scan starts from what the ledger holds now
     if cache is not None:
         # usage/accounts pass only antigravity. A later cache.save() (including
         # the one at the end of this function and the one in build_export) must
@@ -151,6 +152,10 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
             parse = functools.partial(log_parser, read_sub_agent=lambda path, parent:
                                       cache.get(claude.AGENT, path, parent, log_parser))
         scope.note_roots(agent, roots)
+        # Bound now: the loop variable moves on.
+        def parse(path, parent, parse_file=module.parse_file):
+            return ledger.restore_lost(parse_file(path, parent), path)
+
         for path, parent in module.discover(roots):
             before = len(winsupport.unread)
             path = winsupport.openable_path(path)
