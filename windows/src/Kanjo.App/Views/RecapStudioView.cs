@@ -545,7 +545,8 @@ public sealed class RecapWindow : Window
     private readonly RecapStudioView _view;
     private bool _placed;
 
-    private RecapWindow(AppServices services)
+    /// <summary>平时用 <see cref="Show(AppServices)"/>；直接建只给测试用。</summary>
+    public RecapWindow(AppServices services)
     {
         Title = L10n.Tr("recap.window_title");
         Width = RecapStudioView.ViewSize.Width;
@@ -561,20 +562,33 @@ public sealed class RecapWindow : Window
         };
     }
 
-    /// <summary>第一次居中（Mac 的 <c>center()</c>），以后留在原处；原处的屏幕已经拔掉时重新居中。</summary>
+    /// <summary>第一次居中（Mac 的 <c>center()</c>），以后留在原处，只在那里放不下时挪一挪。</summary>
     private void Place()
     {
-        var current = _placed ? Screens.ScreenFromPoint(Position) : null;
-        var screen = current
-                     ?? (PanelWindow.TryGetCursorPosition() is { } cursor ? Screens.ScreenFromPoint(cursor) : null)
+        var screen = (PanelWindow.TryGetCursorPosition() is { } cursor ? Screens.ScreenFromPoint(cursor) : null)
                      ?? Screens.Primary;
         if (screen is null) return;
+        Place(Screens.All.Select(Area).ToList(), Area(screen));
+    }
+
+    private static ScreenArea Area(Avalonia.Platform.Screen screen)
+    {
         var work = screen.WorkingArea;
-        var fit = WindowFit.Center(new ScreenRect(work.X, work.Y, work.Width, work.Height),
-            RecapStudioView.ViewSize.Width, RecapStudioView.ViewSize.Height, screen.Scaling);
+        return new ScreenArea(new ScreenRect(work.X, work.Y, work.Width, work.Height), screen.Scaling);
+    }
+
+    /// <summary>放到这些屏幕里的一块上；第一次（或原来的屏幕没了）用 <paramref name="preferred"/>。</summary>
+    public void Place(IReadOnlyList<ScreenArea> screens, ScreenArea preferred)
+    {
+        var size = RecapStudioView.ViewSize;
+        ScreenRect? current = _placed
+            ? new ScreenRect(Position.X, Position.Y,
+                (int)(Width * DesktopScaling), (int)((Height + WindowFit.TitleBarDip) * DesktopScaling))
+            : null;
+        var fit = WindowFit.Place(screens, preferred, size.Width, size.Height, current);
         Width = _view.Width = fit.Width;
         Height = _view.Height = fit.Height;
-        if (current is null) Position = new PixelPoint(fit.X, fit.Y);
+        Position = new PixelPoint(fit.X, fit.Y);
         _placed = true;
     }
 
@@ -583,11 +597,10 @@ public sealed class RecapWindow : Window
     {
         _shared ??= new RecapWindow(services);
         _shared.Title = L10n.Tr("recap.window_title");
-        if (!_shared.IsVisible)
-        {
-            _shared.Place();
-            _shared.Show();
-        }
+        // 最小化着也算开着：先还原，不然点了按钮什么也不出现。
+        if (_shared.WindowState == WindowState.Minimized) _shared.WindowState = WindowState.Normal;
+        _shared.Place();
+        if (!_shared.IsVisible) _shared.Show();
         _shared.Activate();
     }
 }

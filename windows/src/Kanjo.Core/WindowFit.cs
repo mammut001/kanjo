@@ -30,4 +30,34 @@ public static class WindowFit
         var y = workingArea.Y + (int)((workingArea.Height - (height + TitleBarDip) * s) / 2);
         return (width, height, x, y);
     }
+
+    /// <summary>
+    /// 带标题栏的窗口放哪、多大。没有以前的位置（<paramref name="current"/>，物理像素），或那里已经没有屏幕了：
+    /// 在 <paramref name="preferred"/> 上居中。否则留在原来的屏幕上；屏幕变小、缩放变大之后放不下的部分挪回工作区。
+    /// </summary>
+    public static (double Width, double Height, int X, int Y) Place(
+        IReadOnlyList<ScreenArea> screens, ScreenArea preferred, double widthDip, double heightDip, ScreenRect? current)
+    {
+        if (current is not { } old) return Center(preferred.Work, widthDip, heightDip, preferred.Scaling);
+        var home = screens.Append(preferred).MaxBy(s => Overlap(s.Work, old));
+        if (Overlap(home.Work, old) == 0) return Center(preferred.Work, widthDip, heightDip, preferred.Scaling);
+
+        var work = home.Work;
+        var scale = home.Scaling <= 0 ? 1 : home.Scaling;
+        var width = Length(widthDip, work.Width, scale, 0);
+        var height = Length(heightDip, work.Height, scale, TitleBarDip);
+        var right = work.Right - (int)Math.Ceiling(width * scale);
+        var bottom = work.Bottom - (int)Math.Ceiling((height + TitleBarDip) * scale);
+        return (width, height, Math.Max(work.X, Math.Min(old.X, right)), Math.Max(work.Y, Math.Min(old.Y, bottom)));
+    }
+
+    private static long Overlap(ScreenRect a, ScreenRect b)
+    {
+        long width = Math.Min(a.Right, b.Right) - Math.Max(a.X, b.X);
+        long height = Math.Min(a.Bottom, b.Bottom) - Math.Max(a.Y, b.Y);
+        return width > 0 && height > 0 ? width * height : 0;
+    }
 }
+
+/// <summary>一块屏幕的工作区（物理像素）和它的显示缩放。</summary>
+public readonly record struct ScreenArea(ScreenRect Work, double Scaling);
