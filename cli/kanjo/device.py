@@ -114,7 +114,7 @@ def _fallback_device_id(config_dir: Optional[str] = None) -> str:
             existing = handle.read().strip().lower()
         if _DEVICE_ID_RE.fullmatch(existing):
             return existing
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         pass
 
     dev_id = secrets.token_hex(8)

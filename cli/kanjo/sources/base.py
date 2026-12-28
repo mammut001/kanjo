@@ -903,7 +903,7 @@ def git_branch(cwd: Optional[str]) -> Optional[str]:
                         if not os.path.isabs(gdir):
                             gdir = os.path.normpath(os.path.join(cwd, gdir))
                         head_file = os.path.join(gdir, "HEAD")
-        except OSError:
+        except (OSError, UnicodeDecodeError):
             pass
     if head_file and os.path.isfile(head_file):
         try:
@@ -911,7 +911,7 @@ def git_branch(cwd: Optional[str]) -> Optional[str]:
                 c = hf.read().strip()
                 if c.startswith("ref: refs/heads/"):
                     return c[len("ref: refs/heads/"):].strip()
-        except OSError:
+        except (OSError, UnicodeDecodeError):
             pass
     return None
 

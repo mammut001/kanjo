@@ -84,7 +84,7 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
     messages: List[Message] = []
 
     try:
-        handle = open(path, "r", encoding="utf-8")
+        handle = open(path, "r", encoding="utf-8", errors="replace")
     except OSError as exc:
         raise ParseError(str(exc))
 

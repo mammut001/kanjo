@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+
+### Fixed
+
+- Reading a Qwen Code log at the moment it was being written could end in the middle of a character and stop the whole report, for every agent; Command Code lost that session. Both now read the finished lines, and an agent whose folders cannot be listed no longer stops the others.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

@@ -17,7 +17,7 @@ from kanjo.sources import base, antigravity, codex
 from kanjo.cache import REPO_CACHE_VERSION, RepoCache, SessionCache, _dump_session, _load_session, _negative_ttl
 from kanjo.sources.base import Message, Session, open_sqlite_ro, extract_paths
 from kanjo.config import Config
-from kanjo.export import _apportion_by_weight, build_export, check_invariants, dedupe, scan
+from kanjo.export import _apportion_by_weight, build_export, check_invariants, dedupe, scan, source_fingerprint
 from kanjo.ledger import Ledger
 
 from tests.support import ALICE, FIXTURE_DIRS, FIXTURES, GITHUB, standard_fs, validate_contract
@@ -43,6 +43,22 @@ class FixtureExportTest(unittest.TestCase):
         self.assertIn("ledger", self.doc)
         self.assertEqual(self.doc["ledger"]["orphaned"], 0)
         self.assertGreaterEqual(self.doc["ledger"]["sessions"], self.doc["totals"]["unique_sessions"])
+
+    def test_one_agent_that_cannot_be_listed_leaves_the_others(self):
+        with mock.patch.object(codex, "discover", side_effect=RuntimeError("new layout")):
+            result = scan(FIXTURE_DIRS)
+            source_fingerprint(FIXTURE_DIRS)
+        self.assertEqual({s.agent for s in result.sessions}, {"claude", "antigravity"})
+        self.assertEqual(result.failed_files, FIXTURE_DIRS["codex"])
+
+    def test_git_branch_with_unreadable_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, content in ((".git", b"gitdir: \xff\xfe"), (".git/HEAD", b"ref: refs/heads/\xff")):
+                folder = os.path.join(tmp, str(len(name)))
+                os.makedirs(os.path.join(folder, os.path.dirname(name)))
+                with open(os.path.join(folder, name), "wb") as handle:
+                    handle.write(content)
+                self.assertIsNone(base.git_branch(folder))
 
     def test_json_round_trip(self):
         self.assertEqual(json.loads(json.dumps(self.doc)), self.doc)
