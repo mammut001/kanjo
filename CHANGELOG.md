@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+
+### Fixed
+
+- Disk: merged worktrees can be cleaned again when git's file system monitor (`core.fsmonitor`) is on. Kanjo's own `git status` started a monitor in every worktree it checked, then took that monitor for a program still using the folder. Kanjo no longer starts one, and one that is already running no longer blocks cleaning.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
