@@ -392,6 +392,12 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Mac: VoiceOver reads what the pin, hide, sort, copy-image and dismiss buttons do, instead of the name of their icon.
 
+
+### Fixed
+
+- Family: a member name that is an email address no longer makes the server refuse every report; the @ is sent as -.
+- Family: limiting the family report to some Antigravity accounts no longer lowers the totals published to a website, which cover everything except excluded projects.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

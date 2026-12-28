@@ -565,7 +565,7 @@ CLI 把每个解析过的会话永久存入账本 `~/.local/share/kanjo/ledger.j
 {
   "schema_version": 1,
   "kind": "kanjo-family-report",
-  "member_label": "Alice (MacBook)", // 命令行 `--member-label` 指定；未指定时为 null
+  "member_label": "Alice (MacBook)", // 命令行 `--member-label` 指定；未指定时为 null；名字里的邮箱地址把 @ 换成 -（服务器拒收邮箱）
   "device": {                        // 可选；用于区分同一成员名下的多台电脑，聚合时按设备最新上报相加
     "id": "a1b2c3d4e5f60718",        // 16 位小写十六进制；sha256("kanjo-device-v1:" + machine_id + ":" + os_username)[:16]，无系统 ID 时回退到配置目录 device-id
     "name": "MacBook-Pro",           // `--device-name` / `family.device_name` / 短主机名；去 `@`、最多 40 个可打印字符

@@ -2094,18 +2094,14 @@ def _aggregate_public_summary_data(config: Optional[Config] = None, dirs: Option
         if rule is not None and rule[0] == "exclude":
             continue
 
-        effective_filter_accounts = filter_accounts
-        if effective_filter_accounts is None and config.family_accounts is not None:
-            effective_filter_accounts = set(config.family_accounts)
-
         for m in unit.messages:
             agent = unit.top.agent
             if filter_agents is not None and agent not in filter_agents:
                 continue
             if since_ts is not None and m.ts < since_ts:
                 continue
-            if agent == "antigravity" and effective_filter_accounts is not None:
-                if not m.account or m.account.lower() not in effective_filter_accounts:
+            if agent == "antigravity" and filter_accounts is not None:
+                if not m.account or m.account.lower() not in filter_accounts:
                     continue
             cost, _ = prices.cost(m.model, agent, m.input, m.output, m.cache_read,
                                   m.cache_write, m.cache_write_1h)
@@ -2177,6 +2173,13 @@ def build_public_summary(config: Optional[Config] = None, dirs: Optional[Dict[st
         "months": month_periods,
         "weeks": week_periods,
     }
+
+
+def _reported_label(label: Optional[str]) -> Optional[str]:
+    """The family server refuses every report that contains an email address, the name included."""
+    if not label:
+        return None
+    return re.sub(r"([A-Za-z0-9._%+-])@(?=[A-Za-z0-9.-]+\.[A-Za-z]{2})", r"\1-", label)
 
 
 def build_family_report(config: Optional[Config] = None, dirs: Optional[Dict[str, List[str]]] = None,
@@ -2283,7 +2286,7 @@ def build_family_report(config: Optional[Config] = None, dirs: Optional[Dict[str
     return {
         "schema_version": 1,
         "kind": "kanjo-family-report",
-        "member_label": member_label if member_label else None,
+        "member_label": _reported_label(member_label),
         "device": device,
         "generated_at": now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "timezone": tz_name,
@@ -2575,7 +2578,7 @@ def load_fast_family_report(fingerprint: str, directory: Optional[str] = None,
                 return None
             if device is not None and doc.get("device") != device:
                 return None
-            doc["member_label"] = member_label if member_label else None
+            doc["member_label"] = _reported_label(member_label)
             _drop_unreset_quota_windows(doc)
             return doc
     except (OSError, ValueError):
