@@ -263,7 +263,7 @@ public sealed record FilteredProject(
     }
 }
 
-/// <summary>unattributed / excluded 在范围内：只能按 sessions_detail 计（桶没有 by_day）。</summary>
+/// <summary>unattributed / excluded 在范围内：有 by_model_by_day 时按它计花费和 token，否则按 sessions_detail 计。</summary>
 public sealed record FilteredBucket(
     double Cost,
     long Tokens,
@@ -272,7 +272,38 @@ public sealed record FilteredBucket(
     string? FirstActive,
     string? LastActive,
     RoList<ModelDayCost>? ByModelByDay = null,
-    double Credits = 0);
+    double Credits = 0)
+{
+    /// <summary>
+    /// 按 agent 拆开的用量，与 Cost / Tokens / Credits 同口径，各 agent 相加等于桶的合计。
+    /// 会话的份额只是按时长估的，有按日数据时不能用它来算花费和 token。
+    /// </summary>
+    public IReadOnlyDictionary<string, (double Cost, long Tokens, double Credits)> UsageByAgent(RangeSpec spec)
+    {
+        var result = new Dictionary<string, (double Cost, long Tokens, double Credits)>(StringComparer.Ordinal);
+        void Add(string agent, double cost, long tokens, double credits)
+        {
+            var old = result.GetValueOrDefault(agent);
+            result[agent] = (old.Cost + cost, old.Tokens + tokens, old.Credits + credits);
+        }
+
+        var useDays = !spec.IsAll && ByModelByDay is not null;
+        if (useDays)
+        {
+            foreach (var row in ByModelByDay!.Where(spec.Includes))
+            {
+                Add(row.Usage.Agent, row.Usage.Cost, row.Usage.Tokens.Total, row.Credits);
+            }
+        }
+        var recordedCredits = useDays && RangeEngine.RecordsCredits(ByModelByDay!);
+        foreach (var s in SessionsDetail)
+        {
+            var (cost, tokens, credits) = spec.InRangeUsage(s);
+            Add(s.Agent, useDays ? 0 : cost, useDays ? 0 : tokens, recordedCredits ? 0 : credits);
+        }
+        return result;
+    }
+}
 
 public sealed record FilteredReport(
     RangeSpec Spec,
@@ -483,7 +514,7 @@ public static class RangeEngine
 
     /// <summary>
     /// 单个项目。某天缺 by_agent（或为空）时那天的 cost 全记到 fallbackAgent；缺 by_agent_tokens 时 tokens 同理。
-    /// by_day 的 credits 只有当天合计（没有按 agent 拆分）：按项目里各 agent 的全量 credits 占比分给当天在范围内的 agent。
+    /// by_day 的 credits 只有当天合计：按 by_model_by_day 当天的记录分给各 agent；旧报告没有记录时，按项目里各 agent 的全量 credits 占比估算。
     /// </summary>
     public static FilteredProject Filter(Project p, RangeSpec spec, string fallbackAgent)
     {
@@ -505,6 +536,16 @@ public static class RangeEngine
             if (a.Credits > 0) creditWeights[a.Agent] = a.Credits;
         }
         var creditWeightTotal = creditWeights.Values.Sum();
+        var recordedCredits = new Dictionary<string, Dictionary<string, double>>(StringComparer.Ordinal);
+        foreach (var row in p.ByModelByDay ?? Enumerable.Empty<ModelDayCost>())
+        {
+            if (row.Credits <= 0) continue;
+            if (!recordedCredits.TryGetValue(row.Day, out var agents))
+            {
+                recordedCredits[row.Day] = agents = new Dictionary<string, double>(StringComparer.Ordinal);
+            }
+            agents[row.Usage.Agent] = agents.GetValueOrDefault(row.Usage.Agent) + row.Credits;
+        }
 
         foreach (var d in p.ByDay)
         {
@@ -516,13 +557,17 @@ public static class RangeEngine
                 ? ta
                 : new Dictionary<string, long>(StringComparer.Ordinal) { [fallbackAgent] = d.Tokens };
 
-            var candidates = new HashSet<string>(costSplit.Keys, StringComparer.Ordinal);
-            candidates.UnionWith(tokenSplit.Keys);
+            var creditSplit = new Dictionary<string, double>(StringComparer.Ordinal);
             if (d.Credits > 0)
             {
-                if (creditWeights.Count == 0) candidates.Add(fallbackAgent);
-                else candidates.UnionWith(creditWeights.Keys);
+                if (recordedCredits.TryGetValue(d.Day, out var recorded)) creditSplit = recorded;
+                else if (creditWeights.Count == 0) creditSplit[fallbackAgent] = d.Credits;
+                else foreach (var (a, weight) in creditWeights) creditSplit[a] = d.Credits * weight / creditWeightTotal;
             }
+
+            var candidates = new HashSet<string>(costSplit.Keys, StringComparer.Ordinal);
+            candidates.UnionWith(tokenSplit.Keys);
+            candidates.UnionWith(creditSplit.Keys);
 
             var included = candidates.Where(agent => spec.IncludesDay(range.Start, range.End, agent)).ToList();
             if (included.Count == 0) continue;
@@ -534,13 +579,8 @@ public static class RangeEngine
             {
                 if (costSplit.TryGetValue(agent, out var c)) dc[agent] = c;
                 if (tokenSplit.TryGetValue(agent, out var t)) dt[agent] = t;
-                if (d.Credits > 0)
+                if (creditSplit.TryGetValue(agent, out var part))
                 {
-                    double share;
-                    if (creditWeights.Count == 0) share = 1;
-                    else if (creditWeightTotal > 0) share = creditWeights.GetValueOrDefault(agent) / creditWeightTotal;
-                    else share = 0;
-                    var part = d.Credits * share;
                     agentCredits[agent] = agentCredits.GetValueOrDefault(agent) + part;
                     dayCredits += part;
                 }
@@ -585,6 +625,9 @@ public static class RangeEngine
             creditsTotal);
     }
 
+    /// <summary>按日数据带不带 credits。旧报告的行没有这个字段，credits 只能估算。</summary>
+    internal static bool RecordsCredits(IEnumerable<ModelDayCost> rows) => rows.Any(r => r.Credits > 0);
+
     public static FilteredBucket Filter(SessionBucket b, RangeSpec spec)
     {
         if (spec.IsAll)
@@ -612,9 +655,13 @@ public static class RangeEngine
             {
                 totalCost += row.Usage.Cost;
                 totalTokens += row.Usage.Tokens.Total;
+                totalCredits += row.Credits;
             }
             // 日模型数据没有 credits 的旧报告：credits 仍按会话的范围内份额算。
-            foreach (var s in ss) totalCredits += spec.InRangeUsage(s).Credits;
+            if (!RecordsCredits(rows))
+            {
+                foreach (var s in ss) totalCredits += spec.InRangeUsage(s).Credits;
+            }
         }
         else
         {

@@ -225,7 +225,12 @@ public struct FilteredProject: Identifiable, Equatable {
     }
 }
 
-/// unattributed / excluded 在范围内：只能按 sessions_detail 计（桶没有 by_day）。
+extension Sequence where Element == ModelDayCost {
+    /// 按日数据带不带 credits。旧报告的行没有这个字段，credits 只能估算。
+    var recordsCredits: Bool { contains { $0.credits > 0 } }
+}
+
+/// unattributed / excluded 在范围内：有 `by_model_by_day` 时按它计花费和 token，否则按 sessions_detail 计。
 public struct FilteredBucket: Equatable {
     public var byModelByDay: [ModelDayCost]? = nil
     public var cost: Double
@@ -235,6 +240,26 @@ public struct FilteredBucket: Equatable {
     public var sessionsDetail: [Session]
     public var firstActive: String?
     public var lastActive: String?
+
+    /// 按 agent 拆开的用量，与 `cost` / `tokens` / `credits` 同口径，各 agent 相加等于桶的合计。
+    /// 会话的份额只是按时长估的，有按日数据时不能用它来算花费和 token。
+    public func usageByAgent(in spec: RangeSpec) -> [String: (cost: Double, tokens: Int, credits: Double)] {
+        var out: [String: (cost: Double, tokens: Int, credits: Double)] = [:]
+        func add(_ agent: String, _ cost: Double, _ tokens: Int, _ credits: Double) {
+            let old = out[agent] ?? (0, 0, 0)
+            out[agent] = (old.cost + cost, old.tokens + tokens, old.credits + credits)
+        }
+        let rows = spec.isAll ? nil : byModelByDay
+        for row in rows ?? [] where spec.includes(row) {
+            add(row.agent, row.cost, row.tokens.total, row.credits)
+        }
+        let recordedCredits = rows?.recordsCredits ?? false
+        for s in sessionsDetail {
+            let part = spec.inRangeCostAndTokens(for: s)
+            add(s.agent, rows == nil ? part.cost : 0, rows == nil ? part.tokens : 0, recordedCredits ? 0 : part.credits)
+        }
+        return out
+    }
 }
 
 public struct FilteredReport: Equatable {
@@ -398,7 +423,7 @@ public enum RangeEngine {
     }
 
     /// 单个项目。某天缺 by_agent（或为空）时那天的 cost 全记到 `fallbackAgent`；缺 by_agent_tokens 时 tokens 同理。
-    /// by_day 的 credits 只有当天合计（没有按 agent 拆分）：按项目里各 agent 的全量 credits 占比分给当天在范围内的 agent。
+    /// by_day 的 credits 只有当天合计：按 by_model_by_day 当天的记录分给各 agent；旧报告没有记录时，按项目里各 agent 的全量 credits 占比估算。
     public static func filter(_ p: Project, range spec: RangeSpec, fallbackAgent: String) -> FilteredProject {
         if spec.isAll {
             return FilteredProject(project: p, cost: p.cost, credits: p.credits, tokens: p.tokens.total,
@@ -414,16 +439,21 @@ public enum RangeEngine {
         var creditWeights: [String: Double] = [:]
         for a in p.byAgent where a.credits > 0 { creditWeights[a.agent] = a.credits }
         let creditWeightTotal = creditWeights.values.reduce(0, +)
+        var recordedCredits: [String: [String: Double]] = [:]
+        for row in p.byModelByDay ?? [] where row.credits > 0 {
+            recordedCredits[row.day, default: [:]][row.agent, default: 0] += row.credits
+        }
         for d in p.byDay {
             guard let d0 = HeatStrip.parseDay(d.day, calendar: cal),
                   let d1 = cal.date(byAdding: .day, value: 1, to: d0) else { continue }
             let costSplit = (d.byAgent?.isEmpty == false) ? d.byAgent! : [fallbackAgent: d.cost]
             let tokenSplit = (d.byAgentTokens?.isEmpty == false) ? d.byAgentTokens! : [fallbackAgent: d.tokens]
-            var candidates = Set(costSplit.keys).union(tokenSplit.keys)
-            if d.credits > 0 {
-                if creditWeights.isEmpty { candidates.insert(fallbackAgent) }
-                else { candidates.formUnion(creditWeights.keys) }
-            }
+            let creditSplit: [String: Double]
+            if d.credits <= 0 { creditSplit = [:] }
+            else if let recorded = recordedCredits[d.day] { creditSplit = recorded }
+            else if creditWeights.isEmpty { creditSplit = [fallbackAgent: d.credits] }
+            else { creditSplit = creditWeights.mapValues { d.credits * $0 / creditWeightTotal } }
+            let candidates = Set(costSplit.keys).union(tokenSplit.keys).union(creditSplit.keys)
             let included = candidates.filter { spec.includes(dayStart: d0, dayEnd: d1, agent: $0) }
             guard !included.isEmpty else { continue }
             var dc: [String: Double] = [:], dt: [String: Int] = [:]
@@ -431,12 +461,7 @@ public enum RangeEngine {
             for agent in included {
                 if let c = costSplit[agent] { dc[agent] = c }
                 if let t = tokenSplit[agent] { dt[agent] = t }
-                if d.credits > 0 {
-                    let share: Double
-                    if creditWeights.isEmpty { share = 1 }
-                    else if creditWeightTotal > 0 { share = (creditWeights[agent] ?? 0) / creditWeightTotal }
-                    else { share = 0 }
-                    let part = d.credits * share
+                if let part = creditSplit[agent] {
                     agentCredits[agent, default: 0] += part
                     dayCredits += part
                 }
@@ -494,9 +519,10 @@ public enum RangeEngine {
             for row in rows where spec.includes(row) {
                 totalCost += row.cost
                 totalTokens += row.tokens.total
+                totalCredits += row.credits
             }
             // 日模型数据没有 credits 的旧报告：credits 仍按会话的范围内份额算。
-            for s in ss { totalCredits += spec.inRangeCostAndTokens(for: s).credits }
+            if !rows.recordsCredits { for s in ss { totalCredits += spec.inRangeCostAndTokens(for: s).credits } }
         } else {
             for s in ss {
                 let (cost, tokens, credits) = spec.inRangeCostAndTokens(for: s)

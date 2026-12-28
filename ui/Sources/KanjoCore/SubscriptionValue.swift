@@ -232,7 +232,7 @@ public enum SubscriptionValue {
         }
     }
 
-    /// 按各 agent 自己的 cycle_start 过滤后的金额。项目走 by_day，两个桶走 sessions_detail。
+    /// 按各 agent 自己的 cycle_start 过滤后的金额。项目走 by_day，两个桶走 by_model_by_day（旧报告没有时走 sessions_detail）。
     public static func cycleUsage(of report: UsageReport, now: Date = Date()) -> CycleUsage {
         let spec = RangeEngine.spec(.billingCycle, report: report, now: now)
         let filtered = RangeEngine.filtered(report, range: spec, fallbackAgentFor: fallbackAgent)
@@ -246,9 +246,8 @@ public enum SubscriptionValue {
             }
             if !costs.isEmpty { byProject[p.id] = costs }
         }
-        for s in filtered.unattributed.sessionsDetail + filtered.excluded.sessionsDetail {
-            let (c, _, _) = spec.inRangeCostAndTokens(for: s)
-            totals[s.agent, default: 0] += c
+        for bucket in [filtered.unattributed, filtered.excluded] {
+            for (agent, usage) in bucket.usageByAgent(in: spec) { totals[agent, default: 0] += usage.cost }
         }
         return CycleUsage(totalByAgent: totals, projectAgentCost: byProject)
     }

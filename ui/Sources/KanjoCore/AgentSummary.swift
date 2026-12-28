@@ -114,12 +114,14 @@ public enum AgentSummary {
         }
 
         // 2. 从 unattributed / excluded 桶中补齐对应 agent 的花费与 token
-        let bucketSessions = filtered.unattributed.sessionsDetail + filtered.excluded.sessionsDetail
-        for s in bucketSessions {
-            let (c, t, cr) = filtered.spec.inRangeCostAndTokens(for: s)
-            agentCost[s.agent, default: 0] += c
-            agentTokens[s.agent, default: 0] += t
-            agentCredits[s.agent, default: 0] += cr
+        for bucket in [filtered.unattributed, filtered.excluded] {
+            for (agent, usage) in bucket.usageByAgent(in: filtered.spec) {
+                agentCost[agent, default: 0] += usage.cost
+                agentTokens[agent, default: 0] += usage.tokens
+                agentCredits[agent, default: 0] += usage.credits
+            }
+        }
+        for s in filtered.unattributed.sessionsDetail + filtered.excluded.sessionsDetail {
             if agentLabels[s.agent] == nil || agentLabels[s.agent] == s.agent {
                 // 会话的 label 可能是来源名（如 Antigravity 的 "agy" / "Antigravity App"），agent 行优先用 agent 的显示名
                 agentLabels[s.agent] = AgentColors.defaultLabels[s.agent] ?? s.label

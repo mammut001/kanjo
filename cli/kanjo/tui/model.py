@@ -22,6 +22,7 @@ from .range_engine import (
     FilteredUsage as _FilteredUsage,
     aggregate_models,
     apportion as _apportion_tokens,
+    bucket_usage_by_agent,
     build_range_helpers as _build_range_helpers,
     filtered_usage,
     parse_iso_dt as _engine_parse_iso_dt,
@@ -734,7 +735,6 @@ def filter_report(doc: dict, time_range: TimeRange = TimeRange.ALL,
     """Filter projects and totals by selected range, matching TimeRange.swift semantics."""
     doc = doc or {}
     fu = filtered_usage(doc, time_range, now=now)
-    tz, now_dt, _, _, _, session_in_range_cost_tokens = _build_range_helpers(doc, time_range, now=now)
 
     filtered_projects = [_filtered_project_dict(fp, fu.spec) for fp in fu.projects]
     filtered_projects.sort(key=lambda p: (-p.get("cost", 0.0), str(p.get("name", "")).lower()))
@@ -768,12 +768,10 @@ def filter_report(doc: dict, time_range: TimeRange = TimeRange.ALL,
             except (ValueError, TypeError):
                 acost = 0.0
             agent_cost_total[ag] = agent_cost_total.get(ag, 0.0) + acost
-    for s in (filtered_unattr.get("sessions_detail") or []) + (filtered_excl.get("sessions_detail") or []):
-        if not isinstance(s, dict):
-            continue
-        sc, _ = session_in_range_cost_tokens(s)
-        ag = s.get("agent", "")
-        agent_cost_total[ag] = agent_cost_total.get(ag, 0.0) + sc
+    bucket_usage = [bucket_usage_by_agent(b, fu.spec) for b in (fu.unattributed, fu.excluded)]
+    for usage in bucket_usage:
+        for ag, (sc, _) in usage.items():
+            agent_cost_total[ag] = agent_cost_total.get(ag, 0.0) + sc
 
     agent_shares: List[Tuple[str, str, float, float]] = []
     tot_for_share = total_cost if total_cost > 0 else 1.0
@@ -802,10 +800,14 @@ def filter_report(doc: dict, time_range: TimeRange = TimeRange.ALL,
                 d_t = 0
             daily_agg[d_str]["cost"] += d_c
             daily_agg[d_str]["tokens"] += d_t
-    for s in (filtered_unattr.get("sessions_detail") or []) + (filtered_excl.get("sessions_detail") or []):
-        if not isinstance(s, dict):
-            continue
-        for d_str, d_c, d_t in _session_day_split(s, fu.spec):
+    for bucket in (fu.unattributed, fu.excluded):
+        if bucket.by_model_by_day is not None:
+            bucket_days = [(row["day"], row["cost"], row["tokens"]["total"])
+                           for row in bucket.by_model_by_day if fu.spec.includes_model_day(row)]
+        else:
+            bucket_days = [part for s in bucket.sessions_detail if isinstance(s, dict)
+                           for part in _session_day_split(s, fu.spec)]
+        for d_str, d_c, d_t in bucket_days:
             if d_str not in daily_agg:
                 daily_agg[d_str] = {"day": d_str, "cost": 0.0, "tokens": 0}
             daily_agg[d_str]["cost"] += d_c
@@ -857,11 +859,12 @@ def filter_report(doc: dict, time_range: TimeRange = TimeRange.ALL,
                 tok_count = 0
             agent_rows[ag]["tokens"] += tok_count
 
+    bucket_sessions: Dict[str, int] = {}
     for s in (filtered_unattr.get("sessions_detail") or []) + (filtered_excl.get("sessions_detail") or []):
-        if not isinstance(s, dict):
-            continue
-        sc, st = session_in_range_cost_tokens(s)
-        ag = s.get("agent", "")
+        if isinstance(s, dict):
+            ag = s.get("agent", "")
+            bucket_sessions[ag] = bucket_sessions.get(ag, 0) + 1
+    for ag in {**bucket_usage[0], **bucket_usage[1], **bucket_sessions}:
         if ag not in agent_rows:
             agent_rows[ag] = {
                 "agent": ag,
@@ -870,9 +873,11 @@ def filter_report(doc: dict, time_range: TimeRange = TimeRange.ALL,
                 "tokens": 0,
                 "cost": 0.0,
             }
-        agent_rows[ag]["cost"] += sc
-        agent_rows[ag]["tokens"] += st
-        agent_rows[ag]["sessions"] += 1
+        for usage in bucket_usage:
+            sc, st = usage.get(ag, (0.0, 0))
+            agent_rows[ag]["cost"] += sc
+            agent_rows[ag]["tokens"] += st
+        agent_rows[ag]["sessions"] += bucket_sessions.get(ag, 0)
 
     agent_perf = compute_agent_perf(doc, time_range, now=now)
     by_agent_list = []

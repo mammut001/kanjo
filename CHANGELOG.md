@@ -111,6 +111,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Family server: in `token` mode a caller could get around the limit of 10 sign-in attempts per minute by sending a made-up `CF-Connecting-IP` header, and guess the token without limit. Silent connections are now dropped after 30 seconds, and made-up Google key IDs no longer hold up other sign-ins.
 
+
+### Fixed
+
+- Usage outside any project and in excluded projects is split by agent from the recorded days, not from how long each session was open. The agent rows and subscription multipliers in all three apps, and the terminal's day table, now add up to the total shown above them. Credits of a chosen range are likewise the recorded ones: they could appear next to an agent that was not used in that range.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
