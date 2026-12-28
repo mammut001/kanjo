@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+
+### Fixed
+
+- Family reports: a token with a line break or another invalid character inside is no longer shown in the error message, and a reply that did not come from a Kanjo server is reported as that.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
