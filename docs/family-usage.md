@@ -69,7 +69,7 @@
   - `sessions(id_hash, email, created_at, expires_at)`：服务端 7 天会话存储，只存 session id 的 SHA-256 哈希
   - `settings(key, value)`：服务端管理设置（键值存储）：
     - `cycle_anchor_day`：计费周期起始日（1–31；较短月份遇无该日自动使用当月最后一天）
-    - `tracking_start`：可选 YYYY-MM-DD，早于该日期的历史用量在看板各处完全忽略
+    - `tracking_start`：可选 YYYY-MM-DD，早于该日期的历史用量在看板各处完全忽略（例外：起始日早于约两个月前时，「全部」里起始月只有整月数据，按整月计入并注明）
     - `timezone`：IANA 时区名称（默认读取环境变量 `FAMILY_TIMEZONE`，兜底 `America/Toronto`；使用 `zoneinfo` 校验）
 - **令牌与认证**：
   - 一键初始化：`python -m family_server init` 自动生成 `family.env`（`0600`），默认 `FAMILY_AUTH_MODE=token`、`NO_TUNNEL=1`、`FAMILY_ANTIGRAVITY=auto` 与随机 `FAMILY_DASHBOARD_TOKEN`。

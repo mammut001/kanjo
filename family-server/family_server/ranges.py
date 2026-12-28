@@ -1003,6 +1003,10 @@ def _build_all_range(
     device_accs = []
     bucket_set = set()
     first_days: List[date] = []
+    # Reports carry about two months of days. Once the start day has left that window, its month
+    # only exists as a whole: say so, and average over the days that are really counted.
+    whole_month = tracking_start is not None and tracking_start < window_start and tracking_start.day > 1
+    counted_from = tracking_start.replace(day=1) if whole_month else tracking_start
     for m in members:
         periods, totals_period = _all_time_periods(m.get("summary"), tracking_start, window_start)
         series: Dict[str, _Acc] = {}
@@ -1022,7 +1026,7 @@ def _build_all_range(
             for k, p in periods:
                 fd = _parse_day(p.get("first_day")) or _parse_day(p.get("period")) or _parse_day(k + "-01")
                 if fd is not None:
-                    first_days.append(max(fd, tracking_start) if tracking_start else fd)
+                    first_days.append(max(fd, counted_from) if counted_from else fd)
         member_accs.append(acc)
         member_series.append(series)
         devs = []
@@ -1041,6 +1045,8 @@ def _build_all_range(
     first = min(first_days) if first_days else today
     elapsed = max(1, (today - first).days + 1)
     note = f"自统计起始日 {tracking_start.isoformat()} 起" if tracking_start else None
+    if whole_month and tracking_start.isoformat()[:7] in bucket_set:
+        note += f"（{tracking_start.year} 年 {tracking_start.month} 月只有整月数据，按整月计入）"
     meta = {"start": first.isoformat() if first_days else None, "end": None, "note": note,
             "compare_label": None}
     return _finish_range("all", "month", buckets, member_accs, member_series, device_accs,
