@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+
+### Fixed
+
+- iPhone: a background refresh or a slow widget fetch no longer replaces a newer cached snapshot with an older one, and rearranging agents in Widget layout keeps the position and hidden state of agents that currently have no quota data.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

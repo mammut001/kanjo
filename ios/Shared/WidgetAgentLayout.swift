@@ -28,6 +28,23 @@ enum WidgetAgentLayout {
         }
     }
 
+    /// 保存「小组件排列」页的结果。页面只列出当前有额度数据的 agent；
+    /// 暂时没有数据的那些不在 `agents` 里，它们之前的位置和隐藏设置要留着。
+    static func save(agents: [String], hidden newHidden: Set<String>) {
+        order = mergedOrder(agents, saved: order)
+        hidden = newHidden.union(hidden.subtracting(agents))
+    }
+
+    /// 页面上的 agent 用新顺序，不在页面上的留在原来的位次上。
+    static func mergedOrder(_ agents: [String], saved: [String]) -> [String] {
+        let shown = Set(agents)
+        var result = agents
+        for (index, agent) in saved.enumerated() where !shown.contains(agent) {
+            result.insert(agent, at: min(index, result.count))
+        }
+        return result
+    }
+
     static func reset() {
         WidgetSnapshotCache.sharedDefaults?.removeObject(forKey: orderKey)
         WidgetSnapshotCache.sharedDefaults?.removeObject(forKey: hiddenKey)

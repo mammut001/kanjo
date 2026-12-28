@@ -100,9 +100,10 @@ enum WidgetSnapshotCache {
     static func writeIfChanged(
         report: UsageReport,
         deviceName: String?,
-        allowOlder: Bool = false
+        allowOlder: Bool = false,
+        to fileURL: URL? = nil
     ) throws -> Bool {
-        guard let url = cacheFileURL() else { return false }
+        guard let url = fileURL ?? cacheFileURL() else { return false }
         let snapshot = WidgetSnapshot(report: report, deviceName: deviceName)
         let cached = read(from: url)
         guard cached != snapshot, allowOlder || shouldReplaceCache(cached, with: snapshot) else { return false }
@@ -156,14 +157,15 @@ enum WidgetSnapshotCache {
             timeoutTask.store(timeout)
         }
 
-        if let fetched {
-            if shouldReplaceCache(cached, with: fetched) {
-                _ = try? write(fetched, to: fileURL)
-                return fetched
-            }
-            return cached
-        }
-        return cached
+        // 拉取要几秒，这期间主 App 或后台刷新可能已经写过更新的快照：和现在的缓存比，不和拉取前读到的比。
+        return newest(fetched: fetched, cached: read(from: fileURL) ?? cached, fileURL: fileURL)
+    }
+
+    /// 拉取结果不比缓存旧就写入并采用，否则用缓存。
+    static func newest(fetched: WidgetSnapshot?, cached: WidgetSnapshot?, fileURL: URL?) -> WidgetSnapshot? {
+        guard let fetched, shouldReplaceCache(cached, with: fetched) else { return cached }
+        _ = try? write(fetched, to: fileURL)
+        return fetched
     }
 
     /// 拉取到的快照比缓存更旧时保留缓存。任一端没有可解析的生成时间则采用拉取结果。

@@ -149,8 +149,7 @@ struct WidgetLayoutView: View {
 
     private func commit(save: Bool = true) {
         if save {
-            WidgetAgentLayout.order = agents
-            WidgetAgentLayout.hidden = hidden
+            WidgetAgentLayout.save(agents: agents, hidden: hidden)
         }
         #if canImport(WidgetKit)
         WidgetCenter.shared.reloadAllTimelines()
