@@ -101,7 +101,8 @@ def _sibling_snapshots(path: str) -> List[Tuple[str, Snapshot]]:
                 handle.seek(0, os.SEEK_END)
                 handle.seek(max(0, handle.tell() - _SIBLING_TAIL))
                 lines = handle.read().split(b"\n")
-        except OSError:
+        except OSError as exc:
+            winsupport.note_unread(other, exc)
             continue
         for raw in lines:
             if b'"cost-state"' not in raw:
@@ -167,11 +168,13 @@ def side_messages(path: str, snapshots: List[Snapshot], messages: List[Message],
     logged: Dict[object, Message] = {}
     for message in messages:
         logged[message.key or id(message)] = message
+    sub_path = path
     try:
         for sub_path in _sub_agent_logs(path):
             for message in parse_sub_agent(winsupport.openable_path(sub_path)):
                 logged[message.key or id(message)] = message
-    except Exception:
+    except Exception as exc:
+        winsupport.note_unread(sub_path, exc)
         return []
 
     out: List[Message] = []

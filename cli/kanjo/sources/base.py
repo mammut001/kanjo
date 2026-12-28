@@ -1065,8 +1065,8 @@ def open_sqlite_ro(path: str):
         if wal_exists:
             try:
                 shutil.copy2(path + "-wal", tmp_db + "-wal")
-            except OSError:
-                pass
+            except OSError as exc:  # the newest replies are missing
+                winsupport.note_unread(path + "-wal", exc)
         shm_path = path + "-shm"
         if os.path.isfile(shm_path):
             try:
@@ -1079,6 +1079,8 @@ def open_sqlite_ro(path: str):
         finally:
             conn.close()
     except (sqlite3.Error, OSError) as exc:
+        if isinstance(exc, OSError):
+            winsupport.note_unread(path, exc)
         raise ParseError("cannot open database %s: %s" % (path, exc))
     finally:
         if os.path.exists(tmp_dir):

@@ -13,6 +13,7 @@ import os
 import sqlite3
 from typing import Dict, List, Optional, Tuple
 
+from .. import winsupport
 from .base import (
     Message,
     ParseError,
@@ -46,8 +47,8 @@ def _parse_yaml_simple(path: str) -> Dict[str, str]:
                     v = v.strip().strip("'\"")
                     if k and k not in data and v:
                         data[k] = v
-    except OSError:
-        pass
+    except OSError as exc:
+        winsupport.note_unread(path, exc)
     return data
 
 

@@ -23,7 +23,7 @@ from . import perf as perf_mod
 from . import quota
 from . import winsupport
 from .config import Config, default_config_paths, family_scope, normalize_family_agents
-from .cache import _cache_dir, _dump_session, _load_session, _signature, _FILE_LIKE, source_path
+from .cache import _cache_dir, _dump_session, _load_session, _signature, _FILE_LIKE, not_readable, source_path
 from .atomic_io import replace_with_retry
 from .device import build_device_info
 from .ledger import Ledger, ScanScope, entry_key, marker_key
@@ -125,6 +125,10 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
         # the one at the end of this function and the one in build_export) must
         # not treat every other agent's rows as deleted files.
         cache._evict_agents = None if dirs is None else set(dirs)
+    if dirs is None:
+        winsupport.unread.clear()
+    partial: Set[str] = set()  # logs whose result misses a file that could not be opened
+    stale: Set[str] = set()  # logs that could not be opened themselves, with the result of an earlier run
     seen = set()
     grouped: Dict[str, List[Session]] = {}
     grouped_paths: Dict[str, List[str]] = {}
@@ -147,6 +151,7 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
                                       cache.get(claude.AGENT, path, parent, claude.parse_file))
         scope.note_roots(agent, roots)
         for path, parent in module.discover(roots):
+            before = len(winsupport.unread)
             path = winsupport.openable_path(path)
             parent = valid_text(parent)
             scope.note_path(agent, path)
@@ -156,12 +161,16 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
             except ParseError as exc:
                 st.failed += 1
                 failed.append(path)
+                if not_readable(exc):
+                    continue  # nothing is known about what is in it, so nothing is recorded
                 if not cache or path in getattr(cache, "modified_keys", set()) or not ledger.is_known_key(marker_key(agent, path)):
                     ledger.note_unparsed(agent, path, error=_error_text(exc))
                 continue
             except Exception as exc:  # unknown format change: count it, never abort the scan
                 st.failed += 1
                 failed.append(path)
+                if not_readable(exc):
+                    continue  # nothing is known about what is in it, so nothing is recorded
                 if not cache or path in getattr(cache, "modified_keys", set()) or not ledger.is_known_key(marker_key(agent, path)):
                     ledger.note_unparsed(agent, path, error=_error_text(exc))
                 continue
@@ -169,6 +178,8 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
                 repair_text(session)
             drop_impossible_numbers(session)
             if not session.messages:
+                if len(winsupport.unread) > before:
+                    continue  # perhaps not empty at all; what the ledger has stays
                 m_key = marker_key(agent, path)
                 if not cache or path in getattr(cache, "modified_keys", set()) or not ledger.is_known_key(m_key):
                     ledger.note_unparsed(agent, path)
@@ -183,6 +194,10 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
             sessions.append(session)
             grouped.setdefault(key, []).append(session)
             grouped_paths.setdefault(key, []).append(path)
+            if len(winsupport.unread) > before:
+                partial.add(path)
+                if path in winsupport.unread[before:]:
+                    stale.add(path)
         skipped = getattr(module, "skipped_paths", None)
         if callable(skipped):
             for path in skipped():
@@ -191,8 +206,9 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
     if hasattr(ledger, "set_scan_scope"):
         ledger.set_scan_scope(scope)
     modified_keys = getattr(cache, "modified_keys", None) if cache else None
+    completed = getattr(cache, "completed", set())
     changed = [key for key, paths in grouped_paths.items()
-               if modified_keys is None or any(path in modified_keys for path in paths)]
+               if modified_keys is None or any(path in modified_keys or path in partial for path in paths)]
     if hasattr(ledger, "prepare_updates"):
         ledger.prepare_updates(changed)
     for key, group in grouped.items():
@@ -201,10 +217,17 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
         # Skip rewriting unchanged sessions already recorded in ledger.
         head = group[0]
         paths = grouped_paths[key]
-        if (modified_keys is not None and not any(p in modified_keys for p in paths)
-                and ledger.is_known(head.agent, head.id, head.subagent_of)):
+        fresh = modified_keys is None or any(p in modified_keys for p in paths)
+        incomplete = any(p in partial for p in paths)
+        known = ledger.is_known(head.agent, head.id, head.subagent_of)
+        if incomplete and (any(p in stale for p in paths) or fresh and known):
+            continue  # the next run can usually read everything; what the ledger has stays until then
+        if not fresh and not incomplete and known:
             continue
-        ledger.note_file(_merged_copy(group), paths)
+        ledger.note_file(_merged_copy(group), paths, partial=incomplete)
+        if not incomplete:
+            for path in completed.intersection(paths):
+                ledger.drop_partial(head.agent, path, key)
     for key, session in ledger.orphan_sessions(exclude_keys=seen):
         if key in seen:
             continue
@@ -759,7 +782,6 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
     # decision runs, so it is the same whether or not decisions come from cache.
     identity_sigs: Dict[int, str] = {}
     if attr_cache is not None:
-        fast_resolved = resolver._fast_resolve_cache
         for unit in units:
             top = unit.top
             seen_paths = set(top.cwd_counts)
@@ -771,7 +793,8 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
                     seen_paths.add(r)
             pairs = []
             for p in sorted(seen_paths):
-                proj = fast_resolved.get((p, False))
+                # Not just looked up: folding a deleted worktree empties the resolver's caches.
+                proj = resolver.resolve(p)
                 if proj is not None:
                     pairs.append(p + "\0" + proj.id)
             identity_sigs[id(top)] = "%s:%s" % (
@@ -1785,6 +1808,8 @@ def load_fast_export(fingerprint: Optional[str], directory: Optional[str] = None
         current = time.time() if now is None else now
         if current - scanned_at < 0 or current - scanned_at >= max_age:
             return None
+        if not ignore_fingerprint and not _still_unread(payload):
+            return None
         doc = payload.get("doc")
         if isinstance(doc, dict):
             _drop_unreset_quota_windows(doc)
@@ -1792,6 +1817,11 @@ def load_fast_export(fingerprint: Optional[str], directory: Optional[str] = None
     except (OSError, ValueError):
         pass
     return None
+
+
+def _still_unread(payload: dict) -> bool:
+    """Whether every file that was missing from a saved document still cannot be read."""
+    return not any(winsupport.readable(path) for path in payload.get("unread") or [])
 
 
 def save_fast_export(fingerprint: str, doc: dict, directory: Optional[str] = None,
@@ -1803,7 +1833,8 @@ def save_fast_export(fingerprint: str, doc: dict, directory: Optional[str] = Non
     try:
         os.makedirs(cdir, exist_ok=True)
         fd, tmp = tempfile.mkstemp(prefix=".export-last-", dir=cdir)
-        payload = {"fingerprint": fingerprint, "scanned_at": current, "doc": doc}
+        payload = {"fingerprint": fingerprint, "scanned_at": current, "doc": doc,
+                   "unread": sorted(set(winsupport.unread))}
         data = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
         with os.fdopen(fd, "w", encoding="utf-8", errors="replace") as handle:
             handle.write(data)
@@ -2348,6 +2379,8 @@ def load_fast_public_summary(fingerprint: str, directory: Optional[str] = None,
         current = time.time() if now is None else now
         if current - scanned_at < 0 or current - scanned_at >= 1800.0:  # 30 minutes
             return None
+        if not _still_unread(payload):
+            return None
         doc = payload.get("doc")
         if isinstance(doc, dict):
             _drop_unreset_quota_windows(doc)
@@ -2366,7 +2399,8 @@ def save_fast_public_summary(fingerprint: str, doc: dict, directory: Optional[st
     try:
         os.makedirs(cdir, exist_ok=True)
         fd, tmp = tempfile.mkstemp(prefix=".public-summary-last-", dir=cdir)
-        payload = {"fingerprint": fingerprint, "scanned_at": current, "doc": doc}
+        payload = {"fingerprint": fingerprint, "scanned_at": current, "doc": doc,
+                   "unread": sorted(set(winsupport.unread))}
         data = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
         with os.fdopen(fd, "w", encoding="utf-8", errors="replace") as handle:
             handle.write(data)
@@ -2522,6 +2556,8 @@ def load_fast_family_report(fingerprint: str, directory: Optional[str] = None,
         current = time.time() if now is None else now
         if current - scanned_at < 0 or current - scanned_at >= 1800.0:  # 30 minutes
             return None
+        if not _still_unread(payload):
+            return None
         doc = payload.get("doc")
         if isinstance(doc, dict):
             if scope is not None and doc.get("scope") != scope:
@@ -2555,6 +2591,7 @@ def save_fast_family_report(fingerprint: str, doc: dict, directory: Optional[str
             "doc": doc,
             "scope": saved_scope,
             "device": saved_device,
+            "unread": sorted(set(winsupport.unread)),
         }
         data = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
         with os.fdopen(fd, "w", encoding="utf-8", errors="replace") as handle:

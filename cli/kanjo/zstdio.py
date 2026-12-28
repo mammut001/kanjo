@@ -83,6 +83,7 @@ class _ZstdProcessStream(io.BufferedIOBase):
 
 def open_zstd(path: str):
     """Open a zstd file for binary reading. Raises OSError when no decoder can run."""
+    open(path, "rb").close()  # a file that cannot be read must not look like a missing decoder
     try:
         import zstandard
         source = open(path, "rb", buffering=0)

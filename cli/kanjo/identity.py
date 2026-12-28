@@ -25,7 +25,7 @@ import posixpath
 import re
 import tempfile
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
 from urllib.parse import unquote
 
@@ -279,6 +279,8 @@ class RepoInfo:
     remote_url: Optional[str]
     # enclosing repository, set only when this one has no remote (nested repo)
     outer: Optional["RepoInfo"] = None
+    # one of its git files could not be opened, so the remote or the root may be wrong: not cached
+    unread: bool = False
 
 
 def _dump_repo(info: Optional[RepoInfo]) -> Optional[dict]:
@@ -338,6 +340,8 @@ class Resolver:
         self._alias_of: Dict[str, str] = {}       # member id/path -> canonical id
         self.repo_cache = repo_cache
         self.worktree_cache = worktree_cache
+        self._unread: Set[str] = set()  # git files that could not be read; guesses made without them are kept with them
+        self._unread_dirs: Set[str] = set()  # folders that count as outside any repository because of such a file
         self._repo_dict_projects: Dict[Tuple, Optional[Project]] = {}
         self._hint_paths_added: Optional[List[Tuple[str, str]]] = None
         for canonical, members in (aliases or {}).items():
@@ -421,10 +425,12 @@ class Resolver:
         chain = []
         cur = path
         result = None
+        unread = False
         check = leaf_checked
         while True:
             if check and cur in self._dir_repo:
                 result = self._dir_repo[cur]
+                unread = unread or (result is None and cur in self._unread_dirs)
                 break
             if check and self.repo_cache is not None:
                 hit, cached = self.repo_cache.get(cur, self.fs_root)
@@ -435,7 +441,12 @@ class Resolver:
                 chain.append(cur)
                 dotgit = winsupport.join(cur, ".git") if win else os.path.join(cur, ".git")
                 if os.path.lexists(self._fs(dotgit)):
-                    info = self._read_repo(cur, dotgit)
+                    try:
+                        info = self._read_repo(cur, dotgit)
+                    except OSError as exc:
+                        winsupport.note_unread(self._fs(dotgit), exc)
+                        self._unread.add(self._fs(dotgit))
+                        info, unread = None, True
                     if info is not None:
                         result = info
                         break
@@ -447,10 +458,12 @@ class Resolver:
                 break
             cur = parent
 
+        if unread and result is not None:
+            result = replace(result, unread=True)  # an enclosing repository, standing in for the unread one
         dotgit = None
         sig = None
         dumped = None
-        if result is not None:
+        if result is not None and not result.unread:
             dotgit = winsupport.join(result.root, ".git")
             stat_path = self._fs(dotgit)
             if self.repo_cache is not None and stat_path in self.repo_cache._stat_sig_cache:
@@ -465,13 +478,16 @@ class Resolver:
                     sig = None
             dumped = _dump_repo(result)
 
+        if unread and result is None:
+            for c in chain + [path]:
+                self._unread_dirs.update((c, _private_alias(c)))
         for c in chain:
             self._dir_repo[c] = result
             alt_c = _private_alias(c)
             if alt_c != c:
                 self._dir_repo[alt_c] = result
             if self.repo_cache is not None:
-                if result is None:
+                if result is None and not unread:
                     self.repo_cache.put(c, None)
                     if alt_c != c:
                         self.repo_cache.put(alt_c, None)
@@ -485,7 +501,7 @@ class Resolver:
         if alt_p != path:
             self._dir_repo[alt_p] = result
         if self.repo_cache is not None:
-            if result is None:
+            if result is None and not unread:
                 self.repo_cache.put(path, None)
                 if alt_p != path:
                     self.repo_cache.put(alt_p, None)
@@ -519,13 +535,14 @@ class Resolver:
             try:
                 with open(self._fs(dotgit), "r", encoding="utf-8", errors="replace") as handle:
                     content = handle.read().strip()
-            except OSError:
+            except FileNotFoundError:
                 return None
             if not content.startswith("gitdir:"):
                 return None
             gitdir = content[len("gitdir:"):].strip()
             if not (os.path.isabs(gitdir) or winsupport.is_windows_path(gitdir)):
                 gitdir = norm(j(root, gitdir))
+        unread = False
         common = gitdir
         commondir_file = j(gitdir, "commondir")
         if os.path.isfile(self._fs(commondir_file)):
@@ -533,8 +550,10 @@ class Resolver:
                 with open(self._fs(commondir_file), "r", encoding="utf-8") as handle:
                     rel = handle.read().strip()
                 common = norm(j(gitdir, rel))
-            except OSError:
-                pass
+            except OSError as exc:
+                winsupport.note_unread(self._fs(commondir_file), exc)
+                self._unread.add(self._fs(commondir_file))
+                unread = True
         elif b(d(gitdir)) == "worktrees":
             # pruned worktree: admin dir is gone, but the layout tells us the main repo
             common = d(d(gitdir))
@@ -548,12 +567,18 @@ class Resolver:
         try:
             with open(self._fs(j(common, "config")), "r", encoding="utf-8", errors="replace") as handle:
                 remote_url = pick_remote(parse_git_config_remotes(handle.read()))
-        except OSError:
+        except FileNotFoundError:
             pass
+        except OSError as exc:
+            winsupport.note_unread(self._fs(j(common, "config")), exc)
+            self._unread.add(self._fs(j(common, "config")))
+            unread = True
         info = RepoInfo(root=self._real(root), main_root=self._real(main_root),
-                        common_dir=common, remote_url=remote_url)
+                        common_dir=common, remote_url=remote_url, unread=unread)
         if not remote_url:
             info.outer = self._outer_repo(info)
+            info.unread = (unread or (info.outer is not None and info.outer.unread)
+                           or (info.outer is None and winsupport.dirname(info.main_root) in self._unread_dirs))
         return info
 
     def _outer_repo(self, info: RepoInfo) -> Optional[RepoInfo]:
@@ -1154,7 +1179,7 @@ class Resolver:
                         del self.projects[bproj.id]
 
                     if self.worktree_cache is not None:
-                        self.worktree_cache.put_bundle(bproj.id, best_pid, bproj.paths, bproj_relevant_sigs)
+                        self.worktree_cache.put_bundle(bproj.id, best_pid, bproj.paths, bproj_relevant_sigs, self._unread)
 
                     self._worktree_prefix_cache.clear()
                     self._resolve_cache.clear()
@@ -1272,14 +1297,14 @@ class Resolver:
                     self._worktrees[alt_d] = best_pid
                 self.projects[best_pid].add_path(d)
                 if self.worktree_cache is not None:
-                    self.worktree_cache.put_worktree(d, best_pid, d_relevant_sigs)
+                    self.worktree_cache.put_worktree(d, best_pid, d_relevant_sigs, self._unread)
                 self._worktree_prefix_cache.clear()
                 self._resolve_cache.clear()
                 self._fast_resolve_cache.clear()
                 self._repo_dict_projects.clear()
                 known_projects[best_pid].append(d)
             elif self.worktree_cache is not None:
-                self.worktree_cache.put_worktree(d, None, d_relevant_sigs)
+                self.worktree_cache.put_worktree(d, None, d_relevant_sigs, self._unread)
         self._repo_dict_projects.clear()
 
     @staticmethod

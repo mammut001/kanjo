@@ -22,6 +22,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Claude Code: a session's sub-agent logs are no longer read twice in a full scan, or all again each time the session itself grows. With a running session of 39 MB and 79 sub-agents, a refresh went from about 9.5 to 3 seconds.
 
+### Fixed
+
+- A session no longer disappears from the totals when its log could not be read for a moment, for example because an antivirus or backup program had it open. The failure was remembered until the log changed again, so a finished session stayed away for good. Sessions already lost this way come back. The same goes for the project, the title or the usage that Grok, Copilot, Kimi Code and Qwen Code keep in a file beside the log. `kanjo disk clean` no longer moves logs that Kanjo has not been able to read.
+- A project no longer changes its name, or joins the repository around it, for good when its git config file could not be read for a moment, for example because an antivirus or backup program had it open. Projects already renamed this way are recognized again. A new Git remote is also noticed when the logs contain a deleted worktree of another repository.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

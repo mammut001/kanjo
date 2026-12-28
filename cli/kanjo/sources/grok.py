@@ -106,7 +106,8 @@ def _unified_inference_by_sid(log_path: str) -> Dict[str, List[Tuple[float, floa
                 elapsed = ctx.get("model_elapsed_ms")
                 if isinstance(elapsed, (int, float)) and not isinstance(elapsed, bool) and elapsed > 0:
                     by_sid.setdefault(sid, []).append((ts, float(elapsed)))
-    except OSError:
+    except OSError as exc:
+        winsupport.note_unread(real_path, exc)
         return {}
 
     for recs in by_sid.values():
@@ -197,7 +198,9 @@ def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]
                         subagent_of = str(pid)
                     elif kind and "subagent" in str(kind):
                         subagent_of = "subagent"
-                except (OSError, ValueError):
+                except OSError as exc:
+                    winsupport.note_unread(sum_path, exc)
+                except ValueError:
                     pass
             found.append((path, subagent_of))
     return found
@@ -326,7 +329,9 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
         try:
             with open(summary_path, "r", encoding="utf-8") as handle:
                 summary_data = json.load(handle)
-        except (OSError, ValueError):
+        except OSError as exc:
+            winsupport.note_unread(summary_path, exc)
+        except ValueError:
             summary_data = {}
     if not isinstance(summary_data, dict):
         summary_data = {}

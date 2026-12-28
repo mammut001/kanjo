@@ -94,6 +94,43 @@ class PerfQuietTest(unittest.TestCase):
         self.assertEqual(code_m2, 0)
         self.assertEqual(out_m1, out_m2)
 
+    def test_an_export_that_could_not_read_a_log_is_reused_only_until_the_log_opens(self):
+        from kanjo import winsupport
+        from kanjo.sources import claude
+        from kanjo.sources.base import ParseError
+        for name, folder in self.env.items():
+            if folder == self.tmp:  # Kanjo's own files lie below it and would count as changed logs
+                self.env[name] = os.path.join(self.logs_dir, "none")
+        complete = json.loads(self._run_cli("export", "--no-cache")[1])
+        shutil.rmtree(self.data_dir)
+        parse, held, parsed = claude.parse_file, [], []
+
+        def parse_or_fail(path, *args, **kwargs):
+            if not held:
+                held.append(path)
+            parsed.append(path)
+            if path == held[0] and not opened:
+                raise ParseError("[Errno 13] Permission denied: %r" % path)
+            return parse(path, *args, **kwargs)
+
+        for kind in ((), ("--public-summary",), ("--family-report",)):
+            opened = False
+            del held[:]
+            shutil.rmtree(self.cache_dir)
+            with self.subTest(kind=kind), mock.patch.object(claude, "parse_file", parse_or_fail):
+                partial = self._run_cli("export", *kind)[1]
+                self.assertTrue(held)
+                del parsed[:]
+                with mock.patch.object(winsupport, "readable", lambda path: path != held[0]):
+                    self.assertEqual(self._run_cli("export", *kind)[1], partial)
+                self.assertEqual(parsed, [])
+                opened = True
+                again = json.loads(self._run_cli("export", *kind)[1])
+                self.assertEqual(parsed, held)  # that one, and no other
+                if not kind:
+                    self.assertEqual(again["totals"]["cost"], complete["totals"]["cost"])
+                    self.assertEqual(again["buckets"]["parse_failed"], complete["buckets"]["parse_failed"])
+
     def test_touching_one_fixture_file_forces_reparse(self):
         code1, out1, _ = self._run_cli("export")
         self.assertEqual(code1, 0)

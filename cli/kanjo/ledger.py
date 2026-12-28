@@ -15,6 +15,8 @@ recorded yet. On upsert the path lists are unioned.
 A discovered file that produces no billable messages, or that raises
 ``ParseError``, is stored as a lightweight row (``empty`` or ``error``) keyed
 by path. Those rows count as imported and are never turned back into sessions.
+A file that could not be opened gets no row; a session without one of the files
+beside its log is ``partial`` until that file can be read.
 Session entries are never dropped because the file is gone; ``--forget-orphans``
 is the only removal. A session is an orphan only when every recorded path is gone.
 """
@@ -377,12 +379,14 @@ class Ledger:
         key = entry_key(agent, session_id, parent)
         return self.is_known_key(key)
 
-    def note_file(self, session: Session, source_paths: Union[str, List[str]]) -> None:
+    def note_file(self, session: Session, source_paths: Union[str, List[str]], partial: bool = False) -> None:
         """Upsert ``session``, unioning ``source_paths`` with any already stored.
 
         ``source_paths`` is one path or a list. No-op when every path is already
         recorded and its signature is unchanged. ``source_path`` stays the first
-        sorted path so older readers still see a single file.
+        sorted path so older readers still see a single file. ``partial`` marks a
+        result that misses a file beside the log; a complete one replaces it even
+        though the log itself is the same.
         """
         incoming = [source_paths] if isinstance(source_paths, str) else list(source_paths or [])
         deduped: List[str] = []
@@ -403,7 +407,8 @@ class Ledger:
         new_paths = sorted(set(old_paths) | set(deduped))
         old_sigs = _known_sigs(old) if old_is_session else {}
         if (old_is_session and set(deduped) <= set(old_paths)
-                and all(old_sigs.get(path) == sigs_now[path] for path in deduped)):
+                and all(old_sigs.get(path) == sigs_now[path] for path in deduped)
+                and (partial or not old.get("partial"))):
             return
         dumped = _dump_session(session)
         if old_is_session and old.get("session") == dumped:
@@ -414,6 +419,9 @@ class Ledger:
             if len(new_paths) > 1:
                 old["path_sigs"] = {path: known[path] for path in new_paths if path in known}
             old["file_sig"] = known.get(new_paths[0])
+            old.pop("partial", None)
+            if partial:
+                old["partial"] = True
             self._entries[key] = old
             self.dirty = True
             self.dirty_keys.add(key)
@@ -431,6 +439,8 @@ class Ledger:
             "imported_at": iso_utc(time.time()),
             "file_sig": file_sig,
         }
+        if partial:
+            entry["partial"] = True
         if len(new_paths) > 1:
             entry["path_sigs"] = {path: known[path] for path in new_paths if path in known}
         self._entries[key] = entry
@@ -475,6 +485,16 @@ class Ledger:
         self.entries[key] = entry
         self.dirty = True
         self.dirty_keys.add(key)
+
+    def drop_partial(self, agent: str, source_path: str, keep: str) -> None:
+        """Remove incomplete results of ``source_path`` other than row ``keep``: the file that was
+        missing may hold the session's id, and the session would count twice."""
+        for key, entry in list(self.entries.items()):
+            if (key != keep and _is_session_entry(entry) and entry.get("partial")
+                    and agent_of(key, entry) == agent and source_path in paths_of(entry)):
+                del self.entries[key]
+                self.dirty = True
+                self.dirty_keys.add(key)
 
     def _drop_marker(self, agent: str, source_path: str) -> None:
         key = marker_key(agent, source_path)
