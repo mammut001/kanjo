@@ -1,4 +1,7 @@
 import os
+import shutil
+import sqlite3
+import tempfile
 import unittest
 
 from kanjo.pricing import default_book
@@ -39,6 +42,19 @@ class HermesSourceTest(unittest.TestCase):
         self.assertEqual(msg.cache_write, 100)
         self.assertEqual(msg.thinking, 60)
         self.assertEqual(msg.key, "hermes:hermes-sess-1:nousresearch/hermes-3-llama-3.1-70b:0")
+
+    def test_one_task_through_two_providers_counts_twice(self):
+        with tempfile.TemporaryDirectory() as home:
+            shutil.copy(os.path.join(FIXTURE_HERMES, "state.db"), home)
+            db = sqlite3.connect(os.path.join(home, "state.db"))
+            for provider, count in (("openai", 1000), ("openrouter", 7000)):
+                db.execute("INSERT INTO session_model_usage (session_id, model, task, billing_provider, input_tokens)"
+                           " VALUES ('hermes-sess-1', 'gpt-6-sol', 'compression', ?, ?)", (provider, count))
+            db.commit()
+            db.close()
+            session = hermes.parse_file(hermes.discover([home])[0][0])
+        self.assertEqual(sorted(m.input for m in session.messages), [1000, 1200, 7000])
+        self.assertEqual(len({m.key for m in session.messages}), 3)
 
     def test_pricing(self):
         discovered = hermes.discover([FIXTURE_HERMES])

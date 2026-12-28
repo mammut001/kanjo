@@ -147,6 +147,7 @@ def _parse_events_file(path: str, subagent_of: Optional[str] = None) -> Session:
 
     user_title = None
     asst_messages: List[dict] = []
+    after_shutdown: List[dict] = []  # a session resumed later, not summed up in modelMetrics yet
     shutdown_event = None
 
     for event in events:
@@ -165,9 +166,11 @@ def _parse_events_file(path: str, subagent_of: Optional[str] = None) -> Session:
 
         elif etype == "assistant.message":
             asst_messages.append(event)
+            after_shutdown.append(event)
 
         elif etype == "session.shutdown":
             shutdown_event = event
+            after_shutdown = []
 
     session.title = user_title or short_title(ws_data.get("name"))
 
@@ -207,9 +210,10 @@ def _parse_events_file(path: str, subagent_of: Optional[str] = None) -> Session:
                     key=key,
                 )
             )
-    elif asst_messages:
-        # Fallback to individual assistant.message events if shutdown was not recorded
-        for amsg in asst_messages:
+    # Individual assistant.message events for everything no shutdown has recorded
+    pending = after_shutdown if model_metrics else asst_messages
+    if pending:
+        for amsg in pending:
             adata = amsg.get("data") or {}
             model_id = adata.get("model") or "unknown"
             out = int(adata.get("outputTokens") or 0)
