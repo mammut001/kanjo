@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+
+### Fixed
+
+- Charts on Mac and iPhone show the day daylight saving time starts in Chile, Egypt, Lebanon and Cuba. That day has no midnight there, so it was left out.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

@@ -998,14 +998,6 @@ public enum ReportDates {
         f.formatOptions = [.withInternetDateTime]
         return f
     }()
-    private static let dayFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.calendar = Calendar(identifier: .gregorian)
-        f.timeZone = .current
-        f.dateFormat = "yyyy-MM-dd"
-        return f
-    }()
 
     public static func parseTimestamp(_ s: String) -> Date? {
         if let d = fastParse(s) { return d }
@@ -1090,8 +1082,22 @@ public enum ReportDates {
         return Date(timeIntervalSince1970: TimeInterval(days * 86400 + hh * 3600 + mm * 60 + ss) + fraction - TimeInterval(secondsFromGMT))
     }
 
-    /// "YYYY-MM-DD"（契约里的本地日期）→ 本地零点。
+    /// "YYYY-MM-DD"（契约里的本地日期）→ 本地当天的开始。
+    /// 智利、埃及等地夏令时开始那天没有零点，`DateFormatter` 会返回 nil；`Calendar` 给出当天最早的时刻。
     public static func parseDay(_ s: String) -> Date? {
-        dayFormatter.date(from: s)
+        parseDay(s, timeZone: .current)
+    }
+
+    static func parseDay(_ s: String, timeZone: TimeZone) -> Date? {
+        let parts = s.split(separator: "-", omittingEmptySubsequences: false)
+        guard parts.count == 3, let year = Int(parts[0]), let month = Int(parts[1]), let day = Int(parts[2])
+        else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        guard let date = calendar.date(from: DateComponents(year: year, month: month, day: day)),
+              calendar.dateComponents([.year, .month, .day], from: date)
+                == DateComponents(year: year, month: month, day: day)
+        else { return nil }
+        return date
     }
 }
