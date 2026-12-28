@@ -40,6 +40,7 @@ from datetime import datetime
 from typing import Dict, Optional, Tuple
 
 from . import price_refresh
+from .winsupport import read_user_text
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _DATA_DIR = os.path.dirname(_HERE)
@@ -182,8 +183,7 @@ _ANTIGRAVITY_SUFFIX_RE = re.compile(r"-(?:low|medium|high|xhigh|thinking|n|tiere
 
 def _load_json(path):
     try:
-        with open(path, "r", encoding="utf-8-sig") as handle:
-            return json.load(handle)
+        return json.loads(read_user_text(path))
     except (OSError, ValueError):
         return {}
 

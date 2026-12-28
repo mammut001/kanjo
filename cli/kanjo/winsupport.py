@@ -157,6 +157,19 @@ def config_dir(name: str) -> str:
     return os.path.expanduser(os.path.join("~", ".config", name))
 
 
+# Files a person writes by hand.
+def read_user_text(path: str) -> str:
+    """Text of a hand-written file: UTF-8, or UTF-16 with a byte-order mark.
+
+    Windows PowerShell 5.1 writes UTF-16 with ``>`` and ``Out-File``. Raises
+    ``UnicodeDecodeError`` (a ``ValueError``) for any other encoding.
+    """
+    with open(path, "rb") as handle:
+        raw = handle.read()
+    encoding = "utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig"
+    return raw.decode(encoding).replace("\r\n", "\n").replace("\r", "\n")
+
+
 # Kanjo's own directories. ``KANJO_CONFIG_DIR`` / ``KANJO_DATA_DIR`` / ``KANJO_CACHE_DIR``
 # override all of them on every platform.
 def kanjo_config_dir() -> str:

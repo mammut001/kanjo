@@ -590,8 +590,12 @@ def cmd_usage(args) -> int:
     current_account = None
 
     if data_path:
-        with open(data_path, "r", encoding="utf-8-sig") as f:
-            doc = json.load(f)
+        try:
+            doc = json.loads(winsupport.read_user_text(data_path))
+        except (OSError, ValueError) as exc:
+            raise ConfigError("cannot read --data %s: %s" % (data_path, exc))
+        if not isinstance(doc, dict):
+            raise ConfigError("--data %s is not a kanjo export" % data_path)
         if isinstance(doc.get("antigravity_accounts"), dict):
             antigravity_accounts_data = doc["antigravity_accounts"]
             current_account = antigravity_accounts_data.get("current")
