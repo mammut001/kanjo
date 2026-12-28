@@ -6,6 +6,7 @@ using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
+using Kanjo.App.Views;
 using Kanjo.Core;
 using Velopack;
 
@@ -26,6 +27,7 @@ public static class Program
     /// - `--snapshot &lt;out.png&gt; [...]`：离屏渲染成 PNG 后退出 0（macOS 上也能跑，用于开发对图）。
     /// - `--share-image &lt;out.png&gt; --data &lt;json&gt;`：离屏渲染用量分享图后退出 0。
     /// - `--window`：普通窗口（开发调试用）。
+    /// - `--welcome`：只开欢迎窗口（开发调试用）。
     /// - 默认：托盘应用（Windows 上是通知区域图标 + 弹出面板）。
     /// </summary>
     [STAThread]
@@ -87,9 +89,9 @@ public static class Program
         }
 
         // 单实例：托盘应用第二次启动时把「激活面板」发给已运行的实例，然后自己退出。
-        // --window（开发预览）不限制，方便同时开窗口和托盘。
+        // --window / --welcome（开发预览）不限制，方便同时开窗口和托盘。
         SingleInstanceCoordinator? single = null;
-        if (!args.Contains("--window"))
+        if (!args.Contains("--window") && !args.Contains("--welcome"))
         {
             single = new SingleInstanceCoordinator();
             if (!single.IsPrimary)
@@ -154,6 +156,8 @@ public sealed class KanjoApplication : Application
         }
 
         var args = desktop.Args ?? Environment.GetCommandLineArgs();
+        // 要在 AppServices.Create 之前看：那里的设置迁移会写键，新用户也会变得像用过。
+        var hasPriorUse = WelcomeGate.HasPriorUse(AppSettings.ForLaunch(args), new LastExportCache().FilePath);
         _services = AppServices.Create(args);
         var services = _services;
         L10n.Store = services.Settings;
@@ -162,7 +166,17 @@ public sealed class KanjoApplication : Application
         Appearance.Apply(services.Settings);
         desktop.Exit += (_, _) => DisposeServices();
 
-        if (args.Contains("--window"))
+        if (args.Contains("--welcome"))
+        {
+            desktop.Startup += async (_, _) =>
+            {
+                await Task.Run(services.StartBackground);
+                services.NotifyChanged();
+            };
+            desktop.MainWindow = new WelcomeWindow(services);
+            desktop.MainWindow.Show();
+        }
+        else if (args.Contains("--window"))
         {
             // 开发预览：可以带 --route 直接打开某一页（和 Mac 的 --window --route 一致）。
             // 后台行为（监听 / 定时器）在预览模式下也运行（Mac 的 ReportStore 是单例）。
@@ -192,6 +206,14 @@ public sealed class KanjoApplication : Application
             _updates = UpdateService.Create(args, dispatch: services.DispatchAction, settings: services.Settings);
             services.UseUpdates(_updates);
             _tray = new TrayController(services, _updates);
+            services.ShowSyncSettings = _tray.ShowSyncSettings;
+
+            // 新用户第一次启动：告诉他图标在哪（测试用的设置 suite 不弹）。
+            if (AppSettings.SuiteName(args, AppSettings.ReadEnvironment()) is null &&
+                WelcomeGate.TakeFirstLaunch(services.Settings, hasPriorUse))
+            {
+                desktop.Startup += (_, _) => WelcomeWindow.Show(services);
+            }
 
             // 第二次启动的实例请求激活：把已运行实例的面板弹出来。
             if (SingleInstance is { IsPrimary: true } coordinator)

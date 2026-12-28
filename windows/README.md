@@ -68,7 +68,8 @@ $HOME/.dotnet/dotnet run --project windows/src/Kanjo.App -- --window --route pro
 | `--data <file>` / `KANJO_DATA` | 直接读一份导出的 JSON，不跑 CLI |
 | `--disk-data <file>` | 磁盘页读这份磁盘报告 JSON，不跑 `kanjo disk` |
 | `--window` | 普通窗口（开发 / 调试），不使用托盘 |
-| `--defaults-suite <name>` / `KANJO_DEFAULTS_SUITE` | 用 `settings-<name>.json` 隔离设置；`--window` / `--snapshot` / `--share-image` 会自动用 `kanjo-preview` |
+| `--welcome` | 只开欢迎窗口（开发 / 调试）；正式运行时只在新用户第一次启动时弹出 |
+| `--defaults-suite <name>` / `KANJO_DEFAULTS_SUITE` | 用 `settings-<name>.json` 隔离设置；`--window` / `--welcome` / `--snapshot` / `--share-image` 会自动用 `kanjo-preview` |
 | `--route <value>` | 启动时打开哪一页（见下） |
 | `--snapshot <out.png>` | 离屏渲染面板到 PNG 后退出 0 |
 | `--snapshot-scale <n>` | 截图倍率（默认 2） |
@@ -333,7 +334,7 @@ Windows 上返回 `%USERPROFILE%` / `%APPDATA%` / `%LOCALAPPDATA%` 下的真实�
 **只用其中一个**：用 App 就把计划任务停掉（`Disable-ScheduledTask -TaskName "Kanjo 家庭上报"`），反之亦然。
 Mac 上不存在这个脚本，所以 App 里没有对应提示。
 
-**单实例：** 只有托盘模式限制单实例；`--window`（开发预览）和 `--snapshot`（离屏截图）可以随便开多个。
+**单实例：** 只有托盘模式限制单实例；`--window` / `--welcome`（开发预览）和 `--snapshot`（离屏截图）可以随便开多个。
 第二次启动会等 2 秒尝试连上主实例的管道，连不上就当作自己启动（宁可多开也不开不起来）。
 
 ## 打包、安装、更新（批次 5）
