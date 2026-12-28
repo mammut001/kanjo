@@ -790,5 +790,15 @@ class OptionalAuthAndAntigravityViewTests(unittest.TestCase):
             self.assertIn(marker, js_src)
 
 
+class RoundingTests(unittest.TestCase):
+    def test_halves_go_up_as_in_the_page_script(self):
+        from family_server.dashboard import format_tokens
+        from family_server.dashboard_view import format_approx_cost
+        self.assertEqual([format_tokens(n) for n in (999, 1249, 1250, 1_125_000, 2_500_000_000)],
+                         ["999", "1.2k", "1.3k", "1.13M", "2.50B"])
+        self.assertEqual([format_approx_cost(c) for c in (0, 3.5, 12.5, 1220, 1234567.5)],
+                         ["≈ $0", "≈ $3.50", "≈ $13", "≈ $1,220", "≈ $1,234,568"])
+
+
 if __name__ == "__main__":
     unittest.main()

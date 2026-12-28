@@ -449,6 +449,7 @@ def render_settings_html(
     members: Optional[Sequence[Dict]] = None,
     created_token: Optional[Dict[str, str]] = None,
     member_error: Optional[str] = None,
+    new_member_name: str = "",
     member_notice: Optional[str] = None,
     report_url: Optional[str] = None,
     auth_mode: str = "google",
@@ -1010,7 +1011,8 @@ def render_settings_html(
     doc.extend([
         '        <form method="POST" action="/settings/members/add" class="add-member-form">',
         '          <label for="new-member-name" class="sr-only">新成员名称</label>',
-        '          <input type="text" id="new-member-name" name="name" maxlength="64" required class="input-text" placeholder="输入成员名称（如 Alice、爸爸）">',
+        '          <input type="text" id="new-member-name" name="name" maxlength="64" required class="input-text" '
+        f'value="{html.escape(new_member_name, quote=True)}" placeholder="输入成员名称（如 Alice、爸爸）">',
         '          <button type="submit" class="btn-submit">添加并生成令牌</button>',
         '        </form>',
     ])

@@ -16,7 +16,7 @@ import os
 from typing import List, Optional
 
 from . import ranges
-from .dashboard import COST_NOTE, format_cost, format_dt, format_os, format_tokens, parse_iso
+from .dashboard import COST_NOTE, fixed, format_cost, format_dt, format_os, format_tokens, parse_iso
 from .pages_view import THEME_TOKENS_CSS, favicon_link_tag, kanjo_mark_svg
 
 STATUS_TEXT = {"ok": "正常", "stale": "超过 2 小时未上报", "never": "从未上报"}
@@ -823,7 +823,7 @@ def format_approx_cost(cost: float) -> str:
     if val <= 0:
         return "≈ $0"
     if val >= 10:
-        return f"≈ ${val:,.0f}"
+        return f"≈ ${int(fixed(val, 0)):,}"
     return f"≈ ${val:,.2f}"
 
 
@@ -1302,7 +1302,7 @@ def _rank_row(row: dict, meta: dict, rng: dict) -> str:
                     short_lbl = _short_window_label(str(w["label"]))
                     out.append(
                         f'<span class="quota-pill-win">{_e(short_lbl)} '
-                        f'<strong style="color: {_pct_color(used)};">余 {rem:.0f}%</strong></span>'
+                        f'<strong style="color: {_pct_color(used)};">余 {fixed(rem, 0)}%</strong></span>'
                     )
                 out.append('</span>')
             out.append('</div></div>')
