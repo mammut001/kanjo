@@ -23,7 +23,7 @@ public sealed class ParityDumpTests : KanjoTestCase
             ("America/New_York", "2024-02-29T12:00:00Z"),
         ];
         static long Cents(double x) => (long)Math.Round(x * 100, MidpointRounding.AwayFromZero);
-        static string Stamp(DateTimeOffset date) => date.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'");
+        static string Stamp(DateTimeOffset date) => date.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture);
         static string Fallback(Project p) => DominantAgent.Of(p.ByAgent)?.Agent ?? p.ByAgent.FirstOrDefault()?.Agent ?? "unknown";
         var result = new Dictionary<string, object>();
         foreach (var (zone, instant) in scenarios)
@@ -65,7 +65,7 @@ public sealed class ParityDumpTests : KanjoTestCase
                 return new { plan = sub.Plan, start = sub.CycleStart, end = sub.CycleEnd, value = Cents(row.Usage), multiplier = row.Multiplier is { } m ? Cents(m) : (long?)null };
             });
             var quotas = report.QuotaWindows!.ToDictionary(pair => pair.Key, pair => SubscriptionValue.QuotaRows(pair.Value, tz, now).Select(row => new { id = row.Id, reset = row.Id == "weekly" ? pair.Value.WeeklyResetsAt : row.Id == "five_hour" ? pair.Value.FiveHourResetsAt : pair.Value.ExtraWindows?.FirstOrDefault(w => w.Id == row.Id)?.ResetsAt, ended = row.Detail == L10n.Tr("overview.quota.ended"), percent = row.Percent }).ToArray());
-            var heat = report.Projects.ToDictionary(p => p.Id, p => HeatStrip.Weekly(p.ByDay, now, Fallback(p), timezone: tz).Select(w => new { start = w.Start.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"), cost = Cents(w.Cost), tokens = w.Tokens, agents = w.ByAgent.ToDictionary(a => a.Key, a => Cents(a.Value)), agentTokens = w.ByAgentTokens }).ToArray());
+            var heat = report.Projects.ToDictionary(p => p.Id, p => HeatStrip.Weekly(p.ByDay, now, Fallback(p), timezone: tz).Select(w => new { start = Stamp(w.Start), cost = Cents(w.Cost), tokens = w.Tokens, agents = w.ByAgent.ToDictionary(a => a.Key, a => Cents(a.Value)), agentTokens = w.ByAgentTokens }).ToArray());
             var reference = WeeklyTokens.Reference(now, ReportDates.ParseTimestamp(report.GeneratedAt));
             result[zone + "|" + instant] = new { ranges, subscriptions = subs, quotas, weeklyTokens = WeeklyTokens.Since(reference, report.Projects, tz), heat };
         }

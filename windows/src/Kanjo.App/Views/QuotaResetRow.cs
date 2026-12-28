@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -220,10 +221,11 @@ public sealed class QuotaResetRow : StackPanel
         var local = TimeZoneInfo.ConvertTime(date, timezone);
         var lang = L10n.CurrentLanguage;
         var culture = Fmt.CultureFor(lang);
+        var time = local.ToString("HH:mm", CultureInfo.InvariantCulture);
         if (lang.StartsWith("zh", StringComparison.Ordinal))
         {
             var weekday = culture.DateTimeFormat.GetAbbreviatedDayName(local.DayOfWeek);
-            return $"{local.Month}月{local.Day}日 {weekday} {local:HH:mm}";
+            return $"{local.Month}月{local.Day}日 {weekday} {time}";
         }
         if (lang.StartsWith("ja", StringComparison.Ordinal))
         {
@@ -243,7 +245,7 @@ public sealed class QuotaResetRow : StackPanel
         }
         var enWeekday = culture.DateTimeFormat.GetAbbreviatedDayName(local.DayOfWeek);
         var enMonth = culture.DateTimeFormat.GetAbbreviatedMonthName(local.Month);
-        return $"{enWeekday}, {enMonth} {local.Day} at {local:HH:mm}";
+        return $"{enWeekday}, {enMonth} {local.Day} at {time}";
     }
 }
 

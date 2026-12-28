@@ -105,7 +105,7 @@ public static class Icons
         }
         sb.Append(" Z ");
         // 中心孔（反向绕，形成孔洞）。
-        sb.Append($"M{cx - holeRadius:0.###},{cy:0.###} A{holeRadius:0.###},{holeRadius:0.###} 0 1 0 " +
+        sb.Append(CultureInfo.InvariantCulture, $"M{cx - holeRadius:0.###},{cy:0.###} A{holeRadius:0.###},{holeRadius:0.###} 0 1 0 " +
                   $"{cx + holeRadius:0.###},{cy:0.###} A{holeRadius:0.###},{holeRadius:0.###} 0 1 0 " +
                   $"{cx - holeRadius:0.###},{cy:0.###} Z");
         return sb.ToString();
@@ -114,8 +114,8 @@ public static class Icons
         {
             var x = cx + r * Math.Cos(angle);
             var y = cy + r * Math.Sin(angle);
-            if (first) b.Append($"M{x:0.###},{y:0.###} ");
-            else b.Append($"L{x:0.###},{y:0.###} ");
+            // 路径里的小数点必须是「.」：按系统区域拼出「1,5」的话解析会抛异常，整个面板都打不开。
+            b.Append(CultureInfo.InvariantCulture, $"{(first ? 'M' : 'L')}{x:0.###},{y:0.###} ");
         }
     }
 

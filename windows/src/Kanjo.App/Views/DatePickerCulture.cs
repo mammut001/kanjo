@@ -88,14 +88,15 @@ public static class DatePickerCulture
     public static CalendarDatePicker Create(string lang, string accessibleName, DateTime? selected)
     {
         var culture = Fmt.CultureFor(lang);
-        var picker = new LocalizedCalendarDatePicker(culture)
+        // 基类在构造函数里就按当前文化定下每周从星期几开始，所以构造也要在目标文化里。
+        var picker = WithCulture(culture, () => new LocalizedCalendarDatePicker(culture)
         {
             FontSize = FieldFontSize,
             Height = FieldHeight,
             Width = FieldWidth,
             SelectedDateFormat = CalendarDatePickerFormat.Custom,
             CustomDateFormatString = ShortPattern(culture),
-        };
+        });
         // 先写日期（在目标文化里）再挂事件：构造时不会把程序设的日期当成用户改动。
         WithCulture(culture, () =>
         {
@@ -108,8 +109,13 @@ public static class DatePickerCulture
         return picker;
     }
 
-    /// <summary>应用语言的短日期格式，只含数字和分隔符（不带星期、不带月份名）。</summary>
-    public static string ShortPattern(CultureInfo culture) => culture.DateTimeFormat.ShortDatePattern;
+    /// <summary>
+    /// 应用语言的短日期格式，只含数字和分隔符（不带星期、不带月份名）。
+    /// 格式里不加引号的「/」会换成当前文化的分隔符（德语区域是「.」），所以换成它在这种语言里的样子并加引号。
+    /// </summary>
+    public static string ShortPattern(CultureInfo culture) =>
+        culture.DateTimeFormat.ShortDatePattern.Replace("/", "'" + culture.DateTimeFormat.DateSeparator + "'",
+            StringComparison.Ordinal);
 
     /// <summary>临时切换当前线程的文化，释放时还原；文化为空时什么都不做。</summary>
     public static IDisposable Enter(CultureInfo? culture)

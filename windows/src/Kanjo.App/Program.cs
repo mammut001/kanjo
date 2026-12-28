@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -12,6 +13,14 @@ namespace Kanjo.App;
 
 public static class Program
 {
+    /// <summary>
+    /// 界面上的数字和日期只看应用内语言（<see cref="Fmt"/> 自己带格式），和 Mac 一样不跟随系统「区域」。
+    /// 把整个进程固定住，漏写格式的地方才不会在德语系统上拼出「1,5」、在泰语系统上写出佛历年份。
+    /// 系统语言的判断用的是 <see cref="CultureInfo.CurrentUICulture"/>，不受影响。
+    /// </summary>
+    public static void PinFormats() =>
+        CultureInfo.CurrentCulture = CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
+
     /// <summary>
     /// 启动模式：
     /// - `--snapshot &lt;out.png&gt; [...]`：离屏渲染成 PNG 后退出 0（macOS 上也能跑，用于开发对图）。
@@ -38,6 +47,7 @@ public static class Program
             });
         }
         velopack.Run();
+        PinFormats();
 
         // 浏览器带着登录回调拉起的进程：把地址交给正在运行的实例就退出，别的参数一概不看
         // （地址是网页能控制的内容）。没有正在运行的实例就没有正在等的登录，直接丢掉。
