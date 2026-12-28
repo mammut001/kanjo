@@ -104,6 +104,7 @@ public static class Program
 
         // 主实例：协调器交给 KanjoApplication，收到「激活」时把面板弹出来。
         KanjoApplication.SingleInstance = single;
+        CrashReport.Install();
 
         try
         {
@@ -116,9 +117,11 @@ public static class Program
         }
         catch (Exception e)
         {
+            // 运行中没处理的异常也会到这里。
+            CrashReport.Report(e);
             // 无显示器 / 沙箱环境（远程 CI、没有窗口服务器的会话）里原生后端起不来。
             // 截图模式不需要窗口，用 --snapshot；这里给出可读的提示而不是一串堆栈。
-            Console.Error.WriteLine($"Kanjo could not start the desktop backend: {e.Message}");
+            Console.Error.WriteLine($"Kanjo stopped or could not start the desktop backend: {e.Message}");
             Console.Error.WriteLine("If this machine has no display, use --snapshot <out.png> instead.");
             return 1;
         }
@@ -246,6 +249,27 @@ public sealed class KanjoApplication : Application
         catch (Exception)
         {
             // 登录没成不影响别的；设置页上仍然是「登录」按钮或重试。
+        }
+    }
+
+    /// <summary>
+    /// 异常退出时不会走 <c>desktop.Exit</c>：收掉托盘图标（不然它会留在任务栏上，直到鼠标划过）和还在跑的 CLI。
+    /// 收尾本身再出错也不能盖住原来的异常。
+    /// </summary>
+    public static void CleanUpAfterCrash()
+    {
+        if (!Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
+        {
+            Avalonia.Threading.Dispatcher.UIThread.Post(CleanUpAfterCrash);
+            return;
+        }
+        try
+        {
+            (Current as KanjoApplication)?.DisposeServices();
+        }
+        catch (Exception)
+        {
+            // 进程马上就结束，剩下的由系统回收。
         }
     }
 

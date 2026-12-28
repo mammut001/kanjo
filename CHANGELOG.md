@@ -160,6 +160,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Family server: a report with an impossible quota window length no longer makes the dashboard fail to open for everyone.
 
+### Fixed
+
+- Windows: when an error stops Kanjo, it says so and names a file with the details (`%APPDATA%\Kanjo\last-crash.txt`, kept on your computer). Until now the icon just disappeared from the taskbar, or stayed there as an empty shell until the mouse passed over it.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
