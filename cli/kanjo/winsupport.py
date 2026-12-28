@@ -333,7 +333,10 @@ def network_share(path: Optional[str]) -> Optional[str]:
     """
     if not path or path[:2] not in ("\\\\", "//", "\\/", "/\\"):
         return None
-    key = normcase_key("\\\\" + path[2:].replace("/", "\\"))
+    rest = path[2:].replace("/", "\\").strip("\\")
+    if "\\" not in rest:  # only a host name: ntpath before Python 3.12 takes it for a local path
+        return "\\\\" + rest.lower() if rest else None
+    key = normcase_key("\\\\" + rest)
     if not key.startswith("\\\\"):
         return None  # \\?\C:\dir or \\localhost\C$\dir: this computer
     return "\\\\" + "\\".join(key[2:].split("\\")[:2])
