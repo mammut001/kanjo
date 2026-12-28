@@ -28,6 +28,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A session no longer disappears from the totals when its log could not be read for a moment, for example because an antivirus or backup program had it open. The failure was remembered until the log changed again, so a finished session stayed away for good. Sessions already lost this way come back. The same goes for the project, the title or the usage that Grok, Copilot, Kimi Code and Qwen Code keep in a file beside the log. `kanjo disk clean` no longer moves logs that Kanjo has not been able to read.
 - A project no longer changes its name, or joins the repository around it, for good when its git config file could not be read for a moment, for example because an antivirus or backup program had it open. Projects already renamed this way are recognized again. A new Git remote is also noticed when the logs contain a deleted worktree of another repository.
 
+### Fixed
+
+- `kanjo disk clean` no longer moves Trae's whole profile (settings, login, chats) when its logs were cleaned before, and leaves OpenClaw's logins and databases where they are.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
