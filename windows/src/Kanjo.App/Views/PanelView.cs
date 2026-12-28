@@ -632,12 +632,15 @@ public sealed class PanelView : Grid
         ShareRender? image;
         try
         {
-            var hidden = ProjectPrefs.Parse(_services.Settings.Str(SettingsKeys.HiddenProjects, ""));
+            // 临时目录和总览一样不当项目列出；总额不变。
+            var pinned = ProjectPrefs.Parse(_services.Settings.Str(SettingsKeys.PinnedProjects, ""));
+            var unlisted = ProjectPrefs.Parse(_services.Settings.Str(SettingsKeys.HiddenProjects, ""));
+            unlisted.UnionWith(TemporaryProjects.Ids(report.Projects, pinned));
             var summary = ShareSummary.Build(
                 report,
                 _services.Settings.GetString(SettingsKeys.TimeRange),
                 _services.Now,
-                hidden);
+                unlisted);
             image = ShareImageRunner.Render(summary);
         }
         catch (Exception e)

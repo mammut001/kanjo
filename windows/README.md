@@ -128,7 +128,7 @@ $HOME/.dotnet/dotnet run --project windows/src/Kanjo.App -- \
 
 `--share-image` 和 `--snapshot` 一样走 Avalonia.Headless，不依赖显示器。卡片始终是深色（不跟应用外观走），倍率固定 2。
 「现在」钉在报告的 `generated_at`。语言跟 `--snapshot` 同一套设置（自动用 `kanjo-preview`，没有单独的语言开关）。
-命令行不套用隐藏项目；面板底栏的按钮会用当前时间范围和隐藏项目。
+命令行不套用隐藏项目；面板底栏的按钮会用当前时间范围，并和总览一样不列出隐藏项目与临时目录（`TemporaryProjects`）。
 
 ## 设计（Design）
 
