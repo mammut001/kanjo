@@ -41,6 +41,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - iPhone: **Subscriptions page** (the card next to the yearly recap on Overview). It adds up what your subscriptions cost per month and per year, what is still due this month and when each one renews. Subscriptions the Mac cannot see can be added by hand, monthly or yearly. For synced plans you can set the price you really pay and the renewal day, or leave a plan out of the total. These changes stay on the iPhone. The subscription value list is now at the bottom of this page.
 
+### Changed
+
+- Windows: refreshing, opening Settings and scanning the disk are faster. The installed app now ships its command-line tool already compiled, instead of compiling all of it again on every call; on the test machine a refresh with a warm cache went from 1.8 to 0.9 seconds.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
