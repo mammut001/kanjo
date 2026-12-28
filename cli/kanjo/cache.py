@@ -23,7 +23,7 @@ from typing import Callable, Dict, List, Optional, Set, Tuple
 from .sources.base import Message, ParseError, Session
 
 CACHE_VERSION = 10  # 9: Claude side calls from cost-state; 10: Codex fast and ultrafast tiers
-REPO_CACHE_VERSION = 2
+REPO_CACHE_VERSION = 3  # 3: no repository whose git files could not be read
 NEGATIVE_TTL_MIN = 1800.0  # 30 min
 NEGATIVE_TTL_MAX = 7200.0  # 2 h
 
@@ -539,6 +539,7 @@ class SessionCache:
         # scan() sets this; build_export() saves again afterwards and must see it.
         self._evict_agents: Optional[Set[str]] = None
         self.modified_keys: Set[str] = set()
+        self._readable: Dict[str, bool] = {}  # whether a file that an earlier run could not read opens now
         self.dirty = False
         self.dirty_keys: Set[str] = set()
         # entries whose content is unchanged and only got a new file signature
@@ -576,7 +577,7 @@ class SessionCache:
         self.used.add(key)
         sig = _signature(path)
         entry = self.entries.get(key)
-        if entry is not None and sig is not None and entry.get("sig") == sig:
+        if entry is not None and sig is not None and entry.get("sig") == sig and self._still_unread(entry):
             if "error" in entry and not _NOT_READABLE.search(entry["error"]):
                 raise ParseError(entry["error"])
             if key in self._session_cache:
@@ -593,14 +594,13 @@ class SessionCache:
             except (TypeError, KeyError, ValueError):
                 pass
         from . import winsupport
-        unread = len(winsupport.unread)
+        before = len(winsupport.unread)
         try:
             session = parse(path, parent)
-            if len(winsupport.unread) > unread:
-                sig = []  # a file beside the log is missing from this result: the next run reads both again
+            unread = sorted(set(winsupport.unread[before:]))
         except (ParseError, OSError) as exc:
-            if _NOT_READABLE.search(str(exc)) or len(winsupport.unread) > unread:
-                winsupport.unread.append(path)
+            if _NOT_READABLE.search(str(exc)) or len(winsupport.unread) > before:
+                winsupport.note_unread(path, exc)
                 # Not recorded, so the next run reads it again. The last result stands until then.
                 if entry is None or "session" not in entry:
                     raise
@@ -616,7 +616,7 @@ class SessionCache:
             raise
         if sig is not None:
             dumped = _dump_session(session)
-            if entry is not None and entry.get("session") == dumped:
+            if entry is not None and entry.get("session") == dumped and entry.get("unread", []) == unread:
                 entry["sig"] = sig
                 self.dirty = True
                 self.sig_keys.add(key)
@@ -625,6 +625,8 @@ class SessionCache:
                 return session
             self.modified_keys.add(path)
             self.entries[key] = {"sig": sig, "session": dumped}
+            if unread:
+                self.entries[key]["unread"] = unread
             self.dirty = True
             self.dirty_keys.add(key)
         else:
@@ -632,6 +634,18 @@ class SessionCache:
         if agent == "antigravity":
             self._apply_antigravity_accounts(session)
         return session
+
+    def _still_unread(self, entry: dict) -> bool:
+        """Whether every file beside the log that was missing from this result still cannot be read."""
+        from . import winsupport
+        paths = entry.get("unread") or []
+        for path in paths:
+            if path not in self._readable:
+                self._readable[path] = winsupport.readable(path)
+        if any(self._readable[path] for path in paths):
+            return False
+        winsupport.unread.extend(paths)
+        return True
 
     def _apply_antigravity_accounts(self, session: Session) -> None:
         try:

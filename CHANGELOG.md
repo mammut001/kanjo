@@ -9,6 +9,7 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - A session no longer disappears from the totals when its log could not be read for a moment, for example because an antivirus or backup program had it open. The failure was remembered until the log changed again, so a finished session stayed away for good. Sessions already lost this way come back. The same goes for the project, the title or the usage that Grok, Copilot, Kimi Code and Qwen Code keep in a file beside the log.
+- A project no longer changes its name, or joins the repository around it, for good when its git config file could not be read for a moment, for example because an antivirus or backup program had it open. Projects already renamed this way are recognized again.
 
 ## [0.6.26] - 2026-12-25
 

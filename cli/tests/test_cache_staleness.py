@@ -8,14 +8,15 @@ import tempfile
 import unittest
 from unittest import mock
 
-from kanjo import winsupport
+from kanjo import winsupport, zstdio
 from kanjo.cache import RepoCache, SessionCache, _dump_session
 from kanjo.export import ScanResult, build_export, build_family_report, build_public_summary, scan
 from kanjo.identity import Resolver
 from kanjo.ledger import Ledger
-from kanjo.sources import claude, grok_bot
+from kanjo.sources import claude, grok_bot, kimicode
 from kanjo.sources.base import Message, ParseError, Session
 from tests.support import ALICE, FIXTURES, FakeFS
+from tests.test_claude_side_calls import SID, SONNET, T0, cost, msg, write as claude_log
 
 MONO = ALICE + "/code/mono"
 SUB = MONO + "/tools/sub"
@@ -333,6 +334,57 @@ class UnreadableSideFileTest(unittest.TestCase):
         self.assertEqual(self.scan("grok_bot", logs, "run"), [])
         self.blocked = None
         self.assertEqual(len(self.scan("grok_bot", logs, "run")), 1)
+
+    def test_nothing_is_read_again_while_the_side_file_stays_closed(self):
+        logs = os.path.join(self.tmp, "logs")
+        shutil.copytree(os.path.join(FIXTURES, "kimicode"), logs)
+        self.blocked = "state.json"
+        with mock.patch.object(kimicode, "parse_file", side_effect=kimicode.parse_file) as parse:
+            first = self.scan("kimicode", logs, "run")
+            calls = parse.call_count
+            self.assertGreater(calls, 0)
+            for _ in range(2):
+                self.assertEqual(self.scan("kimicode", logs, "run"), first)
+                self.assertTrue(winsupport.unread)  # what is built on it is not final either
+            self.assertEqual(parse.call_count, calls)
+            self.blocked = None
+            self.assertNotEqual(self.scan("kimicode", logs, "run"), first)
+            again = parse.call_count
+            self.assertGreater(again, calls)
+            self.scan("kimicode", logs, "run")
+            self.assertEqual(parse.call_count, again)
+
+    def test_a_sub_agent_log_whose_usage_is_needed_beside_a_total(self):
+        logs = os.path.join(self.tmp, "logs", "project")
+        claude_log(os.path.join(logs, SID, "subagents", "agent-a.jsonl"), [msg(T0, "m2", 2000, 200)])
+        claude_log(os.path.join(logs, SID + ".jsonl"), [
+            msg(T0, "m1", 1000, 100), cost(T0 - 10, (SONNET, 9000, 900, 0, 0, 0))])
+        root = os.path.dirname(logs)
+        self.blocked = "agent-a.jsonl"
+        partial = self.scan("claude", root, "run")
+        self.blocked = None
+        after = self.scan("claude", root, "run")
+        self.assertNotEqual(partial, after)
+        self.assertEqual(after, self.scan("claude", root, "fresh"))
+        self.assertFalse(winsupport.unread)
+
+    def test_what_counts_as_unread(self):
+        for error, counts in ((PermissionError(13, "Permission denied"), True), (OSError(22, "Invalid argument"), True),
+                              (ParseError("[Errno 13] Permission denied: 'a'"), True),
+                              (ParseError("cannot open database a.db: database is locked"), True),
+                              (FileNotFoundError(2, "No such file"), False), (NotADirectoryError(20, "x"), False),
+                              (ParseError("[Errno 2] No such file or directory: 'a'"), False),
+                              (OSError("no zstd decoder available"), False), (ParseError("not a log"), False)):
+            with self.subTest(error=repr(error)):
+                winsupport.unread.clear()
+                winsupport.note_unread("a", error)
+                self.assertEqual(winsupport.unread, ["a"] if counts else [])
+
+    def test_a_compressed_log_that_cannot_be_opened_does_not_look_like_a_missing_decoder(self):
+        self.blocked = "a.jsonl.zst"
+        with mock.patch("builtins.open", side_effect=PermissionError(13, "Permission denied")):
+            with self.assertRaises(PermissionError):
+                zstdio.open_zstd(os.path.join(self.tmp, "a.jsonl.zst"))
 
     def test_a_missing_side_file_is_nothing_to_wait_for(self):
         logs = os.path.join(self.tmp, "logs")

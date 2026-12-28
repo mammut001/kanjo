@@ -167,11 +167,13 @@ def side_messages(path: str, snapshots: List[Snapshot], messages: List[Message],
     logged: Dict[object, Message] = {}
     for message in messages:
         logged[message.key or id(message)] = message
+    sub_path = path
     try:
         for sub_path in _sub_agent_logs(path):
             for message in parse_sub_agent(winsupport.openable_path(sub_path)):
                 logged[message.key or id(message)] = message
-    except Exception:
+    except Exception as exc:
+        winsupport.note_unread(sub_path, exc)
         return []
 
     out: List[Message] = []
