@@ -43,7 +43,7 @@ public sealed partial class SettingsPage
             Background = Palette.ControlFill,
             BorderBrush = new SolidColorBrush(Palette.CardStrokeColor),
             BorderThickness = new Thickness(1),
-        };
+        }.Named(L10n.Tr("settings.family.token.prompt_title"));
 
         // 令牌在**点保存那一刻**才从输入框读。
         void Save()

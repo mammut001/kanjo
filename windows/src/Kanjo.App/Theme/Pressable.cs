@@ -66,9 +66,22 @@ public static class AccessibleName
     public static string Of(Control control)
     {
         if (AutomationProperties.GetName(control) is { Length: > 0 } name) return name;
+        // 按钮刚建好、模板还没套上时，里面还没有文字控件。
+        if (control is ContentControl { Content: string content }) return content;
         var parts = new List<string>();
         Collect(control, parts);
         return parts.Count > 0 ? string.Join(", ", parts) : ToolTip.GetTip(control) as string ?? "";
+    }
+
+    /// <summary>
+    /// 给下拉框、开关、输入框写上名称：旁边那行标题和它没有关联，不写的话讲述人只念「组合框」
+    /// （Mac 是 Picker / Toggle / TextField 自带的标题）。
+    /// </summary>
+    public static T Named<T>(this T control, string name, string? help = null) where T : Control
+    {
+        AutomationProperties.SetName(control, name);
+        if (!string.IsNullOrEmpty(help)) AutomationProperties.SetHelpText(control, help);
+        return control;
     }
 
     private static void Collect(Visual parent, List<string> parts)
@@ -178,7 +191,7 @@ public sealed class DrawnTextPeer(Control owner, Func<string> text) : ControlAut
 /// 用键盘的人每次都要从头按 Tab。只管键盘焦点（<c>:focus-visible</c>）：鼠标点过的控件不动，
 /// 免得把它滚进视口。
 /// </summary>
-public sealed record KeyboardFocus(System.Type ControlType, string Name, int Ordinal)
+public sealed record KeyboardFocus(System.Type ControlType, string Id, int Ordinal)
 {
     public static KeyboardFocus? Capture(Visual root)
     {
@@ -187,19 +200,23 @@ public sealed record KeyboardFocus(System.Type ControlType, string Name, int Ord
         {
             return null;
         }
-        var name = AccessibleName.Of(focused);
-        var ordinal = Same(root, focused.GetType(), name).IndexOf(focused);
-        return ordinal < 0 ? null : new KeyboardFocus(focused.GetType(), name, ordinal);
+        var id = IdOf(focused);
+        var ordinal = Same(root, focused.GetType(), id).IndexOf(focused);
+        return ordinal < 0 ? null : new KeyboardFocus(focused.GetType(), id, ordinal);
     }
+
+    /// <summary>名称会跟着数值变的控件（步进按钮）用 <see cref="Ui.FieldTag"/> 认，其它按名称认。</summary>
+    private static string IdOf(Control control) =>
+        control.Tag is Ui.FieldTag tag ? "#" + tag.Key : AccessibleName.Of(control);
 
     /// <summary>找不到同名的控件（比如那一行没了），或者焦点已经到了别处，就不动。</summary>
     public void Restore(Visual root)
     {
         if (TopLevel.GetTopLevel(root)?.FocusManager?.GetFocusedElement() is not (null or TopLevel)) return;
-        Same(root, ControlType, Name).ElementAtOrDefault(Ordinal)?.Focus(NavigationMethod.Tab);
+        Same(root, ControlType, Id).ElementAtOrDefault(Ordinal)?.Focus(NavigationMethod.Tab);
     }
 
-    private static List<Control> Same(Visual root, System.Type type, string name) =>
+    private static List<Control> Same(Visual root, System.Type type, string id) =>
         root.GetVisualDescendants().OfType<Control>()
-            .Where(c => c.GetType() == type && c.Focusable && AccessibleName.Of(c) == name).ToList();
+            .Where(c => c.GetType() == type && c.Focusable && IdOf(c) == id).ToList();
 }

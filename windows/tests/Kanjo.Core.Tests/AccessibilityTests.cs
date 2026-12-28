@@ -32,20 +32,87 @@ public sealed class AccessibilityTests : KanjoTestCase
             foreach (var route in routes)
             {
                 var (panel, _) = Open(route);
+                foreach (var row in panel.GetVisualDescendants().OfType<SubscriptionSettingsRow>().ToList())
+                    row.Expanded = true;
+                Settle(panel);
+                AssertNamed(panel, $"{route.Kind} {route.Anchor}");
                 var controls = panel.GetVisualDescendants().OfType<Pressable>()
                     .Where(c => c.IsEffectivelyVisible && c.Press is not null).ToList();
                 Assert.NotEmpty(controls);
                 foreach (var control in controls)
                 {
                     var peer = ControlAutomationPeer.CreatePeerForElement(control);
-                    Assert.True(peer.GetName().Any(char.IsLetterOrDigit),
-                        $"no name on {route.Kind} {route.Anchor}: {ToolTip.GetTip(control)}");
                     Assert.True(control.Focusable);
                     Assert.NotNull(peer.GetProvider<IInvokeProvider>());
                     Assert.True(peer.IsControlElement());
                 }
                 TestWindows.CloseAll();
             }
+        });
+    }
+
+    [Fact]
+    public void TheSubscriptionFormReadsItsLabelsAndKeepsTheFocusOnItsStepper()
+    {
+        OnUi(() =>
+        {
+            var (_, services) = Open(AppRoute.Overview);
+            var (agent, plan) = services.Report!.Subscriptions!.First(s => s.Value.AnchorDay is null or < 28);
+            var row = new SubscriptionSettingsRow(services, agent, agent, plan, "USD", initiallyEditing: true);
+            TestWindows.Show(row, Metrics.PanelWidth, 600);
+            Settle(row);
+            AssertNamed(row, "subscription form");
+            Assert.Equal(L10n.Tr("settings.plan"),
+                ControlAutomationPeer.CreatePeerForElement(row.GetVisualDescendants().OfType<ComboBox>().First()).GetName());
+
+            Clickable Up() => row.GetVisualDescendants().OfType<Clickable>()
+                .Single(c => c.Tag is Ui.FieldTag { Key: var key } && key.EndsWith(":up", StringComparison.Ordinal));
+            var before = AccessibleName.Of(Up());
+            Assert.True(Up().Focus(NavigationMethod.Tab));
+            Press(Up(), Key.Enter);
+            // 名称跟着日子变，焦点仍在同一个箭头上，可以接着按。
+            Assert.NotEqual(before, AccessibleName.Of(Up()));
+            Assert.True(Up().IsFocused);
+        });
+    }
+
+    [Fact]
+    public void TheRecapWindowReadsItsLabelsAndKeepsTheKeyboardFocus()
+    {
+        OnUi(() =>
+        {
+            var (_, services) = Open(AppRoute.Overview);
+            var view = new RecapStudioView(services);
+            TestWindows.Show(view, RecapStudioView.ViewSize.Width, RecapStudioView.ViewSize.Height);
+            WaitFor(() => view.IsReady);
+            Settle(view);
+            AssertNamed(view, "recap");
+
+            CheckBox Second() => view.GetVisualDescendants().OfType<CheckBox>().ElementAt(1);
+            var box = Second();
+            var name = AccessibleName.Of(box);
+            Assert.True(box.Focus(NavigationMethod.Tab));
+            box.IsChecked = false;
+            WaitFor(() => !ReferenceEquals(Second(), box));
+            Settle(view);
+            Assert.Equal(name, AccessibleName.Of(Second()));
+            Assert.True(Second().IsFocused);
+        });
+    }
+
+    [Fact]
+    public void KeyboardFocusStaysOnTheModeSwitch()
+    {
+        OnUi(() =>
+        {
+            var (panel, _) = Open(AppRoute.Overview);
+            Clickable Agents() => panel.GetVisualDescendants().OfType<Clickable>()
+                .Single(c => c.Selected is not null && AccessibleName.Of(c) == PanelViewMode.Agents.Label());
+            Assert.True(Agents().Focus(NavigationMethod.Tab));
+            Press(Agents(), Key.Enter);
+            Assert.IsType<AgentsPage>(panel.CurrentPage);
+            Assert.True(Agents().Selected);
+            Assert.True(Agents().IsFocused);
         });
     }
 
@@ -212,6 +279,41 @@ public sealed class AccessibilityTests : KanjoTestCase
             Assert.False(plain.Focusable);
             Assert.False(ControlAutomationPeer.CreatePeerForElement(plain).IsControlElement());
         });
+    }
+
+    /// <summary>能聚焦的控件（模板内部的除外）都读得出名称，不是空的，也不是类型名。</summary>
+    private static void AssertNamed(Control root, string where)
+    {
+        var controls = root.GetVisualDescendants().OfType<Control>()
+            .Where(c => c is Pressable { Press: not null } or Button or ComboBox or TextBox or CalendarDatePicker &&
+                        c.TemplatedParent is null && c.IsEffectivelyVisible).ToList();
+        Assert.NotEmpty(controls);
+        var bad = controls.Where(c =>
+        {
+            var name = ControlAutomationPeer.CreatePeerForElement(c).GetName();
+            return !name.Any(char.IsLetterOrDigit) || name.StartsWith("Avalonia.", StringComparison.Ordinal);
+        }).Select(c => $"{c.GetType().Name} (tooltip: {ToolTip.GetTip(c)})").ToList();
+        Assert.True(bad.Count == 0, $"no name on {where}: {string.Join("; ", bad)}");
+    }
+
+    private static void Settle(Control control)
+    {
+        for (var i = 0; i < 3; i++)
+        {
+            Dispatcher.UIThread.RunJobs();
+            TopLevel.GetTopLevel(control)?.UpdateLayout();
+        }
+    }
+
+    private static void WaitFor(Func<bool> done)
+    {
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(20);
+        while (!done() && DateTime.UtcNow < deadline)
+        {
+            Dispatcher.UIThread.RunJobs();
+            Thread.Sleep(10);
+        }
+        Assert.True(done());
     }
 
     private static void Press(Control control, Key key)

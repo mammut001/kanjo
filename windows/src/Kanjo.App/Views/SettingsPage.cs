@@ -339,6 +339,7 @@ public sealed partial class SettingsPage : Grid, IRefreshablePage
         title.VerticalAlignment = VerticalAlignment.Center;
         control.VerticalAlignment = VerticalAlignment.Center;
         control.HorizontalAlignment = HorizontalAlignment.Right;
+        if (control is ComboBox or ToggleSwitch) control.Named(label, description);
 
         // 控件自己声明的宽度：开关 / 按钮给 0，下拉给 200。
         var beside = true;
@@ -413,9 +414,7 @@ public sealed partial class SettingsPage : Grid, IRefreshablePage
             Appearance.Choose(S, AppearanceChoices.All[index]);
             // 外观一变整页都会重建一次（PanelView 订阅了 Appearance），这里不用再手动 Rebuild。
         });
-        var label = L10n.Tr("settings.appearance");
-        Avalonia.Automation.AutomationProperties.SetName(picker, label);
-        return SimpleRow(label, null, picker);
+        return SimpleRow(L10n.Tr("settings.appearance"), null, picker);
     }
 
     // MARK: - Updates
@@ -664,7 +663,7 @@ public sealed partial class SettingsPage : Grid, IRefreshablePage
     {
         var box = Ui.V(4);
         box.Children.Add(Ui.Text(label, Type.CaptionSize, FontWeight.SemiBold, Palette.Secondary));
-        var text = BoundField(key, placeholder, mono, prefill, out var root);
+        BoundField(key, placeholder, mono, prefill, out var root).Named(label, description);
         box.Children.Add(root);
         return new Border
         {
@@ -714,12 +713,14 @@ public sealed partial class SettingsPage : Grid, IRefreshablePage
     {
         var box = Ui.V(4);
         box.Children.Add(Ui.Text(label, Type.CaptionSize, FontWeight.SemiBold, Palette.Secondary));
-        BoundField(key, placeholder, mono, null, out var root);
+        BoundField(key, placeholder, mono, null, out var root).Named(label);
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         Grid.SetColumn(root, 0);
         row.Children.Add(root);
         var choose = Ui.StandardButton(buttonText, onClick);
         choose.Margin = new Thickness(8, 0, 0, 0);
+        // 同一页有两个「选择…」：名称里带上是选什么的。
+        choose.Named($"{label}, {buttonText}");
         Grid.SetColumn(choose, 1);
         row.Children.Add(choose);
         box.Children.Add(row);
@@ -1246,7 +1247,7 @@ public sealed partial class SettingsPage : Grid, IRefreshablePage
             Palette.Secondary));
         var initialUrl = S.Str(SettingsKeys.FamilyReportUrl, "");
         var field = Ui.TextField(initialUrl, L10n.Tr("settings.family.url_placeholder"), mono: false);
-        var text = field.Box;
+        var text = field.Box.Named(L10n.Tr("settings.family.url"));
         var hint = Ui.Text("", Type.CaptionSize, null, Palette.WarnInk, wrap: true);
 
         void UpdateHint(string raw)
