@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -809,12 +810,12 @@ public sealed class DiskPage : Grid, ISnapshotPage
         {
             var block = Ui.V(2);
             block.Children.Add(Ui.Text(group.Title, 12, FontWeight.Medium));
-            foreach (var path in group.Paths)
+            AddRows(block, group.Paths, path =>
             {
                 var text = new MiddleCopyText(path, 10, Palette.Secondary);
                 ToolTip.SetTip(text, path);
-                block.Children.Add(text);
-            }
+                return text;
+            });
             block.Children.Add(Ui.Text(CleanPlan.CountAndSize(group.Paths.Count, group.Bytes), 10.5, null,
                 Palette.Secondary));
             body.Children.Add(block);
@@ -832,7 +833,7 @@ public sealed class DiskPage : Grid, ISnapshotPage
         var skipped = result.Skipped.Where(s => !mergedMode || s.Reason != "not_merged").ToList();
         if (skipped.Count == 0) return box;
         box.Children.Add(Ui.Text(L10n.Tr("disk.card.skipped"), 10, FontWeight.SemiBold, Palette.Secondary));
-        foreach (var skip in skipped)
+        AddRows(box, skipped, skip =>
         {
             var item = Ui.V(1);
             item.Children.Add(Ui.Text($"{skip.Id} — {DiskBlock.Short(skip.Reason)}", 11, null,
@@ -844,9 +845,37 @@ public sealed class DiskPage : Grid, ISnapshotPage
                 item.Children.Add(Ui.Text(skip.Detail, 10, null, Palette.Secondary, wrap: true, mono: true,
                     selectable: true));
             }
-            box.Children.Add(item);
-        }
+            return item;
+        });
         return box;
+    }
+
+    /// <summary>超过这么多行就只创建看得见的那些。</summary>
+    private const int VirtualizeAbove = 200;
+
+    /// <summary>
+    /// 往 <paramref name="panel"/> 里加一组行。按文件清理会列出几千条路径，全部创建会让界面长时间没有响应；
+    /// 行数多时交给 <see cref="VirtualizingStackPanel"/>，由外面的滚动区域决定创建哪些。
+    /// </summary>
+    private static void AddRows<T>(StackPanel panel, IReadOnlyList<T> items, Func<T, Control> build) where T : class
+    {
+        if (items.Count <= VirtualizeAbove)
+        {
+            foreach (var item in items) panel.Children.Add(build(item));
+            return;
+        }
+        var gap = new Thickness(0, 0, 0, panel.Spacing);
+        panel.Children.Add(new ItemsControl
+        {
+            ItemsSource = items.ToList(),
+            ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel()),
+            ItemTemplate = new FuncDataTemplate<T>((item, _) =>
+            {
+                var row = build(item);
+                row.Margin = gap;
+                return row;
+            }),
+        });
     }
 
     private static string CaptionForOlderThan(string? olderThan)
