@@ -73,6 +73,17 @@ class DashboardV2RenderTests(unittest.TestCase):
                              device_id=device[0] if device else None, device_name=device[1] if device else None)
         return mid
 
+    def test_impossible_window_length_does_not_break_the_page(self):
+        for hours in (10 ** 15, 0, 0.001):
+            with self.subTest(hours=hours):
+                self._add("Alice", [_day("2026-11-17", 50000)], quota={"antigravity": {
+                    "weekly_resets_at": "2026-11-24T12:00:00Z", "weekly_window_hours": hours,
+                    "weekly_used_percent": 30.0}})
+                dashboard._cached_dashboard_merge.cache_clear()
+                for key in ranges.RANGE_ORDER:
+                    page = dashboard.generate_dashboard_html(self.db_path, now=NOW, range_key=key)
+                    self.assertEqual(_dash_json(page)["range"], key)
+
     def test_every_range_renders_and_default_is_this_week(self):
         quota = {"antigravity": {"weekly_resets_at": "2026-11-24T12:00:00Z", "weekly_window_hours": 168,
                                  "weekly_used_percent": 30.0}}

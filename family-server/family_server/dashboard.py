@@ -718,7 +718,7 @@ def generate_dashboard_html(
                 pool_week_start = reset_start.astimezone(tz)
                 pool_info = {
                     "reset_start": reset_start,
-                    "window_hours": _as_float(weekly_source.get("weekly_window_hours")) or 168.0,
+                    "window_hours": ranges.weekly_window_hours(weekly_source.get("weekly_window_hours")),
                     "weekly_pct": weekly_source["quota"]["weekly_used_percent"],
                 }
                 week_start_str = pool_week_start.date().isoformat()

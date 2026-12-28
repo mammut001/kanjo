@@ -182,6 +182,12 @@ def _parse_day(value: Any) -> Optional[date]:
         return None
 
 
+def weekly_window_hours(value: Any) -> float:
+    """Length of the weekly quota window; a week when the report has none or an impossible one."""
+    hours = _as_float(value)
+    return hours if 1.0 <= hours <= 24 * 62 else 168.0
+
+
 def last_reset_start(
     resets_at: Optional[datetime],
     window_hours: Any,
@@ -192,10 +198,7 @@ def last_reset_start(
         return None
     if resets_at.tzinfo is None:
         resets_at = resets_at.replace(tzinfo=timezone.utc)
-    hours = _as_float(window_hours)
-    if not 1.0 <= hours <= 24 * 62:
-        hours = 168.0
-    window = timedelta(hours=hours)
+    window = timedelta(hours=weekly_window_hours(window_hours))
     start = resets_at - window
     if start > now:
         # Report claims a reset more than a window away; step back to the one containing now.

@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+
+### Fixed
+
+- Family server: a report with an impossible quota window length no longer makes the dashboard fail to open for everyone.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
