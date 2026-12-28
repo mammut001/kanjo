@@ -487,7 +487,7 @@ file
 ### CI
 
 `.github/workflows/ci.yml` 的 `windows-app` 任务（`windows-latest`）：`dotnet build -warnaserror` +
-`dotnet test windows/Kanjo.Windows.sln`（每次 push / PR）。打 tag（`v*`）时额外跑
+`dotnet test windows/Kanjo.Windows.sln`（每次 PR 和 main）。打 tag（`v*`）时额外跑
 `build-release.ps1` 的 win-x64 与 win-arm64、`vpk pack`，把 `Setup.exe` / `nupkg` / `RELEASES` / zip
 作为 workflow artifact 上传；如果维护者已经建好了对应的 GitHub Release，再用 `gh release upload` 附上去
 （release 还不存在只记一条 warning，不会让任务失败）。tag 名必须和 `VERSION` 一致。
