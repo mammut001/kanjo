@@ -442,6 +442,9 @@ back to a small parser for this subset. You can also use `attribution.json` with
 same keys. In real TOML, keys written after `[overrides]` belong to that table, so
 `kanjo` also accepts `exclude` and `dominant_threshold` there.
 
+On Windows the file is `%APPDATA%\kanjo\attribution.toml`. Write paths in single quotes
+(`'C:\code\scratch'`), or double every backslash (`"C:\\code\\scratch"`).
+
 ## Tests
 
 ```bash

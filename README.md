@@ -424,7 +424,7 @@ Without a profile the build is unchanged (no entitlements, sync stays off). Prof
 
 ## Configuration
 
-Optional, at `~/.config/kanjo/attribution.toml`:
+Optional, at `~/.config/kanjo/attribution.toml` (Windows: `%APPDATA%\kanjo\attribution.toml`):
 
 ```toml
 dominant_threshold = 0.8
