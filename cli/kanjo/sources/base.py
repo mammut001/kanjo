@@ -129,7 +129,7 @@ class Session:
             self.ended = ts
 
     def note_cwd(self, cwd: Optional[str], weight: int = 1) -> None:
-        if cwd:
+        if cwd and isinstance(cwd, str):
             self.cwd_counts[cwd] = self.cwd_counts.get(cwd, 0) + weight
             if self.cwd is None:
                 self.cwd = cwd
@@ -209,6 +209,24 @@ def repair_text(session: Session) -> None:
 
 class ParseError(Exception):
     """The file is not in a format this parser understands."""
+
+
+def token_count(value) -> int:
+    """A token count from a log: never negative, and 0 for anything that is not a number.
+
+    One odd field must cost that field, not the whole session.
+    """
+    if isinstance(value, bool):
+        return 0
+    try:
+        return max(int(value or 0), 0)
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
+def text_or_none(value) -> Optional[str]:
+    """``value`` when it is a non-empty string, else ``None``."""
+    return value if isinstance(value, str) and value else None
 
 
 def parse_iso(ts) -> Optional[float]:

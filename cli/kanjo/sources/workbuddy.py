@@ -27,6 +27,7 @@ from .base import (
     paths_from_args,
     unique,
     split_path_list,
+    text_or_none,
 )
 
 AGENT = "workbuddy"
@@ -82,7 +83,7 @@ def _number(obj: Any, *keys: str) -> Optional[int]:
                 continue
             try:
                 return max(int(val), 0)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 continue
     return None
 
@@ -97,11 +98,13 @@ def _detail_total(value: Any, *keys: str) -> int:
 
 def _parse_ts(value: Any) -> Optional[float]:
     if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if not abs(value) < 1e18:
+            return None
         sec = float(value) / 1000.0 if value > 10_000_000_000 else float(value)
         return sec
     if isinstance(value, str):
         val_str = value.strip()
-        if val_str.isdigit():
+        if val_str.isdigit() and len(val_str) < 19:
             num = int(val_str)
             return float(num) / 1000.0 if num > 10_000_000_000 else float(num)
         return parse_iso(val_str)
@@ -310,7 +313,7 @@ def parse_file(path: str, subagent_of: Optional[str] = None, agent: str = "workb
                             except Exception:
                                 args = {}
                         found = paths_from_args(args, session.cwd, PATH_KEYS, CMD_KEYS)
-                        call_id = tc.get("id") or tc.get("name") or f"tool_{line_no}"
+                        call_id = text_or_none(tc.get("id")) or text_or_none(tc.get("name")) or f"tool_{line_no}"
                         if call_id not in tools:
                             tools[call_id] = set()
                             tool_order.append(call_id)

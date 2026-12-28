@@ -15,7 +15,7 @@ import fnmatch
 import json
 import os
 import re
-from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from .. import winsupport
 from ..checkpoints import Checkpoints
@@ -65,6 +65,11 @@ def _note_line_time(raw: bytes, when: Dict[str, float], via: Dict[str, Optional[
             ts = parse_iso(obj.get("timestamp"))
             if ts is not None:
                 when[uid] = ts
+
+
+def _plain(value: Any) -> Any:
+    """An id or name from the log, or None when it is a list or an object: those cannot be keys."""
+    return value if isinstance(value, (str, int, float)) else None
 
 
 def _request_start(parent: Optional[str], when: Dict[str, float],
@@ -298,7 +303,7 @@ class _Log:
             if not isinstance(msg, dict):
                 continue
             session.note_time(ts)
-            branch = obj.get("gitBranch") or None
+            branch = _plain(obj.get("gitBranch")) or None
             # tool calls: content blocks plus the wire-level inputs (which keep
             # the real "cd /abs/path && ..." prefix the transcript strips)
             content = msg.get("content")
@@ -309,7 +314,7 @@ class _Log:
                 for block in content:
                     if not isinstance(block, dict) or block.get("type") != "tool_use":
                         continue
-                    tid = block.get("id") or "%s:%d" % (obj.get("uuid"), len(tools))
+                    tid = _plain(block.get("id")) or "%s:%d" % (obj.get("uuid"), len(tools))
                     found = paths_from_args(block.get("input"), cwd, PATH_KEYS, CMD_KEYS)
                     found += paths_from_args(wire.get(tid), cwd, PATH_KEYS, CMD_KEYS)
                     if tid not in tools:
@@ -318,10 +323,10 @@ class _Log:
             usage = msg.get("usage")
             if not isinstance(usage, dict) or ts is None:
                 continue
-            mid = msg.get("id") or obj.get("uuid")
+            mid = _plain(msg.get("id")) or _plain(uid)
             details = usage.get("output_tokens_details") or {}
             cache = usage.get("cache_creation") or {}
-            model = msg.get("model") or "unknown"
+            model = _plain(msg.get("model")) or "unknown"
             if usage.get("speed") == "fast" and str(model).startswith("claude-"):
                 model = "%s-fast" % model
             try:
@@ -342,16 +347,16 @@ class _Log:
                 continue
             k = mid or "line:%d" % len(messages)
             messages[k] = m  # last line of a message id wins
-            request_id = obj.get("requestId") or obj.get("request_id")
+            request_id = _plain(obj.get("requestId")) or _plain(obj.get("request_id"))
             req_key = request_id or mid or k
             req_events.setdefault(req_key, []).append(
-                (ts, obj.get("parentUuid"), obj.get("thinkingDurationMs"), k)
+                (ts, _plain(obj.get("parentUuid")), obj.get("thinkingDurationMs"), k)
             )
             if cwd:
                 session.note_cwd(cwd)
             if branch:
                 branches[branch] = branches.get(branch, 0) + 1
-            if obj.get("sessionId") and subagent_of is None:
+            if _plain(obj.get("sessionId")) and subagent_of is None:
                 session.id = obj["sessionId"]
 
 

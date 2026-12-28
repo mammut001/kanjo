@@ -32,7 +32,7 @@ import os
 from typing import Dict, List, Optional, Tuple
 
 from .. import winsupport
-from .base import Message, ParseError, Session, env_dirs, parse_iso, short_title, split_path_list
+from .base import Message, ParseError, Session, env_dirs, parse_iso, short_title, split_path_list, text_or_none
 
 AGENT = "grok"
 
@@ -295,7 +295,7 @@ def _turn_completed(updates_path: str) -> List[Tuple[Optional[float], str, dict]
             meta = params.get("_meta") if isinstance(params.get("_meta"), dict) else {}
             ts: Optional[float] = None
             ms = meta.get("agentTimestampMs")
-            if isinstance(ms, (int, float)) and not isinstance(ms, bool) and ms > 0:
+            if isinstance(ms, (int, float)) and not isinstance(ms, bool) and 0 < ms < 1e18:
                 ts = ms / 1000.0
             else:
                 sec = obj.get("timestamp")
@@ -335,10 +335,12 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
     if not isinstance(summary_data, dict):
         summary_data = {}
 
-    info = summary_data.get("info") or {}
+    info = summary_data.get("info")
+    if not isinstance(info, dict):
+        info = {}
     sid = str(info.get("id") or fallback_id)
-    cwd = info.get("cwd") or None
-    branch = summary_data.get("head_branch") or None
+    cwd = text_or_none(info.get("cwd"))
+    branch = text_or_none(summary_data.get("head_branch"))
     title = summary_data.get("generated_title") or summary_data.get("session_summary") or None
     created_at = summary_data.get("created_at")
     pid = summary_data.get("parent_session_id")
@@ -365,7 +367,7 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
     if branch:
         session.branch = branch
 
-    git_root = summary_data.get("git_root_dir")
+    git_root = text_or_none(summary_data.get("git_root_dir"))
     remotes = summary_data.get("git_remotes")
     if isinstance(remotes, list) and git_root:
         for r in remotes:
