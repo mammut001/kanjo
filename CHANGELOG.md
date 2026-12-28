@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+
+### Fixed
+
+- iPhone: the model lists are headed with the range they show when the chosen one is not available in the current data.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
