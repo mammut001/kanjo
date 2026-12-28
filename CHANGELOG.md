@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+
+### Fixed
+
+- When an API balance server (DeepSeek, OpenRouter, Moonshot) cannot be reached, Kanjo waits for it once every five minutes instead of up to 10 seconds on every refresh.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
