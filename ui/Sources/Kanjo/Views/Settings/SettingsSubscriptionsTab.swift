@@ -255,6 +255,8 @@ private struct SubscriptionSettingsRow: View {
     var onCancelUnconfigured: (() -> Void)? = nil
 
     @State private var day: Int
+    /// 表单是从「手动设置续订日」打开的：即使没动步进器，也要保存显示的日期。
+    @State private var settingDay = false
     @State private var isEditingOverride: Bool? = nil
     private var isEditing: Bool {
         get { isEditingOverride ?? initiallyEditing }
@@ -475,6 +477,7 @@ private struct SubscriptionSettingsRow: View {
                 Spacer()
                 Button(L10n.tr("settings.set_manual_renewal_day")) {
                     syncInputs()
+                    settingDay = true
                     isEditingOverride = true
                 }
                 .buttonStyle(.bordered)
@@ -664,6 +667,7 @@ private struct SubscriptionSettingsRow: View {
     }
 
     private func syncInputs() {
+        settingDay = false
         day = SubscriptionRenewalDay.stepperValue(anchorDay: sub?.anchorDay)
         let plans = agentKnownPlans ?? []
         if let currentPlan = sub?.plan, !currentPlan.isEmpty {
@@ -740,7 +744,7 @@ private struct SubscriptionSettingsRow: View {
             isCustom: isCustom,
             enteredPrice: enteredPrice,
             listPrice: listPrice,
-            anchorDay: day
+            anchorDay: SubscriptionRenewalDay.dayToSave(selected: day, sub: sub, settingDay: settingDay)
         )
 
         saving = true

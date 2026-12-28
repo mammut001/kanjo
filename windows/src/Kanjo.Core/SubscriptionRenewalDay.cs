@@ -12,6 +12,13 @@ public static class SubscriptionRenewalDay
         Math.Min(ManualMax, Math.Max(1, anchorDay ?? 1));
 
     /// <summary>
+    /// The day the plan form should save, or null to leave the renewal day alone. Editing only the plan or the
+    /// price must not turn a detected day, or the stepper's placeholder for an unknown one, into a manual day.
+    /// </summary>
+    public static int? DayToSave(int selected, Subscription? sub, bool settingDay) =>
+        sub is null || settingDay || selected != StepperValue(sub.AnchorDay) ? selected : null;
+
+    /// <summary>
     /// Detected anchors above <see cref="ManualMax"/> follow the real subscription calendar
     /// (e.g. day 31 → Feb 28/29).
     /// </summary>
