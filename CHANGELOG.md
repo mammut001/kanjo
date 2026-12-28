@@ -174,6 +174,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Publishing usage to a website repository accepts a folder written with `~`, and no longer stops when git prints text that is not UTF-8.
 
+### Changed
+
+- Windows: while the panel is closed, Kanjo no longer wakes the processor at the refresh rate of the screen. The drawing thread now runs twice a second then, and at full speed as soon as a window opens.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

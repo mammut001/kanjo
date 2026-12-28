@@ -208,6 +208,9 @@ public sealed class KanjoApplication : Application
             // 提示，用户点「Update」才下载、装上并重启。
             _updates = UpdateService.Create(args, dispatch: services.DispatchAction, settings: services.Settings);
             services.UseUpdates(_updates);
+            // 面板收起时渲染线程歇着；只有托盘应用需要，开发用的窗口模式一直开着。
+            IdleRendering.Install();
+            desktop.ShutdownRequested += (_, _) => IdleRendering.Wake();
             _tray = new TrayController(services, _updates);
             services.ShowSyncSettings = _tray.ShowSyncSettings;
 
