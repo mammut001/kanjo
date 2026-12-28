@@ -110,6 +110,32 @@ def read_mouse_event() -> Optional[Tuple[int, int, int]]:
     return (x, y, bstate)
 
 
+ESC_WAIT_MS = 25
+
+
+def _is_key_combination(stdscr) -> bool:
+    """After an Esc byte: whether it began a key curses does not know (Alt+B, F13, ...).
+
+    Terminals send such keys as Esc and more characters at once; those are taken off the queue.
+    Esc alone quits, so without this any unknown combination would quit too.
+    """
+    stdscr.timeout(ESC_WAIT_MS)
+    ch = stdscr.getch()
+    if ch == -1:
+        return False
+    if ch == 27:  # Alt with a key that is itself a sequence
+        _is_key_combination(stdscr)
+    elif ch in (ord("["), ord("O")):
+        for _ in range(32):
+            ch = stdscr.getch()
+            if ch == -1 or 0x40 <= ch <= 0x7E:
+                break
+    else:
+        while 128 <= ch <= 255:  # the bytes of one character
+            ch = stdscr.getch()
+    return True
+
+
 def visible_row_count(state: "TUIState", project_rows: List[Any], model_rows: List[Any],
                        agent_rows: List[Any], day_rows: List[Any],
                        accounts_section: Optional[AntigravityAccountsSection]) -> int:
@@ -1107,6 +1133,11 @@ def run_curses_tui(
                 if switch_active and (time.monotonic() - t_before_getch) < 0.005:
                     time.sleep(0.005)
                 continue
+
+            if ch == 27:
+                current_timeout = None  # set again on the next round
+                if _is_key_combination(stdscr):
+                    continue
 
             # Mouse: clicks on the header tabs, the F-key bar, a table row or a
             # column header behave exactly like the matching key; the wheel
