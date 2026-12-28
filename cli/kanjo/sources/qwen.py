@@ -68,7 +68,7 @@ def _read_usage_records(path: str) -> List[dict]:
         return _USAGE_CACHE[key]
     records = []
     try:
-        with open(path, "r", encoding="utf-8") as handle:
+        with open(path, "r", encoding="utf-8", errors="replace") as handle:
             for line in handle:
                 line = line.strip()
                 if not line:
@@ -226,7 +226,7 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
     branches: Dict[str, int] = {}
     if chat_path and os.path.isfile(chat_path):
         try:
-            with open(chat_path, "r", encoding="utf-8") as handle:
+            with open(chat_path, "r", encoding="utf-8", errors="replace") as handle:
                 for line in handle:
                     line = line.strip()
                     if not line:
@@ -286,7 +286,7 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
         rec_path = os.path.join(root, "usage_record.jsonl")
         if os.path.isfile(rec_path):
             try:
-                with open(rec_path, "r", encoding="utf-8") as handle:
+                with open(rec_path, "r", encoding="utf-8", errors="replace") as handle:
                     for line in handle:
                         try:
                             d = json.loads(line)

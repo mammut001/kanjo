@@ -105,6 +105,15 @@ class ScanResult:
 # Agents whose session start comes from the session's own creation time.
 _START_FROM_ORIGIN = frozenset({"grok"})
 
+def _discover(module, roots: List[str]) -> Optional[list]:
+    """The agent's log files, or ``None`` when looking for them failed: one
+    agent's unexpected files must not take the others' usage down with them."""
+    try:
+        return list(module.discover(roots))
+    except Exception:
+        return None
+
+
 def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Optional[Ledger] = None) -> ScanResult:
     """Parse every log file. ``dirs`` maps agent -> directories (defaults to the
     standard locations, overridable with KANJO_<AGENT>_DIR).
@@ -151,12 +160,13 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
             log_parser = functools.partial(claude.parse_file, checkpoints=cache.checkpoints)
             parse = functools.partial(log_parser, read_sub_agent=lambda path, parent:
                                       cache.get(claude.AGENT, path, parent, log_parser))
+        found = _discover(module, roots)
+        if found is None:
+            st.failed += 1
+            failed.extend(roots)
+            continue
         scope.note_roots(agent, roots)
-        # Bound now: the loop variable moves on.
-        def parse(path, parent, parse_file=module.parse_file):
-            return ledger.restore_lost(parse_file(path, parent), path)
-
-        for path, parent in module.discover(roots):
+        for path, parent in found:
             before = len(winsupport.unread)
             path = winsupport.openable_path(path)
             parent = valid_text(parent)
@@ -1701,7 +1711,11 @@ def source_fingerprint(dirs: Optional[Dict[str, List[str]]] = None,
     backing_files = defaultdict(list)
     for agent, module in SOURCES.items():
         roots = dirs.get(agent, []) if dirs is not None else module.roots()
-        for path, parent in module.discover(roots):
+        found = _discover(module, roots)
+        if found is None:
+            items.append(("__discover_failed__", agent, None))
+            continue
+        for path, parent in found:
             path = winsupport.openable_path(path)
             backing_files[source_path(path)].append((agent, path, valid_text(parent)))
     for path, sessions in backing_files.items():

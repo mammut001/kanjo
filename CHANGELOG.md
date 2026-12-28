@@ -470,6 +470,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - A deleted project is no longer counted as part of another one because both have a file with a common name such as `src/index.ts`. A deleted folder now counts as a worktree of a project only when at least half of the files used there exist in it.
 
+
+### Fixed
+
+- Reading a Qwen Code log at the moment it was being written could end in the middle of a character and stop the whole report, for every agent; Command Code lost that session. Both now read the finished lines, and an agent whose folders cannot be listed no longer stops the others.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
