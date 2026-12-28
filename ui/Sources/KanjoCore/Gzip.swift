@@ -1,5 +1,6 @@
 import Compression
 import Foundation
+import zlib
 
 public enum GzipError: LocalizedError, Equatable {
     case invalidHeader
@@ -50,7 +51,14 @@ public enum Gzip {
         let expectedSize = bytes.suffix(4).enumerated().reduce(0) { total, pair in
             total | (Int(pair.element) << (8 * pair.offset))
         }
-        return try inflate(deflated, expectedSize: expectedSize)
+        let expectedCRC = bytes[(bytes.count - 8)..<(bytes.count - 4)].reversed().reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
+        let output = try inflate(deflated, expectedSize: expectedSize)
+        // Pieces of two different files can still inflate to the right length.
+        let crc = output.withUnsafeBytes { raw in
+            crc32(0, raw.bindMemory(to: UInt8.self).baseAddress, uInt(raw.count))
+        }
+        guard UInt32(truncatingIfNeeded: crc) == expectedCRC else { throw GzipError.decompressionFailed }
+        return output
     }
 
     private static func inflate(_ data: Data, expectedSize: Int) throws -> Data {

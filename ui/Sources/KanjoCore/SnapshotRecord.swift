@@ -167,6 +167,9 @@ public enum UbiquitousSnapshotStore {
             }
             combined.append(chunk)
         }
+        // iCloud settles every key on its own: with two Macs writing, the pieces can come from both.
+        // Without this copy the iPhone reads the CloudKit one.
+        guard (try? Gzip.decompress(combined)) != nil else { return nil }
 
         return SnapshotRecord(
             deviceID: deviceID,
