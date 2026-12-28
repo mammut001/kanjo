@@ -503,6 +503,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - An index or cache file of Kanjo's own that holds values of the wrong type is rebuilt instead of making every command fail.
 
+### Fixed
+
+- `kanjo usage` no longer writes colour codes into a file or a pipe. Set `FORCE_COLOR=1` to keep them, for example for `less -R`.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
