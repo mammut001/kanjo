@@ -193,6 +193,12 @@ public sealed class DrawnTextPeer(Control owner, Func<string> text) : ControlAut
 /// </summary>
 public sealed record KeyboardFocus(System.Type ControlType, string Id, int Ordinal)
 {
+    /// <summary>名称里的数字在刷新后变了时的后备：不带数字的名称，和它在同样的控件里排第几、一共几个。</summary>
+    private (string Words, int Ordinal, int Count) _alike;
+
+    /// <summary>输入框的光标和选区。用 Tab 的方式给焦点会全选，下一个键就把已经打的字盖掉了。</summary>
+    private (int Caret, int Start, int End)? _text;
+
     public static KeyboardFocus? Capture(Visual root)
     {
         if (TopLevel.GetTopLevel(root)?.FocusManager?.GetFocusedElement() is not Control focused ||
@@ -201,22 +207,43 @@ public sealed record KeyboardFocus(System.Type ControlType, string Id, int Ordin
             return null;
         }
         var id = IdOf(focused);
-        var ordinal = Same(root, focused.GetType(), id).IndexOf(focused);
-        return ordinal < 0 ? null : new KeyboardFocus(focused.GetType(), id, ordinal);
+        var ordinal = Same(root, focused.GetType(), c => IdOf(c) == id).IndexOf(focused);
+        if (ordinal < 0) return null;
+        var words = WordsOf(focused);
+        var alike = Same(root, focused.GetType(), c => WordsOf(c) == words);
+        return new KeyboardFocus(focused.GetType(), id, ordinal)
+        {
+            _alike = (words, alike.IndexOf(focused), alike.Count),
+            _text = focused is TextBox box ? (box.CaretIndex, box.SelectionStart, box.SelectionEnd) : null,
+        };
     }
 
-    /// <summary>名称会跟着数值变的控件（步进按钮）用 <see cref="Ui.FieldTag"/> 认，其它按名称认。</summary>
+    /// <summary>名称会跟着数值变的控件（步进按钮、项目行）用 <see cref="Ui.FieldTag"/> 认，其它按名称认。</summary>
     private static string IdOf(Control control) =>
         control.Tag is Ui.FieldTag tag ? "#" + tag.Key : AccessibleName.Of(control);
+
+    private static string WordsOf(Control control) => control.Tag is Ui.FieldTag
+        ? IdOf(control)
+        : string.Join(' ', IdOf(control).Split(' ').Where(word => !word.Any(char.IsDigit)));
 
     /// <summary>找不到同名的控件（比如那一行没了），或者焦点已经到了别处，就不动。</summary>
     public void Restore(Visual root)
     {
         if (TopLevel.GetTopLevel(root)?.FocusManager?.GetFocusedElement() is not (null or TopLevel)) return;
-        Same(root, ControlType, Id).ElementAtOrDefault(Ordinal)?.Focus(NavigationMethod.Tab);
+        var target = Same(root, ControlType, c => IdOf(c) == Id).ElementAtOrDefault(Ordinal);
+        if (target is null)
+        {
+            var alike = Same(root, ControlType, c => WordsOf(c) == _alike.Words);
+            // 个数也变了就说不准是哪一个，宁可不放。
+            if (alike.Count == _alike.Count) target = alike[_alike.Ordinal];
+        }
+        if (target?.Focus(NavigationMethod.Tab) != true || target is not TextBox box || _text is not { } text) return;
+        box.CaretIndex = text.Caret;
+        box.SelectionStart = text.Start;
+        box.SelectionEnd = text.End;
     }
 
-    private static List<Control> Same(Visual root, System.Type type, string id) =>
+    private static List<Control> Same(Visual root, System.Type type, Func<Control, bool> matches) =>
         root.GetVisualDescendants().OfType<Control>()
-            .Where(c => c.GetType() == type && c.Focusable && IdOf(c) == id).ToList();
+            .Where(c => c.GetType() == type && c.Focusable && matches(c)).ToList();
 }

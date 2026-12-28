@@ -861,6 +861,7 @@ public sealed class OverviewPage : ScrollPage, IRefreshablePage
         var row = new Pressable
         {
             Press = () => _services.RequestNavigate(AppRoute.Project(project.Id, index)),
+            Tag = new Ui.FieldTag("project:" + project.Id, ""),
             BorderThickness = new Thickness(1),
             BorderBrush = Brushes.Transparent,
             Padding = new Thickness(Inset - 1, 6),

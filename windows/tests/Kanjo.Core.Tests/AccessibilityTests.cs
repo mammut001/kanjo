@@ -213,6 +213,104 @@ public sealed class AccessibilityTests : KanjoTestCase
         });
     }
 
+    /// <summary>有 agent 在工作时每次刷新金额都会变，行也会换位置：焦点跟着项目走。</summary>
+    [Fact]
+    public void KeyboardFocusFollowsAProjectWhoseNumbersChange()
+    {
+        OnUi(() =>
+        {
+            var report = LoadFixture();
+            var (panel, services) = Open(AppRoute.Overview, () => report);
+            var second = report.Projects.OrderByDescending(p => p.Cost).ElementAt(1);
+            Pressable Row() => Rows(panel).Single(r => AccessibleName.Of(r).StartsWith(second.Name + ", ", StringComparison.Ordinal));
+            var before = AccessibleName.Of(Row());
+            Assert.True(Row().Focus(NavigationMethod.Tab));
+            Settle(panel);
+
+            foreach (var more in new[] { 0.37, 100000 })
+            {
+                report = report with
+                {
+                    Projects = new RoList<Project>(report.Projects
+                        .Select(p => p.Id == second.Id ? p with { Cost = p.Cost + more } : p).ToList()),
+                };
+                services.LoadQuietly();
+                services.NotifyChanged();
+                Settle(panel);
+                Assert.NotEqual(before, AccessibleName.Of(Row()));
+                Assert.True(Row().IsFocused);
+            }
+            Assert.Same(Row(), Rows(panel)[0]);
+        });
+    }
+
+    [Fact]
+    public void KeyboardFocusFindsARowWhoseNumbersChanged()
+    {
+        OnUi(() =>
+        {
+            var host = new StackPanel();
+            void Fill(params string[] names)
+            {
+                host.Children.Clear();
+                foreach (var name in names)
+                    host.Children.Add(new Pressable { Height = 20, Child = new TextBlock { Text = name }, Press = () => { } });
+                Settle(host);
+            }
+            TestWindows.Show(host, 300, 200);
+            string? Focused(string[] before, int index, string[] after)
+            {
+                Fill(before);
+                Assert.True(host.Children[index].Focus(NavigationMethod.Tab));
+                var focus = KeyboardFocus.Capture(host);
+                Assert.NotNull(focus);
+                Fill(after);
+                focus.Restore(host);
+                return host.Children.FirstOrDefault(c => c.IsFocused) is { } found ? AccessibleName.Of(found) : null;
+            }
+
+            string[] rows = ["Claude Code $12.40 31 %", "Codex $3.10 8 %", "Dec 27 $4", "Dec 28 $5"];
+            Assert.Equal("Codex $3.95 9 %",
+                Focused(rows, 1, ["Claude Code $12.40 30 %", "Codex $3.95 9 %", "Dec 27 $4", "Dec 28 $5"]));
+            Assert.Equal("Dec 28 $1,006",
+                Focused(rows, 3, ["Claude Code $12.40 31 %", "Codex $3.10 8 %", "Dec 27 $4", "Dec 28 $1,006"]));
+            // 原来那一行没了，或者说不准是哪一行：不放到别的行上。
+            Assert.Null(Focused(rows, 1, ["Claude Code $12.40 31 %", "Dec 27 $4", "Dec 28 $5"]));
+            Assert.Null(Focused(rows, 3, ["Claude Code $12.40 31 %", "Codex $3.10 8 %", "Dec 27 $4"]));
+        });
+    }
+
+    [Fact]
+    public void TypingGoesOnWhenThePlansArrive()
+    {
+        OnUi(() =>
+        {
+            var report = LoadFixture();
+            var (_, services) = Open(AppRoute.Overview, () => report);
+            var (agent, plan) = services.Report!.Subscriptions!.First(s => s.Value.AnchorDay is null or < 28);
+            var row = new SubscriptionSettingsRow(services, agent, agent, plan, "USD", initiallyEditing: false);
+            var window = TestWindows.Show(row, Metrics.PanelWidth, 600);
+            Settle(row);
+            row.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == L10n.Tr("settings.edit"))
+                .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Settle(row);
+            TextBox Price() => row.GetVisualDescendants().OfType<TextBox>()
+                .Single(b => b.Tag is Ui.FieldTag { Key: var key } && key.EndsWith(":price", StringComparison.Ordinal));
+            var first = Price();
+            Assert.True(first.Focus(NavigationMethod.Tab));
+            window.KeyTextInput("1");
+            window.KeyTextInput("2");
+            Settle(row);
+
+            row.PlansLoaded();
+            Settle(row);
+            Assert.NotSame(first, Price());
+            window.KeyTextInput("5");
+            Settle(row);
+            Assert.Equal("125", Price().Text);
+        });
+    }
+
     [Fact]
     public void AMouseClickDoesNotMoveTheFocusAfterARebuild()
     {
@@ -332,13 +430,16 @@ public sealed class AccessibilityTests : KanjoTestCase
         panel.GetVisualDescendants().OfType<Pressable>()
             .Where(c => c is not Clickable && c.Selected is null && c.ContextMenu is not null).ToList();
 
-    private static (PanelView Panel, AppServices Services) Open(AppRoute route)
+    private static (PanelView Panel, AppServices Services) Open(AppRoute route, Func<UsageReport>? live = null)
     {
         var settings = AppSettings.InMemory();
         settings.Set(SettingsKeys.AppLanguage, "en");
+        if (live is not null) settings.Set(SettingsKeys.SourceKind, "cli");
         var disk = Path.Combine(DefaultPaths.RepoRoot!, "ui", "fixtures", "disk-sample.json");
-        var services = new AppServices(settings, ["--snapshot", "--data", FixturePath, "--disk-data", disk],
+        string[] data = live is null ? ["--data", FixturePath] : [];
+        var services = new AppServices(settings, ["--snapshot", .. data, "--disk-data", disk],
             TempDir(), new FakeBackgroundScheduler(), new FakeLogWatcherFactory(), new FakePowerMonitor(),
+            loadCliReport: live is null ? null : _ => live(),
             familyTokens: new InMemoryFamilyTokenStorage());
         services.Config.Runner = () => throw new InvalidOperationException("No CLI in UI tests");
         services.UseReportRunner(new FakeReportRunner());
