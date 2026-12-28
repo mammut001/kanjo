@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+
+### Fixed
+
+- Projects from git remotes: a password with `@` in the remote URL no longer leaves its end in the project id, clones through `ssh.github.com` count as the same project as `github.com`, and a comment after the URL in `.git/config` is ignored. Deleted worktrees that git registered with a relative path keep their project, and a damaged worktree file no longer stops the export.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

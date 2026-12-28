@@ -23,7 +23,7 @@ from typing import Callable, Dict, List, Optional, Set, Tuple
 from .sources.base import Message, ParseError, Session
 
 CACHE_VERSION = 10  # 9: Claude side calls from cost-state; 10: Codex fast and ultrafast tiers
-REPO_CACHE_VERSION = 2
+REPO_CACHE_VERSION = 3  # 3: git config values without comments and escapes
 NEGATIVE_TTL_MIN = 1800.0  # 30 min
 NEGATIVE_TTL_MAX = 7200.0  # 2 h
 
@@ -419,7 +419,7 @@ class WorktreeCache:
                     pass
 
 
-ATTRIBUTION_CACHE_VERSION = 4  # 3: per-source Antigravity labels, non-git folder projects; 4: Windows folder ids on disk casing
+ATTRIBUTION_CACHE_VERSION = 5  # 4: Windows folder ids on disk casing; 5: one id for ssh.github.com and github.com
 
 
 def _session_attribution_sig(session: Session) -> str:
