@@ -2093,6 +2093,9 @@ def _relocate(src: str, dst: Optional[str]) -> None:
         # be copied into the Trash, and the source then removed. Refuse instead.
         if winsupport.is_windows() and os.path.isdir(src) and _has_reparse_below(src):
             raise OSError(errno.EXDEV, "junction inside %s: not moved across volumes" % src, src)
+        if winsupport.is_windows():
+            # Or the copy stops at the first path over 260 characters and is left behind.
+            src, dst = winsupport.extended_path(src), winsupport.extended_path(dst)
         shutil.move(src, dst)
 
 
