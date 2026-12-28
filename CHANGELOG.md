@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+
+### Fixed
+
+- Quotas: when the Claude API does not answer, an older reading in Claude's own files no longer replaces a newer one, and after switching the Antigravity account the previous account's quota is no longer shown for up to five minutes.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

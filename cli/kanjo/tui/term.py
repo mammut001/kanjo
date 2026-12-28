@@ -819,6 +819,9 @@ def run_curses_tui(
                 elif isinstance(result, dict):
                     payload = dict(result)
                     code = 0 if payload.get("status") == "ok" else 1
+                if code == 0 and switch_login is None:
+                    from ..quota_fetch import forget_provider
+                    forget_provider("antigravity")  # that quota is the previous account's
             except Exception:
                 code, payload = 1, {"status": "error", "error": "generic"}
             with switch_lock:
