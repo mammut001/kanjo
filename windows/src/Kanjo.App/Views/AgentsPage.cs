@@ -633,6 +633,9 @@ public sealed class AgentsPage : ScrollPage, ISnapshotPage, IRefreshablePage
         try
         {
             var hidden = ProjectPrefs.Parse(_services.Settings.Str(SettingsKeys.HiddenProjects, ""));
+            // 临时目录和总览一样不当项目列出；总额不变。
+            var pinned = ProjectPrefs.Parse(_services.Settings.Str(SettingsKeys.PinnedProjects, ""));
+            hidden.UnionWith(TemporaryProjects.Ids(report.Projects, pinned));
             var image = ShareImageRunner.RenderAgent(
                 report, _services.Settings.GetString(SettingsKeys.TimeRange), agent, _services.Now, hidden);
             if (image is null) return false;
