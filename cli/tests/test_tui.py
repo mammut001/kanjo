@@ -39,7 +39,7 @@ from kanjo.tui.render import (
 from kanjo import perf as kanjo_perf
 from kanjo.tui.static import canvas_to_ansi, render_static_snapshot
 from kanjo.tui.term import (
-    BUTTON1_BITS, BackgroundScanner, MOUSE_WHEEL_ROWS, ViewModelCache,
+    BUTTON1_BITS, ESC_WAIT_MS, BackgroundScanner, MOUSE_WHEEL_ROWS, ViewModelCache,
     WHEEL_DOWN_BITS, WHEEL_UP_BITS, _build_export_subprocess_args,
     apply_mouse_event, mouse_click_key, mouse_event_kind, run_curses_tui,
     run_export_subprocess, visible_row_count
@@ -81,12 +81,13 @@ class FakeStdscr:
         self.keys = list(keys or [ord("q")])
         self.captured = []
         self.frames = [0]
+        self.at_once = []  # what the terminal sends together with an Esc
 
     def getmaxyx(self):
         return (self.h, self.w)
 
     def timeout(self, ms):
-        pass
+        self.wait = ms
 
     def keypad(self, flag):
         pass
@@ -105,9 +106,30 @@ class FakeStdscr:
         pass
 
     def getch(self):
+        if getattr(self, "wait", None) == ESC_WAIT_MS:
+            return self.at_once.pop(0) if self.at_once else -1
         if self.keys:
             return self.keys.pop(0)
         return ord("q")
+
+
+@unittest.skipIf(curses is None, "requires curses")
+class EscapeKeyTest(unittest.TestCase):
+    def _filter_after(self, *at_once):
+        """Esc plus what arrives with it, then a filter for "x": shown only if the view is still open."""
+        scr = FakeStdscr(width=100, height=24, keys=[27, ord("/"), ord("x"), 10, ord("q")])
+        scr.at_once = list(at_once)
+        run_curses_tui(scr, initial_doc=load_sample_fixture(), data_path="fake.json", no_color=True, mouse=False)
+        return len(scr.keys)
+
+    def test_esc_alone_quits(self):
+        self.assertEqual(self._filter_after(), 4)
+
+    def test_unknown_key_combinations_do_not_quit(self):
+        for name, rest in (("Alt+B", b"b"), ("F13", b"[25~"), ("Alt+Up", b"\x1b[A"), ("Left", b"OD"),
+                           ("Alt+\u8d26", "\u8d26".encode("utf-8"))):
+            with self.subTest(name):
+                self.assertEqual(self._filter_after(*rest), 0)
 
 
 class FakeMouseStdscr(FakeStdscr):

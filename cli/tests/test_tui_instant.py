@@ -36,7 +36,7 @@ class FakeStdscr:
         return (self.h, self.w)
 
     def timeout(self, ms):
-        pass
+        self.wait = ms
 
     def keypad(self, flag):
         pass

@@ -695,6 +695,8 @@ def cmd_usage(args) -> int:
         return 0
 
     import curses
+    # How long curses waits to see whether Esc starts a longer key; its default is a full second.
+    os.environ.setdefault("ESCDELAY", "50")
     try:
         return curses.wrapper(
             run_curses_tui,
