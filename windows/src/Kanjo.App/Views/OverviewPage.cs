@@ -23,6 +23,8 @@ public sealed class OverviewPage : ScrollPage, IRefreshablePage
     private readonly string? _anchor;
     private readonly bool _snapshot;
     private bool _showHidden;
+    /// <summary>「Temporary」折叠行的展开状态：和 <see cref="_showHidden"/> 一样，原地刷新保留。</summary>
+    private bool _showTemporary;
     private bool _showAllModels;
     private bool _parseFailedExpanded;
     /// <summary>订阅卡的「Show N more」：和 Mac 的 @State 一样，原地刷新保留，离开总览再回来是收起的。</summary>
@@ -135,7 +137,7 @@ public sealed class OverviewPage : ScrollPage, IRefreshablePage
         var filtered = ctx.Filtered();
         var pinned = ProjectPrefs.Parse(_services.Settings.Str(SettingsKeys.PinnedProjects, ""));
         var hidden = ProjectPrefs.Parse(_services.Settings.Str(SettingsKeys.HiddenProjects, ""));
-        var arranged = ArrangeProjects(filtered, ctx.IsAll, pinned, hidden);
+        var arranged = ArrangeProjects(Report, filtered, ctx.IsAll, pinned, hidden);
 
         return BuildStatic(ctx, filtered, arranged);
     }
@@ -214,16 +216,27 @@ public sealed class OverviewPage : ScrollPage, IRefreshablePage
         return new LoadingPage(startedAt: _snapshot ? null : () => _services.LoadingStartedAt);
     }
 
-    private sealed record Lists(IReadOnlyList<Project> Visible, IReadOnlyList<Project> Hidden, int Idle);
+    private sealed record Lists(IReadOnlyList<Project> Visible, IReadOnlyList<Project> Hidden,
+        IReadOnlyList<Project> Temporary, int Idle);
 
-    private static Lists ArrangeProjects(FilteredReport filtered, bool isAll, ISet<string> pinned, ISet<string> hidden)
+    /// <summary>
+    /// 按 Mac 的 <c>arrange</c>：先分出隐藏，再分出临时目录（置顶的临时目录留在列表里）；
+    /// 范围内没有用量的临时目录不显示、也不计入闲置数。
+    /// </summary>
+    private static Lists ArrangeProjects(UsageReport report, FilteredReport filtered, bool isAll,
+        ISet<string> pinned, ISet<string> hidden)
     {
         var sorted = filtered.Projects.OrderByDescending(p => p.Cost).ToList();
         var arranged = ProjectPrefs.Arrange(sorted, p => p.Id, pinned, hidden);
-        var shown = isAll ? arranged.Visible : arranged.Visible.Where(p => p.HasUsage).ToList();
+        // 临时目录的判断要看整份报告，成批的目录才凑得齐。
+        var temporaryIds = TemporaryProjects.Ids(report.Projects, pinned);
+        var listed = arranged.Visible.Where(p => !temporaryIds.Contains(p.Id)).ToList();
+        var temporary = arranged.Visible.Where(p => temporaryIds.Contains(p.Id) && (isAll || p.HasUsage)).ToList();
+        var shown = isAll ? listed : listed.Where(p => p.HasUsage).ToList();
         return new Lists(shown.Select(p => p.Projected).ToList(),
             arranged.Hidden.Select(p => p.Projected).ToList(),
-            arranged.Visible.Count - shown.Count);
+            temporary.Select(p => p.Projected).ToList(),
+            listed.Count - shown.Count);
     }
 
     // MARK: - HERO
@@ -770,7 +783,7 @@ public sealed class OverviewPage : ScrollPage, IRefreshablePage
                 .WithMargin(Inset, 2, Inset - 10, 2));
         }
 
-        if (lists.Visible.Count == 0)
+        if (lists.Visible.Count == 0 && lists.Temporary.Count == 0)
         {
             var text = report.Projects.Count == 0
                 ? L10n.Tr("overview.projects.empty")
@@ -795,9 +808,16 @@ public sealed class OverviewPage : ScrollPage, IRefreshablePage
             body.Children.Add(Track(new Border { Child = row }, "project:" + lists.Visible[i].Id, body));
         }
 
-        if (lists.Hidden.Count > 0)
+        // Mac：临时目录的折叠行在隐藏的折叠行之前；分隔线规则和隐藏行一样，前面有东西才画。
+        if (lists.Temporary.Count > 0)
         {
             if (lists.Visible.Count > 0) body.Children.Add(Widgets.RowDivider());
+            body.Children.Add(Track(TemporaryFooter(report, lists.Temporary, lists.Visible.Count),
+                "projects:temporary", body));
+        }
+        if (lists.Hidden.Count > 0)
+        {
+            if (lists.Visible.Count > 0 || lists.Temporary.Count > 0) body.Children.Add(Widgets.RowDivider());
             body.Children.Add(Track(HiddenFooter(report, lists.Hidden, lists.Visible.Count), "projects:hidden",
                 body));
         }
@@ -1049,6 +1069,72 @@ public sealed class OverviewPage : ScrollPage, IRefreshablePage
         set.Remove(id);
         _services.Settings.Set(SettingsKeys.HiddenProjects, ProjectPrefs.Serialize(set));
         _services.NotifyChanged();
+    }
+
+    /// <summary>
+    /// 「Temporary: N folders · $X · Show」（Mac <c>temporaryFooter</c>）。收起时一行都不建；
+    /// 展开后列出轻量行（没有热力条、没有悬停按钮），点名字打开项目，点图钉置顶后回到项目列表。
+    /// </summary>
+    private Control TemporaryFooter(UsageReport report, IReadOnlyList<Project> temporary, int visibleCount)
+    {
+        var box = Ui.V(0);
+        var cost = temporary.Sum(p => p.Cost);
+        var row = Ui.H(4);
+        row.Children.Add(Icons.ClockArrow(9, Palette.Secondary));
+        var label = Ui.Text(
+            L10n.TrL(null, "overview.temporary_footer", temporary.Count, Fmt.Money(cost, report.Currency)),
+            10.5, null, Palette.Secondary);
+        ToolTip.SetTip(label, L10n.Tr("overview.temporary_help"));
+        row.Children.Add(label);
+        row.Children.Add(Ui.LinkButton(_showTemporary ? L10n.Tr("common.hide") : L10n.Tr("common.show"), () =>
+        {
+            _animateNext = true;
+            _showTemporary = !_showTemporary;
+            Rebuild();
+        }, 10.5));
+        row.Margin = new Thickness(Inset, 8, Inset, 8);
+        box.Children.Add(row);
+
+        if (_showTemporary)
+        {
+            for (var i = 0; i < temporary.Count; i++)
+            {
+                box.Children.Add(Track(TemporaryRow(temporary[i], report.Currency, visibleCount + i),
+                    "temporary:" + temporary[i].Id, box));
+            }
+        }
+        return box;
+    }
+
+    /// <summary>
+    /// 临时目录分组里的一行（Mac <c>TemporaryProjectRow</c>）：次要色的名字 …… 金额，右边的图钉置顶后回到项目列表。
+    /// 右键菜单和普通项目行一样（置顶 / 隐藏、打开终端、Explorer、复制路径）。
+    /// </summary>
+    private Control TemporaryRow(Project project, string currency, int index)
+    {
+        // Mac：中部省略（机器起的名字前缀都一样，尾部省略会让行看起来一模一样）。
+        var name = new MiddleTruncatedText(project.Name, 11.5, Palette.Secondary, Type.Font)
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            UiBaseline = true,
+        };
+        var money = Ui.Text(Fmt.Money(project.Cost, currency), 11.5, null, Palette.Secondary, family: Type.Rounded);
+        money.VerticalAlignment = VerticalAlignment.Center;
+        money.Margin = new Thickness(6, 0, 0, 0);
+        var open = new Clickable(
+            Ui.Columns((name, new GridLength(1, GridUnitType.Star)), (money, GridLength.Auto))
+                .WithMargin(0, 5, 0, 5),
+            () => _services.RequestNavigate(AppRoute.Project(project.Id, index)),
+            project.Id, radius: 4, hoverFill: false);
+        var pin = RowIconButton(Icons.Pin(10, Palette.Secondary), L10n.Tr("overview.action.pin"),
+            () => TogglePin(project.Id));
+        pin.Margin = new Thickness(6, 0, 0, 0);
+
+        var line = Ui.Columns((open, new GridLength(1, GridUnitType.Star)), (pin, GridLength.Auto));
+        line.Margin = new Thickness(Inset, 0, Inset - 4, 0);
+        line.ContextMenu = ProjectContextMenu(project, pinned: false, hidden: false,
+            () => TogglePin(project.Id), () => Hide(project.Id));
+        return line;
     }
 
     /// <summary>「N hidden · $X · Show」；展开后在下面列出隐藏的项目，每行可取消隐藏。</summary>

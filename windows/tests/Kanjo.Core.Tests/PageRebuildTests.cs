@@ -344,6 +344,227 @@ public sealed class PageRebuildTests : KanjoTestCase
         });
     }
 
+    private static readonly string[] TemporaryRuns = ["run-111111", "run-222222", "run-333333"];
+
+    /// <summary>
+    /// 在样本报告上加三个机器编号、全部缺失的临时目录（每个 2.5 美元，没有用量天数），范围开到 All。
+    /// </summary>
+    private static AppServices ServicesWithTemporaryRuns()
+    {
+        var json = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(FixturePath))!;
+        var projects = json["projects"]!.AsArray();
+        var template = projects[0]!.AsObject().ToJsonString();
+        foreach (var name in TemporaryRuns)
+        {
+            var copy = System.Text.Json.Nodes.JsonNode.Parse(template)!.AsObject();
+            var path = @"C:\Users\me\x\" + name;
+            copy["id"] = path;
+            copy["name"] = name;
+            copy["remote"] = null;
+            copy["paths"] = new System.Text.Json.Nodes.JsonArray(System.Text.Json.Nodes.JsonValue.Create(path));
+            copy["path_missing"] = true;
+            copy["cost"] = 2.5;
+            copy["by_day"] = new System.Text.Json.Nodes.JsonArray();
+            projects.Add(copy);
+        }
+        return ServicesFor(json, "all");
+    }
+
+    /// <summary>把改过的报告写成文件，用它开一份快照服务，时间范围用 <paramref name="range"/>。</summary>
+    private static AppServices ServicesFor(System.Text.Json.Nodes.JsonNode json, string range)
+    {
+        var path = Path.Combine(TempDir(), "report-" + Guid.NewGuid().ToString("N") + ".json");
+        File.WriteAllText(path, json.ToJsonString());
+
+        var settings = AppSettings.InMemory();
+        settings.Set(SettingsKeys.AppLanguage, "en");
+        settings.Set(SettingsKeys.TimeRange, range);
+        L10n.Store = settings;
+        L10n.ResetCache();
+        return new AppServices(settings, ["--snapshot", "--data", path], TempDir(),
+            new FakeBackgroundScheduler(), new FakeLogWatcherFactory(), new FakePowerMonitor());
+    }
+
+    /// <summary>页面上画出来的文字，按视觉树顺序；中部省略的文字取它的完整 Text。</summary>
+    private static List<string> TextsOf(Control root) =>
+        root.GetVisualDescendants()
+            .Select(v => v switch
+            {
+                TextBlock t => t.Text ?? string.Empty,
+                MiddleTruncatedText m => m.Text,
+                _ => null,
+            })
+            .OfType<string>()
+            .ToList();
+
+    /// <summary>项目名所在的那一行里、带指定提示的按钮（置顶 / 取消置顶）。</summary>
+    private static Clickable ButtonBeside(Control page, string name, string tip)
+    {
+        var label = page.GetVisualDescendants()
+            .First(v => v is TextBlock t ? t.Text == name : v is MiddleTruncatedText m && m.Text == name);
+        foreach (var ancestor in label.GetVisualAncestors())
+        {
+            var button = ancestor.GetVisualDescendants().OfType<Clickable>()
+                .FirstOrDefault(c => ToolTip.GetTip(c) as string == tip);
+            if (button is not null) return button;
+        }
+        throw new InvalidOperationException($"no '{tip}' button beside {name}");
+    }
+
+    /// <summary>
+    /// 临时目录（Mac <c>TemporaryProjects</c>）：不进项目列表，底下一行「Temporary: N folders · $X · Show」；
+    /// 收起时不建行，展开后列出；置顶其中一个后回到列表，临时分组只剩其余的。
+    /// </summary>
+    [Fact]
+    public void TestTemporaryProjectsCollapseIntoFooterAndPinBringsOneBack()
+    {
+        OnUi(() =>
+        {
+            var services = ServicesWithTemporaryRuns();
+            services.LoadQuietly();
+            var currency = services.Report!.Currency;
+            string Footer(int count) =>
+                L10n.TrL(null, "overview.temporary_footer", count, Fmt.Money(2.5 * count, currency));
+
+            var panel = Show(services, AppRoute.Overview);
+            var page = Assert.IsType<OverviewPage>(panel.CurrentPage);
+            var count = OverviewPage.ConstructionCount;
+            List<string> Texts() => TextsOf(page);
+
+            // 收起：只有折叠行，三个临时目录的名字都不在页面上。
+            Assert.Contains(Footer(3), Texts());
+            foreach (var name in TemporaryRuns) Assert.DoesNotContain(name, Texts());
+
+            // 展开：三行都出现，原地重建，页面实例不变。
+            Activate(FindClickableText(page, L10n.Tr("common.show")));
+            Dispatcher.UIThread.RunJobs();
+            panel.UpdateLayout();
+            Assert.Same(page, panel.CurrentPage);
+            Assert.Equal(count, OverviewPage.ConstructionCount);
+            foreach (var name in TemporaryRuns) Assert.Contains(name, Texts());
+            Assert.Contains(L10n.Tr("common.hide"), Texts());
+
+            // 置顶第一个：它回到项目列表（在折叠行之前，按钮变成取消置顶），折叠行剩两个。
+            Activate(ButtonBeside(page, TemporaryRuns[0], L10n.Tr("overview.action.pin")));
+            Dispatcher.UIThread.RunJobs();
+            panel.UpdateLayout();
+            Assert.Same(page, panel.CurrentPage);
+            var texts = Texts();
+            Assert.Contains(Footer(2), texts);
+            Assert.True(texts.IndexOf(TemporaryRuns[0]) < texts.IndexOf(Footer(2)));
+            Assert.Equal(L10n.Tr("overview.action.unpin"),
+                ToolTip.GetTip(ButtonBeside(page, TemporaryRuns[0], L10n.Tr("overview.action.unpin"))) as string);
+        });
+    }
+
+    /// <summary>临时分组在隐藏分组的上面；隐藏的临时目录不进临时分组，而是进隐藏分组。</summary>
+    [Fact]
+    public void TestTemporaryFooterSitsAboveHiddenFooterAndHiddenTemporaryMovesThere()
+    {
+        OnUi(() =>
+        {
+            var services = ServicesWithTemporaryRuns();
+            services.LoadQuietly();
+            var report = services.Report!;
+            var currency = report.Currency;
+            var hiddenId = report.Projects[1].Id;
+            var hiddenCost = report.Projects.First(p => p.Id == hiddenId).Cost;
+            services.Settings.Set(SettingsKeys.HiddenProjects,
+                ProjectPrefs.Serialize([hiddenId, @"C:\Users\me\x\" + TemporaryRuns[1]]));
+
+            var panel = Show(services, AppRoute.Overview);
+            var page = Assert.IsType<OverviewPage>(panel.CurrentPage);
+
+            var temporary = L10n.TrL(null, "overview.temporary_footer", 2, Fmt.Money(5.0, currency));
+            var hidden = L10n.TrL(null, "overview.hidden_footer", 2, Fmt.Money(hiddenCost + 2.5, currency));
+            var texts = TextsOf(page);
+            Assert.Contains(temporary, texts);
+            Assert.Contains(hidden, texts);
+            Assert.True(texts.IndexOf(temporary) < texts.IndexOf(hidden));
+            Assert.DoesNotContain(TemporaryRuns[1], texts);
+        });
+    }
+
+    /// <summary>
+    /// 闲置行只数列表里没有用量的项目：临时目录不计入（Mac <c>arrange</c> 里 idle = listed − shown）。
+    /// 1 个普通项目 + 3 个临时目录都在 7 天内没有用量，应该写「1 project」，不是「4 projects」。
+    /// </summary>
+    [Fact]
+    public void TestIdleLineDoesNotCountTemporaryProjects()
+    {
+        OnUi(() =>
+        {
+            var json = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(FixturePath))!;
+            var template = json["projects"]!.AsArray()[0]!.AsObject().ToJsonString();
+            var projects = new System.Text.Json.Nodes.JsonArray();
+            projects.Add(IdleProject(template, "/Users/me/code/notes", "notes", missing: false));
+            foreach (var name in TemporaryRuns)
+            {
+                projects.Add(IdleProject(template, @"C:\Users\me\x\" + name, name, missing: true));
+            }
+            json["projects"] = projects;
+
+            var services = ServicesFor(json, "days7");
+            services.LoadQuietly();
+            var panel = Show(services, AppRoute.Overview);
+            var page = Assert.IsType<OverviewPage>(panel.CurrentPage);
+
+            var texts = TextsOf(page);
+            Assert.Contains(L10n.TrL(null, "overview.projects.idle.singular", 1), texts);
+            Assert.DoesNotContain(L10n.TrL(null, "overview.projects.idle.plural", 4), texts);
+        });
+    }
+
+    /// <summary>没有用量的项目：花费、token、会话、credits 都清零，时间范围内什么都没有。</summary>
+    private static System.Text.Json.Nodes.JsonNode IdleProject(string template, string id, string name, bool missing)
+    {
+        var copy = System.Text.Json.Nodes.JsonNode.Parse(template)!.AsObject();
+        copy["id"] = id;
+        copy["name"] = name;
+        copy["remote"] = null;
+        copy["paths"] = new System.Text.Json.Nodes.JsonArray(System.Text.Json.Nodes.JsonValue.Create(id));
+        copy["path_missing"] = missing;
+        copy["cost"] = 0;
+        copy["credits"] = 0;
+        copy["sessions"] = 0;
+        copy["tokens"] = System.Text.Json.Nodes.JsonNode.Parse(
+            """{"input":0,"output":0,"cache_read":0,"cache_write":0,"thinking":0,"total":0}""");
+        copy["by_day"] = new System.Text.Json.Nodes.JsonArray();
+        copy["by_agent"] = new System.Text.Json.Nodes.JsonArray();
+        copy["by_model"] = new System.Text.Json.Nodes.JsonArray();
+        copy["sessions_detail"] = new System.Text.Json.Nodes.JsonArray();
+        return copy;
+    }
+
+    /// <summary>
+    /// 分享图（Mac <c>ShareImage.copy</c>）不列临时目录，总额不变。<c>CopyUsageImage</c> 直接写剪贴板，没有可测的缝，
+    /// 所以这里用同样的方式组出 unlisted（隐藏 ∪ 临时目录）去调 <see cref="ShareSummary.Build"/>。
+    /// </summary>
+    [Fact]
+    public void TestShareSummaryLeavesTemporaryProjectsOutButKeepsTotals()
+    {
+        OnUi(() =>
+        {
+            var services = ServicesWithTemporaryRuns();
+            services.LoadQuietly();
+            var report = services.Report!;
+            var temporaryPaths = TemporaryRuns.Select(name => @"C:\Users\me\x\" + name).ToList();
+
+            var unlisted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            unlisted.UnionWith(TemporaryProjects.Ids(report.Projects, new HashSet<string>(StringComparer.OrdinalIgnoreCase)));
+            var baseline = ShareSummary.Build(report, "all", null, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+            var summary = ShareSummary.Build(report, "all", null, unlisted);
+
+            // 没排除之前三个临时目录都在马赛克里；排除之后一个都不在，总额、币种不变。
+            var baselineIds = baseline.MosaicProjects.Select(p => p.Id).ToList();
+            foreach (var path in temporaryPaths) Assert.Contains(path, baselineIds);
+            var listedIds = summary.MosaicProjects.Select(p => p.Id).ToList();
+            foreach (var path in temporaryPaths) Assert.DoesNotContain(path, listedIds);
+            Assert.Equal(baseline.Totals, summary.Totals);
+            Assert.Equal(baseline.Currency, summary.Currency);
+        });
+    }
+
     /// <summary>项目详情页的模型列表、Locations 和临时路径展开 / 收起应原地生效且真正按折叠上限截断。</summary>
     [Fact]
     public void TestProjectDetailExpandCollapseTogglesStayToggled()

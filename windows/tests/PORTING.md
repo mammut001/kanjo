@@ -30,6 +30,7 @@
 | `SubscriptionTests.swift` | `SubscriptionTests.cs` | 14 | 14 | |
 | `SnapshotRecordTests.swift` | `SnapshotRecordTests.cs` | 17 | 7 | gzip / 内容哈希 / 识别码 / 设备 ID / 导出参数；其余见下面的跳过表 |
 | `SyncFingerprintTests.swift` | `SyncFingerprintTests.cs` | 2 | 3 | 新增周次数与余额也进指纹 |
+| `TemporaryProjectsTests.swift` | `TemporaryProjectsTests.cs` | 5 | 11 | 新增 Windows 路径用例（反斜杠、盘符、大小写、UNC、置顶不分大小写） |
 | `TimeRangeTests.swift` | `TimeRangeTests.cs` | 23 | 23 | |
 | `TooltipBuilderTests.swift` | `TooltipBuilderTests.cs` | 11 | 11 | |
 | `TreemapTests.swift` | `TreemapTests.cs` | 12 | 12 | CGRect → `TreemapRect` |

@@ -130,6 +130,11 @@ public static class Icons
         "L4.2,4.8 L6.6,2.4 Z",
         size, brush, filled: true);
 
+    /// <summary>clock.arrow.circlepath（「临时」分组）：一圈箭头，里面是时针和分针。</summary>
+    public static Control ClockArrow(double size = 9, IBrush? brush = null) => Glyph(
+        "M2.1,3.75 A4.5,4.5 0 1 1 1.5,6 M0.3,7.3 L1.5,6 L2.7,7.3 M6,3.6 L6,6 L7.6,7",
+        size, brush, filled: false);
+
     /// <summary>eye.slash。</summary>
     public static Control EyeSlash(double size = 10, IBrush? brush = null) => Glyph(
         "M0.8,6 C3,2.6 9,2.6 11.2,6 C9,9.4 3,9.4 0.8,6 Z M1,10.5 L11,1.5",
