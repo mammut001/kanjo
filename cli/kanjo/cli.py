@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import gzip
 import json
 import os
@@ -903,6 +904,10 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+_DISK_ERRORS = tuple(getattr(errno, name) for name in (
+    "ENOSPC", "EDQUOT", "EACCES", "EPERM", "EROFS", "EEXIST", "ENOTDIR") if hasattr(errno, name))
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     if winsupport.is_windows() and "PYTHONIOENCODING" not in os.environ:
         for stream, errors in ((sys.stdout, "strict"), (sys.stderr, "replace")):
@@ -923,3 +928,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 2
     except BrokenPipeError:
         return 0
+    except KeyboardInterrupt:
+        return 130
+    except OSError as exc:
+        if exc.errno not in _DISK_ERRORS:
+            raise
+        # A full disk or a folder that cannot be written: say which, without a traceback.
+        print("kanjo: %s" % " ".join(str(exc).splitlines()), file=sys.stderr)
+        return 1

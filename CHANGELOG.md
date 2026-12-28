@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- A full disk, a data folder that cannot be written or Ctrl+C now ends a `kanjo` command with one line or nothing instead of a Python traceback, which the app also showed.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
