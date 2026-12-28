@@ -251,11 +251,13 @@ class WindowsRootTest(unittest.TestCase):
 
     def setUp(self):
         self.opens = mock.Mock(return_value=True)
+        self.proxies = {}  # not those of the machine that runs the tests
         for p in (mock.patch.object(net, "_on_windows", return_value=True),
                   mock.patch.object(net, "_asked_windows", set()),
                   mock.patch.object(net, "_context", "old"),
                   mock.patch.object(net, "_build_context", return_value="new"),
-                  mock.patch.object(net, "_windows_opens", self.opens)):
+                  mock.patch.object(net, "_windows_opens", self.opens),
+                  mock.patch("urllib.request.getproxies_environment", lambda: self.proxies)):
             p.start()
             self.addCleanup(p.stop)
 
@@ -310,6 +312,51 @@ class WindowsRootTest(unittest.TestCase):
         self.assertEqual(self.opens.call_count, 1)
         self._open(_verify_error(20), "response", url="https://other.example.com/x", timeout=4)
         self.opens.assert_called_with("https://other.example.com/", 4)
+
+    def test_the_second_try_gets_a_fresh_request(self):
+        """With a proxy, urlopen changes the request it is given; the same one again would ask
+        the server for the full address instead of the path."""
+        sent = []
+
+        def urlopen(request, **_):
+            sent.append(request.selector)
+            request.set_proxy("proxy.example.com:3128", "https")
+            if len(sent) == 1:
+                raise _verify_error(20)
+            return "response"
+
+        with mock.patch("urllib.request.urlopen", urlopen):
+            request = urllib.request.Request(self.URL, data=b"{}")
+            self.assertEqual(net.open_url(request, timeout=30, context="old"), "response")
+        self.assertEqual(sent, ["/api/report?x=1"] * 2)
+
+    def test_no_second_try_after_a_redirect(self):
+        """The first server already has the request, and it is not the one that failed."""
+        def urlopen(request, **_):
+            request.redirect_dict = {"https://other.example.com/": 1}
+            raise _verify_error(20)
+
+        with mock.patch("urllib.request.urlopen", urlopen), self.assertRaises(urllib.error.URLError):
+            net.open_url(urllib.request.Request(self.URL, data=b"{}"), timeout=30, context="old")
+        self.opens.assert_not_called()
+
+    def test_a_proxy_from_the_environment_is_not_bypassed(self):
+        self.proxies.update({"https": "http://127.0.0.1:9", "no": "local.example.com"})
+        _, urlopen = self._open(_verify_error(20))
+        self.assertEqual(urlopen.call_count, 1)
+        self.opens.assert_not_called()
+        result, _ = self._open(_verify_error(20), "response", url="https://local.example.com/x")
+        self.assertEqual(result, "response")
+
+    def test_windows_does_not_get_more_time_than_the_request(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+        self.opens.side_effect = lambda *_: release.wait(30)
+        started = time.monotonic()
+        result, urlopen = self._open(_verify_error(20), timeout=0.2)
+        self.assertIsInstance(result, urllib.error.URLError)
+        self.assertEqual(urlopen.call_count, 1)
+        self.assertLess(time.monotonic() - started, 5)
 
     def test_only_on_windows(self):
         with mock.patch.object(net, "_on_windows", return_value=False):

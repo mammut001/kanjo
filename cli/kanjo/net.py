@@ -16,11 +16,13 @@ Verification is never disabled; every extra step is best-effort.
 
 from __future__ import annotations
 
+import copy
 import os
 import ssl
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -57,13 +59,16 @@ def ssl_context() -> ssl.SSLContext:
 
 def open_url(request, timeout: float, context: ssl.SSLContext):
     """``urllib.request.urlopen``; on Windows it gets one more try after an unknown root."""
+    again = copy.copy(request)  # urlopen rewrites the one it gets when there is a proxy
     try:
         return urllib.request.urlopen(request, timeout=timeout, context=context)
     except urllib.error.URLError as exc:
-        # The handshake failed, so nothing was sent yet and sending again is safe.
-        if not _unknown_root(exc) or not _windows_added_root(request, timeout):
+        # The handshake failed, so nothing was sent yet and sending again is safe. After a
+        # redirect that is not true any more: the first server already has the request.
+        if (not _unknown_root(exc) or hasattr(request, "redirect_dict")
+                or not _windows_added_root(request, timeout)):
             raise
-    return urllib.request.urlopen(request, timeout=timeout, context=ssl_context())
+    return urllib.request.urlopen(again, timeout=timeout, context=ssl_context())
 
 
 def _unknown_root(exc: BaseException) -> bool:
@@ -77,16 +82,34 @@ def _windows_added_root(request, timeout: float) -> bool:
     if not _on_windows():
         return False
     parts = urllib.parse.urlsplit(getattr(request, "full_url", request))
-    if parts.scheme != "https" or parts.netloc in _asked_windows:
+    server = parts.netloc.rpartition("@")[2]
+    if parts.scheme != "https" or server in _asked_windows or _environment_proxy(server):
         return False
-    _asked_windows.add(parts.netloc)
-    try:
-        if not _windows_opens("https://%s/" % parts.netloc.rpartition("@")[2], min(timeout, _WINDOWS_TIMEOUT)):
-            return False
-    except Exception:
+    _asked_windows.add(server)
+    trusted = []
+
+    def ask() -> None:
+        try:
+            trusted.append(_windows_opens("https://%s/" % server, limit))
+        except Exception:
+            pass
+
+    # WinINet's timeouts count per step and per address, so the thread is what keeps the limit.
+    limit = min(timeout, _WINDOWS_TIMEOUT)
+    thread = threading.Thread(target=ask, daemon=True)
+    thread.start()
+    thread.join(limit)
+    if trusted != [True]:
         return False
     _context = None
     return True
+
+
+def _environment_proxy(server: str) -> bool:
+    """Whether ``HTTPS_PROXY`` applies to ``server``. Windows' own programs do not know that
+    variable and would connect around the proxy."""
+    return ("https" in urllib.request.getproxies_environment()
+            and not urllib.request.proxy_bypass_environment(server))
 
 
 def _windows_opens(url: str, timeout: float) -> bool:
