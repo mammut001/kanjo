@@ -18,6 +18,7 @@ import ntpath
 import os
 import posixpath
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -60,6 +61,22 @@ class CREDENTIALW(ctypes.Structure):
 def is_windows() -> bool:
     """Return True if running on a Windows system."""
     return os.name == "nt" or sys.platform.startswith("win")
+
+
+# ---- finding programs ------------------------------------------------------------------
+
+def ignore_programs_in_current_folder() -> None:
+    """Windows looks for a program in the current folder before it looks at ``PATH``. Kanjo is
+    started from project folders, and a ``git.exe`` that lies in one is not the user's Git."""
+    if is_windows():
+        os.environ.setdefault("NoDefaultCurrentDirectoryInExePath", "1")
+
+
+def which(name: str) -> Optional[str]:
+    """``shutil.which`` that never answers with a file of the current folder; on Windows Python
+    before 3.12 does, whatever ``ignore_programs_in_current_folder`` asked for."""
+    found = shutil.which(name)
+    return None if found and is_windows() and not ntpath.isabs(found) else found
 
 
 # ---- per-user directories ------------------------------------------------------------

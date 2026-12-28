@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Windows: `kanjo` started from a project folder no longer runs a `git.exe`, `gh.exe` or `zstd.exe` that lies in that folder. Windows looks there before it looks at `PATH`.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

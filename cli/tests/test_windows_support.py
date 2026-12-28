@@ -356,6 +356,39 @@ class WindowsDiskGuardTest(unittest.TestCase):
         self.assertEqual(doc["agents"], [])
 
 
+class ProgramLookupTest(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "win32", "how Windows starts programs")
+    def test_a_program_in_the_current_folder_is_not_started(self):
+        folder = tempfile.mkdtemp(prefix="kanjo-lookup-")
+        self.addCleanup(shutil.rmtree, folder, True)
+        shutil.copy(os.path.join(os.environ["SystemRoot"], "System32", "HOSTNAME.EXE"),
+                    os.path.join(folder, "kanjo-planted.exe"))
+        script = """if True:
+            import subprocess, sys
+            from kanjo import cli, winsupport
+            if sys.argv[1] == "cli":
+                assert cli.main(["config", "path"]) == 0
+            try:
+                subprocess.run(["kanjo-planted"], stdout=subprocess.DEVNULL)
+                print("started")
+            except FileNotFoundError:
+                print("not found", winsupport.which("kanjo-planted"))
+        """
+        env = {k: v for k, v in os.environ.items() if k.upper() != "NODEFAULTCURRENTDIRECTORYINEXEPATH"}
+        env["PYTHONPATH"] = os.path.dirname(os.path.dirname(os.path.abspath(cli.__file__)))
+        for mode, expected in (("plain Python", "started"), ("cli", "not found None")):
+            out = subprocess.run([sys.executable, "-c", script, mode], cwd=folder, env=env,
+                                 capture_output=True, text=True, timeout=60)
+            self.assertEqual(out.stdout.strip().splitlines()[-1:], [expected], (mode, out.stderr))
+
+    def test_which_refuses_what_older_pythons_find_in_the_current_folder(self):
+        for windows, found, expected in ((True, ".\\gh.EXE", None), (True, "C:\\tools\\gh.EXE", "C:\\tools\\gh.EXE"),
+                                         (True, None, None), (False, "./gh", "./gh")):
+            with mock.patch("kanjo.winsupport.is_windows", return_value=windows), \
+                 mock.patch("kanjo.winsupport.shutil.which", return_value=found):
+                self.assertEqual(winsupport.which("gh"), expected)
+
+
 class WindowsPathHandlingTest(unittest.TestCase):
     def test_clean_path_windows_drive(self):
         p1 = Resolver.clean(r"C:\Users\alice\project")
