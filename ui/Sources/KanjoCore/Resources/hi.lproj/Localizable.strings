@@ -460,6 +460,9 @@
 "disk.card.move_button" = "ट्रैश में भेजें";
 "disk.card.nothing_moved" = "कुछ भी नहीं हटाया जाएगा।";
 "disk.card.total" = "कुल %@";
+"disk.card.other" = "अन्य";
+"disk.card.path.singular" = "%d पाथ";
+"disk.card.path.plural" = "%d पाथ";
 "disk.card.skipped" = "छोड़े गए";
 "disk.scan_time_unknown" = "स्कैन का समय अज्ञात";
 "disk.scanned_just_now" = "अभी-अभी स्कैन हुआ";

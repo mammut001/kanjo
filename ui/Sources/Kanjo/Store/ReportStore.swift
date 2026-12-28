@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import SwiftUI
 import KanjoCore
@@ -8,6 +9,14 @@ final class MenuBarState: ObservableObject {
     @Published var report: UsageReport?
     @Published var panelData: PanelData?
     @Published var error: String?
+    private var dayChange: AnyCancellable?
+
+    init(center: NotificationCenter = .default) {
+        // "Today" starts at 0 after midnight even when nothing new is written. Also sent on wake.
+        dayChange = center.publisher(for: .NSCalendarDayChanged)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+    }
 }
 
 @MainActor

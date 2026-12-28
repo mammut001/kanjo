@@ -229,7 +229,7 @@ public static class CleanPlan
         }
         if (other.Count > 0)
         {
-            result.Add(new CleanPlanGroup(string.Empty, "Other", other, null));
+            result.Add(new CleanPlanGroup(string.Empty, L10n.Tr("disk.card.other"), other, null));
         }
         return result;
     }
@@ -253,8 +253,8 @@ public static class CleanPlan
     /// <summary>`1 path · 4.6 GB`，没有大小时只写数量（`2 paths`）。</summary>
     public static string CountAndSize(int count, long? bytes)
     {
-        var noun = count == 1 ? "path" : "paths";
-        return bytes is { } b ? $"{count} {noun} · {Fmt.Bytes(b)}" : $"{count} {noun}";
+        var paths = count == 1 ? L10n.Tr("disk.card.path.singular", count) : L10n.Tr("disk.card.path.plural", count);
+        return bytes is { } b ? $"{paths} · {Fmt.Bytes(b)}" : paths;
     }
 
     private static bool Owns(DiskEntry entry, string path)

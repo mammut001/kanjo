@@ -460,6 +460,9 @@
 "disk.card.move_button" = "移至废纸篓";
 "disk.card.nothing_moved" = "没有需要移动的文件。";
 "disk.card.total" = "合计 %@";
+"disk.card.other" = "其他";
+"disk.card.path.singular" = "%d 个路径";
+"disk.card.path.plural" = "%d 个路径";
 "disk.card.skipped" = "已跳过";
 "disk.scan_time_unknown" = "扫描时间未知";
 "disk.scanned_just_now" = "刚刚已扫描";

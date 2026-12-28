@@ -460,6 +460,9 @@
 "disk.card.move_button" = "Déplacer vers la Corbeille";
 "disk.card.nothing_moved" = "Rien ne sera déplacé.";
 "disk.card.total" = "Total %@";
+"disk.card.other" = "Autres";
+"disk.card.path.singular" = "%d chemin";
+"disk.card.path.plural" = "%d chemins";
 "disk.card.skipped" = "Ignoré";
 "disk.scan_time_unknown" = "Heure de scan inconnue";
 "disk.scanned_just_now" = "Scanné à l'instant";

@@ -29,6 +29,8 @@ public sealed class TrayController : IDisposable
     private string _language;
     private PanelWindow? _panel;
     private bool _disposed;
+    private readonly DispatcherTimer _dayTimer;
+    private DateTime _day = DateTime.Today;
 
     public TrayController(AppServices services, UpdateService? updates = null)
     {
@@ -69,6 +71,16 @@ public sealed class TrayController : IDisposable
         _services.Changed += UpdateTray;
         if (_updates is not null) _updates.Changed += UpdateRestartItem;
         UpdateTray();
+
+        // 过了午夜「今天」从 0 开始：没有新数据也要重算 tooltip（睡眠唤醒后同样靠它补上）。
+        _dayTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
+        _dayTimer.Tick += (_, _) =>
+        {
+            if (DateTime.Today == _day) return;
+            _day = DateTime.Today;
+            UpdateTray();
+        };
+        _dayTimer.Start();
     }
 
     /// <summary>更新状态变了（比如下载完成）：菜单项该出现 / 消失了。</summary>
@@ -223,6 +235,7 @@ public sealed class TrayController : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _dayTimer.Stop();
         _services.Changed -= UpdateTray;
         if (_updates is not null) _updates.Changed -= UpdateRestartItem;
         _tray.IsVisible = false;
