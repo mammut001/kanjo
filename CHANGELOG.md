@@ -336,6 +336,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - iPhone: long project names in the overview's cost chart end with "…" instead of being cut off in the middle of a letter.
 
+
+### Fixed
+
+- iPhone widgets: percentages and times are no longer cut short ("8…", "4 T…") when the system text size is large or the language uses longer words.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
