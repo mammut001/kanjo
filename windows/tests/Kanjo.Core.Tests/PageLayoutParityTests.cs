@@ -75,6 +75,26 @@ public sealed class PageLayoutParityTests : KanjoTestCase
         });
     }
 
+    /// <summary>几个月到好几年的图：刻度最多 6 个，最早一段也要有日期。</summary>
+    [Theory]
+    [InlineData(5)]
+    [InlineData(40)]
+    [InlineData(330)]
+    [InlineData(400)]
+    [InlineData(1200)]
+    [InlineData(4000)]
+    public void DateTicksCoverTheWholeRange(int span)
+    {
+        const int lo = 739_000;
+        var ticks = DayChartView.DateTicks(lo, lo + span);
+
+        Assert.InRange(ticks.Count, 2, 6);
+        Assert.All(ticks, day => Assert.InRange(day, lo + 1, lo + span));
+        Assert.True(ticks[0] - lo <= span * 0.6, $"first tick is {ticks[0] - lo} days into {span}");
+        var step = ticks[1] - ticks[0];
+        Assert.True(ticks[0] - step <= lo, "there is room for an earlier tick");
+    }
+
     [Fact]
     public void LongTokenNamesAreTrimmedInsideTheirColumn()
     {

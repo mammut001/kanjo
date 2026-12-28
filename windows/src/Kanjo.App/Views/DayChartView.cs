@@ -1,4 +1,3 @@
-using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -146,7 +145,7 @@ public sealed class DayChartView : Panel
         {
             var scaleMax = NiceMax(_points.Max(p => p.Cost));
             return Enumerable.Range(0, YTicks)
-                .Max(i => Type.MeasureWidth(AxisMoney(scaleMax * i / (YTicks - 1), _owner._currency), 9));
+                .Max(i => Type.MeasureWidth(Fmt.AxisMoney(scaleMax * i / (YTicks - 1), _owner._currency), 9));
         }
 
         public DayPoint? Highlight
@@ -306,7 +305,9 @@ public sealed class DayChartView : Panel
                 var scaleMax = NiceMax(max);
                 var foreground = Palette.ForegroundColor;
 
-                var ticks = DateTicks(points);
+                IReadOnlyList<int> ticks = points.Count == 0
+                    ? []
+                    : DateTicks(points[0].Date.DayNumber - 1, points[^1].Date.DayNumber + 1);
                 var tickPositions = ticks.Select(d => XForDay(points, d)).ToList();
 
                 // 竖直网格线：和 Swift Charts 的 AxisGridLine 一样落在日期刻度上，用虚线。
@@ -326,7 +327,7 @@ public sealed class DayChartView : Panel
                     context.DrawLine(pen, new Point(_area._yAxisWidth, Math.Round(y) + 0.5),
                         new Point(width, Math.Round(y) + 0.5));
                     // Mac 的 y 轴标签贴着卡片内容区左缘（左对齐），不右对齐到绘图区。
-                    DrawText(context, AxisMoney(value, _area._owner._currency), 9, 0, y - 6, rightAligned: false);
+                    DrawText(context, Fmt.AxisMoney(value, _area._owner._currency), 9, 0, y - 6, rightAligned: false);
                 }
 
                 // 柱宽跟着「绘图区宽 / 天数」走（Swift Charts 的自动宽度），天数很多时至少 1px。
@@ -372,36 +373,6 @@ public sealed class DayChartView : Panel
                 return _area._yAxisWidth + (day - lo) / (double)span * _area.PlotWidth;
             }
 
-            /// <summary>和 Swift Charts 的自动刻度类似：选一个「整周」步长，刻度对齐到周日，从右往左排。</summary>
-            private static List<int> DateTicks(List<DayPoint> points)
-            {
-                var ticks = new List<int>();
-                if (points.Count == 0) return ticks;
-                var lo = points[0].Date.DayNumber - 1;
-                var hi = points[^1].Date.DayNumber + 1;
-                var span = Math.Max(hi - lo, 1);
-
-                int[] steps = [1, 2, 3, 7, 14, 28, 56];
-                var step = steps[^1];
-                foreach (var candidate in steps)
-                {
-                    step = candidate;
-                    if (span / (double)candidate <= 6) break;
-                }
-                var last = DateOnly.FromDayNumber(hi);
-                if (step % 7 == 0)
-                {
-                    var offset = ((int)last.DayOfWeek + 7) % 7;
-                    last = last.AddDays(-offset);
-                }
-                for (var date = last; date.DayNumber > lo && ticks.Count < 6; date = date.AddDays(-step))
-                {
-                    ticks.Add(date.DayNumber);
-                }
-                ticks.Reverse();
-                return ticks;
-            }
-
             private static void DrawText(DrawingContext context, string text, double size, double x, double y,
                 bool rightAligned)
             {
@@ -417,6 +388,30 @@ public sealed class DayChartView : Panel
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// 日期刻度（和 Swift Charts 的自动刻度类似）：选一个「整周」步长，刻度对齐到周日，从右往左排，
+    /// 最多 6 个，并且要铺满整段时间。
+    /// </summary>
+    public static IReadOnlyList<int> DateTicks(int lo, int hi)
+    {
+        var ticks = new List<int>();
+        var span = Math.Max(hi - lo, 1);
+        int[] steps = [1, 2, 3, 7, 14, 28, 56];
+        var step = steps[^1];
+        foreach (var candidate in steps)
+        {
+            step = candidate;
+            if (span / (double)candidate <= 6) break;
+        }
+        // 超过十一个月：步长继续加倍，否则 6 个刻度只够标最近那一段，左边一大片没有日期。
+        while (span / (double)step > 6) step *= 2;
+        var last = DateOnly.FromDayNumber(hi);
+        if (step % 7 == 0) last = last.AddDays(-(int)last.DayOfWeek);
+        for (var day = last.DayNumber; day > lo && ticks.Count < 6; day -= step) ticks.Add(day);
+        ticks.Reverse();
+        return ticks;
     }
 
     /// <summary>
@@ -449,18 +444,5 @@ public sealed class DayChartView : Panel
         var normalized = max / magnitude;
         var nice = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10;
         return nice * magnitude;
-    }
-
-    internal static string AxisMoney(double v, string currency = "USD")
-    {
-        // 和 Mac 一样：非美元写货币代码。
-        var symbol = currency.Equals("USD", StringComparison.OrdinalIgnoreCase)
-            ? "$"
-            : currency.ToUpperInvariant() + " ";
-        if (Math.Abs(v - Math.Round(v)) < 1e-9)
-        {
-            return symbol + ((long)Math.Round(v)).ToString(CultureInfo.InvariantCulture);
-        }
-        return symbol + v.ToString("0.0", CultureInfo.InvariantCulture);
     }
 }

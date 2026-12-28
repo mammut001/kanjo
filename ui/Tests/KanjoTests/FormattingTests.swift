@@ -255,4 +255,15 @@ final class FormattingTests: KanjoTestCase {
         XCTAssertTrue(AttributionInfo.explanation("dominant", threshold: 0.8).contains("80%"))
         XCTAssertTrue(AttributionInfo.explanation("weird", threshold: 0.8).contains("Unknown"))
     }
+
+    /// 刻度之间要分得开：每天只花几分钱时不能都写成 "$0.0"。
+    func testAxisMoneyKeepsSmallTicksApart() {
+        let cases: [(Double, String)] = [
+            (0, "$0"), (5, "$5"), (2.5, "$2.5"), (1250, "$1250"), (0.5, "$0.5"), (0.25, "$0.25"),
+            (0.05, "$0.05"), (0.025, "$0.025"), (0.02, "$0.02"), (0.001, "$0.001"), (0.1 + 0.2, "$0.3"),
+            (0.06000000000000001, "$0.06"), (-0.0, "$0"),
+        ]
+        for (value, text) in cases { XCTAssertEqual(Fmt.axisMoney(value), text) }
+        XCTAssertEqual(Fmt.axisMoney(0.05, currency: "eur"), "EUR 0.05")
+    }
 }
