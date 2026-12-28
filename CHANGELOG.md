@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Windows: quotas, model prices and family reports no longer fail with "unable to get local issuer certificate" on a PC that has not met the server's certificate authority before. Windows downloads root certificates only when one of its own programs needs them, and Kanjo's command line could not ask for one. It now lets Windows check the server and tries once more. Certificates that Windows does not trust are refused as before.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

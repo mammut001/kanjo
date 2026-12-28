@@ -17,7 +17,7 @@ from typing import Optional, Tuple
 
 from . import __version__, winsupport
 from .device import build_device_info
-from .net import cert_hint, ssl_context
+from .net import cert_hint, open_url, ssl_context
 from .config import Config, ConfigError, apply_family_cli_overrides, family_scope, load as load_config
 from .export import (
     build_family_report,
@@ -233,7 +233,7 @@ def cmd_report_family(args) -> int:
 
     # 5. POST to server with 30s timeout, no retries
     try:
-        with urllib.request.urlopen(req, timeout=30, context=ssl_context()) as resp:
+        with open_url(req, timeout=30, context=ssl_context()) as resp:
             resp_body = resp.read().decode("utf-8")
             resp_json = json.loads(resp_body) if resp_body else {}
             output = {"status": "sent"}

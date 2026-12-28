@@ -1,4 +1,4 @@
-"""Tests for kanjo.net (TLS trust on macOS) and its use by the family/quota HTTP calls."""
+"""Tests for kanjo.net (TLS trust on macOS and Windows) and its use by the family/quota HTTP calls."""
 
 import io
 import json
@@ -8,9 +8,12 @@ import ssl
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import urllib.error
+import urllib.request
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest import mock
 
 from kanjo import cli, net, quota_fetch
@@ -233,6 +236,119 @@ class FamilyReportTlsTest(unittest.TestCase):
             code, payload, _ = self._run(fail)
         self.assertEqual(code, 1)
         self.assertNotIn("Install Certificates.command", payload["message"])
+
+
+def _verify_error(code, message="unable to get local issuer certificate"):
+    reason = ssl.SSLCertVerificationError(1, message)
+    reason.verify_code = code
+    return urllib.error.URLError(reason)
+
+
+class WindowsRootTest(unittest.TestCase):
+    """Windows downloads a root certificate when one of its own programs needs it."""
+
+    URL = "https://family.example.com:8443/api/report?x=1"
+
+    def setUp(self):
+        self.opens = mock.Mock(return_value=True)
+        for p in (mock.patch.object(net, "_on_windows", return_value=True),
+                  mock.patch.object(net, "_asked_windows", set()),
+                  mock.patch.object(net, "_context", "old"),
+                  mock.patch.object(net, "_build_context", return_value="new"),
+                  mock.patch.object(net, "_windows_opens", self.opens)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def _open(self, *results, url=URL, timeout=30):
+        request = urllib.request.Request(url, data=b"{}", headers={"Authorization": "Bearer secret"})
+        with mock.patch("urllib.request.urlopen", side_effect=results) as urlopen:
+            try:
+                return net.open_url(request, timeout=timeout, context=net.ssl_context()), urlopen
+            except urllib.error.URLError as exc:
+                return exc, urlopen
+
+    def test_an_unknown_root_is_tried_again_once_windows_has_it(self):
+        for code in net._UNKNOWN_ROOT:
+            with self.subTest(code=code):
+                net._asked_windows.clear()
+                net._context = "old"
+                self.opens.reset_mock()
+                result, urlopen = self._open(_verify_error(code), "response")
+                self.assertEqual(result, "response")
+                self.assertEqual([c.kwargs["context"] for c in urlopen.call_args_list], ["old", "new"])
+                # Windows only sees the server, not the path, the token or the report.
+                self.opens.assert_called_once_with("https://family.example.com:8443/", net._WINDOWS_TIMEOUT)
+
+    def test_a_server_windows_does_not_trust_stays_refused(self):
+        error = _verify_error(19)
+        for opens in (mock.Mock(return_value=False), mock.Mock(side_effect=OSError("no wininet"))):
+            net._asked_windows.clear()
+            with mock.patch.object(net, "_windows_opens", opens):
+                result, urlopen = self._open(error)
+            self.assertIs(result, error)
+            self.assertEqual(urlopen.call_count, 1)
+            self.assertEqual(net._context, "old")
+
+    def test_a_certificate_that_still_fails_is_refused(self):
+        again = _verify_error(20)
+        result, urlopen = self._open(_verify_error(20), again)
+        self.assertIs(result, again)
+        self.assertEqual(urlopen.call_count, 2)
+
+    def test_other_errors_are_not_tried_again(self):
+        for error in (_verify_error(10, "certificate has expired"), _verify_error(62, "Hostname mismatch"),
+                      _verify_error(18, "self-signed certificate"), urllib.error.URLError("timed out"),
+                      urllib.error.HTTPError(self.URL, 500, "error", None, io.BytesIO())):
+            result, urlopen = self._open(error)
+            self.assertIs(result, error)
+            self.assertEqual(urlopen.call_count, 1)
+        self.opens.assert_not_called()
+
+    def test_windows_is_asked_once_for_each_server(self):
+        for _ in range(3):
+            self._open(_verify_error(20), _verify_error(20))
+        self.assertEqual(self.opens.call_count, 1)
+        self._open(_verify_error(20), "response", url="https://other.example.com/x", timeout=4)
+        self.opens.assert_called_with("https://other.example.com/", 4)
+
+    def test_only_on_windows(self):
+        with mock.patch.object(net, "_on_windows", return_value=False):
+            result, urlopen = self._open(_verify_error(20))
+        self.assertIsInstance(result, urllib.error.URLError)
+        self.assertEqual(urlopen.call_count, 1)
+        self.opens.assert_not_called()
+
+
+@unittest.skipUnless(sys.platform == "win32", "uses Windows' HTTP client")
+class WindowsOpensTest(unittest.TestCase):
+    def test_asks_for_the_start_page_and_nothing_else(self):
+        seen = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen.append((self.path, dict(self.headers)))
+                self.send_response(404)
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        self.addCleanup(server.server_close)
+        thread = threading.Thread(target=server.handle_request, daemon=True)
+        thread.start()
+        url = "http://127.0.0.1:%d/" % server.server_port
+        # Any answer will do: the certificate was accepted before the page was asked for.
+        self.assertTrue(net._windows_opens(url, 10))
+        thread.join(10)
+        self.assertEqual([path for path, _ in seen], ["/"])
+        self.assertFalse({"cookie", "authorization"} & {name.lower() for name in seen[0][1]})
+
+    def test_a_server_that_does_not_answer(self):
+        server = HTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler)
+        url = "http://127.0.0.1:%d/" % server.server_port
+        server.server_close()
+        self.assertFalse(net._windows_opens(url, 2))
 
 
 class QuotaFetchTlsTest(unittest.TestCase):

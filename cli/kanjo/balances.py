@@ -29,7 +29,7 @@ from typing import Dict, List, Optional
 
 from . import winsupport
 from .atomic_io import replace_with_retry
-from .net import ssl_context
+from .net import open_url, ssl_context
 
 CACHE_VERSION = 1
 CACHE_TTL = 300  # 5 minutes
@@ -271,7 +271,7 @@ def fetch_deepseek_balance(now: float, timeout: int = REQUEST_TIMEOUT) -> List[d
     req.add_unredirected_header("Authorization", f"Bearer {key}")
 
     try:
-        with urllib.request.urlopen(req, timeout=min(timeout, REQUEST_TIMEOUT), context=ssl_context()) as res:
+        with open_url(req, timeout=min(timeout, REQUEST_TIMEOUT), context=ssl_context()) as res:
             parsed_url = urllib.parse.urlparse(res.geturl())
             if parsed_url.scheme != "https" or parsed_url.hostname != "api.deepseek.com":
                 _debug_log("deepseek", "parse_error")
@@ -368,7 +368,7 @@ def fetch_openrouter_balance(now: float, timeout: int = REQUEST_TIMEOUT) -> List
     req.add_unredirected_header("Authorization", f"Bearer {key}")
 
     try:
-        with urllib.request.urlopen(req, timeout=min(timeout, REQUEST_TIMEOUT), context=ssl_context()) as res:
+        with open_url(req, timeout=min(timeout, REQUEST_TIMEOUT), context=ssl_context()) as res:
             parsed_url = urllib.parse.urlparse(res.geturl())
             if parsed_url.scheme != "https" or parsed_url.hostname != "openrouter.ai":
                 _debug_log("openrouter", "parse_error")
@@ -473,7 +473,7 @@ def fetch_moonshot_balance(now: float, timeout: int = REQUEST_TIMEOUT) -> List[d
     req.add_unredirected_header("Authorization", f"Bearer {key}")
 
     try:
-        with urllib.request.urlopen(req, timeout=min(timeout, REQUEST_TIMEOUT), context=ssl_context()) as res:
+        with open_url(req, timeout=min(timeout, REQUEST_TIMEOUT), context=ssl_context()) as res:
             parsed_url = urllib.parse.urlparse(res.geturl())
             if parsed_url.scheme != "https" or parsed_url.hostname != "api.moonshot.cn":
                 _debug_log("moonshot", "parse_error")
