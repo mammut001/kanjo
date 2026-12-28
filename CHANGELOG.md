@@ -475,6 +475,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Reading a Qwen Code log at the moment it was being written could end in the middle of a character and stop the whole report, for every agent; Command Code lost that session. Both now read the finished lines, and an agent whose folders cannot be listed no longer stops the others.
 
+
+### Fixed
+
+- iPhone: amounts, tokens and credits in lists, and reset times on the quota page, are no longer cut short ("266,2…", "1,23…") with large text or long names. With accessibility text sizes the amount moves to its own line.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
