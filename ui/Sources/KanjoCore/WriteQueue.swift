@@ -24,6 +24,11 @@ public struct WriteQueue: Equatable, Sendable {
         queue.append(write)
     }
 
+    /// 作废这些账号还没写的选择：整行移除之后不能再把旧选择写回去。
+    public mutating func discard(emails: Set<String>) {
+        queue.removeAll { emails.contains($0.email) }
+    }
+
     public mutating func dequeueAllAndCoalesce() -> [Write] {
         var order: [String] = []
         var latest: [String: Write] = [:]

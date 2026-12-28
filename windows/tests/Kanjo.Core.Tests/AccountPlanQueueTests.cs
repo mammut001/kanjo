@@ -117,6 +117,23 @@ public sealed class AccountPlanQueueTests : KanjoTestCase
         });
     }
 
+    /// <summary>移除时写入失败：账号不能一直显示「无套餐」，否则再点移除会跳过它们。</summary>
+    [Fact]
+    public void AFailedRemovalShowsTheReportedPlansAgain()
+    {
+        OnUi(() =>
+        {
+            var (services, log) = NewSlowCliServices();
+            services.Config.Runner = () => throw new InvalidOperationException("no CLI");
+
+            Assert.ThrowsAny<Exception>(() =>
+                services.ClearAntigravityAccountPlansSync(["alex@example.com", "Bob@Example.com"]));
+
+            Assert.Empty(services.PendingAntigravityAccountPlans);
+            Assert.Empty(PlanWrites(log));
+        });
+    }
+
     [Fact]
     public void RapidPicksAreWrittenOneAtATimeAndTheLastOneWins()
     {

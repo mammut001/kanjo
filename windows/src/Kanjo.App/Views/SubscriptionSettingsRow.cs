@@ -806,6 +806,8 @@ public sealed class SubscriptionSettingsRow : StackPanel
             }
             catch (Exception e)
             {
+                // 前几步可能已经写进配置，重新读一次。
+                _services.Refresh(RefreshTrigger.Background);
                 _error = e.Message;
                 _services.RecordConfigWriteError(ConfigWriteKind.Subscription, _agent, e.Message);
             }

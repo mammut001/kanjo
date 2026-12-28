@@ -105,4 +105,15 @@ public enum AntigravityAggregation {
         }
         return remaining
     }
+
+    /// 整行移除中途失败：还没写成功的账号撤回「无套餐」，重新显示报告里的套餐，也能再次移除。
+    /// 已经写成功的（`written`）和之后又选了别的套餐的保留。
+    public static func undoingUnwrittenClears(_ pending: [String: String], emails: [String],
+                                              written: Set<String>) -> [String: String] {
+        var remaining = pending
+        for email in emails where !written.contains(email) && normalizedPlanKey(remaining[email]).isEmpty {
+            remaining.removeValue(forKey: email)
+        }
+        return remaining
+    }
 }

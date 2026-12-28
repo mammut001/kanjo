@@ -661,12 +661,25 @@ public sealed class AppServices
                     foreach (var e in normEmails) _writingAntigravityEmails.Add(e);
                 }
             }
+            var written = new HashSet<string>(StringComparer.Ordinal);
             try
             {
                 foreach (var e in normEmails)
                 {
                     Config.SetAntigravityAccountPlan(e, "none");
+                    written.Add(e);
                 }
+            }
+            catch
+            {
+                lock (_pendingAntigravityAccountPlans)
+                {
+                    var remaining = AntigravityAggregation.UndoingUnwrittenClears(
+                        _pendingAntigravityAccountPlans, normEmails, written);
+                    _pendingAntigravityAccountPlans.Clear();
+                    foreach (var (k, v) in remaining) _pendingAntigravityAccountPlans[k] = v;
+                }
+                throw;
             }
             finally
             {

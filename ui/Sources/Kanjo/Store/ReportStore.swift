@@ -559,17 +559,24 @@ final class ReportStore: ObservableObject {
         for email in normEmails {
             pendingAntigravityAccountPlans[email] = ""
         }
+        writeQueue.discard(emails: Set(normEmails))
         accountPlanError = nil
+        var written = Set<String>()
         do {
             for email in normEmails {
                 writingAccountEmail = email
                 try await source.setAntigravityAccountPlan(email: email, plan: "none")
                 writingAccountEmail = nil
+                written.insert(email)
             }
             try await source.removeSubscription(agent: agent)
         } catch {
             writingAccountEmail = nil
+            pendingAntigravityAccountPlans = AntigravityAggregation.undoingUnwrittenClears(
+                pendingAntigravityAccountPlans, emails: normEmails, written: written)
             await checkPython()
+            // 前几步可能已经写进配置，重新读一次。
+            refresh(quiet: true)
             throw error
         }
         refresh()
