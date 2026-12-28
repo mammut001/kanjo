@@ -9,7 +9,7 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
-- `attribution.toml` on Python 3.9 and 3.10 (the Python that ships with macOS): `exclude` may span several lines, dates need no quotes, and paths with `\\\\` or non-English names are read correctly. On every version, a UTF-16 file from PowerShell loads, and other encodings give a clear message instead of a crash.
+- `attribution.toml` on Python 3.9 and 3.10 (the Python that ships with macOS): `exclude` may span several lines, dates need no quotes, and paths with `\\` or non-English names are read correctly. On every version, a UTF-16 file from PowerShell loads, and other encodings give a clear message instead of a crash.
 
 ## [0.6.26] - 2026-12-25
 
