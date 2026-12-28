@@ -37,6 +37,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `kanjo disk clean` no longer moves Trae's whole profile (settings, login, chats) when its logs were cleaned before, and leaves OpenClaw's logins and databases where they are.
 
+### Added
+
+- iPhone: **Subscriptions page** (the card next to the yearly recap on Overview). It adds up what your subscriptions cost per month and per year, what is still due this month and when each one renews. Subscriptions the Mac cannot see can be added by hand, monthly or yearly. For synced plans you can set the price you really pay and the renewal day, or leave a plan out of the total. These changes stay on the iPhone. The subscription value list is now at the bottom of this page.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

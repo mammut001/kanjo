@@ -1,0 +1,96 @@
+import KanjoCore
+import SwiftUI
+import UIKit
+import XCTest
+@testable import Kanjo
+
+/// 订阅页和两个编辑页用示例数据画一遍，截图留在测试结果里。
+@MainActor
+final class SubscriptionsViewTests: XCTestCase {
+    private func sampleReport() async throws -> UsageReport {
+        let report = try await BundledSampleSnapshotSource(bundle: Bundle(for: SnapshotStore.self)).load()
+        return try XCTUnwrap(report)
+    }
+
+    override func tearDown() {
+        AppDefaults.store.removeObject(forKey: SubscriptionBookStorage.sampleKey)
+        super.tearDown()
+    }
+
+    func testScreensRender() async throws {
+        let report = try await sampleReport()
+        var book = SubscriptionBook()
+        let cursor = CustomSubscription(name: "Cursor Pro", agent: "cursor", price: 192, period: .yearly,
+                                        billingDay: "2026-03-10")
+        book.save(cursor)
+        book.setOverride(SubscriptionOverride(renewalDay: 8), for: "codex")
+        AppDefaults.store.set(book.serialized(), forKey: SubscriptionBookStorage.sampleKey)
+        let claude = try XCTUnwrap(report.subscriptions?["claude"])
+
+        for scheme in [ColorScheme.light, .dark] {
+            let suffix = scheme == .dark ? "dark" : "light"
+            try snapshot(NavigationStack { SubscriptionsView(report: report, isSample: true) }.receiptSkin(),
+                     name: "subscriptions-\(suffix)", scheme: scheme)
+            try snapshot(NavigationStack { OverviewView(report: report) }, name: "overview-\(suffix)", scheme: scheme)
+        }
+        try snapshot(CustomSubscriptionEditor(item: nil, currency: "USD", timezone: .current, onSave: { _ in }),
+                 name: "add", scheme: .light)
+        try snapshot(MacSubscriptionEditor(agent: "claude", sub: claude, current: nil, currency: "USD", onSave: { _ in }),
+                 name: "edit-mac", scheme: .light)
+        try snapshot(NavigationStack { SubscriptionsView(report: report, isSample: true) }.receiptSkin()
+            .environment(\.dynamicTypeSize, .accessibility5), name: "subscriptions-ax5", scheme: .light)
+
+        let language = AppDefaults.store.string(forKey: SettingsKeys.appLanguage)
+        defer { AppDefaults.store.set(language, forKey: SettingsKeys.appLanguage) }
+        AppDefaults.store.set(AppLanguage.zhHans.rawValue, forKey: SettingsKeys.appLanguage)
+        try snapshot(NavigationStack { SubscriptionsView(report: report, isSample: true) }.receiptSkin(),
+                     name: "subscriptions-zh", scheme: .light)
+    }
+
+    func testRendersWithoutSyncedPlans() async throws {
+        var report = try await sampleReport()
+        report.subscriptions = nil
+        try snapshot(NavigationStack { SubscriptionsView(report: report, isSample: true) }.receiptSkin(),
+                     name: "subscriptions-empty", scheme: .light)
+    }
+
+    private func snapshot<V: View>(_ view: V, name: String, scheme: ColorScheme) throws {
+        let size = CGSize(width: 390, height: 1100)
+        // 不挂到 scene 上的窗口画出来是空白的。
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(origin: .zero, size: size)
+        window.overrideUserInterfaceStyle = scheme == .dark ? .dark : .light
+        window.rootViewController = UIHostingController(rootView: view)
+        window.isHidden = false
+        window.layoutIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        let image = UIGraphicsImageRenderer(size: size).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        window.isHidden = true
+        let coverage = try inkCoverage(image)
+        print("snapshot \(name): \(Int(coverage * 100))% differs from the background")
+        XCTAssertGreaterThan(coverage, 0.1, "\(name) rendered blank")
+        let attachment = XCTAttachment(image: image)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    /// 和左边缘中点（桌面底色）颜色不同的像素占比。
+    private func inkCoverage(_ image: UIImage) throws -> Double {
+        let source = try XCTUnwrap(image.cgImage)
+        let width = 195, height = 550
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let context = try XCTUnwrap(CGContext(
+            data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(source, in: CGRect(x: 0, y: 0, width: width, height: height))
+        let base = (height / 2 * width + 2) * 4
+        let different = stride(from: 0, to: pixels.count, by: 4).filter { i in
+            (0..<3).contains { abs(Int(pixels[i + $0]) - Int(pixels[base + $0])) > 6 }
+        }.count
+        return Double(different) / Double(width * height)
+    }
+}

@@ -45,10 +45,12 @@
 		8B4A369799AF44A271513424 /* SampleSnapshotShifter.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0D9858F736B356D96CDD296 /* SampleSnapshotShifter.swift */; };
 		8BB26B091A7B051CA87C71C2 /* QuotasBoardWidgetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EA1978A7D726BC52F1BFD80 /* QuotasBoardWidgetView.swift */; };
 		8DD0E5E2348FE1685590B7A4 /* RecapCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D3EAA46D7143131DC3CDC4D /* RecapCardView.swift */; };
+		5AB50C1E7D2F4A6B8C9D0E22 /* SubscriptionsViewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AB50C1E7D2F4A6B8C9D0E21 /* SubscriptionsViewTests.swift */; };
 		8F572D653ADA1820BB165646 /* YearRecapTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B254FECB7372075590AAD9D8 /* YearRecapTests.swift */; };
 		93834F74B71FBF6C52095BCB /* ProjectDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8074615AC33AF3C6C2B90AF2 /* ProjectDetailView.swift */; };
 		9AA339362F726805BC7700AF /* LocalizationCompletenessTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBE9722149E866C3A063D1ED /* LocalizationCompletenessTests.swift */; };
 		9BE13390CEC83B19C773AA19 /* CommonViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90EE56787B5D8F5630C8F324 /* CommonViews.swift */; };
+		5AB50C1E7D2F4A6B8C9D0E12 /* SubscriptionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AB50C1E7D2F4A6B8C9D0E11 /* SubscriptionsView.swift */; };
 		9D86521CBDFCA2D15B9C4F99 /* WidgetLayoutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34FC914197F99C537CCA50C8 /* WidgetLayoutView.swift */; };
 		A2CBF778CE45748A794082F9 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 2D3BCBEFE7170B43A61B18A4 /* Assets.xcassets */; };
 		A3B57302EBC26314B2A81893 /* BrandMarkView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C00D2E6F19DDB8C02DDE9D6 /* BrandMarkView.swift */; };
@@ -123,6 +125,7 @@
 		3332DE380558E8D7BE8335CB /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/Localizable.strings"; sourceTree = "<group>"; };
 		3465A7114B6763F70C034E43 /* MosaicView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MosaicView.swift; sourceTree = "<group>"; };
 		34A2A832D8654C078D945800 /* de */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = de; path = de.lproj/Localizable.strings; sourceTree = "<group>"; };
+		5AB50C1E7D2F4A6B8C9D0E11 /* SubscriptionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubscriptionsView.swift; sourceTree = "<group>"; };
 		34FC914197F99C537CCA50C8 /* WidgetLayoutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetLayoutView.swift; sourceTree = "<group>"; };
 		38BB20E0D00F020B4B19FD4F /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		39D4773DEC1DD1A811985E85 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
@@ -153,6 +156,7 @@
 		ABD73AC37EBB88DAD3B2B692 /* ui */ = {isa = PBXFileReference; lastKnownFileType = folder; name = ui; path = ../ui; sourceTree = SOURCE_ROOT; };
 		B0641B166439367B45388B34 /* MobileExportDecodeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileExportDecodeTests.swift; sourceTree = "<group>"; };
 		B0908A345408422DD68F8556 /* sample-snapshot.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "sample-snapshot.json"; sourceTree = "<group>"; };
+		5AB50C1E7D2F4A6B8C9D0E21 /* SubscriptionsViewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubscriptionsViewTests.swift; sourceTree = "<group>"; };
 		B254FECB7372075590AAD9D8 /* YearRecapTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YearRecapTests.swift; sourceTree = "<group>"; };
 		B486A042D9FD359956616B7B /* KanjoTimelineProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KanjoTimelineProvider.swift; sourceTree = "<group>"; };
 		BAA4AEA51935C278F9E1F368 /* WidgetGalleryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetGalleryView.swift; sourceTree = "<group>"; };
@@ -318,6 +322,7 @@
 				6234BE9DD1F6402C9969216B /* SnapshotStoreTests.swift */,
 				073AF8EB1EE8E9134B76022C /* StressRenderTests.swift */,
 				6DF6309AC145A0E0084CE81E /* WidgetAgentLayoutTests.swift */,
+				5AB50C1E7D2F4A6B8C9D0E21 /* SubscriptionsViewTests.swift */,
 				B254FECB7372075590AAD9D8 /* YearRecapTests.swift */,
 			);
 			path = KanjoTests;
@@ -349,6 +354,7 @@
 				38BB20E0D00F020B4B19FD4F /* SettingsView.swift */,
 				11D8368B3215818121ED727D /* UsageQuotaSheetView.swift */,
 				BAA4AEA51935C278F9E1F368 /* WidgetGalleryView.swift */,
+				5AB50C1E7D2F4A6B8C9D0E11 /* SubscriptionsView.swift */,
 				34FC914197F99C537CCA50C8 /* WidgetLayoutView.swift */,
 				C7CA76C8EC4903C1E1D9281D /* Components */,
 			);
@@ -506,6 +512,7 @@
 				BE8F206916111521EDF4530A /* SnapshotStoreTests.swift in Sources */,
 				1CE0E2B45F357A13BF7051E8 /* StressRenderTests.swift in Sources */,
 				2F43B67D994CB07ECD885881 /* WidgetAgentLayoutTests.swift in Sources */,
+				5AB50C1E7D2F4A6B8C9D0E22 /* SubscriptionsViewTests.swift in Sources */,
 				8F572D653ADA1820BB165646 /* YearRecapTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -543,6 +550,7 @@
 				0CDD4ACBEEF17671BD17A518 /* UsageWidgetView.swift in Sources */,
 				8925AEFABB3A32F3E97B9E9F /* WidgetAgentLayout.swift in Sources */,
 				459625FF1AA031A842E38230 /* WidgetGalleryView.swift in Sources */,
+				5AB50C1E7D2F4A6B8C9D0E12 /* SubscriptionsView.swift in Sources */,
 				9D86521CBDFCA2D15B9C4F99 /* WidgetLayoutView.swift in Sources */,
 				FCB440CC4A4C43C8CC292467 /* WidgetSnapshotCache.swift in Sources */,
 				DC4A999866493447C2A583D7 /* YearRecap.swift in Sources */,
