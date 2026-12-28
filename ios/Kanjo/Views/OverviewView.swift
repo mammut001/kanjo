@@ -846,6 +846,7 @@ struct BucketDetailView: View {
                 .fixedSize(horizontal: false, vertical: true)
             RangeCaptionText(range: range, report: report)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
         .kanjoCard()
     }

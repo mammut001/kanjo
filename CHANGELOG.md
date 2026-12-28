@@ -9,7 +9,7 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
-- iPhone: amounts, tokens and credits in the overview and project lists are no longer cut short ("266,2…", "1,23…") with large text or long names. With accessibility text sizes the amount moves to its own line.
+- iPhone: amounts, tokens and credits in lists, and reset times on the quota page, are no longer cut short ("266,2…", "1,23…") with large text or long names. With accessibility text sizes the amount moves to its own line.
 
 ## [0.6.26] - 2026-12-25
 

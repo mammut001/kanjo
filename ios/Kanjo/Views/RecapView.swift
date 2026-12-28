@@ -95,16 +95,15 @@ struct RecapView: View {
                 Section {
                     ForEach(entries) { entry in
                         Toggle(isOn: binding(for: entry)) {
-                            HStack {
+                            ValueRow {
                                 Text(entry.isUnattributed ? L10n.tr("overview.unattributed") : entry.name)
                                     .lineLimit(1)
                                     .truncationMode(.middle)
-                                Spacer(minLength: 8)
+                            } value: {
                                 Text(entry.cost > 0 ? Fmt.money(entry.cost, currency: report.currency)
                                                     : Fmt.tokens(entry.tokens))
                                     .foregroundStyle(.secondary)
                                     .monospacedDigit()
-                                    .lineLimit(1)
                             }
                         }
                     }

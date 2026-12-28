@@ -14,6 +14,7 @@ struct WidgetLayoutView: View {
     var onDone: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var agents: [String] = []
     @State private var titles: [String: String] = [:]
     @State private var plans: [String: String] = [:]
@@ -102,12 +103,14 @@ struct WidgetLayoutView: View {
                 Text(titles[agent] ?? AgentColors.label(for: agent))
                     .font(.body)
                     .foregroundStyle(isOn ? Color.primary : Color.secondary)
-                    .lineLimit(1)
+                    .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+                    .minimumScaleFactor(0.6)
                 if let plan = plans[agent] {
                     Text(plan)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.6)
                 }
             }
             Spacer(minLength: 8)
