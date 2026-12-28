@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Platform;
+using Avalonia.Controls.Presenters;
 using Avalonia.Media;
 using Kanjo.App.Views;
 using Kanjo.Core;
@@ -80,6 +81,26 @@ public sealed class PanelWindow : Window
     }
 
     public PanelView Panel => _panel;
+
+    /// <summary>
+    /// 不显示，先把样式、模板和布局都做一遍（托盘应用启动后空闲时调用）。第一次做这些要现场编译很多代码、
+    /// 加载主题和字体，留到用户点图标时才做的话，面板要等两秒多才出来。真正画到屏幕上那一步仍然要等第一次弹出。
+    /// </summary>
+    public void Prepare()
+    {
+        _panel.TreatAsHidden();
+        ApplyStyling();
+        ApplyTemplate();
+        // 没显示的窗口不参与布局，内容要自己挂上、自己量。
+        foreach (var presenter in Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(this).OfType<ContentPresenter>().ToList())
+        {
+            presenter.ApplyTemplate();
+            presenter.UpdateChild();
+        }
+        var size = new Size(Width, Height);
+        _surface.Measure(size);
+        _surface.Arrange(new Rect(size));
+    }
 
     /// <summary>失焦：面板收起（<c>--window</c> 预览和开着自己的系统对话框时除外）。</summary>
     public void OnFocusLost()
