@@ -880,12 +880,14 @@ struct ProjectRow: View {
 
     /// 副标题的几种写法，从完整到最短。
     private var subtitles: [String] {
-        let number = project.sessions == 1 ? "singular" : "plural"
+        let one = project.sessions == 1
         let tokens = Fmt.tokens(project.tokens.total)
         let active = ShortDate.relative(project.lastActive)
         return [
-            L10n.tr("overview.row.subtitle.\(number)", project.sessions, tokens, active),
-            L10n.tr("overview.row.subtitle_short.\(number)", project.sessions, tokens, active),
+            one ? L10n.tr("overview.row.subtitle.singular", project.sessions, tokens, active)
+                : L10n.tr("overview.row.subtitle.plural", project.sessions, tokens, active),
+            one ? L10n.tr("overview.row.subtitle_short.singular", project.sessions, tokens, active)
+                : L10n.tr("overview.row.subtitle_short.plural", project.sessions, tokens, active),
             L10n.tr("overview.tokens_count", tokens) + " · " + active,
         ]
     }
