@@ -296,6 +296,20 @@ class AggregationTests(unittest.TestCase):
         self.assertEqual(r["chart"]["buckets"], ["2026-11"])
         self.assertIn("2026-11-09", r["note"])
 
+    def test_all_range_says_when_the_start_month_is_counted_whole(self):
+        months = [{"period": "2026-08", "tokens": {"total": 3000}, "cost_usd": 1.0, "first_day": "2026-08-03"},
+                  {"period": "2026-11", "tokens": {"total": 9000}, "cost_usd": 1.0, "first_day": "2026-11-01"}]
+        s = _summary([_day("2026-11-10", 9000)], months=months, all_time={"tokens": {"total": 12000}})
+        r = _build([_member(1, "A", s)], self.today, tracking_start=date(2026, 8, 20))["ranges"]["all"]
+        self.assertEqual(r["total"]["tokens"]["total"], 12000)
+        self.assertEqual(r["start"], "2026-08-03")
+        self.assertEqual(r["elapsed_days"], (self.today - date(2026, 8, 3)).days + 1)
+        self.assertIn("2026 年 8 月只有整月数据", r["note"])
+        # A start on the 1st, or a month without data, is exact.
+        for start in (date(2026, 8, 1), date(2026, 7, 20)):
+            r = _build([_member(1, "A", s)], self.today, tracking_start=start)["ranges"]["all"]
+            self.assertNotIn("整月", r["note"])
+
     def test_insights_only_when_computable(self):
         s = _summary([_day("2026-11-20", 10000, 2.0, out=1000, cache_read=6000)])
         r = _build([_member(1, "A", s)], self.today)["ranges"]["this_week"]

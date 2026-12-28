@@ -398,6 +398,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Family: a member name that is an email address no longer makes the server refuse every report; the @ is sent as -.
 - Family: limiting the family report to some Antigravity accounts no longer lowers the totals published to a website, which cover everything except excluded projects.
 
+
+### Fixed
+
+- Family dashboard: when the tracking start date is more than two months ago, "All" now says that its month is counted as a whole, and the daily average uses the same days. Reports no longer hold the single days of that month.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
