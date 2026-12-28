@@ -85,6 +85,11 @@ def _side_file_lost(old, new, path: str) -> bool:
     return new[1] is None and os.path.basename(source_path(path)) in _SIDE_FILES
 
 
+def side_file_missing(path: str) -> bool:
+    """Whether ``path`` is a log of an agent that writes a side file, and it is not there now."""
+    return os.path.basename(path) in _SIDE_FILES and _side_sig(path) is None
+
+
 def _signature(path: str) -> Optional[list]:
     stat_path = source_path(path)
     try:

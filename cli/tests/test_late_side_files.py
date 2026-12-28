@@ -61,6 +61,19 @@ class QwenLateUsageTests(unittest.TestCase):
         self.append()
         self.assertEqual(self.total(), 3000)
 
+    def test_usage_that_was_cleaned_up_survives_a_new_parse_cache(self):
+        self.append()
+        self.append(id="req-qwen-2")
+        self.assertEqual(self.total(), 3000)
+        os.remove(self.usage)
+        self.append()  # one of the two is gone
+        for _ in range(2):
+            shutil.rmtree(os.path.join(self.tmp, "cache"))  # what an update does
+            self.assertEqual(self.total(), 3000)
+        os.remove(self.usage)
+        shutil.rmtree(os.path.join(self.tmp, "cache"))
+        self.assertEqual(self.total(), 3000)
+
     def test_usage_of_another_session_does_not_read_the_chat_again(self):
         from kanjo.cache import _signature
         chats = os.path.join(self.root, "projects", "-Users-alice-Documents-GitHub-FocusApp", "chats")
@@ -157,6 +170,73 @@ class LateMetadataTests(unittest.TestCase):
 
     def test_kimi(self):
         self.check("kimicode", "KANJO_KIMICODE_DIR", "state.json")
+
+
+class LostSideFileTests(unittest.TestCase):
+    """The side file is gone and the log is read again: after an update, or right before a clean."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="kanjo-lost-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        env = mock.patch.dict(os.environ, {
+            "KANJO_DATA_DIR": os.path.join(self.tmp, "data"), "KANJO_CACHE_DIR": os.path.join(self.tmp, "cache"),
+            "KANJO_CONFIG_DIR": os.path.join(self.tmp, "config"), "KANJO_NO_NETWORK": "1"})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def write(self, name, text):
+        path = os.path.join(self.tmp, *name.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(text)
+        return path
+
+    def rows(self, agent):
+        from kanjo.cache import SessionCache
+        from kanjo.export import scan
+        found = scan({agent: [os.path.join(self.tmp, agent)]}, cache=SessionCache()).sessions
+        return [(s.id, s.cwd, s.title, sum(m.input + m.output for m in s.messages),
+                 {(m.cwd, m.key) for m in s.messages}) for s in found]
+
+    def check(self, agent, log, line, side, text):
+        from kanjo import disk
+        for how in ("update", "log grew", "clean"):
+            with self.subTest(agent=agent, how=how):
+                for name in os.listdir(self.tmp):
+                    shutil.rmtree(os.path.join(self.tmp, name))
+                path = self.write(log, line.replace("#", "1"))
+                known = self.write(side, text)
+                before = self.rows(agent)
+                self.assertEqual(before[0][0], "REAL")
+                os.remove(known)
+                if how == "log grew":
+                    self.write(log, line.replace("#", "2"))
+                    after = self.rows(agent)
+                    self.assertEqual([row[:3] for row in after], [row[:3] for row in before])
+                    self.assertGreater(after[0][3], before[0][3])
+                    before = after
+                elif how == "update":
+                    shutil.rmtree(os.path.join(self.tmp, "cache"))
+                else:
+                    disk.clean([agent + ":sessions"], yes=True, roots={agent: os.path.join(self.tmp, agent)},
+                               trash_dir=os.path.join(self.tmp, "trash"))
+                    self.assertFalse(os.path.exists(path))
+                self.assertEqual(self.rows(agent), before)
+                if os.path.exists(path):
+                    os.remove(path)
+                self.assertEqual(self.rows(agent), before)
+
+    def test_kimi_keeps_its_id(self):
+        self.check("kimicode", "kimicode/sessions/h/folder/wire.jsonl",
+                   json.dumps({"type": "usage.record", "usage": {"inputOther": 100, "output": 10},
+                               "time": "2026-01-02T00:00:0#Z", "model": "k"}) + "\n",
+                   "kimicode/sessions/h/folder/state.json", json.dumps({"id": "REAL", "cwd": self.tmp}))
+
+    def test_copilot_keeps_folder_and_title(self):
+        self.check("copilot", "copilot/session-state/REAL/events.jsonl",
+                   json.dumps({"type": "assistant.message", "timestamp": "2026-01-02T00:00:0#Z", "id": "e#",
+                               "data": {"model": "gpt-5", "outputTokens": 50, "messageId": "m#"}}) + "\n",
+                   "copilot/session-state/REAL/workspace.yaml", "id: REAL\ncwd: /work/app\nname: hello\n")
 
 
 if __name__ == "__main__":

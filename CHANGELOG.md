@@ -9,7 +9,7 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
-- Sessions of Qwen Code, Grok, GitHub Copilot and Kimi Code no longer stay incomplete when an export runs while they are being written. These agents keep the billed tokens (Qwen) or the project folder and title (the others) in a second file; one that arrived later was ignored until the session changed again.
+- Sessions of Qwen Code, Grok, GitHub Copilot and Kimi Code no longer stay incomplete when an export runs while they are being written. These agents keep the billed tokens (Qwen) or the project folder and title (the others) in a second file; one that arrived later was ignored until the session changed again. If that second file is deleted later, what Kanjo already knew from it now survives an update and a log clean.
 
 ## [0.6.26] - 2026-12-25
 
