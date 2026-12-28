@@ -133,6 +133,42 @@ public sealed class SettingsConfigTests : KanjoTestCase
         });
     }
 
+    /// <summary>用量百分比每次刷新都会变：不能因此清掉选好还没 Apply 的星期。</summary>
+    [Fact]
+    public void TestChosenResetDaySurvivesARefreshThatOnlyChangesUsage()
+    {
+        OnUi(() =>
+        {
+            var (services, _) = NewCliServices();
+            var report = LoadFixture();
+            UsageReport With(string resetsAt, double used) => report with
+            {
+                QuotaWindows = new RoDict<QuotaWindow>(new Dictionary<string, QuotaWindow>
+                {
+                    ["claude"] = new(resetsAt, 168, used, null, null, null, "live", null),
+                }),
+            };
+            var row = new QuotaResetRow(services, "claude", With("2026-10-27T12:00:00Z", 10));
+            var window = TestWindows.Show(row, Metrics.PanelWidth, 480);
+            Dispatcher.UIThread.RunJobs();
+            ComboBox Weekday() => row.GetVisualDescendants().OfType<ComboBox>().First();
+            var shown = Weekday().SelectedIndex;
+            Assert.True(Weekday().IsEffectivelyEnabled);
+            Weekday().SelectedIndex = 6;
+            Dispatcher.UIThread.RunJobs();
+
+            row.Update(With("2026-10-27T12:00:00Z", 11));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(6, Weekday().SelectedIndex);
+
+            // 重置时间本身变了，才换成新的。
+            row.Update(With("2026-10-28T12:00:00Z", 11));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(shown + 1, Weekday().SelectedIndex);
+            window.Close();
+        });
+    }
+
     /// <summary>写额度重置失败：面板重建设置页之后，错误仍然要显示在那一行上。</summary>
     [Fact]
     public void TestQuotaResetSaveErrorIsShown()

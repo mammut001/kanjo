@@ -46,18 +46,17 @@ public sealed class QuotaResetRow : StackPanel
 
     /// <summary>
     /// 页面重建时用新报告刷新这一行（行实例保留，已经选好但还没 Apply 的星期 / 时刻不丢）。
-    /// 和 Mac 的 <c>onChange(of: quota)</c> 一样：只有这个 agent 的额度窗口变了才重读星期和时刻。
+    /// 和 Mac 一样：只有重置时间变了才重读星期和时刻。额度的已用百分比每次刷新都会变，不算。
     /// </summary>
     public void Update(UsageReport report)
     {
+        var before = QuotaResetValue.Parse(_quota, _timezone);
         _timezone = RangeEngine.TimezoneOf(report);
         QuotaWindow? quota = null;
         report.QuotaWindows?.TryGetValue(_agent, out quota);
-        if (!Equals(quota, _quota))
-        {
-            _quota = quota;
-            (_weekday, _time) = QuotaResetValue.Parse(_quota, _timezone);
-        }
+        _quota = quota;
+        var after = QuotaResetValue.Parse(_quota, _timezone);
+        if (after != before) (_weekday, _time) = after;
         _displayLabel = report.AgentLabels().GetValueOrDefault(_agent)
                         ?? AgentColors.DefaultLabels.GetValueOrDefault(_agent, _agent);
         Build();

@@ -11,6 +11,8 @@ struct SettingsView: View {
     let onBack: () -> Void
 
     @State private var selectedTab: SettingsTab
+    /// 已经滚到过的锚点。每次后台刷新都会换一份报告，不能再把页面拉回去。
+    @State private var scrolledAnchor: String?
 
     init(scrollTo: String? = nil, initiallyEditingAgent: String? = nil, onBack: @escaping () -> Void) {
         self.scrollTo = scrollTo
@@ -57,17 +59,10 @@ struct SettingsView: View {
                     .padding(.bottom, 12)
                 }
                 .task(id: store.report?.generatedAt ?? (store.report == nil ? "" : "loaded")) {
-                    guard store.report != nil, let a = scrollTo, shouldScroll(anchor: a) else { return }
+                    // 要滚到的那一行来自报告，所以等有了报告再滚，而且只滚一次。
+                    guard store.report != nil, let a = scrollTo, a != scrolledAnchor, shouldScroll(anchor: a) else { return }
+                    scrolledAnchor = a
                     scroll(to: a, with: proxy)
-                }
-                .onChange(of: store.report) { report in
-                    guard report != nil, let a = scrollTo, shouldScroll(anchor: a) else { return }
-                    scroll(to: a, with: proxy)
-                }
-                .onAppear {
-                    if let a = scrollTo, shouldScroll(anchor: a) {
-                        scroll(to: a, with: proxy)
-                    }
                 }
                 .onChange(of: scrollTo) { newAnchor in
                     let target = SettingsTab.initialTab(scrollTo: newAnchor, initiallyEditingAgent: initiallyEditingAgent)
@@ -75,6 +70,7 @@ struct SettingsView: View {
                         selectedTab = target
                     }
                     if let newAnchor, shouldScroll(anchor: newAnchor) {
+                        if store.report != nil { scrolledAnchor = newAnchor }
                         scroll(to: newAnchor, with: proxy)
                     }
                 }
