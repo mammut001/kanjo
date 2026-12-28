@@ -1656,7 +1656,8 @@ public sealed partial class SettingsPage : Grid, IRefreshablePage
             Avalonia.Threading.Dispatcher.UIThread.Post(() =>
             {
                 _familySinceWrites--;
-                if (error is not null)
+                // 之后又选了别的日期：那一次写完再定，这里的失败已经不作数。
+                if (error is not null && turn == Volatile.Read(ref _familySinceTurn))
                 {
                     _pendingSince = null;
                     _familyScopeError = error;
