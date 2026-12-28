@@ -241,6 +241,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - iCloud sync (Mac): turning sync off, or turning on "hide project names", while an upload is being prepared now applies to that upload too. It used to go out with the old settings, project names included.
 
+
+### Fixed
+
+- Prices for model names with extras: `claude-opus-5-6[1m]` was priced as the much dearer Opus 4, and names with a serving prefix (`azure/gpt-6-sol`, `openrouter/anthropic/claude-opus-5.6`) as another model of the family. Both now use the price of the model they name.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed
