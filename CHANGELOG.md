@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+
+### Fixed
+
+- iPhone widgets count the same usage as the app: today, yesterday and the recent days now include work outside any project and excluded projects. A background refresh no longer replaces newer widget numbers with an older snapshot from iCloud.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

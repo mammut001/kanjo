@@ -38,7 +38,7 @@ public struct WidgetDayCost: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
-/// 按报告时区汇总所有项目 `projects[].by_day` 得到的今日、昨日与最近 N 天花费。
+/// 按报告时区汇总得到的今日、昨日与最近 N 天花费。
 public struct DailyCostSummary: Equatable, Sendable {
     public var todayCost: Double
     public var yesterdayCost: Double
@@ -166,7 +166,7 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
 
     // MARK: - 按日花费汇总
 
-    /// 按报告时区（若为 nil 则回退到当前时区）汇总 `projects[].by_day`，计算相对于 `now` 的今天、昨天和最近 N 天花费（缺省日补 0，最早的在前，最后一项为今天）。
+    /// 按报告时区（若为 nil 则回退到当前时区）汇总 `projects[].by_day` 和未归属 / 已排除两个桶（与 App 总览同口径），计算相对于 `now` 的今天、昨天和最近 N 天花费（缺省日补 0，最早的在前，最后一项为今天）。
     public static func dailyCosts(
         from report: UsageReport,
         now: Date = Date(),
@@ -174,6 +174,7 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     ) -> DailyCostSummary {
         dailyCosts(
             projects: report.projects,
+            buckets: [report.buckets.unattributed, report.buckets.excluded],
             timezone: resolveTimezone(report.timezone),
             now: now,
             dayCount: dayCount
@@ -196,6 +197,7 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
 
     public static func dailyCosts(
         projects: [Project],
+        buckets: [SessionBucket] = [],
         timezone: TimeZone? = nil,
         now: Date = Date(),
         dayCount: Int = defaultDayCount
@@ -232,6 +234,19 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         }
 
         let count = max(0, dayCount)
+        // 至少包含昨天和今天：`todayCost` / `yesterdayCost` 不受 `dayCount` 限制。
+        let bucketDays = (0..<max(2, count)).reversed().compactMap {
+            cal.date(byAdding: .day, value: -$0, to: todayStart)
+        }
+        for (day, usage) in BucketDays.usage(of: buckets, dayStarts: bucketDays, calendar: cal) {
+            costByDay[day, default: 0] += usage.cost
+            tokensByDay[day, default: 0] += usage.tokens
+            if usage.credits > 0 { creditsByDay[day, default: 0] += usage.credits }
+            for (agent, cost) in usage.costByAgent {
+                agentCostByDay[day, default: [:]][agent, default: 0] += cost
+            }
+        }
+
         let recentDays: [WidgetDayCost] = (0..<count).compactMap { index in
             let offset = -(count - 1 - index)
             guard let date = cal.date(byAdding: .day, value: offset, to: todayStart) else { return nil }

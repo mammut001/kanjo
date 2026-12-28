@@ -1,0 +1,50 @@
+import Foundation
+
+/// 未归属 / 已排除桶按天拆开的用量，口径与 `RangeEngine.filter(_:range:)` 对单日范围的结果一致：
+/// 有 `by_model_by_day` 就用它的花费和 token，没有时按会话在当天的份额算；credits 总是按会话份额算。
+enum BucketDays {
+    struct Usage: Equatable {
+        var cost = 0.0
+        var tokens = 0
+        var credits = 0.0
+        var costByAgent: [String: Double] = [:]
+    }
+
+    /// `dayStarts` 是要统计的各天零点（`calendar` 的时区），须连续且从早到晚。没有用量的天不在结果里。
+    static func usage(of buckets: [SessionBucket], dayStarts: [Date], calendar: Calendar) -> [String: Usage] {
+        guard let first = dayStarts.first, let last = dayStarts.last,
+              let end = calendar.date(byAdding: .day, value: 1, to: last) else { return [:] }
+        let whole = RangeSpec(range: .custom, calendar: calendar, start: first, end: end)
+        let days = dayStarts.compactMap { start -> (key: String, spec: RangeSpec)? in
+            guard let next = calendar.date(byAdding: .day, value: 1, to: start) else { return nil }
+            return (RangeEngine.dayString(start, calendar: calendar),
+                    RangeSpec(range: .custom, calendar: calendar, start: start, end: next))
+        }
+        var out: [String: Usage] = [:]
+        func add(_ key: String, agent: String, cost: Double, tokens: Int) {
+            guard cost.isFinite, cost != 0 || tokens > 0 else { return }
+            out[key, default: Usage()].cost += cost
+            out[key, default: Usage()].tokens += max(0, tokens)
+            if cost > 0 { out[key, default: Usage()].costByAgent[agent, default: 0] += cost }
+        }
+        for bucket in buckets {
+            let sessions = bucket.sessionsDetail.filter { whole.includes($0) }
+            for (key, spec) in days {
+                for session in sessions {
+                    let part = spec.inRangeCostAndTokens(for: session)
+                    if part.credits.isFinite, part.credits > 0 {
+                        out[key, default: Usage()].credits += part.credits
+                    }
+                    if bucket.byModelByDay == nil {
+                        add(key, agent: session.agent, cost: part.cost, tokens: part.tokens)
+                    }
+                }
+            }
+            let keys = Set(days.map(\.key))
+            for row in bucket.byModelByDay ?? [] where keys.contains(row.day) {
+                add(row.day, agent: row.agent, cost: row.cost, tokens: row.tokens.total)
+            }
+        }
+        return out
+    }
+}
