@@ -59,4 +59,21 @@ final class BucketDaysTests: KanjoTestCase {
         XCTAssertEqual(summary.days.count, 1)
         XCTAssertEqual(summary.yesterdayCost, 7, accuracy: 1e-9)
     }
+
+    /// 智利 2026-09-06 没有零点，那天从 01:00 开始：前一天的用量只能算在前一天。
+    func testADayWithoutAMidnightDoesNotCountTheDayBeforeTwice() throws {
+        let zone = try XCTUnwrap(TimeZone(identifier: "America/Santiago"))
+        let calendar = RangeEngine.calendar(timezone: zone)
+        let today = calendar.startOfDay(for: try XCTUnwrap(ReportDates.parseTimestamp("2026-09-06T15:00:00Z")))
+        let json = """
+        {"cost":4,"credits":6,"tokens":{"total":400},"sessions":1,"sessions_detail":[
+          {"id":"s1","agent":"codex","label":"Codex","started":"2026-09-05T14:00:00Z","ended":"2026-09-05T18:00:00Z",
+           "models":[],"cost":4,"credits":6,"tokens":{"total":400},"share":1,"attribution":"none","subagents":0,
+           "by_day":[{"day":"2026-09-05","cost":4,"credits":6,"tokens":400}]}]}
+        """
+        let bucket = try JSONDecoder().decode(SessionBucket.self, from: Data(json.utf8))
+        let days = (0..<4).reversed().compactMap { calendar.date(byAdding: .day, value: -$0, to: today) }
+        let usage = BucketDays.usage(of: [bucket], dayStarts: days, calendar: calendar)
+        XCTAssertEqual(usage, ["2026-09-05": BucketDays.Usage(cost: 4, tokens: 400, credits: 6, costByAgent: ["codex": 4])])
+    }
 }

@@ -12,13 +12,15 @@ enum BucketDays {
 
     /// `dayStarts` 是要统计的各天零点（`calendar` 的时区），须连续且从早到晚。没有用量的天不在结果里。
     static func usage(of buckets: [SessionBucket], dayStarts: [Date], calendar: Calendar) -> [String: Usage] {
-        guard let first = dayStarts.first, let last = dayStarts.last,
-              let end = calendar.date(byAdding: .day, value: 1, to: last) else { return [:] }
+        // 夏令时从零点开始的地方，那天从 01:00 算起；加减天数会把 01:00 带到别的日子，所以都取当天的开始。
+        let dayStarts = dayStarts.map(calendar.startOfDay(for:))
+        func next(_ day: Date) -> Date? { calendar.date(byAdding: .day, value: 1, to: day).map(calendar.startOfDay(for:)) }
+        guard let first = dayStarts.first, let last = dayStarts.last, let end = next(last) else { return [:] }
         let whole = RangeSpec(range: .custom, calendar: calendar, start: first, end: end)
         let days = dayStarts.compactMap { start -> (key: String, spec: RangeSpec)? in
-            guard let next = calendar.date(byAdding: .day, value: 1, to: start) else { return nil }
+            guard let end = next(start) else { return nil }
             return (RangeEngine.dayString(start, calendar: calendar),
-                    RangeSpec(range: .custom, calendar: calendar, start: start, end: next))
+                    RangeSpec(range: .custom, calendar: calendar, start: start, end: end))
         }
         var out: [String: Usage] = [:]
         func add(_ key: String, agent: String, cost: Double, tokens: Int) {
