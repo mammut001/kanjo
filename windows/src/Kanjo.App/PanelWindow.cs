@@ -43,6 +43,8 @@ public sealed class PanelWindow : Window
         // Mica 可用时这里会透出系统材质；不可用时它就是退回的实色。
         Background = Brushes.Transparent;
 
+        // 不设的话是 Avalonia 的默认标题 Window，任务管理器和讲述人都会读到它。
+        Title = "Kanjo";
         Width = PanelView.PanelWidth;
         Height = PanelView.PanelHeight;
 

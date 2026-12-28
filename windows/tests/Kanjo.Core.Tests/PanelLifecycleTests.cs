@@ -307,6 +307,7 @@ public sealed class PanelLifecycleTests : KanjoTestCase
         OnUi(() =>
         {
             var window = new PanelWindow(NewServices());
+            Assert.Equal("Kanjo", window.Title);
             try
             {
                 window.Show();
