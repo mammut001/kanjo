@@ -9,6 +9,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - Claude Code: a session's sub-agent logs are no longer read twice in a full scan, or all again each time the session itself grows. With a running session of 39 MB and 79 sub-agents, a refresh went from about 9.5 to 3 seconds.
+- Claude Code: of a large log that is still growing, a refresh reads only what was added. Kanjo keeps where it stopped and goes on from there, after checking that nothing before that point has changed; otherwise it reads the whole log as before. For a running session of 55 MB, that step went from about 1.6 to 0.3 seconds, once a minute while the session runs.
+
+### Fixed
+
+- The parse cache's journals of earlier versions, up to 5 MB each, were left in the cache folder for good. They are now removed together with the old caches.
 
 ## [0.6.26] - 2026-12-25
 

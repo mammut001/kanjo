@@ -77,6 +77,9 @@ Parsed sessions are cached per file in `~/.cache/kanjo/parse-cache-v3.json`, key
 size and mtime (plus the `-wal` file for SQLite). You can move it with
 `KANJO_CACHE_DIR` or `XDG_CACHE_HOME`. The cache stores derived numbers and paths,
 plus the 80-character session title. It never stores conversation text.
+A Claude Code log that is over 4 MB and still growing also gets a
+`log-state-v<N>-<hash>.json` there: the same kind of data, plus a checksum of the part
+already read. If that part is unchanged, the next run reads only what was added.
 A cold scan of about 10 GB of logs takes about 30 s; a warm one takes about 5 s.
 
 ### Ledger
@@ -470,6 +473,7 @@ kanjo/
   pricing.py      price lookup, family fallback, estimated flag
   export.py       scan, de-duplicate, aggregate, CONTRACT.md JSON, invariant check
   cache.py        per-file parse cache
+  checkpoints.py  where reading of a growing log stopped
   ledger.py       permanent session ledger (survives log deletion)
   disk.py         disk usage report and Trash-only clean
   sources/        base.py (Session/Message), claude.py, antigravity.py, codex.py
