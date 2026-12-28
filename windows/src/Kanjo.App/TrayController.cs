@@ -215,14 +215,16 @@ public sealed class TrayController : IDisposable
     private void PreparePanel()
     {
         if (_disposed || _panel is not null) return;
+        PanelWindow? prepared = null;
         try
         {
-            var prepared = CreatePanel();
+            prepared = CreatePanel();
             prepared.Prepare();
             _panel = prepared;
         }
         catch (Exception e)
         {
+            prepared?.Close();
             // 只是提前准备：没成就等用户点图标时照常建，真有问题那时再报。
             System.Diagnostics.Trace.WriteLine($"kanjo: preparing the panel failed: {e.Message}");
         }

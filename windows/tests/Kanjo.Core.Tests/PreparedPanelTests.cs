@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Kanjo.App;
@@ -10,7 +11,7 @@ namespace Kanjo.Core.Tests;
 /// <summary>启动后空闲时先建好、还没弹出过的面板，以及收起着的面板不跟着数据重画。</summary>
 public sealed class PreparedPanelTests : KanjoTestCase
 {
-    private static AppServices NewServices()
+    private static AppServices NewServices(bool load = true)
     {
         var settings = AppSettings.InMemory();
         settings.Set(SettingsKeys.AppLanguage, "en");
@@ -20,7 +21,7 @@ public sealed class PreparedPanelTests : KanjoTestCase
         var services = new AppServices(settings, ["--snapshot", "--data", FixturePath], TempDir(),
             new FakeBackgroundScheduler(), new FakeLogWatcherFactory(), new FakePowerMonitor(),
             familyTokens: new InMemoryFamilyTokenStorage());
-        services.LoadQuietly();
+        if (load) services.LoadQuietly();
         return services;
     }
 
@@ -74,6 +75,63 @@ public sealed class PreparedPanelTests : KanjoTestCase
             Assert.Same(page, window.Panel.CurrentPage);
             window.Close();
         });
+    }
+
+    [Fact]
+    public void TheSpinnerStopsWhenThePanelIsClosedWhileLoading()
+    {
+        OnUi(() =>
+        {
+            var snapshot = Motion.Snapshot;
+            Motion.Snapshot = false;
+            try
+            {
+                var services = NewServices(load: false);
+                var window = new PanelWindow(services);
+                window.Show();
+                Settle(window);
+                var page = window.GetVisualDescendants().OfType<LoadingPage>().Single();
+                var turn = Assert.IsType<RotateTransform>(
+                    page.GetVisualDescendants().OfType<Kanjo.App.Spinner>().Single().Child!.RenderTransform);
+                Assert.True(Turns(turn, 10_000), "the spinner turns while the panel is open");
+
+                // 还在加载就收起：之后数据到了，收起着的面板不重画，加载页会一直挂到下次弹出。
+                window.Hide();
+                services.LoadQuietly();
+                services.NotifyChanged();
+                Settle(window);
+                Assert.Same(page, window.GetVisualDescendants().OfType<LoadingPage>().Single());
+                Assert.False(Turns(turn, 400), "the spinner rests while the panel is closed");
+
+                window.Show();
+                Settle(window);
+                Assert.Empty(window.GetVisualDescendants().OfType<LoadingPage>());
+                window.Close();
+            }
+            finally
+            {
+                Motion.Snapshot = snapshot;
+            }
+        });
+    }
+
+    /// <summary>角度在 <paramref name="milliseconds"/> 之内有没有变（一变就返回）。</summary>
+    private static bool Turns(RotateTransform turn, int milliseconds)
+    {
+        var turned = false;
+        var frame = new DispatcherFrame();
+        turn.PropertyChanged += OnTurned;
+        using var stop = new Timer(_ => frame.Continue = false, null, milliseconds, Timeout.Infinite);
+        Dispatcher.UIThread.PushFrame(frame);
+        turn.PropertyChanged -= OnTurned;
+        return turned;
+
+        void OnTurned(object? sender, Avalonia.AvaloniaPropertyChangedEventArgs e)
+        {
+            if (e.Property != RotateTransform.AngleProperty) return;
+            turned = true;
+            frame.Continue = false;
+        }
     }
 
     [Fact]
