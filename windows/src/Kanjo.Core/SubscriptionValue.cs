@@ -76,11 +76,12 @@ public static class SubscriptionValue
             }
             else if (!percentOnly)
             {
-                var ended = L10n.Tr("overview.quota.ended");
+                var unused = IsUnused(window.FiveHourUsedPercent, window.FiveHourResetsAt);
+                var ended = unused ? L10n.TrL(language, "overview.quota.unused") : L10n.Tr("overview.quota.ended");
                 rows.Add(new QuotaRow(
                     "five_hour",
                     WindowName(hours),
-                    reset is null ? null : ClampPercent(window.FiveHourUsedPercent),
+                    reset is null && !unused ? null : ClampPercent(window.FiveHourUsedPercent),
                     reset is { } rr ? ResetText(rr, timezone, n, language) : ended,
                     reset is { } rc ? CompactResetText(rc, timezone, n, language) : ended));
             }
@@ -108,17 +109,22 @@ public static class SubscriptionValue
             foreach (var ew in extra)
             {
                 var reset = ReportDates.ParseTimestamp(ew.ResetsAt) is { } r && r > n ? r : (DateTimeOffset?)null;
-                var ended = L10n.Tr("overview.quota.ended");
+                var unused = IsUnused(ew.UsedPercent, ew.ResetsAt);
+                var ended = unused ? L10n.TrL(language, "overview.quota.unused") : L10n.Tr("overview.quota.ended");
                 rows.Add(new QuotaRow(
                     ew.Id,
                     ExtraWindowTitle(ew, language),
-                    reset is null ? null : ClampPercent(ew.UsedPercent),
+                    reset is null && !unused ? null : ClampPercent(ew.UsedPercent),
                     reset is { } rr ? ResetText(rr, timezone, n, language) : ended,
                     reset is { } rc ? CompactResetText(rc, timezone, n, language) : ended));
             }
         }
         return rows;
     }
+
+    /// <summary>0% 且没有重置时间：窗口从第一次使用才开始计时，这是还没用过，不是已结束。</summary>
+    private static bool IsUnused(double? percent, string? resetsAt) =>
+        ReportDates.ParseTimestamp(resetsAt) is null && percent is { } p && double.IsFinite(p) && p <= 0;
 
     public static string WindowName(int hours, string? language = null) =>
         hours == 720 ? L10n.TrL(language, "overview.quota.monthly")

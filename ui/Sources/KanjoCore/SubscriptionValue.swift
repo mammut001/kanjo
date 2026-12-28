@@ -79,9 +79,10 @@ public enum SubscriptionValue {
         var rows: [QuotaRow] = []
         if let hours = window.fiveHourWindowHours {
             let reset = window.fiveHourResetsAt.flatMap(ReportDates.parseTimestamp).flatMap { $0 > now ? $0 : nil }
-            let endedText = L10n.tr("overview.quota.ended")
+            let unused = isUnused(percent: window.fiveHourUsedPercent, resetsAt: window.fiveHourResetsAt)
+            let endedText = L10n.tr(unused ? "overview.quota.unused" : "overview.quota.ended", language: language)
             rows.append(QuotaRow(id: "five_hour", title: windowName(hours: hours),
-                                 percent: reset == nil ? nil : clampPercent(window.fiveHourUsedPercent),
+                                 percent: reset == nil && !unused ? nil : clampPercent(window.fiveHourUsedPercent),
                                  detail: reset.map { resetText($0, timezone: timezone, now: now, language: language) }
                                     ?? endedText,
                                  compactDetail: reset.map { compactResetText($0, timezone: timezone, now: now, language: language) }
@@ -101,24 +102,30 @@ public enum SubscriptionValue {
                                  unit: window.weeklyUnit))
         }
         if let extra = window.extraWindows {
-            let endedText = L10n.tr("overview.quota.ended")
             for ew in extra {
                 let reset = ew.resetsAt.flatMap(ReportDates.parseTimestamp).flatMap { $0 > now ? $0 : nil }
+                let unused = isUnused(percent: ew.usedPercent, resetsAt: ew.resetsAt)
+                let endedText = L10n.tr(unused ? "overview.quota.unused" : "overview.quota.ended", language: language)
                 rows.append(QuotaRow(
                     id: ew.id,
                     title: extraWindowTitle(ew, language: language),
-                    percent: reset == nil ? nil : clampPercent(ew.usedPercent),
+                    percent: reset == nil && !unused ? nil : clampPercent(ew.usedPercent),
                     detail: reset.map { resetText($0, timezone: timezone, now: now, language: language) }
                         ?? endedText,
                     compactDetail: reset.map { compactResetText($0, timezone: timezone, now: now, language: language) }
                         ?? endedText,
-                    used: reset == nil ? nil : ew.used,
+                    used: reset == nil && !unused ? nil : ew.used,
                     limit: ew.limit,
                     unit: ew.unit
                 ))
             }
         }
         return rows
+    }
+
+    /// 0% 且没有重置时间：窗口从第一次使用才开始计时，这是还没用过，不是已结束。
+    static func isUnused(percent: Double?, resetsAt: String?) -> Bool {
+        resetsAt.flatMap(ReportDates.parseTimestamp) == nil && (percent.map { $0.isFinite && $0 <= 0 } ?? false)
     }
 
     /// Localized title for an ``extra_windows`` entry. The Claude/GPT (3p)

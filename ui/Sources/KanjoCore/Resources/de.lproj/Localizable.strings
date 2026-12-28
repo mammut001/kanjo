@@ -345,6 +345,7 @@
 "overview.quota.hours" = "%d Stunden";
 "overview.quota.resets_in" = "Reset in %@ · %@";
 "overview.quota.ended" = "Fenster abgelaufen";
+"overview.quota.unused" = "Noch nicht genutzt";
 "overview.quota.claude_gpt_weekly" = "Claude/GPT · Wöchentlich";
 "overview.quota.claude_gpt_five_hour" = "Claude/GPT · 5 Stunden";
 "overview.quota.rel_m" = "%d Min.";

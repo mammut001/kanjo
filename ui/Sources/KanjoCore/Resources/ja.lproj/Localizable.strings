@@ -345,6 +345,7 @@
 "overview.quota.hours" = "%d時間";
 "overview.quota.resets_in" = "%@後にリセット · %@";
 "overview.quota.ended" = "ウィンドウ終了";
+"overview.quota.unused" = "未使用";
 "overview.quota.claude_gpt_weekly" = "Claude/GPT · 週間";
 "overview.quota.claude_gpt_five_hour" = "Claude/GPT · 5時間";
 "overview.quota.rel_m" = "%d分";

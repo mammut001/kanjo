@@ -345,6 +345,7 @@
 "overview.quota.hours" = "%d-घंटे";
 "overview.quota.resets_in" = "%@ में रीसेट · %@";
 "overview.quota.ended" = "विंडो खत्म";
+"overview.quota.unused" = "अभी इस्तेमाल नहीं हुआ";
 "overview.quota.claude_gpt_weekly" = "Claude/GPT · साप्ताहिक";
 "overview.quota.claude_gpt_five_hour" = "Claude/GPT · 5-घंटे";
 "overview.quota.rel_m" = "%d मिनट";
