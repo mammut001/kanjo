@@ -157,7 +157,8 @@ public sealed class SettingsConfigTests : KanjoTestCase
             Weekday().SelectedIndex = 6;
             Dispatcher.UIThread.RunJobs();
 
-            row.Update(With("2026-10-27T12:00:00Z", 11));
+            // 服务端每次返回的时间差几毫秒，截到秒之后可能是前一秒。
+            row.Update(With("2026-10-27T11:59:59Z", 11));
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(6, Weekday().SelectedIndex);
 

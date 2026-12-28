@@ -29,6 +29,8 @@ final class QuotaResetValueTests: XCTestCase {
         let before = QuotaResetValue(quota: quota, calendar: calendar)
         quota.weeklyUsedPercent = 42
         quota.fiveHourUsedPercent = 7
+        // 服务端每次返回的时间差几毫秒，截到秒之后可能是前一秒。
+        quota.weeklyResetsAt = "2026-10-27T11:59:59Z"
         XCTAssertEqual(QuotaResetValue(quota: quota, calendar: calendar), before)
         quota.weeklyResetsAt = "2026-10-28T12:00:00Z"
         XCTAssertNotEqual(QuotaResetValue(quota: quota, calendar: calendar), before)
