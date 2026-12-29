@@ -17,6 +17,8 @@ struct OverviewView: View {
     #endif
     @AppStorage(SettingsKeys.hiddenProjects, store: AppDefaults.store) private var hiddenRaw = ""
     @AppStorage(SettingsKeys.pinnedProjects, store: AppDefaults.store) private var pinnedRaw = ""
+    @AppStorage(SubscriptionBookStorage.key, store: AppDefaults.store) private var subscriptionBookRaw = ""
+    @AppStorage(SubscriptionBookStorage.sampleKey, store: AppDefaults.store) private var sampleSubscriptionBookRaw = ""
 
     private static let projectPreviewCount = 3
 
@@ -127,39 +129,40 @@ struct OverviewView: View {
         .accessibilityLabel(label)
     }
 
-    /// 总数下面的两张票根：年度账单、订阅价值。
+    /// 总数下面的两张票根：年度账单、订阅。
     private var highlightsCard: some View {
-        let hasSubscriptions = !(report.subscriptions ?? [:]).isEmpty
+        let isSample = store?.isSampleMode == true
         return HStack(spacing: 10) {
             NavigationLink {
-                RecapView(report: report, isSample: store?.isSampleMode == true)
+                RecapView(report: report, isSample: isSample)
             } label: {
                 ticket(symbol: "gift", title: L10n.tr("ios.recap.title"), filled: true)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("overview.recap")
-            if hasSubscriptions {
-                NavigationLink {
-                    ScrollView {
-                        SubscriptionValueSection(report: report)
-                            .padding(16)
-                    }
-                    .background(ReceiptPalette.desk)
-                    .navigationTitle(L10n.tr("overview.section.subscription_value"))
-                    .navigationBarTitleDisplayMode(.inline)
-                } label: {
-                    ticket(symbol: "creditcard",
-                           title: L10n.tr("overview.section.subscription_value"),
-                           filled: false)
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("overview.subscriptionValue")
+            // 没有同步到套餐也留着入口：可以在手机上自己添加。
+            NavigationLink {
+                SubscriptionsView(report: report, isSample: isSample)
+            } label: {
+                ticket(symbol: "creditcard",
+                       title: L10n.tr("settings.section.subscriptions"),
+                       detail: subscriptionsPerMonth(isSample: isSample),
+                       filled: false)
             }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("overview.subscriptionValue")
         }
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func ticket(symbol: String, title: String, filled: Bool) -> some View {
+    private func subscriptionsPerMonth(isSample: Bool) -> String? {
+        let book = SubscriptionBook.parse(isSample ? sampleSubscriptionBookRaw : subscriptionBookRaw)
+        let lines = SubscriptionLedger.lines(report: report, book: book)
+        let totals = SubscriptionLedger.totals(lines, timezone: RangeEngine.timezone(of: report))
+        return totals.count == 0 ? nil : Fmt.perMonth(totals.monthly, currency: currency)
+    }
+
+    private func ticket(symbol: String, title: String, detail: String? = nil, filled: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Image(systemName: symbol)
                 .font(.title3)
@@ -169,6 +172,13 @@ struct OverviewView: View {
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
                 .minimumScaleFactor(0.8)
+            if let detail {
+                Text(detail)
+                    .font(.footnote.weight(.semibold))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
         }
         .foregroundStyle(filled ? ReceiptPalette.paper : ReceiptPalette.stamp)
         .padding(14)
@@ -446,16 +456,17 @@ struct OverviewView: View {
                     }
                     if parseFailed > 0 {
                         if showUnattributed || showExcluded { Divider().padding(.leading, 14) }
-                        HStack(spacing: 8) {
+                        ValueRow(spacing: 8) {
                             Text(L10n.tr("overview.parse_failed"))
                                 .font(.subheadline.weight(.medium))
-                            Spacer(minLength: 8)
+                        } value: {
                             Text(L10n.tr("overview.count.session.plural", parseFailed))
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                                 .monospacedDigit()
                         }
                         .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
                         .frame(minHeight: 48)
                         .accessibilityElement(children: .combine)
                         .accessibilityHint(L10n.tr("overview.parse_failed_desc"))
@@ -472,16 +483,17 @@ struct OverviewView: View {
 
     @ViewBuilder
     private func bucketRow(title: String, desc: String, bucket: FilteredBucket, kind: BucketKind) -> some View {
-        let row = HStack(spacing: 8) {
-            Text(title)
-                .font(.subheadline.weight(.medium))
-                .lineLimit(1)
-            Text(L10n.tr("overview.tokens_count", Fmt.tokens(bucket.tokens)))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
-                .lineLimit(1)
-            Spacer(minLength: 8)
+        let row = ValueRow(spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.subheadline.weight(.medium))
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(L10n.tr("overview.tokens_count", Fmt.tokens(bucket.tokens)))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+        } value: {
             Text(Fmt.money(bucket.cost, currency: currency))
                 .font(.subheadline.weight(.medium))
                 .monospacedDigit()
@@ -492,6 +504,7 @@ struct OverviewView: View {
             }
         }
         .padding(.horizontal, 14)
+        .padding(.vertical, 8)
         .frame(minHeight: 48)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
@@ -682,7 +695,7 @@ struct AllProjectsView: View {
     }
 }
 
-private struct SubscriptionValueSection: View {
+struct SubscriptionValueSection: View {
     let report: UsageReport
     @State private var isExpanded = false
     @AppStorage(SettingsKeys.subscriptionOrder, store: AppDefaults.store) private var subscriptionOrderRaw = ""
@@ -843,6 +856,7 @@ struct BucketDetailView: View {
                 .fixedSize(horizontal: false, vertical: true)
             RangeCaptionText(range: range, report: report)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
         .kanjoCard()
     }

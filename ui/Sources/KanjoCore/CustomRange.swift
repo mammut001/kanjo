@@ -52,7 +52,7 @@ public struct CustomRange: Equatable, Hashable, Sendable {
         let cal = RangeEngine.calendar(timezone: timezone)
         let end = lastDate(timezone: timezone)
         return RangeSpec(range: .custom, calendar: cal, start: startDate(timezone: timezone),
-                         end: cal.date(byAdding: .day, value: 1, to: end) ?? end)
+                         end: cal.dayStart(1, from: end) ?? end)
     }
 
     /// 「Mar 3 – Dec 24, 2026」，按语言排。

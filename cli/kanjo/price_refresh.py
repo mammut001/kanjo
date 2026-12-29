@@ -138,13 +138,13 @@ def parse_models(payload) -> Dict[str, dict]:
 
 
 def _fetch() -> Dict[str, dict]:
-    from .net import ssl_context
+    from .net import open_url, ssl_context
     request = urllib.request.Request(SOURCE_URL, headers={
         "Accept": "application/json",
         "User-Agent": "Kanjo",
     })
     deadline = time.monotonic() + TOTAL_BUDGET
-    with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT, context=ssl_context()) as response:
+    with open_url(request, timeout=REQUEST_TIMEOUT, context=ssl_context()) as response:
         final = urllib.parse.urlparse(response.geturl())
         if final.scheme != "https" or final.hostname != "openrouter.ai":
             raise ValueError("redirected to another host")

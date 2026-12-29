@@ -350,6 +350,11 @@ public sealed class CloudSyncStore
             // 上传途中重新登录 / 退出（包括上一次登录的请求这时才失败）：状态由那边写。
             if (bound is { } session && SignInChanged(session)) return;
             BackOff(e);
+            if (!IsEnabled)
+            {
+                SetStatus(CloudSyncStatus.Off);
+                return;
+            }
             switch (e.Kind)
             {
                 case CloudKitErrorKind.SignedOut:
@@ -372,7 +377,7 @@ public sealed class CloudSyncStore
         }
         catch (Exception e)
         {
-            SetStatus(CloudSyncStatus.Failed(e.Message));
+            SetStatus(IsEnabled ? CloudSyncStatus.Failed(e.Message) : CloudSyncStatus.Off);
         }
     }
 

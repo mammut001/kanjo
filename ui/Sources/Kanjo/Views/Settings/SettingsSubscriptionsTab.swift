@@ -255,6 +255,8 @@ private struct SubscriptionSettingsRow: View {
     var onCancelUnconfigured: (() -> Void)? = nil
 
     @State private var day: Int
+    /// 表单是从「手动设置续订日」打开的：即使没动步进器，也要保存显示的日期。
+    @State private var settingDay = false
     @State private var isEditingOverride: Bool? = nil
     private var isEditing: Bool {
         get { isEditingOverride ?? initiallyEditing }
@@ -475,6 +477,7 @@ private struct SubscriptionSettingsRow: View {
                 Spacer()
                 Button(L10n.tr("settings.set_manual_renewal_day")) {
                     syncInputs()
+                    settingDay = true
                     isEditingOverride = true
                 }
                 .buttonStyle(.bordered)
@@ -564,6 +567,7 @@ private struct SubscriptionSettingsRow: View {
                 Spacer(minLength: 0)
             }
 
+            // 后台刷新时只停用按钮：停用输入框会让正在打字的人失去焦点。
             HStack(spacing: 6) {
                 Spacer()
                 Button(L10n.tr("common.apply")) { applyManual() }
@@ -584,8 +588,9 @@ private struct SubscriptionSettingsRow: View {
                         .controlSize(.small)
                 }
             }
+            .disabled(store.isLoading)
         }
-        .disabled(saving || store.isLoading)
+        .disabled(saving)
         .padding(.leading, 11)
     }
 
@@ -664,6 +669,7 @@ private struct SubscriptionSettingsRow: View {
     }
 
     private func syncInputs() {
+        settingDay = false
         day = SubscriptionRenewalDay.stepperValue(anchorDay: sub?.anchorDay)
         let plans = agentKnownPlans ?? []
         if let currentPlan = sub?.plan, !currentPlan.isEmpty {
@@ -740,7 +746,7 @@ private struct SubscriptionSettingsRow: View {
             isCustom: isCustom,
             enteredPrice: enteredPrice,
             listPrice: listPrice,
-            anchorDay: day
+            anchorDay: SubscriptionRenewalDay.dayToSave(selected: day, sub: sub, settingDay: settingDay)
         )
 
         saving = true
@@ -856,21 +862,9 @@ private struct QuotaResetSettingsRow: View {
         self.label = label
         self.calendar = calendar
 
-        let (initWeekday, initTime) = Self.parseWeekdayAndTime(quota: quota, calendar: calendar)
-        _weekday = State(initialValue: initWeekday)
-        _time = State(initialValue: initTime)
-    }
-
-    private static func parseWeekdayAndTime(quota: QuotaWindow?, calendar: Calendar) -> (String, String) {
-        if let quota, let date = ReportDates.parseTimestamp(quota.weeklyResetsAt) {
-            let weekdayKeys = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]
-            let wIdx = calendar.component(.weekday, from: date)
-            let wKey = (1...7).contains(wIdx) ? weekdayKeys[wIdx - 1] : "tue"
-            let h = calendar.component(.hour, from: date)
-            let m = calendar.component(.minute, from: date)
-            return (wKey, String(format: "%02d:%02d", h, m))
-        }
-        return ("tue", "05:00")
+        let initial = QuotaResetValue(quota: quota, calendar: calendar)
+        _weekday = State(initialValue: initial.weekday)
+        _time = State(initialValue: initial.time)
     }
 
     var body: some View {
@@ -950,10 +944,10 @@ private struct QuotaResetSettingsRow: View {
                 .padding(.leading, 11)
             }
         }
-        .onChange(of: quota) { newQuota in
-            let (w, t) = Self.parseWeekdayAndTime(quota: newQuota, calendar: calendar)
-            weekday = w
-            time = t
+        // 只看重置时间：额度的已用百分比每次刷新都会变，不能因此清掉选好还没应用的星期和时刻。
+        .onChange(of: QuotaResetValue(quota: quota, calendar: calendar)) { value in
+            weekday = value.weekday
+            time = value.time
         }
     }
 

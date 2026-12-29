@@ -44,9 +44,18 @@ public sealed partial class SettingsPage : Grid, IRefreshablePage
     private string? _addingSubscriptionAgent;
     private SettingsTab? _builtTab;
     private string? _familyScopeError;
+    private readonly object _wslWriteLock = new();
+    private bool? _pendingWsl;
+    private string? _wslError;
+    private int _wslWrites;
     private PendingSince? _pendingSince;
     /// <summary>还没跑完的 <c>family.since</c> 写入数（只在 UI 线程上改）。</summary>
     private int _familySinceWrites;
+
+    private readonly object _familySinceWriteLock = new();
+
+    /// <summary>最后一次选择的序号：排在它前面、还没写的那些不再写。</summary>
+    private int _familySinceTurn;
 
     /// <summary>正在写入的 <c>family.since</c>（null 值 = 正在清除）。</summary>
     private sealed record PendingSince(string? Value);
@@ -321,7 +330,7 @@ public sealed partial class SettingsPage : Grid, IRefreshablePage
 
         _root.Margin = new Thickness(Metrics.PagePadding, 12, Metrics.PagePadding, 16);
         // 进到同步页时取一次账户识别码（Mac 的 .task { loadAccountCode }）。
-        if (Tab == SettingsTab.Sync && _builtTab != Tab) LoadCloudAccountCode();
+        if (Tab == SettingsTab.Sync && _builtTab != Tab) _services.LoadCloudAccountCode();
         _builtTab = Tab;
     }
 
@@ -339,6 +348,7 @@ public sealed partial class SettingsPage : Grid, IRefreshablePage
         title.VerticalAlignment = VerticalAlignment.Center;
         control.VerticalAlignment = VerticalAlignment.Center;
         control.HorizontalAlignment = HorizontalAlignment.Right;
+        if (control is ComboBox or ToggleSwitch) control.Named(label, description);
 
         // 控件自己声明的宽度：开关 / 按钮给 0，下拉给 200。
         var beside = true;
@@ -413,9 +423,7 @@ public sealed partial class SettingsPage : Grid, IRefreshablePage
             Appearance.Choose(S, AppearanceChoices.All[index]);
             // 外观一变整页都会重建一次（PanelView 订阅了 Appearance），这里不用再手动 Rebuild。
         });
-        var label = L10n.Tr("settings.appearance");
-        Avalonia.Automation.AutomationProperties.SetName(picker, label);
-        return SimpleRow(label, null, picker);
+        return SimpleRow(L10n.Tr("settings.appearance"), null, picker);
     }
 
     // MARK: - Updates
@@ -503,6 +511,39 @@ public sealed partial class SettingsPage : Grid, IRefreshablePage
 
     // MARK: - Data source
 
+    /// <summary>写 <c>wsl.enabled</c>：重读报告要一会儿，先按新值显示；失败时撤回并把原因写在下面。</summary>
+    private void SetWsl(bool enabled)
+    {
+        _wslError = null;
+        _pendingWsl = enabled;
+        var write = ++_wslWrites;
+        Task.Run(() =>
+        {
+            string? error = null;
+            try
+            {
+                // 连着点几下时按点的顺序写，只有最后一次需要重读报告。
+                lock (_wslWriteLock)
+                {
+                    if (write == Volatile.Read(ref _wslWrites)) _services.Config.SetWsl(enabled);
+                }
+                if (write == Volatile.Read(ref _wslWrites)) _services.Refresh();
+            }
+            catch (Exception e)
+            {
+                error = e.Message;
+            }
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                if (write != _wslWrites) return;
+                _pendingWsl = null;
+                _wslError = error;
+                if (!_detached) Rebuild();
+            });
+            _services.NotifyChanged();
+        });
+    }
+
     private Control DataSourceSection()
     {
         var kind = SourceResolution.Resolve(S.GetString(SettingsKeys.SourceKind));
@@ -524,6 +565,12 @@ public sealed partial class SettingsPage : Grid, IRefreshablePage
         if (kind == SourceKind.Cli)
         {
             rows.Add(InfoRow(SettingsNote(CliDescription())));
+            if (_services.Report?.Config.Wsl is { } wsl)
+            {
+                rows.Add(ToggleRow(WindowsL10n.Tr("settings.wsl"), WindowsL10n.Tr("settings.wsl_note"),
+                    _pendingWsl ?? wsl, SetWsl));
+                if (_wslError is { } wslError) rows.Add(InfoRow(CloudText(wslError, Palette.Bad)));
+            }
 
             // 改过命令或工作目录的人默认看到这组（Mac 的初始展开规则），其余默认收起。
             var expanded = _showCliOptions ??= HasCustomCliOptions;
@@ -664,7 +711,7 @@ public sealed partial class SettingsPage : Grid, IRefreshablePage
     {
         var box = Ui.V(4);
         box.Children.Add(Ui.Text(label, Type.CaptionSize, FontWeight.SemiBold, Palette.Secondary));
-        var text = BoundField(key, placeholder, mono, prefill, out var root);
+        BoundField(key, placeholder, mono, prefill, out var root).Named(label, description);
         box.Children.Add(root);
         return new Border
         {
@@ -714,12 +761,14 @@ public sealed partial class SettingsPage : Grid, IRefreshablePage
     {
         var box = Ui.V(4);
         box.Children.Add(Ui.Text(label, Type.CaptionSize, FontWeight.SemiBold, Palette.Secondary));
-        BoundField(key, placeholder, mono, null, out var root);
+        BoundField(key, placeholder, mono, null, out var root).Named(label);
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         Grid.SetColumn(root, 0);
         row.Children.Add(root);
         var choose = Ui.StandardButton(buttonText, onClick);
         choose.Margin = new Thickness(8, 0, 0, 0);
+        // 同一页有两个「选择…」：名称里带上是选什么的。
+        choose.Named($"{label}, {buttonText}");
         Grid.SetColumn(choose, 1);
         row.Children.Add(choose);
         box.Children.Add(row);
@@ -849,7 +898,7 @@ public sealed partial class SettingsPage : Grid, IRefreshablePage
 
         var column = Ui.V(6);
         var status = sync.Status;
-        column.Children.Add(CloudText(CloudStatusText(status),
+        column.Children.Add(CloudText(CloudStatusText(_services),
             status.State == CloudSyncState.Failed ? Palette.Bad : null));
         var code = enabled ? sync.AccountCode : null;
         if (code is not null)
@@ -868,7 +917,7 @@ public sealed partial class SettingsPage : Grid, IRefreshablePage
                 : WindowsL10n.Tr("settings.sync.confirm_prompt")));
             column.Children.Add(CloudButtons(
                 code is null
-                    ? Ui.StandardButton(L10n.Tr("common.retry"), LoadCloudAccountCode)
+                    ? Ui.StandardButton(L10n.Tr("common.retry"), _services.LoadCloudAccountCode)
                     : Ui.AccentButton(WindowsL10n.Tr("settings.sync.confirm"), () => ConfirmCloudAccount(code)),
                 Ui.StandardButton(WindowsL10n.Tr("settings.sync.sign_out"), SignOutOfCloud)));
         }
@@ -919,25 +968,25 @@ public sealed partial class SettingsPage : Grid, IRefreshablePage
         return row;
     }
 
-    private string CloudStatusText(CloudSyncStatus status) => status.State switch
+    internal static string CloudStatusText(AppServices services) => services.CloudSync.Status switch
     {
-        CloudSyncState.Off => L10n.Tr("settings.sync.status.off"),
-        CloudSyncState.WaitingForICloud => L10n.Tr("settings.sync.status.waiting"),
-        CloudSyncState.AwaitingConfirmation => WindowsL10n.Tr("settings.sync.status.confirm"),
-        CloudSyncState.Uploaded => L10n.Tr("settings.sync.status.uploaded",
-            status.UploadedAt is { } at ? CloudClock(at) : ""),
+        { State: CloudSyncState.Off } => L10n.Tr("settings.sync.status.off"),
+        { State: CloudSyncState.WaitingForICloud } => L10n.Tr("settings.sync.status.waiting"),
+        { State: CloudSyncState.AwaitingConfirmation } => WindowsL10n.Tr("settings.sync.status.confirm"),
+        { State: CloudSyncState.Uploaded } uploaded => L10n.Tr("settings.sync.status.uploaded",
+            uploaded.UploadedAt is { } at ? CloudClock(at, services.Now) : ""),
         // 固定的两句按当前语言重取：状态里存的是上传当时的语言。
-        _ => L10n.Tr("settings.sync.status.failed", status.Failure switch
+        var failed => L10n.Tr("settings.sync.status.failed", failed.Failure switch
         {
             CloudSyncFailure.NotConfigured => WindowsL10n.Tr("settings.sync.status.not_configured"),
             CloudSyncFailure.QuotaExceeded => L10n.Tr("settings.sync.status.quota_exceeded"),
-            _ => status.Message ?? "",
+            _ => failed.Message ?? "",
         }),
     };
 
     /// <summary>当天只写时刻，否则带上月日（Mac 的 <c>SettingsView.clock</c>）。</summary>
-    private string CloudClock(DateTimeOffset at) =>
-        at.ToLocalTime().Date == _services.Now.ToLocalTime().Date
+    private static string CloudClock(DateTimeOffset at, DateTimeOffset now) =>
+        at.ToLocalTime().Date == now.ToLocalTime().Date
             ? ShortDate.Clock(at)
             : Fmt.MonthDayTime(at, TimeZoneInfo.Local);
 
@@ -953,14 +1002,8 @@ public sealed partial class SettingsPage : Grid, IRefreshablePage
 
     private void SetCloudSync(bool value)
     {
-        S.Set(SettingsKeys.CloudSyncEnabled, value);
-        _services.CloudSync.SetEnabled(value);
-        if (value) _services.CloudSync.ResetUploadState();
-        else _services.CloudSignIn.Cancel();
-        LoadCloudAccountCode();
-        _services.NotifyChanged();
+        _services.SetCloudSyncEnabled(value);
         Rebuild();
-        if (value) RefreshForSync();
     }
 
     private void SetCloudHideNames(bool value)
@@ -969,14 +1012,14 @@ public sealed partial class SettingsPage : Grid, IRefreshablePage
         _services.CloudSync.ResetUploadState();
         _services.NotifyChanged();
         Rebuild();
-        if (_services.CloudSync.IsEnabled) RefreshForSync();
+        if (_services.CloudSync.IsEnabled) _services.RefreshForSync();
     }
 
     private void ConfirmCloudAccount(string code)
     {
         if (!_services.CloudSync.ConfirmAccount(code)) return;
         Rebuild();
-        RefreshForSync();
+        _services.RefreshForSync();
     }
 
     private void SignOutOfCloud()
@@ -984,26 +1027,6 @@ public sealed partial class SettingsPage : Grid, IRefreshablePage
         _services.CloudSignIn.Cancel();
         _services.CloudSync.SignOut();
         Rebuild();
-    }
-
-    /// <summary>刷新一次用量，成功后会走到上传（跑 CLI 要几秒，放后台）。</summary>
-    private void RefreshForSync() => Task.Run(() => _services.Refresh(RefreshTrigger.UserInitiated));
-
-    private void LoadCloudAccountCode()
-    {
-        if (_snapshot) return;
-        var sync = _services.CloudSync;
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                await sync.LoadAccountCodeAsync();
-            }
-            catch (Exception)
-            {
-                // 识别码拿不到：这一节给「重试」。
-            }
-        });
     }
 
     private void OnCloudChange()
@@ -1246,7 +1269,7 @@ public sealed partial class SettingsPage : Grid, IRefreshablePage
             Palette.Secondary));
         var initialUrl = S.Str(SettingsKeys.FamilyReportUrl, "");
         var field = Ui.TextField(initialUrl, L10n.Tr("settings.family.url_placeholder"), mono: false);
-        var text = field.Box;
+        var text = field.Box.Named(L10n.Tr("settings.family.url"));
         var hint = Ui.Text("", Type.CaptionSize, null, Palette.WarnInk, wrap: true);
 
         void UpdateHint(string raw)
@@ -1630,13 +1653,18 @@ public sealed partial class SettingsPage : Grid, IRefreshablePage
         _familyScopeError = null;
         _pendingSince = new PendingSince(value);
         _familySinceWrites++;
+        var turn = Interlocked.Increment(ref _familySinceTurn);
         Rebuild();
         Task.Run(() =>
         {
             string? error = null;
             try
             {
-                _services.Config.SetFamilySince(value);
+                // 一次只写一个。同时写的话先后不定，较早的日期可能最后落盘。
+                lock (_familySinceWriteLock)
+                {
+                    if (turn == Volatile.Read(ref _familySinceTurn)) _services.Config.SetFamilySince(value);
+                }
                 _services.Refresh();
             }
             catch (Exception e)
@@ -1646,7 +1674,8 @@ public sealed partial class SettingsPage : Grid, IRefreshablePage
             Avalonia.Threading.Dispatcher.UIThread.Post(() =>
             {
                 _familySinceWrites--;
-                if (error is not null)
+                // 之后又选了别的日期：那一次写完再定，这里的失败已经不作数。
+                if (error is not null && turn == Volatile.Read(ref _familySinceTurn))
                 {
                     _pendingSince = null;
                     _familyScopeError = error;

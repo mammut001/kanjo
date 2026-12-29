@@ -725,6 +725,13 @@ class SubscriptionTest(unittest.TestCase):
             "a@test.com": {"plan": "None", "monthly_price_usd": 5.0}, "b@test.com": {"plan": " "},
         }))
 
+    def test_antigravity_account_without_a_price_makes_the_sum_unknown(self):
+        from kanjo.subscriptions import _aggregate_antigravity_accounts
+        result = _aggregate_antigravity_accounts({
+            "a@test.com": {"plan": "google_ai_pro"}, "b@test.com": {"plan": "team"}, "c@test.com": {"plan": "google_ai_pro"}})
+        self.assertIsNone(result["monthly_price_usd"])
+        self.assertEqual(result["accounts_priced"], 3)
+
     def test_tombstone_suppresses_detected_agents(self):
         self.write_claude()
         self.write_codex(plan="plus")

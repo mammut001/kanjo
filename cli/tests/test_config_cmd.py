@@ -80,6 +80,31 @@ class ConfigCommandTest(unittest.TestCase):
             # 最后一个字段被 unset 后整个 subscriptions 段会被清掉，所以用 .get。
             self.assertNotIn("codex", self.read_overrides().get("subscriptions", {}))
 
+    def test_symlinked_files_stay_symlinks(self):
+        dotfiles = os.path.join(self.root, "dotfiles")
+        os.mkdir(dotfiles)
+        real_config = os.path.join(dotfiles, "overrides.json")
+        real_report = os.path.join(dotfiles, "report.json")
+        report = os.path.join(self.root, "report.json")
+        self.write_json(real_config, {"aliases": {}})
+        self.write_json(real_report, {})
+        try:
+            os.symlink(real_config, self.overrides)
+            os.symlink(real_report, report)
+        except (OSError, NotImplementedError):  # Windows without the privilege
+            self.skipTest("cannot create symlinks")
+        code, _, err = self.run_cli("config", "set", "subscriptions.codex.plan", "pro")
+        self.assertEqual(code, 0, err)
+        code, _, err = self.run_cli("export", "-o", report)
+        self.assertEqual(code, 0, err)
+        self.assertTrue(os.path.islink(self.overrides))
+        self.assertTrue(os.path.islink(report))
+        with open(real_config, encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle)["subscriptions"]["codex"]["plan"], "pro")
+        with open(real_report, encoding="utf-8") as handle:
+            self.assertIn("totals", json.load(handle))
+        self.assertEqual(sorted(os.listdir(dotfiles)), ["overrides.json", "report.json"])
+
     def test_precedence_overrides_toml_detected_default(self):
         key = "subscriptions.claude.anchor_day"
         self.assert_line(("get", key), key + " = 25 (detected)")

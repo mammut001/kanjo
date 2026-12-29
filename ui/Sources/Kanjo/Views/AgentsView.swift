@@ -305,6 +305,7 @@ struct AgentCopyButton: View {
         }
         .buttonStyle(.plain)
         .contentShape(Circle())
+        .accessibilityLabel(L10n.tr(copied ? "menu.copied" : "menu.copy_usage_image"))
         .hoverTip(L10n.tr(copied ? "menu.copied" : "menu.copy_usage_image"))
     }
 }

@@ -29,7 +29,8 @@ public struct PanelData: Equatable {
         let reference = WeeklyTokens.reference(now: now, generatedAt: ReportDates.parseTimestamp(report.generatedAt))
         // 报告里的 YYYY-MM-DD 是报告时区的公历日期，划周也必须用同一本日历（不是本机的 Calendar.current）。
         let cal = RangeEngine.calendar(timezone: RangeEngine.timezone(of: report))
-        let weeklyTokens = WeeklyTokens.since(mondayOfWeekContaining: reference, projects: report.projects, calendar: cal)
+        let weeklyTokens = WeeklyTokens.since(mondayOfWeekContaining: reference, projects: report.projects,
+                                              buckets: [report.buckets.unattributed, report.buckets.excluded], calendar: cal)
         let end = ReportDates.parseTimestamp(report.generatedAt) ?? report.totals.lastActive.flatMap(ReportDates.parseDay) ?? now
         var heatWeeks: [String: [WeekCost]] = [:]
         for project in filtered.projects {

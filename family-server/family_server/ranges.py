@@ -182,6 +182,12 @@ def _parse_day(value: Any) -> Optional[date]:
         return None
 
 
+def weekly_window_hours(value: Any) -> float:
+    """Length of the weekly quota window; a week when the report has none or an impossible one."""
+    hours = _as_float(value)
+    return hours if 1.0 <= hours <= 24 * 62 else 168.0
+
+
 def last_reset_start(
     resets_at: Optional[datetime],
     window_hours: Any,
@@ -192,10 +198,7 @@ def last_reset_start(
         return None
     if resets_at.tzinfo is None:
         resets_at = resets_at.replace(tzinfo=timezone.utc)
-    hours = _as_float(window_hours)
-    if not 1.0 <= hours <= 24 * 62:
-        hours = 168.0
-    window = timedelta(hours=hours)
+    window = timedelta(hours=weekly_window_hours(window_hours))
     start = resets_at - window
     if start > now:
         # Report claims a reset more than a window away; step back to the one containing now.
@@ -271,6 +274,18 @@ def range_bounds(
             "bucket": "day"}
 
 
+# The CLI lists at most this many models per agent and period; a full list may be cut short.
+AGENT_MODELS_CAP = 8
+
+
+def _add_usage(usage: Dict[str, dict], model: str, tokens: int, cost: float, known: bool) -> None:
+    """Add to one agent's share of ``model``; ``known`` stays False once any part could not be told apart."""
+    e = usage.setdefault(model, {"tokens": 0, "cost": 0.0, "known": True})
+    e["tokens"] += tokens
+    e["cost"] += cost
+    e["known"] = e["known"] and known
+
+
 class _Acc:
     """Running sum of Period dicts: tokens, cost, models, providers and agents."""
 
@@ -288,6 +303,7 @@ class _Acc:
                 self.tokens[k] += _as_int(tok.get(k))
         self.cost += _as_float(period.get("cost_usd"))
         period_model_tokens: Dict[str, int] = {}
+        period_model_costs: Dict[str, float] = {}
         for tm in period.get("top_models") or ():
             if not isinstance(tm, dict) or not isinstance(tm.get("model"), str) or not tm["model"]:
                 continue
@@ -299,6 +315,7 @@ class _Acc:
             if not e["provider"] and isinstance(tm.get("provider"), str):
                 e["provider"] = tm["provider"]
             period_model_tokens[mname] = max(period_model_tokens.get(mname, 0), mtok)
+            period_model_costs[mname] = max(period_model_costs.get(mname, 0.0), _as_float(tm.get("cost_usd")))
         for p in period.get("by_provider") or ():
             if not isinstance(p, dict) or not isinstance(p.get("provider"), str) or not p["provider"]:
                 continue
@@ -319,15 +336,17 @@ class _Acc:
                 e["models"][mname] = e["models"].get(mname, 0) + mtok
                 e["model_costs"][mname] = e["model_costs"].get(mname, 0.0) + mcost
                 period_model_tokens[mname] = max(period_model_tokens.get(mname, 0), mtok)
+                period_model_costs[mname] = max(period_model_costs.get(mname, 0.0), mcost)
                 if mname in self.models and not self.models[mname].get("provider"):
                     self.models[mname]["provider"] = pkey
         period_agents: List[Tuple[str, bool, int, float]] = []
+        listed: Dict[str, List[str]] = {}
         for a in period.get("by_agent") or ():
             if not isinstance(a, dict) or not isinstance(a.get("agent"), str) or not a["agent"]:
                 continue
             akey = a["agent"]
             label = a.get("label") if isinstance(a.get("label"), str) and a.get("label") else agent_label(akey)
-            e = self.agents.setdefault(akey, {"label": label, "tokens": 0, "cost": 0.0, "models": {}})
+            e = self.agents.setdefault(akey, {"label": label, "tokens": 0, "cost": 0.0, "models": {}, "usage": {}})
             atok = _as_int(a.get("tokens_total"))
             acost = _as_float(a.get("cost_usd"))
             e["tokens"] += atok
@@ -338,6 +357,8 @@ class _Acc:
                     if isinstance(mname, str) and mname:
                         explicit_models = True
                         e["models"][mname] = e["models"].get(mname, 0) + period_model_tokens.get(mname, 0)
+                        if mname not in listed.setdefault(akey, []):
+                            listed[akey].append(mname)
             period_agents.append((akey, explicit_models, atok, acost))
         active_period_agents = [item for item in period_agents if item[2] > 0 or item[3] > 0]
         if len(active_period_agents) == 1 and not active_period_agents[0][1] and period_model_tokens:
@@ -345,6 +366,16 @@ class _Acc:
             sole_models = self.agents[sole_key]["models"]
             for mname, mtok in period_model_tokens.items():
                 sole_models[mname] = sole_models.get(mname, 0) + mtok
+            listed[sole_key] = list(period_model_tokens)
+        # A report names each agent's models without amounts. The period's amount is that agent's
+        # only when no other agent used, or may have used, the model.
+        for akey, names in listed.items():
+            others = [item[0] for item in active_period_agents if item[0] != akey]
+            may_share = any(not 0 < len(listed.get(o, ())) < AGENT_MODELS_CAP for o in others)
+            for mname in names:
+                shared = may_share or any(mname in listed[o] for o in others)
+                _add_usage(self.agents[akey]["usage"], mname, period_model_tokens.get(mname, 0),
+                           period_model_costs.get(mname, 0.0), mname in period_model_tokens and not shared)
 
     def merge(self, other: "_Acc") -> None:
         for k in TOKEN_KEYS:
@@ -354,11 +385,13 @@ class _Acc:
             dst = getattr(self, name)
             for key, e in src.items():
                 if key not in dst:
-                    d = {k: v for k, v in e.items() if k not in ("tokens", "cost", "models", "model_costs")}
+                    d = {k: v for k, v in e.items() if k not in ("tokens", "cost", "models", "model_costs", "usage")}
                     d["tokens"] = 0
                     d["cost"] = 0.0
                     if name in ("providers", "agents"):
                         d["models"] = {}
+                    if name == "agents":
+                        d["usage"] = {}
                     if name == "providers":
                         d["model_costs"] = {}
                     dst[key] = d
@@ -372,6 +405,9 @@ class _Acc:
                     dm = d.setdefault("models", {})
                     for mname, mtok in e["models"].items():
                         dm[mname] = dm.get(mname, 0) + mtok
+                if name == "agents":
+                    for mname, u in e["usage"].items():
+                        _add_usage(d["usage"], mname, u["tokens"], u["cost"], u["known"])
                 if name == "providers" and e.get("model_costs"):
                     dc = d.setdefault("model_costs", {})
                     for mname, mcost in e["model_costs"].items():
@@ -506,6 +542,21 @@ def _member_agent_models(acc: _Acc, ae: dict, sole_agent: bool) -> List[str]:
     ]
 
 
+def _agent_model_usage(ae: dict, names: List[str], users: Optional[Dict[str, int]] = None) -> List[dict]:
+    """One agent's own tokens and cost per model; None where the reports cannot tell agents apart."""
+    rows = []
+    for name in names:
+        u = ae["usage"].get(name)
+        known = u is not None and u["known"]
+        row = {"model": name, "tokens": u["tokens"] if known else None,
+               "cost": round(u["cost"], 2) if known else None}
+        if users is not None:
+            row["users"] = users.get(name, 0)
+        rows.append(row)
+    rows.sort(key=lambda r: (r["tokens"] is None, -(r["tokens"] or 0)))
+    return rows
+
+
 def _member_by_agent(
     acc: _Acc,
     series_map: Dict[str, _Acc],
@@ -517,10 +568,12 @@ def _member_by_agent(
     for akey, ae in _sorted_items(acc.agents):
         if ae["tokens"] <= 0 and ae["cost"] <= 0:
             continue
+        names = _member_agent_models(acc, ae, sole_agent=sole)
         out[akey] = {
             "tokens": ae["tokens"],
             "cost": round(ae["cost"], 2),
-            "models": _member_agent_models(acc, ae, sole_agent=sole),
+            "models": names,
+            "model_usage": _agent_model_usage(ae, names),
             "series": [
                 series_map[b].agents[akey]["tokens"]
                 if b in series_map and akey in series_map[b].agents
@@ -603,6 +656,10 @@ def _agent_rows(
         ]
         m_rows = _build_member_rows(agent_members.get(key, []), e["tokens"])
         member_names = [mr["name"] for mr in m_rows]
+        users: Dict[str, int] = {}
+        for am in agent_members.get(key, []):
+            for name in am["_all_models"]:
+                users[name] = users.get(name, 0) + 1
         rows.append(
             {
                 "key": key,
@@ -612,6 +669,7 @@ def _agent_rows(
                 "share": (e["tokens"] / total * 100.0) if total > 0 else 0.0,
                 "color": agent_color(key, idx),
                 "models": sorted_models,
+                "model_usage": _agent_model_usage(e, sorted_models, users),
                 "models_total": len(sorted_models),
                 "members": member_names,
                 "users": len(member_names),
@@ -788,6 +846,10 @@ def _finish_range(
     family = _Acc()
     model_users: Dict[str, int] = {}
     for i, acc in enumerate(member_accs):
+        active = [ae for ae in acc.agents.values() if ae["tokens"] > 0 or ae["cost"] > 0]
+        if len(active) == 1:  # one agent all along: every model amount is that agent's
+            active[0]["usage"] = {name: {"tokens": e["tokens"], "cost": e["cost"], "known": True}
+                                  for name, e in acc.models.items() if e["tokens"] > 0 or e["cost"] > 0}
         family.merge(acc)
         for name, e in acc.models.items():
             if e["tokens"] > 0:
@@ -834,6 +896,7 @@ def _finish_range(
                 "cost": ba["cost"],
                 "_raw_cost": acc.agents[akey]["cost"],
                 "models": list(ba["models"][:6]),
+                "_all_models": ba["models"],
             })
         # "reference" (today vs all of yesterday) is not a like-for-like comparison: no row %.
         prev = prev_tokens[i] if prev_tokens is not None and not reference else None
@@ -1003,6 +1066,10 @@ def _build_all_range(
     device_accs = []
     bucket_set = set()
     first_days: List[date] = []
+    # Reports carry about two months of days. Once the start day has left that window, its month
+    # only exists as a whole: say so, and average over the days that are really counted.
+    whole_month = tracking_start is not None and tracking_start < window_start and tracking_start.day > 1
+    counted_from = tracking_start.replace(day=1) if whole_month else tracking_start
     for m in members:
         periods, totals_period = _all_time_periods(m.get("summary"), tracking_start, window_start)
         series: Dict[str, _Acc] = {}
@@ -1022,7 +1089,7 @@ def _build_all_range(
             for k, p in periods:
                 fd = _parse_day(p.get("first_day")) or _parse_day(p.get("period")) or _parse_day(k + "-01")
                 if fd is not None:
-                    first_days.append(max(fd, tracking_start) if tracking_start else fd)
+                    first_days.append(max(fd, counted_from) if counted_from else fd)
         member_accs.append(acc)
         member_series.append(series)
         devs = []
@@ -1041,6 +1108,8 @@ def _build_all_range(
     first = min(first_days) if first_days else today
     elapsed = max(1, (today - first).days + 1)
     note = f"自统计起始日 {tracking_start.isoformat()} 起" if tracking_start else None
+    if whole_month and tracking_start.isoformat()[:7] in bucket_set:
+        note += f"（{tracking_start.year} 年 {tracking_start.month} 月只有整月数据，按整月计入）"
     meta = {"start": first.isoformat() if first_days else None, "end": None, "note": note,
             "compare_label": None}
     return _finish_range("all", "month", buckets, member_accs, member_series, device_accs,

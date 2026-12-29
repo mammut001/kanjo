@@ -30,6 +30,8 @@ public sealed class SubscriptionSettingsRow : StackPanel
     private bool _expanded;
     private string? _error;
     private int _day;
+    /// <summary>表单是从「手动设置续订日」打开的：即使没动步进器，也要保存显示的日期。</summary>
+    private bool _settingDay;
     private string _planKey;
     private string _customPlan;
     private string _price;
@@ -123,6 +125,13 @@ public sealed class SubscriptionSettingsRow : StackPanel
     public Action? CancelledUnconfigured { get; set; }
 
     private void Build(Subscription? sub)
+    {
+        var focus = KeyboardFocus.Capture(this);
+        BuildRows(sub);
+        focus?.Restore(this);
+    }
+
+    private void BuildRows(Subscription? sub)
     {
         Children.Clear();
         Children.Add(Header(sub));
@@ -293,6 +302,7 @@ public sealed class SubscriptionSettingsRow : StackPanel
             var setDay = Ui.StandardButton(L10n.Tr("settings.set_manual_renewal_day"), () =>
             {
                 SyncInputs(sub);
+                _settingDay = true;
                 _editing = true;
                 Rebuild();
             }, enabled: CanEdit, compact: true);
@@ -379,7 +389,7 @@ public sealed class SubscriptionSettingsRow : StackPanel
                 if (_planKey != SubscriptionPlanForm.OtherPlanTag) _customPlan = "";
                 _price = SubscriptionPlanForm.PriceForSelection(_planKey, sub, plans);
                 Rebuild();
-            }, minWidth: 220));
+            }, minWidth: 220).Named(L10n.Tr("settings.plan")));
             box.Children.Add(picker);
 
             if (_planKey == SubscriptionPlanForm.OtherPlanTag)
@@ -455,7 +465,7 @@ public sealed class SubscriptionSettingsRow : StackPanel
             BorderBrush = new SolidColorBrush(Palette.CardStrokeColor),
             BorderThickness = new Thickness(1),
             Tag = new Ui.FieldTag($"sub:{_agent}:plan", value),
-        };
+        }.Named(label);
         text.TextChanged += (_, _) => onChange(text.Text ?? "");
         box.Children.Add(text);
         return box;
@@ -491,20 +501,20 @@ public sealed class SubscriptionSettingsRow : StackPanel
             {
                 _day = Math.Min(28, _day + 1);
                 Rebuild();
-            }, canRaise));
+            }, canRaise, Math.Min(28, _day + 1), "up"));
         arrows.Children.Add(SpinButton(Icons.ChevronDown(14, canLower ? Palette.Secondary : Palette.Disabled, 1.8),
             () =>
             {
                 _day = Math.Max(1, _day - 1);
                 Rebuild();
-            }, canLower));
+            }, canLower, Math.Max(1, _day - 1), "down"));
         Grid.SetColumn(arrows, 1);
         row.Children.Add(arrows);
         return row;
     }
 
     /// <summary>一个 30×30 的步进按钮：控件底 + 1px 描边 + 居中的箭头。</summary>
-    private Control SpinButton(Control glyph, Action onClick, bool enabled)
+    private Control SpinButton(Control glyph, Action onClick, bool enabled, int result, string direction)
     {
         glyph.HorizontalAlignment = HorizontalAlignment.Center;
         glyph.VerticalAlignment = VerticalAlignment.Center;
@@ -518,7 +528,10 @@ public sealed class SubscriptionSettingsRow : StackPanel
             BorderThickness = new Thickness(1),
             IsHitTestVisible = enabled,
             IsEnabled = enabled,
+            Tag = new Ui.FieldTag($"sub:{_agent}:day:{direction}", ""),
         };
+        // 只有箭头，读出来的是按下后会变成哪天。
+        button.Named(L10n.TrL(null, "settings.renews_on_day", result));
         if (!enabled) button.Opacity = 0.9;
         return button;
     }
@@ -673,6 +686,7 @@ public sealed class SubscriptionSettingsRow : StackPanel
                 if (normalized == current) return;
                 _services.SetAntigravityAccountPlan(acc.Email, normalized.Length == 0 ? null : normalized);
             }, enabled: _services.CanEditSubscriptions, minWidth: 0);
+            picker.Named($"{L10n.Tr("settings.plan")}, {acc.Email}");
             picker.MinWidth = 0;
             picker.MaxWidth = pickerWidth;
             picker.HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -684,6 +698,7 @@ public sealed class SubscriptionSettingsRow : StackPanel
                 Icons.Trash(11, clearEnabled ? Palette.Secondary : Palette.Disabled),
                 () => _services.SetAntigravityAccountPlan(acc.Email, null),
                 L10n.Tr("settings.remove_account_plan"));
+            clearAccount.Named($"{L10n.Tr("settings.remove_account_plan")}, {acc.Email}");
             clearAccount.IsEnabled = clearEnabled;
             if (!clearEnabled) clearAccount.Opacity = 0.45;
             Grid.SetColumn(clearAccount, 2);
@@ -699,6 +714,7 @@ public sealed class SubscriptionSettingsRow : StackPanel
 
     private void SyncInputs(Subscription? sub)
     {
+        _settingDay = false;
         _day = SubscriptionRenewalDay.StepperValue(sub?.AnchorDay);
         var plans = KnownPlans;
         var (key, custom) = SubscriptionPlanForm.SyncSelection(sub, plans);
@@ -738,7 +754,7 @@ public sealed class SubscriptionSettingsRow : StackPanel
         // 写入路径也挡一次（Mac 的 ReportStore 在非 CLI 数据源下拒绝写配置）。
         if (!CanEdit) return;
         var (fields, error) = SubscriptionPlanForm.Validate(_planKey, _customPlan, _price, HasKnownPlans,
-            KnownPlans, _day);
+            KnownPlans, SubscriptionRenewalDay.DayToSave(_day, Current, _settingDay));
         if (error is not null)
         {
             _error = error;
@@ -808,6 +824,11 @@ public sealed class SubscriptionSettingsRow : StackPanel
             {
                 _error = e.Message;
                 _services.RecordConfigWriteError(ConfigWriteKind.Subscription, _agent, e.Message);
+                _saving = false;
+                _services.NotifyChanged();
+                // 前几步可能已经写进配置，重新读一次。读完要几秒，所以先把错误显示出来。
+                _services.Refresh(RefreshTrigger.Background);
+                return;
             }
             _saving = false;
             _services.NotifyChanged();

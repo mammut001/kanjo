@@ -516,13 +516,40 @@ class DiskTest(unittest.TestCase):
         self.assertTrue(os.path.isfile(topic))
         self.assertNotIn(self.projects, done["moved"])
 
+    def test_a_second_clean_of_trae_leaves_its_profile_alone(self):
+        home = os.path.join(self.tmp, "Trae")
+        settings = self.write(os.path.join(home, "User", "settings.json"), "{}")
+        self.write(os.path.join(home, "logs", "old", "main.log"), "x")
+        set_tree_mtime(home, time.time() - 40 * DAY)
+        roots = {"trae": home}
+        for _ in range(2):
+            disk.clean(["trae:sessions"], yes=True, roots=roots, trash_dir=self.trash)
+        self.assertFalse(os.path.exists(os.path.join(home, "logs")))
+        self.assertTrue(os.path.isfile(settings))
+
+    def test_openclaw_logins_are_never_moved_with_the_sessions(self):
+        agents = os.path.join(self.tmp, "openclaw", "agents")
+        kept = [self.write(os.path.join(agents, "main", "agent", name), "secret")
+                for name in ("auth-profiles.json", "openclaw-agent.sqlite")]
+        log = self.write(os.path.join(agents, "main", "sessions", "sessions.json"), "{}")
+        set_tree_mtime(agents, time.time() - 40 * DAY)
+        roots = {"openclaw": os.path.dirname(agents)}
+        entry = disk.report(roots=roots, rescan=True)["agents"][0]["entries"][0]
+        self.assertEqual((entry["path"], entry["files"]), (agents, 1))
+        plan = disk.clean(["openclaw:sessions"], older_than_days=30, dry_run=True, roots=roots, trash_dir=self.trash)
+        self.assertEqual(plan["moved"], [log])
+        disk.clean(["openclaw:sessions"], yes=True, roots=roots, trash_dir=self.trash)
+        self.assertFalse(os.path.exists(log))
+        for path in kept:
+            self.assertTrue(os.path.isfile(path), path)
+
     def test_tool_home_without_its_sessions_folder_is_not_a_sessions_entry(self):
         subdirs = {
             "workbuddy": "projects", "workbuddy_ai": "projects", "codebuddy": "projects",
             "qodercli": "projects", "qodercli_cn": "projects", "kimicode": "sessions",
             "musecode": "sessions", "prime_agent": "sessions", "omp": "sessions",
             "qwenwork": os.path.join("logs", "sessions"), "grok_bot": "sand-client-persistence",
-            "openclaw": "agents",
+            "openclaw": "agents", "trae": "logs", "trae_cn": "logs",
         }
         for key, sub in subdirs.items():
             home = os.path.join(self.tmp, "home-" + key)
@@ -921,7 +948,7 @@ def set_tree_mtime(path, ts):
 def git(cwd, *args):
     env = dict(os.environ)
     env["GIT_TERMINAL_PROMPT"] = "0"
-    cmd = ["git", "-c", "core.hooksPath=" + os.devnull, "-c", "commit.gpgsign=false",
+    cmd = ["git", "-c", "core.hooksPath=" + os.devnull, "-c", "commit.gpgsign=false", "-c", "core.fsmonitor=",
            "-c", "user.email=kanjo@example.com", "-c", "user.name=kanjo"] + list(args)
     proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, env=env)
     if proc.returncode != 0:
@@ -1020,6 +1047,15 @@ class LsofNonAsciiTest(unittest.TestCase):
         with mock.patch.object(disk, "_lsof_bin", return_value="/usr/sbin/lsof"), \
              mock.patch.object(disk.winsupport, "is_windows", return_value=False):
             self.assertTrue(disk._path_in_use(self.dir, paths))
+
+    def test_file_system_monitor_does_not_count_as_in_use(self):
+        class FakeProc:
+            def communicate(self, timeout=None):
+                return (b"p10\nR1\nf4\nn/w/watched\nf32\nn/w/repo/.git/worktrees/watched/fsmonitor--daemon.ipc\n"
+                        b"p11\nR1\nfcwd\nn/w/busy\n"
+                        b"p12\nR%d\nfcwd\nn/w/own-child\n" % os.getpid()), b""
+
+        self.assertEqual(disk._finish_cwd_probe(FakeProc()), ["/w/busy"])
 
     def test_probe_runs_lsof_in_a_utf8_locale(self):
         seen = {}

@@ -25,11 +25,11 @@ import posixpath
 import re
 import tempfile
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
 from urllib.parse import unquote
 
-from . import winsupport
+from . import winsupport, wsl
 
 # Directories that never become a project on their own (missing-path fallback).
 _TEMP_PREFIXES = ("/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/")
@@ -40,8 +40,6 @@ _TOOL_HOME_DIRS = frozenset({"library", "appdata"})
 # itself (not projects): the Codex desktop app's ``~/Documents/Codex/<date>/<slug>``
 # and ``~/Documents/Codex/<date>-<slug>``. Compared case-insensitively.
 _TOOL_HOME_PREFIXES = (("documents", "codex"),)
-# "name.ext": treated as a file, so it is not itself checked for a .git entry
-_FILE_LIKE = re.compile(r"[^.]\.[A-Za-z0-9]{1,10}$")
 
 _CLEAN_CACHE: Dict[str, Optional[str]] = {}
 _WINDOWS_ABS_PATH = re.compile(r"^(?:[A-Za-z]:[\\/]|\\\\)")
@@ -156,6 +154,11 @@ def _private_alias(path: str) -> str:
     return path
 
 
+# The same server under another name: SSH over port 443, and the web site.
+_HOST_ALIASES = {"ssh.github.com": "github.com", "www.github.com": "github.com",
+                 "altssh.gitlab.com": "gitlab.com", "altssh.bitbucket.org": "bitbucket.org"}
+
+
 def normalize_remote(url: str) -> Optional[str]:
     """``git@github.com:cclank/tokei.git`` / ``https://github.com/cclank/tokei(.git)``
     -> ``github.com/cclank/tokei``. Protocol, user name, ``.git`` suffix and
@@ -177,10 +180,9 @@ def normalize_remote(url: str) -> Optional[str]:
     m = re.match(r"^[A-Za-z][A-Za-z0-9+.\-]*://(.*)$", u)
     if m:
         rest = m.group(1)
-        if "@" in rest.split("/", 1)[0]:
-            rest = rest.split("@", 1)[1]
         host, _, path = rest.partition("/")
-        host = host.split(":", 1)[0]  # drop port
+        host = host.rsplit("@", 1)[-1]  # a password may contain "@"
+        host = re.sub(r":\d*$", "", host)  # drop port
     else:
         # scp-like syntax: [user@]host:path
         m = re.match(r"^(?:[^@/]+@)?([^:/]+):(.*)$", u)
@@ -195,7 +197,8 @@ def normalize_remote(url: str) -> Optional[str]:
     path = path.strip("/")
     if not host:
         return None
-    return (host + ("/" + path if path else "")).lower()
+    host = host.lower()
+    return _HOST_ALIASES.get(host, host) + ("/" + path.lower() if path else "")
 
 
 def _remote_display_name(url: str) -> Optional[str]:
@@ -207,6 +210,30 @@ def _remote_display_name(url: str) -> Optional[str]:
     return tail or None
 
 
+def _git_config_value(text: str) -> str:
+    """A git config value without its quotes, escapes and trailing comment."""
+    out = []
+    keep = 0  # length up to the last character that is not trailing blank space
+    quoted = False
+    chars = iter(text.strip())
+    for char in chars:
+        if char == '"':
+            quoted = not quoted
+            keep = len(out)
+            continue
+        if char in "#;" and not quoted:
+            break
+        if char == "\\":
+            following = next(chars, "")
+            out.append(following if following in ('"', "\\") else char + following)
+            keep = len(out)
+            continue
+        out.append(char)
+        if quoted or not char.isspace():
+            keep = len(out)
+    return "".join(out[:keep])
+
+
 def parse_git_config_remotes(text: str) -> List[tuple]:
     """Return [(remote name, url)] in file order."""
     remotes = []
@@ -215,19 +242,15 @@ def parse_git_config_remotes(text: str) -> List[tuple]:
         line = raw.strip()
         if not line or line.startswith(("#", ";")):
             continue
-        sec = re.match(r'^\[\s*remote\s+"([^"]+)"\s*\]$', line)
+        sec = re.match(r'^\[\s*remote\s+"([^"]+)"\s*\]\s*(.*)$', line, re.IGNORECASE)
         if sec:
-            current = sec.group(1)
-            continue
-        if line.startswith("["):
+            current, line = sec.groups()
+        elif line.startswith("["):
             current = None
-            continue
         if current is not None:
-            kv = re.match(r"^url\s*=\s*(.+)$", line)
-            if kv:
-                value = kv.group(1).strip()
-                if len(value) >= 2 and value[0] == value[-1] == '"':
-                    value = value[1:-1]
+            kv = re.match(r"^url\s*=\s*(.+)$", line, re.IGNORECASE)
+            value = _git_config_value(kv.group(1)) if kv else ""
+            if value:
                 remotes.append((current, value))
     return remotes
 
@@ -256,7 +279,7 @@ class Project:
         if not self.paths:
             res = self.path_missing_hint
         else:
-            res = not any(os.path.exists(self.fs_root + p) for p in self.paths)
+            res = not any(wsl.exists(self.fs_root + p) for p in self.paths)
         self._cached_path_missing = res
         return res
 
@@ -279,6 +302,8 @@ class RepoInfo:
     remote_url: Optional[str]
     # enclosing repository, set only when this one has no remote (nested repo)
     outer: Optional["RepoInfo"] = None
+    # one of its git files could not be opened, so the remote or the root may be wrong: not cached
+    unread: bool = False
 
 
 def _dump_repo(info: Optional[RepoInfo]) -> Optional[dict]:
@@ -338,8 +363,12 @@ class Resolver:
         self._alias_of: Dict[str, str] = {}       # member id/path -> canonical id
         self.repo_cache = repo_cache
         self.worktree_cache = worktree_cache
+        self._unread: Set[str] = set()  # git files that could not be read; guesses made without them are kept with them
+        self._unread_dirs: Set[str] = set()  # folders that count as outside any repository because of such a file
         self._repo_dict_projects: Dict[Tuple, Optional[Project]] = {}
         self._hint_paths_added: Optional[List[Tuple[str, str]]] = None
+        self._shares: Set[str] = set()            # network shares that may be opened
+        self.allow_shares([self.home])
         for canonical, members in (aliases or {}).items():
             for member in members or []:
                 self._alias_of[self._alias_key(member)] = canonical
@@ -374,13 +403,32 @@ class Resolver:
                     return canonical
         return pid
 
+    # ---- network paths ---------------------------------------------------
+    def allow_shares(self, paths: Iterable[str]) -> None:
+        """``paths`` are folders an agent worked in: a network share one of them is on
+        may be opened."""
+        for path in paths:
+            share = winsupport.network_share(path)
+            if share:
+                self._shares.add(share)
+
+    def _off_limits(self, path: str) -> bool:
+        """A network path no agent worked in. Shell text in the logs is full of things that
+        look like one (``\\\\u001b``, ``\\\\server\\share`` in an example). On Windows, merely
+        checking whether it exists contacts that host, which takes seconds and may send
+        the user's credentials, so it is never touched."""
+        if self.fs_root or not winsupport.is_windows():
+            return False
+        share = winsupport.network_share(path)
+        return share is not None and share not in self._shares
+
     # ---- filesystem helpers ---------------------------------------------
     def _fs(self, path: str) -> str:
-        return self.fs_root + path if self.fs_root else path
+        return self.fs_root + path if self.fs_root else wsl.disk_path(path)
 
     def _real(self, path: str) -> str:
         if not self.fs_root:
-            return os.path.realpath(path)
+            return winsupport.normpath(path) if path.startswith(wsl.PREFIX) else os.path.realpath(path)
         real = os.path.realpath(self.fs_root + path)
         root = os.path.realpath(self.fs_root)
         if not real.startswith(root):
@@ -399,13 +447,16 @@ class Resolver:
             self._exists[path] = os.path.exists(self._fs(path))
         return self._exists[path]
 
-    def _repo_for_path(self, path: str, leaf_is_dir: bool) -> Optional[RepoInfo]:
+    def _repo_for_path(self, path: str) -> Optional[RepoInfo]:
         """Nearest enclosing git working tree, walking up from ``path`` (which
         may no longer exist). Every directory visited is memoized, so a scan
-        costs about one ``lstat`` per distinct directory. The leaf itself is
-        not checked for ``.git`` when it looks like a file name."""
+        costs about one ``lstat`` per distinct path. A leaf that looks like a
+        file name is checked too: ``next.js`` or ``name.github.io`` may be a
+        repository, and its answer also counts for everything below it."""
         if path in self._dir_repo:
             return self._dir_repo[path]
+        if self._off_limits(path):
+            return None
         if self.repo_cache is not None:
             hit, cached = self.repo_cache.get(path, self.fs_root)
             if hit:
@@ -417,29 +468,32 @@ class Resolver:
                 return info
 
         win = _is_win_path(path)
-        leaf_checked = leaf_is_dir or not _FILE_LIKE.search(_path_basename(path))
         chain = []
         cur = path
         result = None
-        check = leaf_checked
+        unread = False
         while True:
-            if check and cur in self._dir_repo:
+            if cur in self._dir_repo:
                 result = self._dir_repo[cur]
+                unread = unread or (result is None and cur in self._unread_dirs)
                 break
-            if check and self.repo_cache is not None:
+            if self.repo_cache is not None:
                 hit, cached = self.repo_cache.get(cur, self.fs_root)
                 if hit:
                     result = _load_repo(cached)
                     break
-            if check:
-                chain.append(cur)
-                dotgit = winsupport.join(cur, ".git") if win else os.path.join(cur, ".git")
-                if os.path.lexists(self._fs(dotgit)):
+            chain.append(cur)
+            dotgit = winsupport.join(cur, ".git")
+            if os.path.lexists(self._fs(dotgit)):
+                try:
                     info = self._read_repo(cur, dotgit)
-                    if info is not None:
-                        result = info
-                        break
-            check = True
+                except OSError as exc:
+                    winsupport.note_unread(self._fs(dotgit), exc)
+                    self._unread.add(self._fs(dotgit))
+                    info, unread = None, True
+                if info is not None:
+                    result = info
+                    break
             # A Windows path must be walked with Windows rules even when the scan
             # runs on another OS (tests) or the path came from another machine.
             parent = winsupport.dirname(cur) if win else os.path.dirname(cur)
@@ -447,10 +501,12 @@ class Resolver:
                 break
             cur = parent
 
+        if unread and result is not None:
+            result = replace(result, unread=True)  # an enclosing repository, standing in for the unread one
         dotgit = None
         sig = None
         dumped = None
-        if result is not None:
+        if result is not None and not result.unread:
             dotgit = winsupport.join(result.root, ".git")
             stat_path = self._fs(dotgit)
             if self.repo_cache is not None and stat_path in self.repo_cache._stat_sig_cache:
@@ -465,13 +521,16 @@ class Resolver:
                     sig = None
             dumped = _dump_repo(result)
 
+        if unread and result is None:
+            for c in chain + [path]:
+                self._unread_dirs.update((c, _private_alias(c)))
         for c in chain:
             self._dir_repo[c] = result
             alt_c = _private_alias(c)
             if alt_c != c:
                 self._dir_repo[alt_c] = result
             if self.repo_cache is not None:
-                if result is None:
+                if result is None and not unread:
                     self.repo_cache.put(c, None)
                     if alt_c != c:
                         self.repo_cache.put(alt_c, None)
@@ -485,7 +544,7 @@ class Resolver:
         if alt_p != path:
             self._dir_repo[alt_p] = result
         if self.repo_cache is not None:
-            if result is None:
+            if result is None and not unread:
                 self.repo_cache.put(path, None)
                 if alt_p != path:
                     self.repo_cache.put(alt_p, None)
@@ -519,22 +578,25 @@ class Resolver:
             try:
                 with open(self._fs(dotgit), "r", encoding="utf-8", errors="replace") as handle:
                     content = handle.read().strip()
-            except OSError:
+            except FileNotFoundError:
                 return None
             if not content.startswith("gitdir:"):
                 return None
-            gitdir = content[len("gitdir:"):].strip()
+            gitdir = wsl.beside(root, content[len("gitdir:"):].strip())
             if not (os.path.isabs(gitdir) or winsupport.is_windows_path(gitdir)):
                 gitdir = norm(j(root, gitdir))
+        unread = False
         common = gitdir
         commondir_file = j(gitdir, "commondir")
         if os.path.isfile(self._fs(commondir_file)):
             try:
-                with open(self._fs(commondir_file), "r", encoding="utf-8") as handle:
+                with open(self._fs(commondir_file), "r", encoding="utf-8", errors="replace") as handle:
                     rel = handle.read().strip()
                 common = norm(j(gitdir, rel))
-            except OSError:
-                pass
+            except OSError as exc:
+                winsupport.note_unread(self._fs(commondir_file), exc)
+                self._unread.add(self._fs(commondir_file))
+                unread = True
         elif b(d(gitdir)) == "worktrees":
             # pruned worktree: admin dir is gone, but the layout tells us the main repo
             common = d(d(gitdir))
@@ -548,12 +610,18 @@ class Resolver:
         try:
             with open(self._fs(j(common, "config")), "r", encoding="utf-8", errors="replace") as handle:
                 remote_url = pick_remote(parse_git_config_remotes(handle.read()))
-        except OSError:
+        except FileNotFoundError:
             pass
+        except OSError as exc:
+            winsupport.note_unread(self._fs(j(common, "config")), exc)
+            self._unread.add(self._fs(j(common, "config")))
+            unread = True
         info = RepoInfo(root=self._real(root), main_root=self._real(main_root),
-                        common_dir=common, remote_url=remote_url)
+                        common_dir=common, remote_url=remote_url, unread=unread)
         if not remote_url:
             info.outer = self._outer_repo(info)
+            info.unread = (unread or (info.outer is not None and info.outer.unread)
+                           or (info.outer is None and winsupport.dirname(info.main_root) in self._unread_dirs))
         return info
 
     def _outer_repo(self, info: RepoInfo) -> Optional[RepoInfo]:
@@ -561,10 +629,12 @@ class Resolver:
         parent directory up). The outer repo's own ``outer`` is filled in the
         same way, so a chain of remote-less repos ends at the first one with a
         remote or at the outermost one."""
+        # On a mapped drive the real path is on the share itself, which the session never spelled out.
+        self.allow_shares([info.root])
         parent = winsupport.dirname(info.main_root)
         if parent == info.main_root:
             return None
-        outer = self._repo_for_path(parent, True)
+        outer = self._repo_for_path(parent)
         if outer is None or outer.common_dir == info.common_dir:
             return None
         return outer
@@ -655,13 +725,17 @@ class Resolver:
             return
         added = []
         for name in names:
+            admin = winsupport.join(wt_root, name)
             try:
-                with open(self._fs(winsupport.join(wt_root, name, "gitdir")), "r", encoding="utf-8") as handle:
-                    target = handle.read().strip()
+                with open(self._fs(winsupport.join(admin, "gitdir")), "r", encoding="utf-8",
+                          errors="replace") as handle:
+                    target = wsl.beside(info.common_dir, handle.read().strip())
             except OSError:
                 continue
             # git writes "C:/dir/.git" on Windows; accept either separator here.
             target = re.sub(r"[\\/]\.git$", "", target) if target else target
+            if target and not (target.startswith("/") or _is_win_path(target)):
+                target = winsupport.join(admin, target)  # worktree.useRelativePaths
             if target:
                 target = _canon_win(target) if _is_win_path(target) else winsupport.normpath(target)
                 self._worktrees[target] = pid
@@ -735,8 +809,7 @@ class Resolver:
 
     def resolve(self, path: str, allow_missing_fallback: bool = False) -> Optional[Project]:
         """Path -> Project or None (not a project). ``allow_missing_fallback``
-        marks ``path`` as a working directory: it is checked for ``.git`` even
-        if it looks like a file name, and a deleted directory becomes its own
+        marks ``path`` as a working directory: a deleted one becomes its own
         project (ATTRIBUTION.md section 9)."""
         if not path:
             return None
@@ -745,7 +818,7 @@ class Resolver:
             return self._fast_resolve_cache[fast_key]
 
         p = self.clean(path)
-        if not p:
+        if not p or self._off_limits(p):
             self._fast_resolve_cache[fast_key] = None
             return None
         cache_key = p + ("\0m" if allow_missing_fallback else "")
@@ -802,9 +875,9 @@ class Resolver:
     def _resolve_uncached(self, p: str, allow_missing_fallback: bool) -> Optional[Project]:
         alt = _private_alias(p)
         # 1. nearest .git above the path
-        info = self._repo_for_path(p, allow_missing_fallback)
+        info = self._repo_for_path(p)
         if info is None and alt != p:
-            info = self._repo_for_path(alt, allow_missing_fallback)
+            info = self._repo_for_path(alt)
         if info is not None:
             proj = self._project_for_repo(info)
             if proj is not None:
@@ -841,11 +914,12 @@ class Resolver:
         # never become a project; neither do temporary directories. On Windows this
         # also covers the dotted state dirs written under %APPDATA%. ``p`` is
         # compared case- and separator-insensitively there.
-        if winsupport.same_path(p, self.home) or not _is_subpath(p, self.home):
+        home = wsl.home_of(p) or self.home
+        if winsupport.same_path(p, home) or not _is_subpath(p, home):
             return False
         if any(winsupport.is_subpath(p, temp) for temp in _temp_roots()):
             return False
-        rel = winsupport.relpath(p, self.home)
+        rel = winsupport.relpath(p, home)
         first_comp = rel.replace("\\", "/").split("/")[0] if _is_win_path(p) or "\\" in rel else rel.split("/")[0]
         if first_comp.startswith("."):
             return False  # agent state dirs (~/.claude, ~/.codex, ~/.gemini ...)
@@ -868,7 +942,7 @@ class Resolver:
             pid = self._resolve_cache[key]
             return self.projects.get(pid) if pid else None
         project = None
-        if os.path.isdir(self._fs(p)) and self._repo_for_path(p, True) is None:
+        if os.path.isdir(self._fs(p)) and self._repo_for_path(p) is None:
             ident = self._disk_path(p)
             project = self._get_project(ident, _path_basename(ident) or ident, None, [ident])
         self._resolve_cache[key] = project.id if project else None
@@ -883,7 +957,7 @@ class Resolver:
             tmp = ""
         if tmp and not self.fs_root and (winsupport.is_subpath(p, tmp) or winsupport.is_subpath(_private_alias(p), tmp)):
             return False
-        rel = winsupport.relpath(p, self.home).replace("\\", "/")
+        rel = winsupport.relpath(p, wsl.home_of(p) or self.home).replace("\\", "/")
         comps = [c.lower() for c in rel.split("/") if c]
         if comps and comps[0] in _TOOL_HOME_DIRS:
             return False
@@ -1095,7 +1169,7 @@ class Resolver:
                             for r in bproj.local_paths:
                                 rel = _rel_under(clean_tp, r)
                                 if rel:
-                                    first_comp = re.split(r"[\\/]", rel, 1)[0]
+                                    first_comp = re.split(r"[\\/]", rel, maxsplit=1)[0]
                                     if re.search(r"[\\/]", rel) and first_comp not in (".git", "node_modules"):
                                         distinct_rels.add(rel)
 
@@ -1154,7 +1228,7 @@ class Resolver:
                         del self.projects[bproj.id]
 
                     if self.worktree_cache is not None:
-                        self.worktree_cache.put_bundle(bproj.id, best_pid, bproj.paths, bproj_relevant_sigs)
+                        self.worktree_cache.put_bundle(bproj.id, best_pid, bproj.paths, bproj_relevant_sigs, self._unread)
 
                     self._worktree_prefix_cache.clear()
                     self._resolve_cache.clear()
@@ -1218,7 +1292,7 @@ class Resolver:
                 for norm_tp in get_session_tool_paths(s):
                     rel = _rel_under(norm_tp, d)
                     if rel:
-                        first_comp = re.split(r"[\\/]", rel, 1)[0]
+                        first_comp = re.split(r"[\\/]", rel, maxsplit=1)[0]
                         if re.search(r"[\\/]", rel) and first_comp not in (".git", "node_modules"):
                             distinct_rels.add(rel)
 
@@ -1228,7 +1302,9 @@ class Resolver:
                 for rel in distinct_rels:
                     if any(self._exists_cached(_join_rel(root, rel)) for root in roots):
                         count += 1
-                if count > 0:
+                # One shared name such as src/index.ts does not make a deleted project
+                # a worktree of this one.
+                if count > 0 and count * 2 >= len(distinct_rels):
                     matches[pid] = count
 
             best_pid = None
@@ -1272,14 +1348,14 @@ class Resolver:
                     self._worktrees[alt_d] = best_pid
                 self.projects[best_pid].add_path(d)
                 if self.worktree_cache is not None:
-                    self.worktree_cache.put_worktree(d, best_pid, d_relevant_sigs)
+                    self.worktree_cache.put_worktree(d, best_pid, d_relevant_sigs, self._unread)
                 self._worktree_prefix_cache.clear()
                 self._resolve_cache.clear()
                 self._fast_resolve_cache.clear()
                 self._repo_dict_projects.clear()
                 known_projects[best_pid].append(d)
             elif self.worktree_cache is not None:
-                self.worktree_cache.put_worktree(d, None, d_relevant_sigs)
+                self.worktree_cache.put_worktree(d, None, d_relevant_sigs, self._unread)
         self._repo_dict_projects.clear()
 
     @staticmethod

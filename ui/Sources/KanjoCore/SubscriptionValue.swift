@@ -79,9 +79,10 @@ public enum SubscriptionValue {
         var rows: [QuotaRow] = []
         if let hours = window.fiveHourWindowHours {
             let reset = window.fiveHourResetsAt.flatMap(ReportDates.parseTimestamp).flatMap { $0 > now ? $0 : nil }
-            let endedText = L10n.tr("overview.quota.ended")
+            let unused = isUnused(percent: window.fiveHourUsedPercent, resetsAt: window.fiveHourResetsAt)
+            let endedText = L10n.tr(unused ? "overview.quota.unused" : "overview.quota.ended", language: language)
             rows.append(QuotaRow(id: "five_hour", title: windowName(hours: hours),
-                                 percent: reset == nil ? nil : clampPercent(window.fiveHourUsedPercent),
+                                 percent: reset == nil && !unused ? nil : clampPercent(window.fiveHourUsedPercent),
                                  detail: reset.map { resetText($0, timezone: timezone, now: now, language: language) }
                                     ?? endedText,
                                  compactDetail: reset.map { compactResetText($0, timezone: timezone, now: now, language: language) }
@@ -101,24 +102,30 @@ public enum SubscriptionValue {
                                  unit: window.weeklyUnit))
         }
         if let extra = window.extraWindows {
-            let endedText = L10n.tr("overview.quota.ended")
             for ew in extra {
                 let reset = ew.resetsAt.flatMap(ReportDates.parseTimestamp).flatMap { $0 > now ? $0 : nil }
+                let unused = isUnused(percent: ew.usedPercent, resetsAt: ew.resetsAt)
+                let endedText = L10n.tr(unused ? "overview.quota.unused" : "overview.quota.ended", language: language)
                 rows.append(QuotaRow(
                     id: ew.id,
                     title: extraWindowTitle(ew, language: language),
-                    percent: reset == nil ? nil : clampPercent(ew.usedPercent),
+                    percent: reset == nil && !unused ? nil : clampPercent(ew.usedPercent),
                     detail: reset.map { resetText($0, timezone: timezone, now: now, language: language) }
                         ?? endedText,
                     compactDetail: reset.map { compactResetText($0, timezone: timezone, now: now, language: language) }
                         ?? endedText,
-                    used: reset == nil ? nil : ew.used,
+                    used: reset == nil && !unused ? nil : ew.used,
                     limit: ew.limit,
                     unit: ew.unit
                 ))
             }
         }
         return rows
+    }
+
+    /// 0% 且没有重置时间：窗口从第一次使用才开始计时，这是还没用过，不是已结束。
+    static func isUnused(percent: Double?, resetsAt: String?) -> Bool {
+        resetsAt.flatMap(ReportDates.parseTimestamp) == nil && (percent.map { $0.isFinite && $0 <= 0 } ?? false)
     }
 
     /// Localized title for an ``extra_windows`` entry. The Claude/GPT (3p)
@@ -232,7 +239,7 @@ public enum SubscriptionValue {
         }
     }
 
-    /// 按各 agent 自己的 cycle_start 过滤后的金额。项目走 by_day，两个桶走 sessions_detail。
+    /// 按各 agent 自己的 cycle_start 过滤后的金额。项目走 by_day，两个桶走 by_model_by_day（旧报告没有时走 sessions_detail）。
     public static func cycleUsage(of report: UsageReport, now: Date = Date()) -> CycleUsage {
         let spec = RangeEngine.spec(.billingCycle, report: report, now: now)
         let filtered = RangeEngine.filtered(report, range: spec, fallbackAgentFor: fallbackAgent)
@@ -246,9 +253,8 @@ public enum SubscriptionValue {
             }
             if !costs.isEmpty { byProject[p.id] = costs }
         }
-        for s in filtered.unattributed.sessionsDetail + filtered.excluded.sessionsDetail {
-            let (c, _, _) = spec.inRangeCostAndTokens(for: s)
-            totals[s.agent, default: 0] += c
+        for bucket in [filtered.unattributed, filtered.excluded] {
+            for (agent, usage) in bucket.usageByAgent(in: spec) { totals[agent, default: 0] += usage.cost }
         }
         return CycleUsage(totalByAgent: totals, projectAgentCost: byProject)
     }

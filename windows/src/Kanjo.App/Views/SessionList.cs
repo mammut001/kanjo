@@ -225,14 +225,30 @@ public sealed class SessionList : StackPanel
         }
         var sorted = Sorted();
         var shown = _state.ShowAll ? sorted : sorted.Take(InitialLimit).ToList();
-        for (var i = 0; i < shown.Count; i++)
+        SessionRowView Row(int i) => new(_services, shown[i], _threshold, _currency,
+            _idPrefix is null ? null : $"{_idPrefix}:session:{i}");
+        if (shown.Count > LongList.Threshold)
         {
-            if (i > 0) _list.Children.Add(Widgets.RowDivider(0, 0));
-            var hoverId = _idPrefix is null ? null : $"{_idPrefix}:session:{i}";
-            var row = new SessionRowView(_services, shown[i], _threshold, _currency, hoverId);
-            // 「显示全部」刚点开的那些行淡入一次。
-            if (_revealMore && i >= InitialLimit) Motion.FadeIn(row);
-            _list.Children.Add(row);
+            // 一个项目可能有几千个会话，全部创建会让界面长时间没有响应。
+            _list.Children.Add(LongList.Make(shown.Count, i =>
+            {
+                if (i == 0) return Row(i);
+                var cell = Ui.V(0);
+                cell.Children.Add(Widgets.RowDivider(0, 0));
+                cell.Children.Add(Row(i));
+                return cell;
+            }));
+        }
+        else
+        {
+            for (var i = 0; i < shown.Count; i++)
+            {
+                if (i > 0) _list.Children.Add(Widgets.RowDivider(0, 0));
+                var row = Row(i);
+                // 「显示全部」刚点开的那些行淡入一次。
+                if (_revealMore && i >= InitialLimit) Motion.FadeIn(row);
+                _list.Children.Add(row);
+            }
         }
         _revealMore = false;
         if (sorted.Count > InitialLimit)

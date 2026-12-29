@@ -267,4 +267,18 @@ final class FamilyReportScheduleTests: XCTestCase {
         XCTAssertFalse(storage.hasToken())
         XCTAssertNil(storage.loadToken())
     }
+
+    func testTimesSavedWithAWrongClockAreIgnored() {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        func due(_ success: TimeInterval?, _ attempt: TimeInterval?) -> Bool {
+            FamilyReportSchedule.shouldReport(
+                enabled: true, hasToken: true, url: dummyURL,
+                lastSuccessAt: success.map(now.addingTimeInterval), lastAttemptAt: attempt.map(now.addingTimeInterval),
+                now: now
+            )
+        }
+        XCTAssertTrue(due(800 * 86400, 800 * 86400))
+        XCTAssertTrue(due(nil, 800 * 86400))
+        XCTAssertFalse(due(800 * 86400, -60))
+    }
 }

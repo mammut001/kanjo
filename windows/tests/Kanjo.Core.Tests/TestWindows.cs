@@ -21,6 +21,30 @@ internal static class TestWindows
 {
     private static readonly List<Window> Live = [];
 
+    private static bool _watching;
+
+    /// <summary>
+    /// 程序自己打开的窗口（点「显示欢迎窗口」、年度回顾）也登记。漏掉的话它会活到后面的用例里，
+    /// 外观一变就在别人的收尾里重画，后面的用例跟着全挂。
+    /// </summary>
+    public static void Watch()
+    {
+        if (_watching) return;
+        _watching = true;
+        Window.WindowOpenedEvent.AddClassHandler<Window>((window, _) => Register(window));
+    }
+
+    /// <summary>还开着的窗口数（测试用）。</summary>
+    public static int OpenCount => Live.Count;
+
+    private static void Register(Window window)
+    {
+        if (Live.Contains(window)) return;
+        // 用例自己关掉时就从名单里摘掉，收尾时不用再碰（重复 Close 会再走一遍关闭流程）。
+        window.Closed += (_, _) => Live.Remove(window);
+        Live.Add(window);
+    }
+
     /// <summary>建窗口、显示、登记（必须在 UI 线程上调用）。</summary>
     public static Window Show(Control page, double width, double height)
     {
@@ -52,10 +76,8 @@ internal static class TestWindows
 
     private static Window Show(Window window)
     {
-        // 用例自己关掉时就从名单里摘掉，收尾时不用再碰（重复 Close 会再走一遍关闭流程）。
-        window.Closed += (_, _) => Live.Remove(window);
         window.Show();
-        Live.Add(window);
+        Register(window);
         return window;
     }
 

@@ -29,6 +29,8 @@ public sealed class TrayController : IDisposable
     private string _language;
     private PanelWindow? _panel;
     private bool _disposed;
+    private readonly DispatcherTimer _dayTimer;
+    private DateTime _day = DateTime.Today;
 
     public TrayController(AppServices services, UpdateService? updates = null)
     {
@@ -69,6 +71,16 @@ public sealed class TrayController : IDisposable
         _services.Changed += UpdateTray;
         if (_updates is not null) _updates.Changed += UpdateRestartItem;
         UpdateTray();
+
+        // 过了午夜「今天」从 0 开始：没有新数据也要重算 tooltip（睡眠唤醒后同样靠它补上）。
+        _dayTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
+        _dayTimer.Tick += (_, _) =>
+        {
+            if (DateTime.Today == _day) return;
+            _day = DateTime.Today;
+            UpdateTray();
+        };
+        _dayTimer.Start();
     }
 
     /// <summary>更新状态变了（比如下载完成）：菜单项该出现 / 消失了。</summary>
@@ -176,15 +188,9 @@ public sealed class TrayController : IDisposable
     {
         if (_panel is null)
         {
-            var created = new PanelWindow(_services, route: route);
-            created.Closed += (_, _) =>
-            {
-                if (ReferenceEquals(_panel, created)) _panel = null;
-            };
-            // 面板开着时每分钟走一次：金额的范围（今天 / 本周）跨天了，tooltip 也跟着变。
-            created.Panel.ClockTicked += UpdateTray;
-            _panel = created;
+            _panel = CreatePanel(route);
             _panel.Show();
+            _panel.BringForward();
         }
         else
         {
@@ -199,6 +205,42 @@ public sealed class TrayController : IDisposable
         // Mac 的 MenuPanelView.onAppear → ReportStore.onPanelOpened()（缓存过旧或有待办刷新才刷）。
         // 可能跑 CLI：放后台，别让面板弹出来的第一帧卡住。
         Task.Run(_services.OnPanelOpened);
+    }
+
+    private PanelWindow CreatePanel(AppRoute? route = null)
+    {
+        var created = new PanelWindow(_services, route: route);
+        created.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_panel, created)) _panel = null;
+        };
+        // 面板开着时每分钟走一次：金额的范围（今天 / 本周）跨天了，tooltip 也跟着变。
+        created.Panel.ClockTicked += UpdateTray;
+        return created;
+    }
+
+    /// <summary>启动的活儿干完后等这么久，再趁空闲准备面板：刚登录时别的程序也在抢着启动。</summary>
+    private static readonly TimeSpan PrepareDelay = TimeSpan.FromSeconds(3);
+
+    /// <summary>趁空闲先把面板建好（<see cref="PanelWindow.Prepare"/>），第一次点图标就不用等。用户已经点过就算了。</summary>
+    public void PreparePanelWhenIdle() => DispatcherTimer.RunOnce(PreparePanel, PrepareDelay, DispatcherPriority.ApplicationIdle);
+
+    private void PreparePanel()
+    {
+        if (_disposed || _panel is not null) return;
+        PanelWindow? prepared = null;
+        try
+        {
+            prepared = CreatePanel();
+            prepared.Prepare();
+            _panel = prepared;
+        }
+        catch (Exception e)
+        {
+            prepared?.Close();
+            // 只是提前准备：没成就等用户点图标时照常建，真有问题那时再报。
+            System.Diagnostics.Trace.WriteLine($"kanjo: preparing the panel failed: {e.Message}");
+        }
     }
 
     /// <summary>右键「Refresh」：用户主动刷新（取消待触发的防抖任务，立刻跑）。</summary>
@@ -223,6 +265,7 @@ public sealed class TrayController : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _dayTimer.Stop();
         _services.Changed -= UpdateTray;
         if (_updates is not null) _updates.Changed -= UpdateRestartItem;
         _tray.IsVisible = false;

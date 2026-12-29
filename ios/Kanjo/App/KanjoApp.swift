@@ -35,8 +35,11 @@ enum BackgroundRefreshManager {
             let source = CloudKitSnapshotSource()
             do {
                 if let report = try await source.load() {
-                    _ = try? WidgetSnapshotCache.write(report: report, deviceName: source.lastDeviceName)
-                    WidgetCenter.shared.reloadAllTimelines()
+                    // iCloud 可能还停在旧快照上：比缓存旧的不写，内容没变也不浪费小组件的刷新次数。
+                    let changed = try? WidgetSnapshotCache.writeIfChanged(
+                        report: report, deviceName: source.lastDeviceName
+                    )
+                    if changed == true { WidgetCenter.shared.reloadAllTimelines() }
                 }
                 gate.finish { task.setTaskCompleted(success: true) }
             } catch {

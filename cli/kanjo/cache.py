@@ -18,12 +18,14 @@ import stat
 import tempfile
 import time
 import zlib
-from typing import Callable, Dict, List, Optional, Set, Tuple
+from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
 
-from .sources.base import Message, ParseError, Session
+from . import wsl
+from .sources.base import Message, ParseError, Session, repair_text
 
-CACHE_VERSION = 10  # 9: Claude side calls from cost-state; 10: Codex fast and ultrafast tiers
-REPO_CACHE_VERSION = 2
+CACHE_VERSION = 11  # 10: Codex fast and ultrafast tiers; 11: odd times and counts in logs, Copilot after a
+# resume, Hermes providers, Trae credits
+REPO_CACHE_VERSION = 3  # 3: git files that could not be read; folder names like next.js; git config escapes
 NEGATIVE_TTL_MIN = 1800.0  # 30 min
 NEGATIVE_TTL_MAX = 7200.0  # 2 h
 
@@ -53,6 +55,43 @@ def source_path(path: str) -> str:
     return path
 
 
+# Log file -> the file next to its session that holds the project folder and title
+# (Grok, Grok, Copilot, Kimi).
+_SIDE_FILES = {"updates.jsonl": "summary.json", "usage.json": "summary.json",
+               "events.jsonl": "workspace.yaml", "wire.jsonl": "state.json"}
+
+
+def _side_sig(path: str):
+    """What a parser reads for ``path`` from other files, which may be written later."""
+    folder, name = os.path.split(path)
+    side = _SIDE_FILES.get(name)
+    if side is None:
+        from .sources.qwen import usage_count
+        return usage_count(path) or None
+    if os.path.basename(os.path.dirname(folder)) == "agents":  # Kimi subagents
+        folder = os.path.dirname(os.path.dirname(folder))
+    try:
+        st = os.stat(os.path.join(folder, side))
+    except OSError:
+        return None
+    return [st.st_size, st.st_mtime_ns]
+
+
+def _side_file_lost(old, new, path: str) -> bool:
+    """Whether the log is unchanged and only its side file was deleted or lost records.
+    Reading the log again would then forget what is already known."""
+    if not (isinstance(old, list) and new and len(old) == 2 and old[0] == new[0] and old[1]):
+        return False
+    if isinstance(old[1], int):  # Qwen's record count
+        return (new[1] or 0) < old[1]
+    return new[1] is None and os.path.basename(source_path(path)) in _SIDE_FILES
+
+
+def side_file_missing(path: str) -> bool:
+    """Whether ``path`` is a log of an agent that writes a side file, and it is not there now."""
+    return os.path.basename(path) in _SIDE_FILES and _side_sig(path) is None
+
+
 def _signature(path: str) -> Optional[list]:
     stat_path = source_path(path)
     try:
@@ -62,7 +101,8 @@ def _signature(path: str) -> Optional[list]:
     main_sig = [st.st_size, st.st_mtime_ns]
     if stat_path.endswith((".db", ".sqlite", ".sqlite3")):
         try:
-            st_wal = os.stat(stat_path + "-wal")
+            real = os.path.realpath(stat_path) if os.path.islink(stat_path) else stat_path
+            st_wal = os.stat(real + "-wal")
             wal_sig = [st_wal.st_size, st_wal.st_mtime_ns]
         except OSError:
             wal_sig = None
@@ -83,8 +123,19 @@ def _signature(path: str) -> Optional[list]:
                     continue
                 wal_sig.append([sub, name, st_seg.st_size, st_seg.st_mtime_ns])
     else:
-        wal_sig = None
+        wal_sig = _side_sig(stat_path)
     return [main_sig, wal_sig]
+
+
+# The file could not be read just then: another program (antivirus, backup) had it open, or its
+# drive was away. Such an error says nothing about what is in the file.
+_NOT_READABLE = re.compile(r"\[(?:Errno|WinError) \d+\]|database (?:table )?is locked|"
+                           r"unable to open database|disk I/O error")
+
+
+def not_readable(error: object) -> bool:
+    """Whether ``error``, an exception or its text, says that a file could not be read just then."""
+    return bool(error) and _NOT_READABLE.search(str(error)) is not None
 
 
 def _dump_message(m: Message) -> list:
@@ -180,11 +231,18 @@ class RepoCache:
         """
         entry = self.entries.get(path)
         cur = path
+        if not fs_root and wsl.away(path):
+            # Inside a stopped WSL distribution: what was found last time still holds.
+            while entry is None and os.path.dirname(cur) != cur:
+                cur = os.path.dirname(cur)
+                entry = self.entries.get(cur)
+            repo = entry.get("repo") if entry else None
+            return repo is not None, repo
         if entry is None:
             # Directories passed over on the way to a cached ancestor. Any of them
             # may hold its own repository (submodule, inner clone, a repo at ~
             # cached above a project), which is nearer than the ancestor's.
-            skipped = [] if _FILE_LIKE.search(os.path.basename(path)) else [path]
+            skipped = [path]
             while True:
                 parent = os.path.dirname(cur)
                 if not parent or parent == cur:
@@ -203,10 +261,7 @@ class RepoCache:
                             if ts is not None and isinstance(ts, (int, float)):
                                 current_time = time.time() if now is None else now
                                 if current_time - ts < _negative_ttl(cur):
-                                    if _FILE_LIKE.search(os.path.basename(path)):
-                                        self.entries[path] = cand
-                                        return True, None
-                                    stat_path = (fs_root + path) if fs_root else path
+                                    stat_path = (fs_root + path) if fs_root else wsl.disk_path(path)
                                     if not os.path.lexists(os.path.join(stat_path, ".git")):
                                         self.entries[path] = cand
                                         return True, None
@@ -230,7 +285,7 @@ class RepoCache:
         if not dotgit or not sig or not isinstance(sig, list) or len(sig) != 2:
             return False, None
 
-        stat_path = (fs_root + dotgit) if fs_root else dotgit
+        stat_path = (fs_root + dotgit) if fs_root else wsl.disk_path(dotgit)
         if stat_path in self._stat_sig_cache:
             current_sig = self._stat_sig_cache[stat_path]
             is_dir = self._stat_isdir_cache.get(stat_path, False)
@@ -257,8 +312,13 @@ class RepoCache:
         # Invalidate: .git was moved, deleted, or changed
         return False, None
 
+    def is_root(self, path: Optional[str]) -> bool:
+        """Whether ``path`` is known as the folder of a repository (``next.js``), not as a file in one."""
+        repo = (self.entries.get(path) or {}).get("repo")
+        return bool(repo) and re.split(r"[\\/]", repo.get("root") or "")[-1] == re.split(r"[\\/]", path)[-1]
+
     def _has_dotgit(self, directory: str, fs_root: str) -> bool:
-        stat_path = os.path.join((fs_root + directory) if fs_root else directory, ".git")
+        stat_path = os.path.join((fs_root + directory) if fs_root else wsl.disk_path(directory), ".git")
         found = self._lexists_cache.get(stat_path)
         if found is None:
             found = os.path.lexists(stat_path)
@@ -272,7 +332,7 @@ class RepoCache:
         out = []
         while isinstance(repo, dict):
             common = repo.get("common_dir") or ""
-            cfg_path = os.path.join((fs_root + common) if fs_root else common, "config")
+            cfg_path = os.path.join((fs_root + common) if fs_root else wsl.disk_path(common), "config")
             if cfg_path not in self._config_sig_cache:
                 try:
                     st = os.stat(cfg_path)
@@ -285,6 +345,8 @@ class RepoCache:
 
     def put(self, path: str, repo: Optional[dict], dotgit: Optional[str] = None,
             sig: Optional[list] = None, now: Optional[float] = None, fs_root: str = "") -> None:
+        if not fs_root and wsl.away(path):
+            return
         if repo is None:
             current_time = time.time() if now is None else now
             self.entries[path] = {"repo": None, "ts": current_time}
@@ -308,7 +370,7 @@ class RepoCache:
             fd, tmp = tempfile.mkstemp(prefix=".repo-cache-", dir=self.dir)
             data = json.dumps({"version": REPO_CACHE_VERSION, "paths": self.entries},
                               ensure_ascii=False, separators=(",", ":"))
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            with os.fdopen(fd, "w", encoding="utf-8", errors="replace") as handle:
                 handle.write(data)
             del data
             os.replace(tmp, self.path)
@@ -323,7 +385,8 @@ class RepoCache:
                     pass
 
 
-WORKTREE_CACHE_VERSION = 1
+# 2: guesses remember the git files that could not be read; most files must match, not one
+WORKTREE_CACHE_VERSION = 2
 
 
 class WorktreeCache:
@@ -334,6 +397,7 @@ class WorktreeCache:
         self.path = os.path.join(self.dir, "worktree-cache-v%d.json" % WORKTREE_CACHE_VERSION)
         self.entries: Dict[str, dict] = {}
         self.bundle_entries: Dict[str, dict] = {}
+        self._readable: Dict[str, bool] = {}
         self.dirty = False
         try:
             with open(self.path, "r", encoding="utf-8") as handle:
@@ -345,10 +409,20 @@ class WorktreeCache:
             self.entries = {}
             self.bundle_entries = {}
 
+    def _outdated(self, entry: dict) -> bool:
+        """Whether a git file that was missing from this guess can be read by now."""
+        from . import winsupport
+        for path in entry.get("unread") or []:
+            if path not in self._readable:
+                self._readable[path] = winsupport.readable(path)
+            if self._readable[path]:
+                return True
+        return False
+
     def get_worktree(self, d: str, session_sigs: Dict[str, str],
                      known_projects: Dict[str, List[str]], exists_fn: Callable[[str], bool]) -> Optional[str]:
         entry = self.entries.get(d)
-        if entry is None:
+        if entry is None or self._outdated(entry):
             return None
         if exists_fn(d):
             return None
@@ -363,17 +437,20 @@ class WorktreeCache:
             return None
         return best_pid
 
-    def put_worktree(self, d: str, best_pid: Optional[str], session_sigs: Dict[str, str]) -> None:
+    def put_worktree(self, d: str, best_pid: Optional[str], session_sigs: Dict[str, str],
+                     unread: Iterable[str] = ()) -> None:
         self.entries[d] = {
             "best_pid": best_pid,
             "session_sigs": dict(session_sigs),
         }
+        if unread:
+            self.entries[d]["unread"] = sorted(unread)
         self.dirty = True
 
     def get_bundle(self, bproj_id: str, session_sigs: Dict[str, str],
                    known_projects: Dict[str, List[str]]) -> Optional[Tuple[str, List[str]]]:
         entry = self.bundle_entries.get(bproj_id)
-        if entry is None:
+        if entry is None or self._outdated(entry):
             return None
         best_pid = entry.get("best_pid")
         if not best_pid or best_pid not in known_projects:
@@ -384,12 +461,15 @@ class WorktreeCache:
                 return None
         return best_pid, entry.get("paths", [])
 
-    def put_bundle(self, bproj_id: str, best_pid: str, paths: List[str], session_sigs: Dict[str, str]) -> None:
+    def put_bundle(self, bproj_id: str, best_pid: str, paths: List[str], session_sigs: Dict[str, str],
+                   unread: Iterable[str] = ()) -> None:
         self.bundle_entries[bproj_id] = {
             "best_pid": best_pid,
             "paths": list(paths),
             "session_sigs": dict(session_sigs),
         }
+        if unread:
+            self.bundle_entries[bproj_id]["unread"] = sorted(unread)
         self.dirty = True
 
     def save(self) -> None:
@@ -404,7 +484,7 @@ class WorktreeCache:
                 "worktrees": self.entries,
                 "bundles": self.bundle_entries,
             }, ensure_ascii=False, separators=(",", ":"))
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            with os.fdopen(fd, "w", encoding="utf-8", errors="replace") as handle:
                 handle.write(data)
             del data
             os.replace(tmp, self.path)
@@ -419,7 +499,9 @@ class WorktreeCache:
                     pass
 
 
-ATTRIBUTION_CACHE_VERSION = 4  # 3: per-source Antigravity labels, non-git folder projects; 4: Windows folder ids on disk casing
+# 4: Windows folder ids on disk casing; 5: signatures without the projects of the paths, once a
+# deleted worktree was folded; one id for ssh.github.com and github.com
+ATTRIBUTION_CACHE_VERSION = 5
 
 
 def _session_attribution_sig(session: Session) -> str:
@@ -496,7 +578,7 @@ class AttributionCache:
                 "config_sig": self.config_sig,
                 "entries": self.entries,
             }, ensure_ascii=False, separators=(",", ":"))
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            with os.fdopen(fd, "w", encoding="utf-8", errors="replace") as handle:
                 handle.write(data)
             del data
             os.replace(tmp, self.path)
@@ -526,23 +608,35 @@ class SessionCache:
         self.repo_cache = RepoCache(self.dir)
         self.worktree_cache = WorktreeCache(self.dir)
         self.attr_cache = AttributionCache(self.dir)
+        from .checkpoints import Checkpoints
+        self.checkpoints = Checkpoints(self.dir, CACHE_VERSION, lambda agent, path, parent:
+                                       self._key(agent, path, parent) in self.entries)
         self.entries: Dict[str, dict] = {}
         self.used = set()
+        self.completed: Set[str] = set()  # logs whose earlier result missed a file beside them that opened now
         # None: a full scan (or a save that did not come from scan) drops every
         # unseen file. A set: only those agents were opened, so other agents stay.
         # scan() sets this; build_export() saves again afterwards and must see it.
         self._evict_agents: Optional[Set[str]] = None
         self.modified_keys: Set[str] = set()
+        self._readable: Dict[str, bool] = {}  # whether a file that an earlier run could not read opens now
         self.dirty = False
         self.dirty_keys: Set[str] = set()
         # entries whose content is unchanged and only got a new file signature
         self.sig_keys: Set[str] = set()
+        # entries taken out by forget(), to be removed from the file as well
+        self.forgotten: Set[str] = set()
+        # path -> its signature just before this run read it
+        self.signatures: Dict[str, Optional[list]] = {}
         self._session_cache: Dict[str, Session] = {}
         try:
             with open(self.path, "r", encoding="utf-8") as handle:
                 data = json.load(handle)
             if isinstance(data, dict) and data.get("version") == CACHE_VERSION:
-                self.entries = data.get("files") or {}
+                files = data.get("files")
+                if isinstance(files, dict):  # a damaged row is read from its log again
+                    self.entries = {key: entry for key, entry in files.items()
+                                    if isinstance(entry, dict) and key.count("\0") == 2}
         except (OSError, ValueError):
             self.entries = {}
         if os.path.isfile(self.journal_path):
@@ -565,13 +659,19 @@ class SessionCache:
             except (OSError, ValueError):
                 pass
 
+    @staticmethod
+    def _key(agent: str, path: str, parent: Optional[str]) -> str:
+        return "%s\0%s\0%s" % (agent, path, parent or "")
+
     def get(self, agent: str, path: str, parent: Optional[str], parse: Callable) -> Session:
-        key = "%s\0%s\0%s" % (agent, path, parent or "")
+        key = self._key(agent, path, parent)
         self.used.add(key)
-        sig = _signature(path)
+        sig = self.signatures[path] = _signature(path)
         entry = self.entries.get(key)
-        if entry is not None and sig is not None and entry.get("sig") == sig:
-            if "error" in entry:
+        if entry is not None and _side_file_lost(entry.get("sig"), sig, path):
+            sig = entry["sig"]
+        if entry is not None and sig is not None and entry.get("sig") == sig and self._still_unread(entry):
+            if "error" in entry and not not_readable(entry["error"]):
                 raise ParseError(entry["error"])
             if key in self._session_cache:
                 s = self._session_cache[key]
@@ -586,18 +686,31 @@ class SessionCache:
                 return s
             except (TypeError, KeyError, ValueError):
                 pass
+        from . import winsupport
+        before = len(winsupport.unread)
         try:
             session = parse(path, parent)
-        except ParseError as exc:
+            unread = sorted(set(winsupport.unread[before:]))
+        except (ParseError, OSError) as exc:
+            if not_readable(exc) or len(winsupport.unread) > before:
+                winsupport.note_unread(path, exc)
+                # Not recorded, so the next run reads it again. The last result stands until then.
+                if entry is None or "session" not in entry:
+                    raise
+                session = _load_session(entry["session"])
+                if agent == "antigravity":
+                    self._apply_antigravity_accounts(session)
+                return session
             self.modified_keys.add(path)
             if sig is not None:
                 self.entries[key] = {"sig": sig, "error": str(exc)}
                 self.dirty = True
                 self.dirty_keys.add(key)
             raise
+        repair_text(session)
         if sig is not None:
             dumped = _dump_session(session)
-            if entry is not None and entry.get("session") == dumped:
+            if entry is not None and entry.get("session") == dumped and entry.get("unread", []) == unread:
                 entry["sig"] = sig
                 self.dirty = True
                 self.sig_keys.add(key)
@@ -605,7 +718,11 @@ class SessionCache:
                     self._apply_antigravity_accounts(session)
                 return session
             self.modified_keys.add(path)
+            if entry is not None and entry.get("unread") and not unread:
+                self.completed.add(path)
             self.entries[key] = {"sig": sig, "session": dumped}
+            if unread:
+                self.entries[key]["unread"] = unread
             self.dirty = True
             self.dirty_keys.add(key)
         else:
@@ -614,6 +731,18 @@ class SessionCache:
             self._apply_antigravity_accounts(session)
         return session
 
+    def _still_unread(self, entry: dict) -> bool:
+        """Whether every file beside the log that was missing from this result still cannot be read."""
+        from . import winsupport
+        paths = entry.get("unread") or []
+        for path in paths:
+            if path not in self._readable:
+                self._readable[path] = winsupport.readable(path)
+        if any(self._readable[path] for path in paths):
+            return False
+        winsupport.unread.extend(paths)
+        return True
+
     def _apply_antigravity_accounts(self, session: Session) -> None:
         try:
             from .antigravity_accounts import apply_accounts
@@ -621,13 +750,22 @@ class SessionCache:
         except Exception:
             pass
 
+    def forget(self, paths: Set[str]) -> None:
+        """Take these logs out, so that the next run reads them as new content."""
+        for key in [k for k in self.entries if k.split("\0")[1] in paths]:
+            del self.entries[key]
+            self.dirty_keys.discard(key)
+            self.sig_keys.discard(key)
+            self.forgotten.add(key)
+            self.dirty = True
+
     def save(self) -> None:
         try:
-            current_name = os.path.basename(self.path)
+            current_names = (os.path.basename(self.path), os.path.basename(self.journal_path))
             for fname in os.listdir(self.dir):
                 if (fname.startswith("parse-cache-v")
-                        and fname.endswith(".json")
-                        and fname != current_name):
+                        and fname.endswith((".json", ".journal.jsonl"))
+                        and fname not in current_names):
                     try:
                         os.unlink(os.path.join(self.dir, fname))
                     except OSError:
@@ -635,7 +773,7 @@ class SessionCache:
         except OSError:
             pass
 
-        unused = set(self.entries) - self.used
+        unused = {key for key in set(self.entries) - self.used if wsl.log_state(key.split("\0")[1]) != wsl.AWAY}
         scope = self._evict_agents
         if scope is None:
             stale = unused
@@ -650,21 +788,24 @@ class SessionCache:
             return
 
         # Proportional save: append to journal if under threshold and parse-cache exists
-        if (os.path.isfile(self.path) and not stale and (self.dirty_keys or self.sig_keys)
+        if (os.path.isfile(self.path) and not stale and (self.dirty_keys or self.sig_keys or self.forgotten)
                 and len(self.dirty_keys) <= 500):
             try:
                 j_size = os.path.getsize(self.journal_path) if os.path.isfile(self.journal_path) else 0
                 if j_size < 5 * 1024 * 1024:
-                    with open(self.journal_path, "a", encoding="utf-8") as handle:
+                    with open(self.journal_path, "a", encoding="utf-8", errors="replace") as handle:
                         for key in sorted(self.dirty_keys):
                             if key in self.entries:
                                 handle.write(json.dumps({"k": key, "v": self.entries[key]}, ensure_ascii=False) + "\n")
                         for key in sorted(self.sig_keys - self.dirty_keys):
                             if key in self.entries:
                                 handle.write(json.dumps({"k": key, "s": self.entries[key]["sig"]}, ensure_ascii=False) + "\n")
+                        for key in sorted(self.forgotten):
+                            handle.write(json.dumps({"k": key, "d": 1}, ensure_ascii=False) + "\n")
                     self.dirty = False
                     self.dirty_keys.clear()
                     self.sig_keys.clear()
+                    self.forgotten.clear()
                     self.repo_cache.save()
                     self.worktree_cache.save()
                     self.attr_cache.save()
@@ -678,7 +819,7 @@ class SessionCache:
             fd, tmp = tempfile.mkstemp(prefix=".parse-cache-", dir=self.dir)
             data = json.dumps({"version": CACHE_VERSION, "files": self.entries},
                               ensure_ascii=False, separators=(",", ":"))
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            with os.fdopen(fd, "w", encoding="utf-8", errors="replace") as handle:
                 handle.write(data)
             del data
             os.replace(tmp, self.path)
@@ -690,6 +831,7 @@ class SessionCache:
             self.dirty = False
             self.dirty_keys.clear()
             self.sig_keys.clear()
+            self.forgotten.clear()
         except OSError:
             pass  # a cache that cannot be written only costs speed
         finally:

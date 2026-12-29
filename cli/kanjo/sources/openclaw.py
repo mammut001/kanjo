@@ -12,7 +12,7 @@ import glob
 import json
 import os
 import sqlite3
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 from .. import winsupport
 from .base import (
@@ -23,6 +23,7 @@ from .base import (
     env_dirs,
     open_sqlite_ro,
     split_path_list,
+    epoch_seconds,
 )
 
 AGENT = "openclaw"
@@ -131,16 +132,6 @@ def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]
     return found
 
 
-def _parse_ts(val: Any) -> Optional[float]:
-    if isinstance(val, (int, float)) and not isinstance(val, bool):
-        f = float(val)
-        return f / 1000.0 if f > 1e11 else f
-    if isinstance(val, str) and val.strip():
-        from .base import parse_iso
-        return parse_iso(val.strip())
-    return None
-
-
 def _handle_event(
     event: dict,
     session: Session,
@@ -158,7 +149,7 @@ def _handle_event(
         cwd = event.get("cwd")
         if isinstance(cwd, str) and cwd:
             session.note_cwd(cwd)
-        ts = _parse_ts(event.get("timestamp") or event.get("createdAt"))
+        ts = epoch_seconds(event.get("timestamp") or event.get("createdAt"))
         if ts:
             if session.origin_ts is None:
                 session.origin_ts = ts
@@ -173,7 +164,7 @@ def _handle_event(
     if not isinstance(msg, dict):
         return
 
-    ts = _parse_ts(event.get("timestamp") or msg.get("timestamp"))
+    ts = epoch_seconds(event.get("timestamp") or msg.get("timestamp"))
     if ts:
         if session.origin_ts is None:
             session.origin_ts = ts

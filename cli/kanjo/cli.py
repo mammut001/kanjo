@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import errno
+import gc
 import gzip
 import json
 import os
@@ -10,10 +12,10 @@ import sys
 import uuid
 from typing import List, Optional
 
-from . import __version__, disk_cache, winsupport
+from . import __version__, disk_cache, winsupport, wsl
 from .config import Config, ConfigError, apply_family_cli_overrides, family_scope, load as load_config, subscription_value
 from .config_cmd import cmd_config
-from .atomic_io import replace_with_retry
+from .atomic_io import link_target, replace_with_retry
 from .device import build_device_info
 from .disk import clean as disk_clean, parse_older_than, report as disk_report
 from .export import (
@@ -123,17 +125,18 @@ def cmd_export(args) -> int:
             doc = mobile_document(doc, hide_project_names=args.hide_project_names)
 
     if args.gzip:
-        payload = json.dumps(doc, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        payload = json.dumps(doc, ensure_ascii=False, separators=(",", ":")).encode("utf-8", "replace")
         data = gzip.compress(payload, mtime=0)
     else:
         text = json.dumps(doc, ensure_ascii=False, indent=None if args.compact else 2)
-        data = (text + "\n").encode("utf-8")
+        data = (text + "\n").encode("utf-8", "replace")
     if args.output and args.output != "-":
-        tmp = "%s.%d.%s.tmp" % (args.output, os.getpid(), uuid.uuid4().hex[:8])
+        target = link_target(args.output)
+        tmp = "%s.%d.%s.tmp" % (target, os.getpid(), uuid.uuid4().hex[:8])
         try:
             with open(tmp, "wb") as handle:
                 handle.write(data)
-            replace_with_retry(tmp, args.output)
+            replace_with_retry(tmp, target)
         except OSError as exc:
             try:
                 os.remove(tmp)
@@ -191,10 +194,12 @@ def _human_bytes(n: int) -> str:
 
 
 def _table(rows: List[List[str]], align: str) -> str:
-    widths = [max(len(r[i]) for r in rows) for i in range(len(rows[0]))]
+    from .tui.render import str_width  # a Chinese character is two columns wide
+    widths = [max(str_width(r[i]) for r in rows) for i in range(len(rows[0]))]
     out = []
     for n, row in enumerate(rows):
-        cells = [cell.rjust(widths[i]) if align[i] == "r" else cell.ljust(widths[i]) for i, cell in enumerate(row)]
+        fill = [" " * (widths[i] - str_width(cell)) for i, cell in enumerate(row)]
+        cells = [fill[i] + cell if align[i] == "r" else cell + fill[i] for i, cell in enumerate(row)]
         out.append("  ".join(cells).rstrip())
         if n == 0:
             out.append("  ".join("-" * w for w in widths))
@@ -216,9 +221,10 @@ def cmd_projects(args) -> int:
             if fp is None:
                 fp = source_fingerprint(config=cfg)
             save_fast_export(fp, doc)
-    agents = list(AGENT_LABELS)
-    rows = [["#", "Project", "Cost", "Sessions", "Last active"] + [AGENT_LABELS[a] for a in agents]]
     projects = doc["projects"] if args.all else doc["projects"][:args.limit]
+    used = {a["agent"] for p in projects for a in p["by_agent"]}
+    agents = [a for a in AGENT_LABELS if a in used]  # one column each for all 30 fits no terminal
+    rows = [["#", "Project", "Cost", "Sessions", "Last active"] + [AGENT_LABELS[a] for a in agents]]
     for i, p in enumerate(projects, 1):
         by_agent = {a["agent"]: a["cost"] for a in p["by_agent"]}
         name = p["name"] + (" (missing)" if p["path_missing"] else "")
@@ -314,11 +320,6 @@ def cmd_doctor(args) -> int:
             print("  " + f)
         if len(result.failed_files) > 20:
             print("  ... and %d more" % (len(result.failed_files) - 20))
-    unsupported = winsupport.unsupported_agents()
-    if unsupported:
-        print("\nnot supported on Windows:")
-        for agent, reason in unsupported.items():
-            print("  %s: %s" % (AGENT_LABELS.get(agent, agent), reason))
     return 0
 
 
@@ -394,6 +395,9 @@ def cmd_agy_account(args) -> int:
         email = getattr(args, "email", "")
         code, res = agy_login.switch(
             email, backend, quit_running=getattr(args, "quit_running", False))
+        if code == 0:
+            from .quota_fetch import forget_provider
+            forget_provider("antigravity")  # that quota is the previous account's
         if use_json:
             print(json.dumps(res, ensure_ascii=False, indent=2))
         else:
@@ -471,22 +475,19 @@ def _format_disk(doc: dict) -> str:
 def cmd_paths(args) -> int:
     result = {}
     for agent, module in SOURCES.items():
-        if not winsupport.is_supported(agent):
-            continue  # no Windows build: not silently broken, just absent
         existing = [os.path.abspath(r) for r in module.roots() if os.path.exists(r)]
         result[agent] = existing
-    unsupported = winsupport.unsupported_agents()
     if args.json:
         # Every value must stay a list of paths: the app decodes this map as
-        # agent -> [path]. The unsupported agents are listed by `kanjo doctor` and
-        # in the text (non-JSON) output instead.
+        # agent -> [path].
         sys.stdout.write(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
     else:
+        # Not in the JSON: the app watches those folders for changes, which would keep a
+        # WSL distribution from going to sleep.
+        load_config(None)
         for agent, paths in result.items():
-            for p in paths:
+            for p in paths + wsl.roots(agent):
                 print("%s\t%s" % (agent, p))
-        for agent, reason in unsupported.items():
-            print("%s\tnot supported on Windows: %s" % (agent, reason))
     return 0
 
 
@@ -567,7 +568,10 @@ def cmd_usage(args) -> int:
     cfg = _config(args)
     cache = _cache(args)
     ascii_mode = getattr(args, "ascii", False)
-    no_color = getattr(args, "no_color", False) or ("NO_COLOR" in os.environ)
+    # Piped or redirected output gets no colour unless FORCE_COLOR asks for it (e.g. `| less -R`).
+    force_color = os.environ.get("FORCE_COLOR", "") not in ("", "0")
+    no_color = (getattr(args, "no_color", False) or ("NO_COLOR" in os.environ)
+                or (not sys.stdout.isatty() and not force_color))
     range_val = TimeRange(getattr(args, "range", "all"))
     view_val = ViewMode(getattr(args, "view", "projects"))
     interval = getattr(args, "interval", 60.0)
@@ -587,8 +591,12 @@ def cmd_usage(args) -> int:
     current_account = None
 
     if data_path:
-        with open(data_path, "r", encoding="utf-8-sig") as f:
-            doc = json.load(f)
+        try:
+            doc = json.loads(winsupport.read_user_text(data_path))
+        except (OSError, ValueError) as exc:
+            raise ConfigError("cannot read --data %s: %s" % (data_path, exc))
+        if not isinstance(doc, dict):
+            raise ConfigError("--data %s is not a kanjo export" % data_path)
         if isinstance(doc.get("antigravity_accounts"), dict):
             antigravity_accounts_data = doc["antigravity_accounts"]
             current_account = antigravity_accounts_data.get("current")
@@ -695,6 +703,8 @@ def cmd_usage(args) -> int:
         return 0
 
     import curses
+    # How long curses waits to see whether Esc starts a longer key; its default is a full second.
+    os.environ.setdefault("ESCDELAY", "50")
     try:
         return curses.wrapper(
             run_curses_tui,
@@ -795,7 +805,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("config", help="get, set or unset subscription and quota overrides")
     p.add_argument("config_cmd", choices=("get", "set", "unset", "path", "plans"))
-    p.add_argument("key", nargs="?", help="subscriptions.<agent>.<field>, quota_windows.<agent>.weekly_reset, or antigravity_accounts.<email>.<field>")
+    p.add_argument("key", nargs="?", help="subscriptions.<agent>.<field>, quota_windows.<agent>.weekly_reset, antigravity_accounts.<email>.<field>, or wsl.enabled (true: also read the logs of agents inside WSL)")
     p.add_argument("value", nargs="?", help="override value (set only)")
     p.add_argument("--json", action="store_true", help="output as JSON (plans only)")
     p.add_argument("--config", metavar="PATH", help="attribution config; overrides.json is stored beside it")
@@ -883,7 +893,7 @@ def build_parser() -> argparse.ArgumentParser:
         up = sub.add_parser(cmd_name, help=help_text)
         up.add_argument("--interval", type=float, default=60, help="auto-refresh interval in seconds (default 60)")
         up.add_argument("--once", action="store_true", help="print one snapshot and exit")
-        up.add_argument("--no-color", action="store_true", help="monochrome output (also respects NO_COLOR env)")
+        up.add_argument("--no-color", action="store_true", help="monochrome output (also NO_COLOR; piped output is monochrome unless FORCE_COLOR is set)")
         up.add_argument("--ascii", action="store_true", help="plain ASCII output, no Unicode")
         up.add_argument("--range", choices=("all", "today", "7d", "30d", "reset", "cycle"), default="all",
                         help="initial time range (default: all)")
@@ -903,7 +913,12 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+_DISK_ERRORS = tuple(getattr(errno, name) for name in (
+    "ENOSPC", "EDQUOT", "EACCES", "EPERM", "EROFS", "EEXIST", "ENOTDIR") if hasattr(errno, name))
+
+
 def main(argv: Optional[List[str]] = None) -> int:
+    winsupport.ignore_programs_in_current_folder()
     if winsupport.is_windows() and "PYTHONIOENCODING" not in os.environ:
         for stream, errors in ((sys.stdout, "strict"), (sys.stderr, "replace")):
             encoding = getattr(stream, "encoding", None)
@@ -916,6 +931,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     if not getattr(args, "func", None):
         parser.print_help()
         return 2
+    # A command builds hundreds of thousands of objects, keeps nearly all of them until it
+    # ends and creates no cycles worth freeing, so the collector only re-reads them over and
+    # over: a third of the time of an export. The terminal UI keeps running and keeps it.
+    collect = gc.isenabled() and args.command not in ("usage", "top")
+    if collect:
+        gc.disable()
     try:
         return args.func(args)
     except ConfigError as exc:
@@ -923,3 +944,16 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 2
     except BrokenPipeError:
         return 0
+    except KeyboardInterrupt:
+        # 130 is the shell's code for "killed by SIGINT"; end the line the ^C left open.
+        print(file=sys.stderr)
+        return 130
+    except OSError as exc:
+        if exc.errno not in _DISK_ERRORS:
+            raise
+        # A full disk or a folder that cannot be written: say which, without a traceback.
+        print("kanjo: %s" % " ".join(str(exc).splitlines()), file=sys.stderr)
+        return 1
+    finally:
+        if collect:
+            gc.enable()

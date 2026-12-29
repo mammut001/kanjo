@@ -1,3 +1,4 @@
+import tempfile
 import time
 import unittest
 from unittest import mock
@@ -74,6 +75,28 @@ class QuotaRobustnessTest(unittest.TestCase):
             result = quota_fetch.fetch_all_quotas(now=2000)
         self.assertEqual(result, {'codex': {'weekly_resets_at': 'cached', '_source': 'cache'}})
         save.assert_not_called()
+
+    def test_slow_failure_is_not_repeated_on_every_export(self):
+        cache = {'version': quota_fetch.CACHE_VERSION, 'fetched_at': 500,
+                 'providers': {'codex': {'weekly_resets_at': 'cached'}}}
+        for before, shown in ((None, set()), (cache, {'codex'})):
+            for slow in (True, False):
+                with self.subTest(cached=bool(before), slow=slow), tempfile.TemporaryDirectory() as data_dir:
+                    fetcher = mock.Mock(return_value=None)
+                    with mock.patch.dict('os.environ', {'KANJO_NO_NETWORK': '0', 'KANJO_DATA_DIR': data_dir}), \
+                            mock.patch.object(quota_fetch, 'SLOW_FAILURE', -1.0 if slow else 60.0), \
+                            mock.patch.dict(quota_fetch.FETCHERS, {'codex': fetcher}, clear=True):
+                        if before:
+                            quota_fetch.save_quota_cache(before)
+                        for later in (0, 60, 119):
+                            self.assertEqual(set(quota_fetch.fetch_all_quotas(now=2000 + later)), shown)
+                        self.assertEqual(fetcher.call_count, 1 if slow else 3)
+                        self.assertEqual(set(quota_fetch.fetch_all_quotas(now=2121)), shown)
+                        self.assertEqual(fetcher.call_count, 2 if slow else 4)
+                        # A later answer clears the mark.
+                        fetcher.return_value = {'weekly_resets_at': 'new'}
+                        self.assertEqual(quota_fetch.fetch_all_quotas(now=3000)['codex']['_source'], 'live')
+                        self.assertNotIn('failed_at', quota_fetch.load_quota_cache())
 
     def test_partial_failure_keeps_stale_provider_timestamp_on_disk(self):
         now_fetch = 1100.0

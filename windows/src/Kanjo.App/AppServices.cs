@@ -421,7 +421,11 @@ public sealed class AppServices
     /// 取消待触发的防抖任务 → scheduler.onRefreshStarted → 加载 → scheduler.onRefreshFinished。
     /// 失败时保留上一份报告（面板顶部显示错误），但不触发发布 / 家庭上报（Mac 只在成功分支调用）。
     /// </summary>
-    public void Refresh(RefreshTrigger trigger)
+    public void Refresh(RefreshTrigger trigger) => Refresh(trigger, lowPriority: true);
+
+    /// <param name="trigger">谁触发的。</param>
+    /// <param name="lowPriority">静默刷新是否让出 CPU；用户刚改了东西、在等结果时为 false。</param>
+    private void Refresh(RefreshTrigger trigger, bool lowPriority)
     {
         Background.BeginRefresh();
         int generation;
@@ -448,7 +452,7 @@ public sealed class AppServices
         var superseded = false;
         try
         {
-            loaded = LoadReport(cancellation.Token);
+            loaded = LoadReport(cancellation.Token, background: quiet && lowPriority);
             lock (_refreshLock)
             {
                 if (generation != _generation)
@@ -568,8 +572,8 @@ public sealed class AppServices
                 if (_planOrder.Count > 0) continue;
                 _planWriterRunning = false;
             }
-            // 静默刷新（Mac 的 refresh(quiet: true)）：面板不进加载状态，编辑按钮不变灰。
-            Refresh(RefreshTrigger.Background);
+            // 静默刷新（Mac 的 refresh(quiet: true)）：面板不进加载状态，编辑按钮不变灰。用户刚改完，照常的优先级。
+            Refresh(RefreshTrigger.Background, lowPriority: false);
             return;
         }
     }
@@ -661,12 +665,25 @@ public sealed class AppServices
                     foreach (var e in normEmails) _writingAntigravityEmails.Add(e);
                 }
             }
+            var written = new HashSet<string>(StringComparer.Ordinal);
             try
             {
                 foreach (var e in normEmails)
                 {
                     Config.SetAntigravityAccountPlan(e, "none");
+                    written.Add(e);
                 }
+            }
+            catch
+            {
+                lock (_pendingAntigravityAccountPlans)
+                {
+                    var remaining = AntigravityAggregation.UndoingUnwrittenClears(
+                        _pendingAntigravityAccountPlans, normEmails, written);
+                    _pendingAntigravityAccountPlans.Clear();
+                    foreach (var (k, v) in remaining) _pendingAntigravityAccountPlans[k] = v;
+                }
+                throw;
             }
             finally
             {
@@ -761,37 +778,54 @@ public sealed class AppServices
     /// 重新解析日志目录并重建监听（Mac 的 <c>setupWatcher</c>）：
     /// 只有 CLI 数据源且没有 --data 覆盖时监听；Mac 用 `kanjo paths --json` 拿路径，这里也一样。
     /// </summary>
-    public void SetupWatcher()
+    public void SetupWatcher() => SetupWatcher(force: true);
+
+    private bool ShouldWatchLogs => LogWatchPaths.ShouldWatch(DataOverride is not null,
+        SourceResolution.Resolve(Settings.GetString(SettingsKeys.SourceKind)));
+
+    /// <param name="force">启动 / 设置改动 / 还没有监听时总是重新取目录；否则隔一阵才取，目录变了才重建监听。</param>
+    private void SetupWatcher(bool force)
     {
-        var kind = SourceResolution.Resolve(Settings.GetString(SettingsKeys.SourceKind));
-        if (!LogWatchPaths.ShouldWatch(DataOverride is not null, kind))
+        if (!ShouldWatchLogs)
         {
+            Interlocked.Increment(ref _watcherRequest);
             Background.StopWatcher();
             LogPaths = [];
             return;
         }
+        if (!_watcherPaths.Begin(force)) return;
+        var request = Interlocked.Increment(ref _watcherRequest);
 
         var runner = BuildRunner();
         Task.Run(() =>
         {
-            IReadOnlyList<string> paths;
+            IReadOnlyList<string>? found = null;
             try
             {
-                paths = ReportPaths(runner);
+                found = ReportPaths(runner);
             }
             catch (Exception)
             {
                 // CLI paths 拿不到：靠兜底定时器刷新（和 Mac 的注释一致）。
-                paths = LogPathsFallback ?? [];
             }
+            // 设置又改过：较新的那次才算数，不然旧命令的目录会盖掉新的。
+            if (request != Volatile.Read(ref _watcherRequest)) return;
+            var changed = _watcherPaths.Finish(found);
+            if (!changed && !force) return;
+            var paths = found ?? LogPathsFallback ?? [];
             if (paths.Count == 0) return;
             DispatchAction(() =>
             {
+                // 取目录要几秒，期间数据源可能已经换掉：那时不能再把监听打开。
+                if (request != Volatile.Read(ref _watcherRequest) || !ShouldWatchLogs) return;
                 LogPaths = paths;
                 Background.StartWatcher(paths);
             });
         });
     }
+
+    private readonly WatcherPathsState _watcherPaths = new();
+    private int _watcherRequest;
 
     /// <summary>`kanjo paths --json` 里所有 agent 的目录（去重）。</summary>
     public IReadOnlyList<string> ReportPaths(CliRunner runner) => LogWatchPaths.Flatten(runner.Paths());
@@ -802,10 +836,11 @@ public sealed class AppServices
     /// <summary>用量刷新完成后：监听器自愈。放后台，不阻塞 UI。</summary>
     private void AfterRefresh()
     {
-        // 监听器没建起来（目录还不存在 / CLI paths 当时失败）时，下一次刷新再试一次。
-        if (RunsBackground && DataOverride is null && UsesCliSource && !Background.IsWatching)
+        // 监听器没建起来（目录还不存在 / CLI paths 当时失败）时，下一次刷新再试一次；
+        // 建起来了也隔一阵重新取一次目录，好发现新装的 agent。
+        if (RunsBackground && DataOverride is null && UsesCliSource)
         {
-            SetupWatcher();
+            SetupWatcher(force: !Background.IsWatching);
         }
     }
 
@@ -886,7 +921,7 @@ public sealed class AppServices
 
     private readonly Func<CancellationToken, UsageReport>? _loadCliReport;
 
-    private UsageReport LoadReport(CancellationToken cancellationToken = default)
+    private UsageReport LoadReport(CancellationToken cancellationToken = default, bool background = false)
     {
         SourceDescription = DescribeSource();
         if (DataOverride is { } path)
@@ -901,10 +936,11 @@ public sealed class AppServices
             return new FileDataSource(SourceResolution.FileFor(Settings.GetString(SettingsKeys.FilePath))).Load();
         }
 
-        return _loadCliReport?.Invoke(cancellationToken) ?? BuildRunner(cancellationToken).Export();
+        return _loadCliReport?.Invoke(cancellationToken) ?? BuildRunner(cancellationToken, background: background).Export();
     }
 
-    public CliRunner BuildRunner(CancellationToken cancellationToken = default, TimeSpan? timeout = null)
+    public CliRunner BuildRunner(CancellationToken cancellationToken = default, TimeSpan? timeout = null,
+        bool background = false)
     {
         var configuredDir = Settings.Str(SettingsKeys.CliWorkingDirectory, SettingsDefaults.CliWorkingDirectory).Trim();
         return new CliRunner
@@ -913,6 +949,7 @@ public sealed class AppServices
             Command = CustomCliCommand.Effective(Settings.GetString(SettingsKeys.CliCommand)),
             CancellationToken = cancellationToken,
             Timeout = timeout ?? TimeSpan.FromSeconds(300),
+            Background = background,
         };
     }
 
@@ -1000,6 +1037,41 @@ public sealed class AppServices
     }
 
     public void NotifyChanged() => Changed?.Invoke();
+
+    /// <summary>打开设置的同步页；托盘运行时接到 <see cref="TrayController.ShowSyncSettings"/>。</summary>
+    public Action ShowSyncSettings { get; set; } = () => { };
+
+    /// <summary>iCloud 同步的开关（设置页和欢迎窗口共用）：变了就重置上传状态并刷新一次。</summary>
+    public void SetCloudSyncEnabled(bool value)
+    {
+        Settings.Set(SettingsKeys.CloudSyncEnabled, value);
+        CloudSync.SetEnabled(value);
+        if (value) CloudSync.ResetUploadState();
+        else CloudSignIn.Cancel();
+        LoadCloudAccountCode();
+        NotifyChanged();
+        if (value) RefreshForSync();
+    }
+
+    /// <summary>刷新一次用量，成功后会走到上传（跑 CLI 要几秒，放后台）。</summary>
+    public void RefreshForSync() => Task.Run(() => Refresh(RefreshTrigger.UserInitiated));
+
+    public void LoadCloudAccountCode()
+    {
+        if (SnapshotMode) return;
+        var sync = CloudSync;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await sync.LoadAccountCodeAsync();
+            }
+            catch (Exception)
+            {
+                // 识别码拿不到：设置的同步页给「重试」。
+            }
+        });
+    }
 
     /// <summary>把回调切到 UI 线程；测试可换成直接执行（默认走 Avalonia 的 Dispatcher）。</summary>
     public Action<Action> DispatchAction { get; set; } = Dispatch;

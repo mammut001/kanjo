@@ -76,11 +76,12 @@ public static class SubscriptionValue
             }
             else if (!percentOnly)
             {
-                var ended = L10n.Tr("overview.quota.ended");
+                var unused = IsUnused(window.FiveHourUsedPercent, window.FiveHourResetsAt);
+                var ended = unused ? L10n.TrL(language, "overview.quota.unused") : L10n.Tr("overview.quota.ended");
                 rows.Add(new QuotaRow(
                     "five_hour",
                     WindowName(hours),
-                    reset is null ? null : ClampPercent(window.FiveHourUsedPercent),
+                    reset is null && !unused ? null : ClampPercent(window.FiveHourUsedPercent),
                     reset is { } rr ? ResetText(rr, timezone, n, language) : ended,
                     reset is { } rc ? CompactResetText(rc, timezone, n, language) : ended));
             }
@@ -108,17 +109,22 @@ public static class SubscriptionValue
             foreach (var ew in extra)
             {
                 var reset = ReportDates.ParseTimestamp(ew.ResetsAt) is { } r && r > n ? r : (DateTimeOffset?)null;
-                var ended = L10n.Tr("overview.quota.ended");
+                var unused = IsUnused(ew.UsedPercent, ew.ResetsAt);
+                var ended = unused ? L10n.TrL(language, "overview.quota.unused") : L10n.Tr("overview.quota.ended");
                 rows.Add(new QuotaRow(
                     ew.Id,
                     ExtraWindowTitle(ew, language),
-                    reset is null ? null : ClampPercent(ew.UsedPercent),
+                    reset is null && !unused ? null : ClampPercent(ew.UsedPercent),
                     reset is { } rr ? ResetText(rr, timezone, n, language) : ended,
                     reset is { } rc ? CompactResetText(rc, timezone, n, language) : ended));
             }
         }
         return rows;
     }
+
+    /// <summary>0% 且没有重置时间：窗口从第一次使用才开始计时，这是还没用过，不是已结束。</summary>
+    private static bool IsUnused(double? percent, string? resetsAt) =>
+        ReportDates.ParseTimestamp(resetsAt) is null && percent is { } p && double.IsFinite(p) && p <= 0;
 
     public static string WindowName(int hours, string? language = null) =>
         hours == 720 ? L10n.TrL(language, "overview.quota.monthly")
@@ -258,7 +264,7 @@ public static class SubscriptionValue
             .ToList();
     }
 
-    /// <summary>按各 agent 自己的 cycle_start 过滤后的金额。项目走 by_day，两个桶走 sessions_detail。</summary>
+    /// <summary>按各 agent 自己的 cycle_start 过滤后的金额。项目走 by_day，两个桶走 by_model_by_day（旧报告没有时走 sessions_detail）。</summary>
     public static CycleUsage CycleUsageOf(UsageReport report, DateTimeOffset? now = null)
     {
         var spec = RangeEngine.Spec(TimeRange.BillingCycle, report, now);
@@ -277,10 +283,12 @@ public static class SubscriptionValue
             if (costs.Count > 0) byProject[p.Id] = costs;
         }
 
-        foreach (var s in filtered.Unattributed.SessionsDetail.Concat(filtered.Excluded.SessionsDetail))
+        foreach (var bucket in new[] { filtered.Unattributed, filtered.Excluded })
         {
-            var (c, _) = spec.InRangeCostAndTokens(s);
-            totals[s.Agent] = totals.GetValueOrDefault(s.Agent) + c;
+            foreach (var (agent, usage) in bucket.UsageByAgent(spec))
+            {
+                totals[agent] = totals.GetValueOrDefault(agent) + usage.Cost;
+            }
         }
 
         return new CycleUsage(totals, byProject);

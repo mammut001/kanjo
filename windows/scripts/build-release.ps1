@@ -13,7 +13,8 @@
 # SHA-256 pins) and the kanjo-cli.zip step in CI:
 #   python\   official embeddable Python, `._pth` extended with `../cli` so `python.exe -m kanjo`
 #             finds the CLI (the CLI is stdlib-only, so `import site` is not needed)
-#   cli\      cli/kanjo (no __pycache__ / *.pyc) + cli/pricing.json + cli/pricing_overrides.json
+#   cli\      cli/kanjo + cli/pricing.json + cli/pricing_overrides.json, with bytecode compiled
+#             for the bundled Python (the app never writes any, see ProcessRunner)
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][string]$Version,
@@ -162,12 +163,28 @@ Copy-Item -Path (Join-Path $Repo "cli\pricing.json"), (Join-Path $Repo "cli\pric
 Copy-Item -Path (Join-Path $Repo "VERSION") -Destination (Join-Path $CliDir "VERSION")
 Copy-Item -Path (Join-Path $Repo "THIRD_PARTY_NOTICES.md") -Destination $Out
 
+# Without bytecode every CLI call recompiles all of kanjo, which is about half of its start-up time.
+# Bytecode depends on the Python version, not the architecture, so an arm64 bundle can be compiled by
+# the x64 Python. unchecked-hash: unpacking the installer changes the file times.
+Write-Host "==> compile CLI bytecode" -ForegroundColor Cyan
+$Compiler = @(
+    (Join-Path $PyDir "python.exe"),
+    (Join-Path $Dist "win-x64\python\python.exe"),
+    "python"
+) | Where-Object {
+    try { (& $_ -c "import sys; print(sys.implementation.cache_tag)" 2>$null) -eq "cpython-312" } catch { $false }
+} | Select-Object -First 1
+if (-not $Compiler) { throw "no Python 3.12 that runs here to compile the CLI (build win-x64 first)" }
+& $Compiler -m compileall -q --invalidation-mode unchecked-hash (Join-Path $CliDir "kanjo") $SitePkgs
+if ($LASTEXITCODE -ne 0) { throw "compileall failed with $LASTEXITCODE" }
+
 Write-Host "==> verify bundle layout" -ForegroundColor Cyan
 $required = @(
     (Join-Path $Out "Kanjo.exe"),
     (Join-Path $PyDir "python.exe"),
     (Join-Path $PyDir "Lib\site-packages\tzdata\zoneinfo\America\New_York"),
     (Join-Path $CliDir "kanjo\__init__.py"),
+    (Join-Path $CliDir "kanjo\__pycache__\cli.cpython-312.pyc"),
     (Join-Path $CliDir "pricing.json"),
     (Join-Path $CliDir "pricing_overrides.json"),
     (Join-Path $CliDir "VERSION"),

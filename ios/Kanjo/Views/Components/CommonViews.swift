@@ -15,6 +15,7 @@ struct SectionHeader: View {
 /// 示例数据提示条，额度页和总览共用。
 struct SampleBanner: View {
     var store: SnapshotStore?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var realDataAvailable: Bool {
         store?.realDataAvailable == true
@@ -28,8 +29,8 @@ struct SampleBanner: View {
             Text(L10n.tr(realDataAvailable ? "ios.sample.arrived" : "ios.sample.banner"))
                 .font(.caption)
                 .foregroundStyle(realDataAvailable ? .primary : .secondary)
-                // 德语 / 西班牙语 / 印地语的提示更长，给三行，不再截成省略号。
-                .lineLimit(3)
+                // 德语 / 西班牙语 / 印地语的提示更长，给三行；大字号不限行数，不截成省略号。
+                .lineLimit(typeSize > .large ? nil : 3)
                 .minimumScaleFactor(0.9)
             Spacer(minLength: 6)
             Button {
@@ -121,19 +122,29 @@ struct TornPaper: Shape {
     }
 }
 
-/// 小票上的一行：名目……点线……金额。
+/// 小票上的一行：名目……点线……金额。大字号放不下时金额另起一行，数字不截断。
 struct ReceiptLine: View {
     let label: String
     let value: String
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(label)
-            Line()
-                .stroke(ReceiptPalette.rule, style: StrokeStyle(lineWidth: 1.5, dash: [1.5, 4]))
-                .frame(height: 1)
-            Text(value)
-                .fontWeight(.bold)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(label).layoutPriority(1)
+                Line()
+                    .stroke(ReceiptPalette.rule, style: StrokeStyle(lineWidth: 1.5, dash: [1.5, 4]))
+                    .frame(height: 1)
+                Text(value)
+                    .fontWeight(.bold)
+                    .layoutPriority(1)
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(label)
+                Text(value)
+                    .fontWeight(.bold)
+                    .minimumScaleFactor(0.5)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
         }
         .font(.footnote)
         .monospacedDigit()
@@ -383,7 +394,7 @@ struct ProjectRowView: View {
     var showsChevron = true
 
     var body: some View {
-        HStack(spacing: 10) {
+        ValueRow(spacing: 10) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     if isPinned {
@@ -401,9 +412,10 @@ struct ProjectRowView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
-                    .lineLimit(1)
+                    // 最后一段是 credits：放不下就换行，截成「1,23…」会被读成别的数。
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            Spacer(minLength: 8)
+        } value: {
             Text(Fmt.money(project.cost, currency: currency))
                 .font(.subheadline.weight(.semibold))
                 .monospacedDigit()
@@ -430,7 +442,82 @@ struct ProjectRowView: View {
         if project.credits > 0 {
             parts.append(L10n.tr("overview.credits_count", Fmt.credits(project.credits)))
         }
-        return parts.joined(separator: " · ")
+        return parts.joined(separator: "\u{00A0}· ")
+    }
+}
+
+/// 左边名字、右边数值的一行。数值不截断也不从中间折行，名字让位；
+/// 辅助功能字号下名字和数值各占一行。
+struct ValueRow<Leading: View, Value: View>: View {
+    var spacing: CGFloat = 8
+    @ViewBuilder let leading: () -> Leading
+    @ViewBuilder let value: () -> Value
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: spacing) { leading() }
+                HStack(spacing: spacing) { value() }
+                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+        } else {
+            HStack(spacing: spacing) {
+                leading()
+                Spacer(minLength: 8)
+                HStack(spacing: spacing) { value() }
+                    .lineLimit(1)
+                    .layoutPriority(1)
+            }
+        }
+    }
+}
+
+/// 平时横排，辅助功能字号下竖排。
+struct AdaptiveStack<Content: View>: View {
+    var spacing: CGFloat = 8
+    var stackedSpacing: CGFloat = 4
+    @ViewBuilder let content: () -> Content
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: stackedSpacing) { content() }
+        } else {
+            HStack(alignment: .firstTextBaseline, spacing: spacing) { content() }
+        }
+    }
+}
+
+/// Token 明细里的一格：色点 + 名目，下面是数量。
+struct TokenMetric: View {
+    let label: String
+    let value: Int
+    /// nil = 空心圆（thinking 已含在输出里）。
+    let color: Color?
+    @ScaledMetric(relativeTo: .footnote) private var valueSize: CGFloat = 14
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 4) {
+                if let color {
+                    Circle().fill(color).frame(width: 6, height: 6)
+                } else {
+                    Circle().strokeBorder(Color.secondary, lineWidth: 1).frame(width: 6, height: 6)
+                }
+                Text(label)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Text(Fmt.tokens(value))
+                .font(.system(size: valueSize, weight: .medium, design: .monospaced).monospacedDigit())
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -439,7 +526,7 @@ struct ModelRowView: View {
     let currency: String
 
     var body: some View {
-        HStack(spacing: 8) {
+        ValueRow(spacing: 8) {
             AgentDot(agent: model.agent, size: 7)
             Text(model.model)
                 .font(.system(.subheadline, design: .monospaced))
@@ -450,7 +537,7 @@ struct ModelRowView: View {
                     .font(.caption2)
                     .foregroundStyle(IOSPalette.quotaWarn)
             }
-            Spacer(minLength: 8)
+        } value: {
             Text(Fmt.tokens(model.tokens.total))
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -497,18 +584,15 @@ struct SessionRowView: View {
                 Text(Fmt.money(session.cost, currency: currency))
                     .font(.subheadline.weight(.medium))
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .layoutPriority(1)
             }
-            HStack(spacing: 5) {
-                Text(Fmt.timestamp(session.started)).monospacedDigit()
-                Text("·")
-                Text(L10n.tr("overview.tokens_count", Fmt.tokens(session.tokens.total))).monospacedDigit()
-                if session.credits > 0 {
-                    Text("·")
-                    Text(L10n.tr("overview.credits_count", Fmt.credits(session.credits))).monospacedDigit()
-                }
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            // 一整段文字：放不下时按词换行，各段不会各自折成几行。
+            Text(detail)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+                .fixedSize(horizontal: false, vertical: true)
             if !session.models.isEmpty {
                 Text(session.models.joined(separator: ", "))
                     .font(.system(.caption2, design: .monospaced))
@@ -520,6 +604,14 @@ struct SessionRowView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .contentShape(Rectangle())
+    }
+
+    private var detail: String {
+        var parts = [Fmt.timestamp(session.started), L10n.tr("overview.tokens_count", Fmt.tokens(session.tokens.total))]
+        if session.credits > 0 {
+            parts.append(L10n.tr("overview.credits_count", Fmt.credits(session.credits)))
+        }
+        return parts.joined(separator: "\u{00A0}· ")
     }
 }
 
@@ -579,12 +671,11 @@ struct SessionListView: View {
                     .padding(14)
             } else {
                 let list = sorted
-                let shown = showAll ? list : Array(list.prefix(initialLimit))
-                ForEach(Array(shown.enumerated()), id: \.element.id) { index, session in
-                    if index > 0 {
-                        Divider().padding(.leading, 14)
-                    }
-                    SessionRowView(session: session, currency: currency)
+                if showAll {
+                    // 会话可能有几千个，全部创建会卡住：只创建看得见的行。
+                    LazyVStack(alignment: .leading, spacing: 0) { rows(list) }
+                } else {
+                    rows(Array(list.prefix(initialLimit)))
                 }
                 if list.count > initialLimit {
                     Divider().padding(.leading, 14)
@@ -604,6 +695,15 @@ struct SessionListView: View {
                     .buttonStyle(.plain)
                 }
             }
+        }
+    }
+
+    private func rows(_ shown: [Session]) -> some View {
+        ForEach(Array(shown.enumerated()), id: \.element.id) { index, session in
+            if index > 0 {
+                Divider().padding(.leading, 14)
+            }
+            SessionRowView(session: session, currency: currency)
         }
     }
 }

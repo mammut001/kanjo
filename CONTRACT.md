@@ -31,7 +31,8 @@ UI 是 macOS 菜单栏 SwiftUI 应用。它有两种取数方式：
   "currency": "USD",                          // 第一版固定 USD，UI 不需要处理其他币种
   "cost_note": "API-equivalent cost estimated from public API prices. Not actual subscription spend.",
   "config": {
-    "dominant_threshold": 0.8
+    "dominant_threshold": 0.8,
+    "wsl": {"enabled": false}                 // 仅 Windows 且装了 WSL 发行版时出现：是否也读 WSL 里的日志（`wsl.enabled`）
   },
   "quota_windows": {                          // 各 agent 的额度窗口，供 UI 的「Since reset」范围用；拿不到的 agent 不出现
     "claude": {
@@ -92,7 +93,7 @@ UI 是 macOS 菜单栏 SwiftUI 应用。它有两种取数方式：
       "cycle_source": "subscription_date",    // subscription_date（从订阅创建日推出）| manual（用户设置）| rolling_30d（不知道续费日：cycle_start = 现在往前 30 天，cycle_end = 现在，anchor_day 为 null；UI 标「day assumed」并引导设置）
       "extra_usage_enabled": false,           // Claude 的 hasExtraUsageEnabled：true 表示超额会真实扣款，UI 要单独标出
       "source": "detected",                   // detected（本机读到）| manual（用户配置）
-      "accounts_priced": 2,                   // 可选（仅 antigravity 且至少为一个账号配置了计划时出现）：已配置计划的账号数；此时 monthly_price_usd 为各已配账号月费之和，plan_label 为汇总标签（如 "Google AI Ultra ×2 + Google AI Pro"）
+      "accounts_priced": 2,                   // 可选（仅 antigravity 且至少为一个账号配置了计划时出现）：已配置计划的账号数；此时 monthly_price_usd 为各已配账号月费之和（有账号月费未知时为 null），plan_label 为汇总标签（如 "Google AI Ultra ×2 + Google AI Pro"）
       "account": {                            // 可选：检测到的账号信息；拿不到时不出现；--mobile 导出不含该字段
         "email": "user@example.com",          // 账号邮箱
         "name": "Jane Doe"                    // 显示名或组织名；无对应信息时为 null
@@ -116,7 +117,7 @@ UI 是 macOS 菜单栏 SwiftUI 应用。它有两种取数方式：
           "plan_label": "Google AI Ultra",
           "monthly_price_usd": 249.99
         },
-        "quota": {                            // 可选：该账号作为当前账号期间最后一次采集到的 live 额度快照（随切换保留各自最后一次读数）；从未采到时不出现
+        "quota": {                            // 可选：该账号最后一次采集到的 live 额度快照：读数自带账号时记给那个账号，否则记给 CLI 当前账号（随切换保留各自最后一次读数）；从未采到时不出现
           "captured_at": "2026-11-17T21:30:00Z",
           "windows": [                        // 与实时额度卡一致的窗口列表（主周/5h 窗口及 extra_windows）；resets_at 已过时 used_percent 为 null
             { "id": "weekly", "title": "Weekly", "used_percent": 10.0, "resets_at": "2026-11-24T15:07:30Z", "window_hours": 168 },
@@ -379,7 +380,7 @@ UI 是 macOS 菜单栏 SwiftUI 应用。它有两种取数方式：
 UI 提供范围切换：`All`、`7d`（含今天的最近 7 个自然日）、`30d`、`Last week`（上一个周一到周日）、
 `Since reset`（各 agent 自己的周窗口起点 = `weekly_resets_at - weekly_window_hours`，缺 `quota_windows` 的 agent 在该范围下不计入并在 UI 标明）、
 `Billing cycle`（各 agent 自己的 `subscriptions[agent].cycle_start` 到现在，缺 `subscriptions` 的 agent 不计入并标明）、
-`Custom dates`（用户选的起止两天，两端都含，按报告 `timezone` 切天；目前只有 Mac 版）。
+`Custom dates`（用户选的起止两天，两端都含，按报告 `timezone` 切天；Mac 和 Windows 版有，iPhone 版没有）。
 范围内的项目 cost / tokens 由 `by_day` 的 `by_agent` / `by_agent_tokens` 按天累加得出；sessions 数按会话在该范围内有用量计入（优先使用会话的按日数据，否则以 [started, ended] 与范围区间有重叠即计入）。非 All 范围下的 By model 及桶的花费与 tokens 仅计入范围内的份额（优先使用会话按日数据，否则按范围用量比例与区间重叠缩放，使得模型行总 token 数与总览 hero 保持严格一致）。
 对账行只在 `All` 下显示。`cost_note` 在任何范围下都显示。
 
@@ -407,6 +408,7 @@ UI 遇到更高的 `schema_version` 显示警告但继续渲染。
 
 CLI 把每个解析过的会话永久存入账本 `~/.local/share/kanjo/ledger.json`（目录可用 `KANJO_DATA_DIR` 覆盖）。
 原始日志文件被删除后，它的会话仍从账本读出并计入导出，所以**清理磁盘不会丢统计**。
+账本损坏时，读得出的行和 `ledger.meta.json` 里的副本会用来重建；原文件改名为 `ledger.json.unreadable-<时间>` 保留，不会被覆盖。`ledger.journal.jsonl` 里读不出的行会跳过，合并前整个文件同样改名保留。
 导出文档顶层多一个可选对象：
 
 ```jsonc
@@ -466,11 +468,12 @@ CLI 把每个解析过的会话永久存入账本 `~/.local/share/kanjo/ledger.j
 - Worktree 条目来源：Codex 的 `~/.codex/worktrees/*`（`codex:worktree:<相对路径>`）；Claude Code 草稿目录（`/tmp/claude-<uid>`，Windows 为 `%TEMP%\claude`，没有 uid）里最多 6 层深的 linked worktree（`.git` 是指向 `<repo>/.git/worktrees/<name>` 的文件；跳过 `node_modules` / `.build` / `.git` / `DerivedData` 等，不进入已找到的 worktree），id 为 `claude:worktree:<相对草稿根目录的路径>`；已知仓库（来自 `kanjo export` 的仓库缓存）下的 `<repo>/.claude/worktrees/*`，id 为 `claude:repo-worktree:<仓库目录名>/<名字>`。
 - Claude 草稿目录按会话拆分：每个 `<project>/<session>` 目录是一条 `claude:scratch:<project>/<session>`（不含其中的 worktree），`claude:scratch` 只剩根目录和项目目录里零散的文件。各条目字节数互不重叠。`kanjo disk clean claude:scratch` 表示“全部 Claude 草稿条目”（每条各自判断 `blocked`）；清理含有其他条目的目录时只移动它们之外的内容，worktree 原地保留。
 - `merged`（worktrees 条目，新增字段，旧客户端可忽略）：离线判断，默认分支依次取 `origin/HEAD` 指向的分支（如 `origin/main`）、`origin/main`、`origin/master`、本地 `main`、`master`。HEAD 是默认分支的祖先即为已合并；或 squash 合并：从 merge-base 到 HEAD 改动过的每个文件在默认分支末端内容完全相同（分支上删掉的文件在默认分支上也不存在），且分支至少有一个提交。git 失败或找不到默认分支时为 `null`。结果按（路径，HEAD sha，默认分支 sha）缓存。
-- 已合并 worktree 的 `blocked`：有未提交改动（含未被忽略的未跟踪文件）→ `uncommitted_changes`；一小时内有文件写入，或有进程的工作目录或打开的文件在里面 → `active`。POSIX 用 `lsof`（尽力而为），`lsof` 不可用或超时时视为未知，同样记 `active`；Windows 把目录改名成它自己（名字和时间戳不变，NTFS 在有进程占用时拒绝），正在运行的程序或已加载的库不会挡住改名，所以里面任何 `.exe` / `.dll` / `.pyd` / `.node` 打不开写入也算占用（只读文件除外）；`disk clean` 在 `git worktree remove` 前再问一次，并给 remove 加 `core.longpaths=true`，避免超过 260 字符的路径让工作树只删掉一半。Windows 上本身是 junction 的 worktree 一律 `refused`（git 只删自己的记录，文件原地保留）。未合并或 `merged` 为 `null` 的 worktree 仍按 24 小时规则。
+- 已合并 worktree 的 `blocked`：有未提交改动（含未被忽略的未跟踪文件）→ `uncommitted_changes`；一小时内有文件写入，或有进程的工作目录或打开的文件在里面（git 自己的 `fsmonitor--daemon` 不算）→ `active`。POSIX 用 `lsof`（尽力而为），`lsof` 不可用或超时时视为未知，同样记 `active`；Windows 把目录改名成它自己（名字和时间戳不变，NTFS 在有进程占用时拒绝），正在运行的程序或已加载的库不会挡住改名，所以里面任何 `.exe` / `.dll` / `.pyd` / `.node` 打不开写入也算占用（只读文件除外）；`disk clean` 在 `git worktree remove` 前再问一次，并给 remove 加 `core.longpaths=true`，避免超过 260 字符的路径让工作树只删掉一半。Windows 上本身是 junction 的 worktree 一律 `refused`（git 只删自己的记录，文件原地保留）。未合并或 `merged` 为 `null` 的 worktree 仍按 24 小时规则。
 - `scratch` 条目在 24 小时规则之外：mtime 已空闲时用一次全局 `lsof`（列出各进程的 cwd 与打开文件路径）判断是否占用；探测未知时 `blocked` 含 `active`。`kanjo disk clean` 整次调用对 `scratch` 再跑一次同样的全局探测（不是按条目各探一次）。Windows 没有 `lsof`，对每个条目用上面的目录探测（在扫描线程和 git 进程都结束之后做，免得扫描自己被算成占用）。
 - `kind` 与 `deletable` 的默认对应：`cache` → always；`sessions` → after_import；`scratch` / `worktrees` → when_clean；`memory`（如 Antigravity 的跨会话记忆）→ never；`other` → never。
 - `kanjo disk clean <id>... [--older-than 30d] [--dry-run] [--yes]`：只对 `blocked` 为空的条目生效；文件移入 `~/.Trash/kanjo-<时间戳>/`，不直接删除；git worktree 通过主仓库 `git worktree remove` 拆除；没有 `--yes` 时等同 `--dry-run`。输出 JSON：`{ "moved": [...路径], "freed_bytes": N, "skipped": [{ "id", "reason" }] }`。
   - Windows 上没有 `~/.Trash`：文件和目录交给回收站（`SHFileOperationW`，`FOF_ALLOWUNDO`），结果里额外带 `"trash_dir": "Recycle Bin"`（字面字符串，不是路径）。`moved` / `freed_bytes` / `skipped` 的含义不变；被别的程序占用而移不动的文件是单条 `{ "id": <条目 id>, "reason": "move_failed" }`，不影响同一条目里的其他文件。显式给了 `trash_dir`（或 `KANJO_TRASH_DIR`）时仍按普通目录移动。
+  - 会话目录带 `--older-than` 时以会话为单位：一个会话只要有一个日志比期限新，或还没导入，它的其他文件（项目目录、标题、附件、子代理日志）就一起留下。没导入的日志在 `skipped` 里列出（`not_imported`），因会话仍在使用而留下的文件不列出。
   - 按文件移动（如 `--older-than`）中途失败时：`moved` / `freed_bytes` 仍列出已成功移动的路径与字节；未移动的文件出现在 `skipped` 里（`id` 为文件路径，`reason` 为 `move_failed`），并可能再加一条条目级的 `move_failed`。
 - `kanjo disk clean --merged-worktrees [--dry-run] [--yes]`：在给定的 id 之外，选中所有 `merged == true` 的 worktree 条目，照常经过 `blocked` 检查后用 `git worktree remove`（从不加 `--force`，从不删除分支和提交）拆除；`moved` 列出拆除的路径，`freed_bytes` 是释放的字节数。未合并（或无法判断）的 worktree 出现在 `skipped` 里，`reason` 为 `"not_merged"`；被阻止的为 `blocked` 里的原因（`uncommitted_changes` / `active`）；git 拒绝时 `reason` 为 `"worktree_remove_failed"`，并可能附带 `"detail"`（git 的第一行错误信息）。不带 id 也不带 `--merged-worktrees` 时退出码 2。
 - `--only-paths -` 从 stdin 读取 dry-run 的 `moved` JSON 路径数组，`--only-paths JSON` 也接受内联数组；只移动数组中仍通过检查的路径，其他候选路径及不再可移动的预览路径以 `changed` 跳过。空数组不移动任何路径。
@@ -563,7 +566,7 @@ CLI 把每个解析过的会话永久存入账本 `~/.local/share/kanjo/ledger.j
 {
   "schema_version": 1,
   "kind": "kanjo-family-report",
-  "member_label": "Alice (MacBook)", // 命令行 `--member-label` 指定；未指定时为 null
+  "member_label": "Alice (MacBook)", // 命令行 `--member-label` 指定；未指定时为 null；名字里的邮箱地址把 @ 换成 -（服务器拒收邮箱）
   "device": {                        // 可选；用于区分同一成员名下的多台电脑，聚合时按设备最新上报相加
     "id": "a1b2c3d4e5f60718",        // 16 位小写十六进制；sha256("kanjo-device-v1:" + machine_id + ":" + os_username)[:16]，无系统 ID 时回退到配置目录 device-id
     "name": "MacBook-Pro",           // `--device-name` / `family.device_name` / 短主机名；去 `@`、最多 40 个可打印字符

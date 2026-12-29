@@ -494,7 +494,7 @@ public sealed class ReportStoresTests : KanjoTestCase
         public int PublishCalls;
         public int FamilyCalls;
 
-        public CliResult RunPublishUsage(string repo, string file, string branch)
+        public CliResult RunPublishUsage(string repo, string file, string branch, bool background)
         {
             Interlocked.Increment(ref PublishCalls);
             Entered.Set();
@@ -502,7 +502,7 @@ public sealed class ReportStoresTests : KanjoTestCase
             return new CliResult(0, "{\"status\":\"pushed\"}", "", false, "python");
         }
 
-        public CliResult RunFamilyReport(string url, string? memberLabel, string token)
+        public CliResult RunFamilyReport(string url, string? memberLabel, string token, bool background)
         {
             Interlocked.Increment(ref FamilyCalls);
             Entered.Set();

@@ -19,7 +19,6 @@ import json
 import math
 import os
 import re
-import shutil
 import subprocess
 import sys
 import threading
@@ -32,13 +31,16 @@ from datetime import datetime, timezone
 from typing import Dict, List, Optional, Tuple
 
 from . import atomic_io, winsupport
-from .net import ssl_context
+from .net import open_url, ssl_context
 from .quota_claude_cache import scan_claude_desktop_cache
+from .sources.base import parse_iso
 
 CACHE_VERSION = 1
 CACHE_TTL = 300  # 5 minutes
 REQUEST_TIMEOUT = 10
 FETCH_BUDGET = REQUEST_TIMEOUT
+SLOW_FAILURE = 1.0     # a check that found nothing and took longer than this ...
+SLOW_FAILURE_WAIT = 120  # ... is not repeated for this many seconds
 MAX_RESPONSE_BYTES = 256 * 1024
 
 
@@ -86,22 +88,12 @@ def _iso_utc(ts: Optional[float]) -> Optional[str]:
         return None
 
 
-def _parse_iso(text: Optional[str]) -> Optional[float]:
-    if not isinstance(text, str) or not text.strip():
-        return None
-    raw = text.strip().replace("Z", "+00:00")
-    try:
-        return datetime.fromisoformat(raw).timestamp()
-    except (ValueError, TypeError):
-        return None
-
-
 def _timestamp(value):
     if isinstance(value, str):
         try:
             value = float(value)
         except ValueError:
-            return _parse_iso(value)
+            return parse_iso(value)
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         return None
     value = float(value)
@@ -163,6 +155,22 @@ def _atomic_write_json(path: str, data: dict) -> None:
 
 def save_quota_cache(data: dict) -> None:
     _atomic_write_json(quota_cache_path(), data)
+
+
+def forget_provider(agent: str) -> None:
+    """Drop a cached reading that belongs to a login no longer in use; the next run fetches again."""
+    cached = load_quota_cache()
+    providers = cached.get("providers") if cached else None
+    if not isinstance(providers, dict) or agent not in providers:
+        return
+    del providers[agent]
+    if isinstance(cached.get("provider_fetched_at"), dict):
+        cached["provider_fetched_at"].pop(agent, None)
+    cached["fetched_at"] = 0
+    try:
+        save_quota_cache(cached)
+    except OSError:
+        pass
 
 
 def _build_antigravity_quota_windows(result: dict) -> List[dict]:
@@ -237,9 +245,14 @@ def _load_raw_antigravity_account_quotas() -> dict:
 
 
 def record_antigravity_account_quota(result: dict, now: Optional[float] = None) -> bool:
-    """Persist the latest live Antigravity quota reading under the current account email."""
+    """Persist the latest live Antigravity quota reading under the account it belongs to.
+
+    The desktop app's language server names its account, which can be another one than
+    the CLI's; only a reading without a name counts for the CLI's current account.
+    """
+    from .antigravity_accounts import normalize_email
     now_ts = time.time() if now is None else float(now)
-    current = _current_antigravity_account()
+    current = normalize_email(result.get("email")) or _current_antigravity_account()
     if not current:
         return False
     windows = _build_antigravity_quota_windows(result)
@@ -282,7 +295,7 @@ def load_antigravity_account_quotas(now: Optional[float] = None) -> Dict[str, di
                 continue
             resets_at = w.get("resets_at")
             resets_str = resets_at if isinstance(resets_at, str) and resets_at.strip() else None
-            reset_ts = _parse_iso(resets_str) if resets_str else None
+            reset_ts = parse_iso(resets_str) if resets_str else None
             if reset_ts is None or reset_ts <= now_ts:
                 used_pct = None
             else:
@@ -345,7 +358,9 @@ def ensure_quota_cache(no_network: bool = False) -> None:
     never build an export. Without this, a fresh install would show none of those
     plans until the first export.
     """
-    if load_quota_cache() is not None:
+    cache = load_quota_cache()
+    # A file that only notes a failed check holds no plans yet.
+    if cache is not None and (cache.get("providers") or "failed_at" not in cache):
         return
     try:
         fetch_all_quotas(no_network=no_network)
@@ -592,10 +607,8 @@ def _find_agy_executable() -> Optional[str]:
             if os.path.isfile(executable) and os.access(executable, os.X_OK):
                 return executable
     if winsupport.is_windows():
-        # shutil.which applies PATHEXT, so it also finds shims the loop above did not name.
-        found = shutil.which("agy")
-        if found and os.path.isabs(found):
-            return found
+        # which() applies PATHEXT, so it also finds shims the loop above did not name.
+        return winsupport.which("agy")
     return None
 
 
@@ -659,17 +672,17 @@ def _parse_antigravity_cli_usage(output: str, now: float) -> Optional[dict]:
             continue
         try:
             percent = float(remaining[:-1])
-            reset_time = datetime.fromisoformat(reset.replace("Z", "+00:00"))
         except ValueError:
             continue
-        if not 0 <= percent <= 100 or reset_time.tzinfo is None:
+        reset_ts = parse_iso(reset)
+        if not 0 <= percent <= 100 or reset_ts is None:
             continue
         if label in buckets:
             return None
         buckets[label] = {
             "displayName": label,
             "remainingFraction": percent / 100.0,
-            "resetTime": reset_time.timestamp(),
+            "resetTime": reset_ts,
             "windowMinutes": minutes[label],
         }
 
@@ -883,7 +896,7 @@ def fetch_codex_quota(now: float, timeout: int = REQUEST_TIMEOUT) -> Optional[di
         req.add_unredirected_header("ChatGPT-Account-Id", account_id)
 
     try:
-        with urllib.request.urlopen(req, timeout=min(timeout, REQUEST_TIMEOUT), context=ssl_context()) as res:
+        with open_url(req, timeout=min(timeout, REQUEST_TIMEOUT), context=ssl_context()) as res:
             parsed = urllib.parse.urlparse(res.geturl())
             if parsed.scheme != "https" or parsed.hostname != "chatgpt.com":
                 _debug_log("codex", "parse_error")
@@ -1038,8 +1051,8 @@ def _claude_from_config(now: float) -> Optional[dict]:
             if isinstance(cached, dict):
                 util = cached.get("utilization")
                 if isinstance(util, dict):
-                    seven_reset = _parse_iso(util.get("seven_day", {}).get("resets_at")) if isinstance(util.get("seven_day"), dict) else None
-                    five_reset = _parse_iso(util.get("five_hour", {}).get("resets_at")) if isinstance(util.get("five_hour"), dict) else None
+                    seven_reset = parse_iso(util.get("seven_day", {}).get("resets_at")) if isinstance(util.get("seven_day"), dict) else None
+                    five_reset = parse_iso(util.get("five_hour", {}).get("resets_at")) if isinstance(util.get("five_hour"), dict) else None
                     if (seven_reset is None or seven_reset <= now) and (five_reset is None or five_reset <= now):
                         return None
                     res = parse_claude_usage(util, now=now)
@@ -1070,7 +1083,7 @@ def fetch_claude_quota(now: float, timeout: int = REQUEST_TIMEOUT) -> Optional[d
             req.add_unredirected_header("Authorization", f"Bearer {token}")
 
             try:
-                with urllib.request.urlopen(req, timeout=min(timeout, REQUEST_TIMEOUT), context=ssl_context()) as res:
+                with open_url(req, timeout=min(timeout, REQUEST_TIMEOUT), context=ssl_context()) as res:
                     parsed = urllib.parse.urlparse(res.geturl())
                     if parsed.scheme != "https" or parsed.hostname != "api.anthropic.com":
                         _debug_log("claude", "parse_error")
@@ -1093,12 +1106,12 @@ def fetch_claude_quota(now: float, timeout: int = REQUEST_TIMEOUT) -> Optional[d
     # 2. Claude Desktop HTTP cache scan (~/Library/Application Support/Claude/Cache/Cache_Data)
     cache_result = scan_claude_desktop_cache(now=now, cache_dir=claude_cache_dir)
     if cache_result:
-        return cache_result
+        return dict(cache_result, _fallback=True)
 
     # 3. ~/.claude.json cachedUsageUtilization fallback (only if its window hasn't ended)
     cached_result = _claude_from_config(now)
     if cached_result:
-        return cached_result
+        return dict(cached_result, _fallback=True)
 
     _debug_log("claude", "no_credentials")
     return None
@@ -1118,7 +1131,7 @@ def extract_claude_extra_windows(payload: dict, now: float) -> List[dict]:
         if not isinstance(bucket, dict):
             continue
         pct = _percentage(bucket.get("utilization"))
-        reset = _parse_iso(bucket.get("resets_at"))
+        reset = parse_iso(bucket.get("resets_at"))
         if reset is None and pct is None:
             continue
         if reset is not None and reset <= now:
@@ -1159,7 +1172,7 @@ def extract_claude_extra_windows(payload: dict, now: float) -> List[dict]:
                 continue
             raw_pct = item.get("percent_precise") if item.get("percent_precise") is not None else item.get("percent")
             pct = _percentage(raw_pct)
-            reset = _parse_iso(item.get("resets_at"))
+            reset = parse_iso(item.get("resets_at"))
             if reset is None and pct is None:
                 continue
             if reset is not None and reset <= now:
@@ -1188,7 +1201,7 @@ def parse_claude_usage(data: dict, now: float) -> Optional[dict]:
 
     # Weekly
     sec_pct = _percentage(seven.get("utilization"))
-    sec_reset = _parse_iso(seven.get("resets_at"))
+    sec_reset = parse_iso(seven.get("resets_at"))
     sec_hours = 168
     if sec_reset is not None and sec_reset <= now:
         period = sec_hours * 3600
@@ -1197,7 +1210,7 @@ def parse_claude_usage(data: dict, now: float) -> Optional[dict]:
 
     # 5h
     pri_pct = _percentage(five.get("utilization"))
-    pri_reset = _parse_iso(five.get("resets_at"))
+    pri_reset = parse_iso(five.get("resets_at"))
     pri_hours = 5
     if pri_reset is not None and pri_reset <= now:
         pri_reset = None
@@ -1254,7 +1267,7 @@ def _load_grok_auth() -> Optional[str]:
         if isinstance(token, str) and token.strip():
             expires_at = entry.get("expires_at")
             if isinstance(expires_at, str):
-                exp = _parse_iso(expires_at)
+                exp = parse_iso(expires_at)
                 if exp and exp <= time.time():
                     continue  # expired
             return token.strip()
@@ -1277,7 +1290,7 @@ def fetch_grok_quota(now: float, timeout: int = REQUEST_TIMEOUT) -> Optional[dic
     req.add_unredirected_header("Authorization", f"Bearer {token}")
 
     try:
-        with urllib.request.urlopen(req, timeout=min(timeout, REQUEST_TIMEOUT), context=ssl_context()) as res:
+        with open_url(req, timeout=min(timeout, REQUEST_TIMEOUT), context=ssl_context()) as res:
             parsed = urllib.parse.urlparse(res.geturl())
             if parsed.scheme != "https" or parsed.hostname != "cli-chat-proxy.grok.com":
                 _debug_log("grok", "parse_error")
@@ -1310,7 +1323,7 @@ def parse_grok_usage(data: dict, now: float) -> Optional[dict]:
         return None
     period = cfg.get("currentPeriod") if isinstance(cfg.get("currentPeriod"), dict) else {}
     end_raw = period.get("end") or cfg.get("billingPeriodEnd")
-    reset_ts = _parse_iso(end_raw)
+    reset_ts = parse_iso(end_raw)
 
     pct_raw = cfg.get("creditUsagePercent")
     if "creditUsagePercent" not in cfg:
@@ -1400,7 +1413,7 @@ def _load_copilot_token() -> Optional[str]:
                         return tok.strip()
 
     if not os.environ.get("KANJO_DATA_DIR") and not os.environ.get("KANJO_COPILOT_HOSTS"):
-        gh_exe = shutil.which("gh")
+        gh_exe = winsupport.which("gh")
         if gh_exe:
             try:
                 res = subprocess.run(
@@ -1459,7 +1472,7 @@ def parse_copilot_usage(data: dict, now: float) -> Optional[dict]:
         text = reset_raw.strip()
         if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
             text = f"{text}T00:00:00Z"
-        reset_ts = _parse_iso(text)
+        reset_ts = parse_iso(text)
     if reset_ts is None:
         return None
 
@@ -1541,7 +1554,7 @@ def fetch_copilot_quota(now: float, timeout: int = REQUEST_TIMEOUT) -> Optional[
     req.add_unredirected_header("Authorization", f"token {token}")
 
     try:
-        with urllib.request.urlopen(req, timeout=min(timeout, REQUEST_TIMEOUT), context=ssl_context()) as res:
+        with open_url(req, timeout=min(timeout, REQUEST_TIMEOUT), context=ssl_context()) as res:
             parsed = urllib.parse.urlparse(res.geturl())
             if parsed.scheme != "https" or parsed.hostname != "api.github.com":
                 _debug_log("copilot", "parse_error")
@@ -1656,6 +1669,19 @@ def _aged_cached(providers: dict, now: float) -> dict:
     return out
 
 
+def _is_earlier_reading(entry: dict, other: dict) -> bool:
+    """Whether ``entry`` was read before ``other``: usage only grows until a window resets."""
+    def key(quota: dict):
+        parts = []
+        for window in ("weekly", "five_hour"):
+            reset = _timestamp(quota.get(window + "_resets_at"))
+            percent = quota.get(window + "_used_percent")
+            # Reset times jitter by a second or so between answers.
+            parts += [round((reset or 0) / 3600), percent if isinstance(percent, (int, float)) else -1]
+        return parts
+    return key(entry) < key(other)
+
+
 def fetch_all_quotas(now: Optional[float] = None, no_network: bool = False) -> Dict[str, dict]:
     """Fetch live quotas for all supported providers, respecting cache TTL and security rules.
 
@@ -1670,6 +1696,11 @@ def fetch_all_quotas(now: Optional[float] = None, no_network: bool = False) -> D
             providers = cached.get("providers")
             if isinstance(providers, dict) and providers:
                 return _tagged(_aged_cached(providers, now), "cache")
+        # Nothing answered last time and it took long (no route, a firewall): do not make
+        # every export wait for that again.
+        failed_at = cached.get("failed_at")
+        if isinstance(failed_at, (int, float)) and 0 <= now - float(failed_at) < SLOW_FAILURE_WAIT:
+            no_network = True
 
     if no_network or is_network_disabled():
         if cached:
@@ -1698,16 +1729,27 @@ def fetch_all_quotas(now: Optional[float] = None, no_network: bool = False) -> D
                for agent, fetcher in FETCHERS.items()]
     for thread in threads:
         thread.start()
-    deadline = time.monotonic() + FETCH_BUDGET
+    started = time.monotonic()
+    deadline = started + FETCH_BUDGET
     for thread in threads:
         thread.join(max(0, deadline - time.monotonic()))
     with lock:
         completed = dict(results)
 
-    if completed:
-        old_providers = (cached.get("providers") if cached else {}) or {}
-        if not isinstance(old_providers, dict):
-            old_providers = {}
+    old_providers = (cached.get("providers") if cached else {}) or {}
+    if not isinstance(old_providers, dict):
+        old_providers = {}
+    # Claude's own files can be days old. They must not replace what the API said since.
+    kept: Dict[str, dict] = {}
+    for agent, entry in list(completed.items()):
+        if entry.get("_fallback"):
+            completed[agent] = {k: v for k, v in entry.items() if k != "_fallback"}
+            known = _aged_cached(old_providers, now).get(agent)
+            if known and _is_earlier_reading(entry, known):
+                kept[agent] = known
+                del completed[agent]
+
+    if completed or kept:
         merged = dict(old_providers)
         merged.update(completed)
         old_pfa = cached.get("provider_fetched_at") if cached else None
@@ -1725,8 +1767,10 @@ def fetch_all_quotas(now: Optional[float] = None, no_network: bool = False) -> D
             "providers": merged,
             "provider_fetched_at": provider_fetched_at,
         })
-        return _tagged(completed, "live")
+        return {**_tagged(completed, "live"), **_tagged(kept, "cache")}
 
+    if time.monotonic() - started > SLOW_FAILURE:
+        save_quota_cache(dict(cached or {"version": CACHE_VERSION, "providers": {}}, failed_at=now))
     if cached:
         providers = cached.get("providers")
         if isinstance(providers, dict):

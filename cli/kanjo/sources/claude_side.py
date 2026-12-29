@@ -18,7 +18,6 @@ be read.
 
 from __future__ import annotations
 
-import glob
 import json
 import os
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
@@ -93,22 +92,28 @@ def _sibling_snapshots(path: str) -> List[Tuple[str, Snapshot]]:
     """The snapshots near the end of the other logs beside ``path``, with their file names."""
     found: List[Tuple[str, Snapshot]] = []
     folder = os.path.dirname(path)
-    for other in glob.glob(os.path.join(glob.escape(folder), "*.jsonl")):
-        if os.path.basename(other) == os.path.basename(path):
+    try:
+        names = os.listdir(winsupport.extended_path(folder) if os.name == "nt" else folder)
+    except OSError:
+        return found
+    for name in names:
+        if name == os.path.basename(path) or name.startswith(".") or not name.endswith(".jsonl"):
             continue
+        other = os.path.join(folder, name)
         try:
             with open(winsupport.openable_path(other), "rb") as handle:
                 handle.seek(0, os.SEEK_END)
                 handle.seek(max(0, handle.tell() - _SIBLING_TAIL))
                 lines = handle.read().split(b"\n")
-        except OSError:
+        except OSError as exc:
+            winsupport.note_unread(other, exc)
             continue
         for raw in lines:
             if b'"cost-state"' not in raw:
                 continue
             snapshot = read_snapshot(raw, 0.0)
             if snapshot is not None:
-                found.append((os.path.basename(other), snapshot))
+                found.append((name, snapshot))
     return found
 
 
@@ -132,10 +137,11 @@ def _sub_agent_logs(path: str) -> List[str]:
     walk_root = winsupport.extended_path(folder) if os.name == "nt" else folder
     found = []
     for dirpath, _dirnames, filenames in os.walk(walk_root):
+        # Spelled as claude.discover() does, so that both find the same cache entry.
+        inside = folder if dirpath == walk_root else os.path.join(folder, os.path.relpath(dirpath, walk_root))
         for name in filenames:
             if name.endswith(".jsonl") and name.startswith("agent-"):
-                # normpath: a "." segment is taken literally once the path is extended.
-                found.append(os.path.normpath(os.path.join(folder, os.path.relpath(dirpath, walk_root), name)))
+                found.append(os.path.join(inside, name))
     return sorted(found)
 
 
@@ -166,11 +172,13 @@ def side_messages(path: str, snapshots: List[Snapshot], messages: List[Message],
     logged: Dict[object, Message] = {}
     for message in messages:
         logged[message.key or id(message)] = message
+    sub_path = path
     try:
         for sub_path in _sub_agent_logs(path):
             for message in parse_sub_agent(winsupport.openable_path(sub_path)):
                 logged[message.key or id(message)] = message
-    except Exception:
+    except Exception as exc:
+        winsupport.note_unread(sub_path, exc)
         return []
 
     out: List[Message] = []

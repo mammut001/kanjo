@@ -12,13 +12,14 @@ import glob
 import json
 import math
 import os
-import shutil
 import stat
 import subprocess
 import time
 import zlib
 from datetime import datetime, timezone
 from typing import List, Optional
+
+from .sources.base import parse_iso
 
 DEFAULT_CLAUDE_CACHE_DIR = os.path.expanduser(
     os.path.join("~", "Library", "Application Support", "Claude", "Cache", "Cache_Data")
@@ -67,16 +68,6 @@ def _iso_utc(ts: Optional[float]) -> Optional[str]:
         return None
 
 
-def _parse_iso(text: Optional[str]) -> Optional[float]:
-    if not isinstance(text, str) or not text.strip():
-        return None
-    raw = text.strip().replace("Z", "+00:00")
-    try:
-        return datetime.fromisoformat(raw).timestamp()
-    except (OverflowError, OSError, ValueError, TypeError):
-        return None
-
-
 def _decompress_payload(data: bytes) -> Optional[bytes]:
     """Try to decompress gzip, zstandard, brotli, or deflate streams."""
     # 1. Gzip
@@ -112,7 +103,8 @@ def _decompress_payload(data: bytes) -> Optional[bytes]:
             pass
 
         # Try external zstd CLI via pipe (in-memory only, no disk writes)
-        zstd_bin = shutil.which("zstd")
+        from . import winsupport
+        zstd_bin = winsupport.which("zstd")
         if not zstd_bin:
             for candidate in ("/opt/homebrew/bin/zstd", "/usr/local/bin/zstd", "/usr/bin/zstd"):
                 if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
@@ -206,8 +198,8 @@ def _parse_usage_payload(payload: dict, now: float) -> Optional[dict]:
     if not isinstance(seven, dict) and not isinstance(five, dict):
         return None
 
-    seven_reset = _parse_iso(seven.get("resets_at")) if isinstance(seven, dict) else None
-    five_reset = _parse_iso(five.get("resets_at")) if isinstance(five, dict) else None
+    seven_reset = parse_iso(seven.get("resets_at")) if isinstance(seven, dict) else None
+    five_reset = parse_iso(five.get("resets_at")) if isinstance(five, dict) else None
 
     # Ignore any payload whose resets_at is already in the past (<= now)
     weekly_active = seven_reset is not None and seven_reset > now

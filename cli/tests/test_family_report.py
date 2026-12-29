@@ -18,7 +18,7 @@ if FAMILY_SERVER_DIR not in sys.path:
 
 from family_server.validation import validate_report_payload, check_privacy_backstop
 
-from kanjo import cli, export
+from kanjo import cli, export, report_family
 from tests.support import FIXTURE_DIRS
 
 
@@ -192,8 +192,8 @@ class FamilyReportExportTest(unittest.TestCase):
         days = doc["summary"]["days"]
         self.assertEqual(len(days), 62)
         # Verify it kept the latest 62 days
-        expected_last_day = datetime.fromtimestamp(base_ts + 79 * 86400, timezone.utc).strftime("%Y-%m-%d")
-        expected_first_day = datetime.fromtimestamp(base_ts + (80 - 62) * 86400, timezone.utc).strftime("%Y-%m-%d")
+        expected_last_day = datetime.fromtimestamp(base_ts + 79 * 86400).strftime("%Y-%m-%d")
+        expected_first_day = datetime.fromtimestamp(base_ts + (80 - 62) * 86400).strftime("%Y-%m-%d")
         self.assertEqual(days[-1]["period"], expected_last_day)
         self.assertEqual(days[0]["period"], expected_first_day)
         self.assertEqual(export.check_family_report_invariants(doc), [])
@@ -369,6 +369,64 @@ class ReportFamilyCommandTest(unittest.TestCase):
             self.assertEqual(res["status"], "error")
             self.assertIn("Invalid URL", res["message"])
 
+    def test_unusable_token_is_not_repeated_in_the_error(self):
+        for token in ("SECRETabc\nSECRETdef", "SECRET abc", "\u201cSECRETabc\u201d", "SECRET\x00abc"):
+            # An environment variable cannot hold NUL, but the Windows credential store can.
+            with self.subTest(token=token), mock.patch("os.environ.get", side_effect=lambda k, d=None: (
+                    token if k == "KANJO_FAMILY_TOKEN" else d)), \
+                    mock.patch("urllib.request.urlopen") as sent, \
+                    mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+                args = mock.Mock(url="http://127.0.0.1:9")
+                self.assertEqual(report_family.cmd_report_family(args), 1)
+                sent.assert_not_called()
+                self.assertIn("family token", json.loads(out.getvalue())["message"])
+                self.assertNotIn("SECRET", out.getvalue())
+
+    def test_a_redirect_is_not_reported_as_sent(self):
+        import http.server
+        import threading
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers["Content-Length"]))
+                self.send_response(int(self.path.split("/")[1]))
+                self.send_header("Location", "http://127.0.0.1:%d/elsewhere" % self.server.server_port)
+                self.end_headers()
+
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b'{"status": "ok"}')
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        base = "http://127.0.0.1:%d" % server.server_port
+        for status in (301, 302, 303, 307, 308):
+            with self.subTest(status=status), mock.patch("kanjo.report_family.is_network_disabled", return_value=False):
+                code, out, _ = self._run_cli("report-family", "--url", "%s/%d" % (base, status),
+                                             extra_env={"KANJO_FAMILY_TOKEN": "test-token-123"})
+                self.assertEqual(code, 1)
+                self.assertIn("redirects to %s," % base, json.loads(out)["message"])
+
+    def test_reply_from_something_else_is_an_error(self):
+        for body, ok in ((b"<html>Sign in</html>", False), (b"5", False), (b"[1]", False), (b"", True), (b"{}", True)):
+            reply = mock.MagicMock()
+            reply.__enter__.return_value.read.return_value = body
+            with self.subTest(body=body), mock.patch("urllib.request.urlopen", return_value=reply), \
+                    mock.patch("kanjo.report_family.is_network_disabled", return_value=False):
+                code, out, _ = self._run_cli(
+                    "report-family", "--url", "http://127.0.0.1:9",
+                    extra_env={"KANJO_FAMILY_TOKEN": "test-token-123"}
+                )
+                self.assertEqual(code, 0 if ok else 1)
+                if not ok:
+                    self.assertIn("did not come from a Kanjo family server", json.loads(out)["message"])
+
     def test_private_lan_and_tailscale_http_urls_policy(self):
         from kanjo.report_family import is_allowed_family_url, is_lan_http_url
 
@@ -459,7 +517,8 @@ class ReportFamilyCommandTest(unittest.TestCase):
         fake_resp.__enter__.return_value = fake_resp
         fake_resp.read.return_value = json.dumps({"status": "ok", "received_at": "2026-11-09T19:00:00Z"}).encode("utf-8")
 
-        with mock.patch("urllib.request.urlopen", return_value=fake_resp) as mock_open:
+        with mock.patch("urllib.request.urlopen", return_value=fake_resp) as mock_open, \
+             mock.patch("kanjo.report_family.is_network_disabled", return_value=False):
             code, out, err = self._run_cli(
                 "report-family", "--url", "http://192.168.1.10:8788",
                 extra_env={"KANJO_FAMILY_TOKEN": "lan-token-123"},
@@ -477,7 +536,8 @@ class ReportFamilyCommandTest(unittest.TestCase):
         fake_resp.__enter__.return_value = fake_resp
         fake_resp.read.return_value = json.dumps({"status": "ok", "received_at": "2026-11-09T19:00:00Z"}).encode("utf-8")
 
-        with mock.patch("urllib.request.urlopen", return_value=fake_resp) as mock_open:
+        with mock.patch("urllib.request.urlopen", return_value=fake_resp) as mock_open, \
+             mock.patch("kanjo.report_family.is_network_disabled", return_value=False):
             code, out, err = self._run_cli(
                 "report-family", "--url", "http://192.168.1.10:8788",
                 extra_env={"KANJO_FAMILY_TOKEN": "\ufeffbom-token-456"},
@@ -485,6 +545,23 @@ class ReportFamilyCommandTest(unittest.TestCase):
         self.assertEqual(code, 0, err)
         req = mock_open.call_args[0][0]
         self.assertEqual(req.unredirected_hdrs["Authorization"], "Bearer bom-token-456")
+
+    def test_no_network_sends_nothing_and_says_so(self):
+        from kanjo.config import Config
+        # Either switch is the user's promise that no request leaves the machine.
+        for by_env, by_config in ((True, False), (False, True)):
+            with self.subTest(env=by_env, config=by_config), \
+                 mock.patch("kanjo.report_family.is_network_disabled", return_value=by_env), \
+                 mock.patch("kanjo.report_family._config", return_value=Config(no_network=by_config)), \
+                 mock.patch("urllib.request.urlopen") as mock_open:
+                code, out, _ = self._run_cli(
+                    "report-family", "--url", "https://usage.example.com",
+                    extra_env={"KANJO_FAMILY_TOKEN": "test-token-123"},
+                )
+                self.assertEqual(code, 1)
+                mock_open.assert_not_called()
+                self.assertEqual(json.loads(out)["status"], "error")
+                self.assertIn("no_network", json.loads(out)["message"])
 
     def test_successful_report_to_local_server(self):
         # Start ephemeral local HTTP server on 127.0.0.1
@@ -495,10 +572,11 @@ class ReportFamilyCommandTest(unittest.TestCase):
         thread.start()
 
         url = f"http://127.0.0.1:{port}"
-        code, out, err = self._run_cli(
-            "report-family", "--url", url, "--member-label", "Bob (Mac mini)",
-            extra_env={"KANJO_FAMILY_TOKEN": "secret-family-token-xyz"}
-        )
+        with mock.patch("kanjo.report_family.is_network_disabled", return_value=False):
+            code, out, err = self._run_cli(
+                "report-family", "--url", url, "--member-label", "Bob (Mac mini)",
+                extra_env={"KANJO_FAMILY_TOKEN": "secret-family-token-xyz"}
+            )
         server.server_close()
         thread.join(timeout=2)
 
@@ -530,10 +608,11 @@ class ReportFamilyCommandTest(unittest.TestCase):
         thread.start()
 
         url = f"http://127.0.0.1:{port}"
-        code, out, _ = self._run_cli(
-            "report-family", "--url", url,
-            extra_env={"KANJO_FAMILY_TOKEN": "revoked-token"}
-        )
+        with mock.patch("kanjo.report_family.is_network_disabled", return_value=False):
+            code, out, _ = self._run_cli(
+                "report-family", "--url", url,
+                extra_env={"KANJO_FAMILY_TOKEN": "revoked-token"}
+            )
         server.server_close()
         thread.join(timeout=2)
 
@@ -851,6 +930,26 @@ class TestFamilyReportAccountsFilter(unittest.TestCase):
         self.assertIsNone(validate_report_payload(doc))
         self.assertIsNone(check_privacy_backstop(raw_json.encode("utf-8")))
 
+    def test_the_account_filter_leaves_the_public_summary_alone(self):
+        from kanjo.config import Config
+        from kanjo.sources.base import Message, Session
+
+        agy = Session(id="s-agy", agent="antigravity", file="/f1")
+        agy.messages = [Message(ts=1000.0 + i, model="gemini-2.5-flash", input=n, output=0, account=account)
+                        for i, (n, account) in enumerate(((100, "alice@gmail.com"), (200, "bob@gmail.com"), (300, None)))]
+        scan = export.ScanResult(sessions=[agy], failed_files=[], stats={})
+        cfg = Config(family_accounts=["alice@gmail.com"])
+        self.assertEqual(export.build_public_summary(config=cfg, scan_result=scan)["all_time"]["tokens"]["total"], 600)
+        self.assertEqual(export.build_family_report(config=cfg, scan_result=scan)["summary"]["all_time"]["tokens"]["total"], 100)
+
+    def test_a_member_label_with_an_email_is_still_accepted_by_the_server(self):
+        for label, sent in (("kid@gmail.com", "kid-gmail.com"), ("Alice (MacBook)", "Alice (MacBook)"),
+                            ("Mum @ home", "Mum @ home"), ("", None)):
+            doc = export.build_family_report(scan_result=export.ScanResult(sessions=[], failed_files=[], stats={}),
+                                             member_label=label)
+            self.assertEqual(doc["member_label"], sent)
+            self.assertIsNone(check_privacy_backstop(json.dumps(doc).encode("utf-8")))
+
     def test_cli_account_flag_overrides_config(self):
         from kanjo.sources.base import Message, Session
 
@@ -1122,7 +1221,8 @@ class TestFamilyReportDevice(unittest.TestCase):
         thread.start()
         try:
             with mock.patch("kanjo.device._machine_id", return_value="mid-1"), \
-                 mock.patch("kanjo.device._os_username", return_value="u1"):
+                 mock.patch("kanjo.device._os_username", return_value="u1"), \
+                 mock.patch("kanjo.report_family.is_network_disabled", return_value=False):
                 code, out, err = self._run_cli(
                     "report-family",
                     "--url", f"http://127.0.0.1:{port}",
@@ -1177,7 +1277,8 @@ class TestFamilyReportDevice(unittest.TestCase):
             thread.start()
             try:
                 with mock.patch("kanjo.device._machine_id", return_value="mid-1"), \
-                     mock.patch("kanjo.device._os_username", return_value="u1"):
+                     mock.patch("kanjo.device._os_username", return_value="u1"), \
+                     mock.patch("kanjo.report_family.is_network_disabled", return_value=False):
                     code, out, err = self._run_cli(
                         "report-family",
                         "--url", f"http://127.0.0.1:{port}",

@@ -36,6 +36,7 @@ from .base import (
     env_dirs,
     unique,
     split_path_list,
+    epoch_seconds,
 )
 
 AGENT = "deepseek_harness"
@@ -123,13 +124,10 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
                 if isinstance(cwd, str) and cwd:
                     session.note_cwd(cwd)
                 created_at = item.get("createdAt") or item.get("time")
-                if created_at:
-                    try:
-                        ts = float(created_at) / 1000.0 if float(created_at) > 1e11 else float(created_at)
-                        session.origin_ts = ts
-                        session.note_time(ts)
-                    except (ValueError, TypeError):
-                        pass
+                ts = epoch_seconds(created_at)
+                if ts:
+                    session.origin_ts = ts
+                    session.note_time(ts)
                 continue
 
             if event_type == "request/header":
@@ -189,16 +187,11 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
             try:
                 turn = int(data.get("turn", 0))
                 step = int(data.get("step", 0))
-            except (ValueError, TypeError):
+            except (ValueError, TypeError, OverflowError):
                 continue
 
             raw_time = item.get("time") or item.get("timestamp")
-            ts = None
-            if raw_time is not None:
-                try:
-                    ts = float(raw_time) / 1000.0 if float(raw_time) > 1e11 else float(raw_time)
-                except (ValueError, TypeError):
-                    ts = None
+            ts = epoch_seconds(raw_time)
 
             try:
                 inp = max(int(usage.get("inputTokens") or usage.get("input") or 0), 0)

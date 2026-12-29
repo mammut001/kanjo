@@ -215,17 +215,45 @@ public sealed class BackgroundReliabilityTests : KanjoTestCase
         var pipe = primary.PipeNameFor(name);
 
         using var second = new NamedPipeSingleInstanceTransport();
-        // 一个本地客户端连上了，却只发了半行，一直不结束。
-        using var stuck = new NamedPipeClientStream(".", pipe, PipeDirection.Out, PipeOptions.None);
-        stuck.Connect(2000);
-        stuck.Write("Acti"u8);
-        stuck.Flush();
-
-        // 超时后服务端断开它，后面的正常消息照常送达。
-        Assert.True(second.Send(name, SingleInstanceMessage.Activate));
-        Assert.True(await WaitUntilAsync(() =>
+        // 几个本地客户端连上了，却只发了半行，一直不结束。
+        var stuck = Enumerable.Range(0, 3)
+            .Select(_ => new NamedPipeClientStream(".", pipe, PipeDirection.Out, PipeOptions.None)).ToList();
+        try
         {
-            lock (received) return received.Any(m => m.IsActivate);
-        }, TimeSpan.FromSeconds(10)));
+            foreach (var client in stuck)
+            {
+                client.Connect(10_000);
+                client.Write("Acti"u8);
+                client.Flush();
+            }
+
+            // 它们占着连接时，正常消息照常送达，不用等超时。
+            Assert.True(second.Send(name, SingleInstanceMessage.Activate));
+            Assert.True(await WaitUntilAsync(() =>
+            {
+                lock (received) return received.Any(m => m.IsActivate);
+            }, TimeSpan.FromSeconds(10)));
+
+            // 超时后服务端断开它们。
+            Assert.True(await WaitUntilAsync(() => stuck.All(IsDropped), TimeSpan.FromSeconds(10)));
+        }
+        finally
+        {
+            foreach (var client in stuck) client.Dispose();
+        }
+    }
+
+    /// <summary>服务端已经断开这个连接。</summary>
+    private static bool IsDropped(NamedPipeClientStream client)
+    {
+        try
+        {
+            client.Write("v"u8);
+            return false;
+        }
+        catch (IOException)
+        {
+            return true;
+        }
     }
 }

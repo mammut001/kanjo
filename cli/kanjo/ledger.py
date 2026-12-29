@@ -15,6 +15,8 @@ recorded yet. On upsert the path lists are unioned.
 A discovered file that produces no billable messages, or that raises
 ``ParseError``, is stored as a lightweight row (``empty`` or ``error``) keyed
 by path. Those rows count as imported and are never turned back into sessions.
+A file that could not be opened gets no row; a session without one of the files
+beside its log is ``partial`` until that file can be read.
 Session entries are never dropped because the file is gone; ``--forget-orphans``
 is the only removal. A session is an orphan only when every recorded path is gone.
 """
@@ -24,12 +26,14 @@ from __future__ import annotations
 import json
 import mmap
 import os
+import sys
 import time
 import uuid
 from typing import Dict, Iterable, List, Optional, Set, Tuple, Union
 
-from .cache import _dump_session, _load_session, _signature
-from .atomic_io import replace_with_retry
+from . import wsl
+from .cache import _dump_session, _load_session, _signature, side_file_missing
+from .atomic_io import file_lock, replace_with_retry
 from .sources.base import Session, iso_utc
 
 LEDGER_VERSION = 1
@@ -172,8 +176,14 @@ class ScanScope:
 
 
 def _path_gone(path: str, agent: Optional[str] = None, scope: Optional[ScanScope] = None) -> bool:
-    if "::" not in path:
+    state = wsl.log_state(path)
+    if state == wsl.AWAY:
+        return True  # counted from here; looking for the file would start the distribution
+    if state == wsl.OFF:
+        return False
+    if "::" not in path and not os.path.isdir(path):
         return not os.path.exists(path)
+    # A database or a session folder can outlive the session in it.
     if not os.path.exists(path.split("::", 1)[0]):
         return True
     return scope is not None and scope.session_gone(agent, path)
@@ -184,6 +194,42 @@ def _all_missing(entry: dict, agent: Optional[str] = None, scope: Optional[ScanS
     if not paths:
         return True
     return all(_path_gone(path, agent, scope) for path in paths)
+
+
+def _readable_entries(text: str) -> Dict[str, dict]:
+    """The rows of a ledger file up to the first damaged one."""
+    found: Dict[str, dict] = {}
+    start = text.find('"entries"')
+    pos = text.find("{", start) + 1 if start >= 0 else 0
+    if not pos:
+        return found
+    decoder = json.JSONDecoder()
+    skip = " \t\r\n,:"
+    try:
+        while True:
+            while text[pos] in skip:
+                pos += 1
+            if text[pos] != '"':
+                return found
+            key, pos = decoder.raw_decode(text, pos)
+            while text[pos] in skip:
+                pos += 1
+            entry, pos = decoder.raw_decode(text, pos)
+            if isinstance(entry, dict):
+                found[key] = entry
+    except (ValueError, IndexError, RecursionError):
+        return found
+
+
+def _readable_meta(meta: dict) -> bool:
+    """Whether the index has the expected types; if not, the ledger itself is read instead."""
+    keys = meta.get("known_keys") or []
+    summary = meta.get("summary") or {}
+    return (isinstance(keys, list) and all(isinstance(key, str) for key in keys)
+            and isinstance(summary, dict)
+            and all(isinstance(summary.get(name, 0), int) for name in ("sessions", "orphaned"))
+            and isinstance(meta.get("source_paths") or {}, dict)
+            and isinstance(meta.get("orphans") or {}, dict))
 
 
 class Ledger:
@@ -198,8 +244,20 @@ class Ledger:
         self.updated_at: Optional[str] = None
         self.dirty = False
         self.dirty_keys: Set[str] = set()
+        self._read_from: Optional[list] = None  # _files_now() when _load_full() read them
+        self._opened_at = self._files_now()
+        # logs of the sessions save() left to a later run
+        self.left_out: Set[str] = set()
+        # path -> its signature from before the scan parsed it. A log can grow between the
+        # two: with the signature of now, the lines written meanwhile would count as
+        # recorded and never be.
+        self.signatures: Dict[str, Optional[list]] = {}
         self._loaded = False
         self._scope: Optional[ScanScope] = None
+        self._unread = False  # ledger.json exists but its rows were not (all) loaded
+        self._journal_unread = False  # the journal has rows that could not be read
+        self._damaged = False  # ... because of what is in it, so appending to the journal cannot help
+        self._keys_by_path: Optional[Dict[str, List[str]]] = None
         self._load()
 
     @property
@@ -211,6 +269,30 @@ class Ledger:
     @entries.setter
     def entries(self, val: Dict[str, dict]) -> None:
         self._entries = val
+
+    def _signature_when_read(self, path: str) -> Optional[list]:
+        return self.signatures[path] if path in self.signatures else _signature(path)
+
+    def _files_now(self) -> list:
+        found = []
+        for path in (self.path, self.journal_path):
+            try:
+                st = os.stat(path)
+                found.append((st.st_size, st.st_mtime_ns))
+            except OSError:
+                found.append(None)
+        return found
+
+    def locked(self):
+        """Hold the ledger while it and the parse cache are saved.
+
+        Two exports can run at once (the menu bar app and a terminal). Saved one after
+        the other, the pair stays in step; interleaved, the cache could keep the newer
+        version of a session and the ledger the older one, which no later run corrects.
+        """
+        if self.dirty:
+            os.makedirs(self.dir, mode=0o700, exist_ok=True)
+        return file_lock(os.path.join(self.dir, "ledger.lock"))
 
     def _ensure_loaded(self) -> None:
         if not self._loaded:
@@ -225,7 +307,8 @@ class Ledger:
                 if (isinstance(meta, dict)
                         and meta.get("version") == LEDGER_VERSION
                         and meta.get("mtime_ns") == st.st_mtime_ns
-                        and meta.get("size") == st.st_size):
+                        and meta.get("size") == st.st_size
+                        and _readable_meta(meta)):
                     self.updated_at = meta.get("updated_at")
                     self._summary = dict(meta.get("summary") or {})
                     self._known_keys = set(meta.get("known_keys") or [])
@@ -233,7 +316,7 @@ class Ledger:
                     self._meta_orphans = dict(meta.get("orphans") or {})
                     self._loaded = False
                     if os.path.isfile(self.journal_path):
-                        with open(self.journal_path, "r", encoding="utf-8") as handle:
+                        with open(self.journal_path, "r", encoding="utf-8", errors="replace") as handle:
                             for line in handle:
                                 line = line.strip()
                                 if not line:
@@ -274,13 +357,21 @@ class Ledger:
         self._load_full()
 
     def _load_full(self) -> None:
+        self._read_from = self._files_now()
         dirty_entries = dict(self._entries) if hasattr(self, "_entries") and self.dirty else {}
         self._loaded = True
+        self._journal_unread = False
+        self._unread = self._damaged = False  # another run may have repaired the file since
+        data = None
+        damaged = None
         try:
-            with open(self.path, "r", encoding="utf-8") as handle:
-                data = json.load(handle)
-        except (OSError, ValueError):
-            data = None
+            with open(self.path, "r", encoding="utf-8", errors="replace") as handle:
+                damaged = handle.read()
+            data = json.loads(damaged)
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, RecursionError):
+            self._unread = True
         if isinstance(data, dict) and data.get("version") == LEDGER_VERSION:
             entries = data.get("entries")
             if isinstance(entries, dict):
@@ -290,22 +381,28 @@ class Ledger:
             updated = data.get("updated_at")
             if isinstance(updated, str):
                 self.updated_at = updated
+        elif data is not None:
+            self._unread = self._damaged = True  # another version's ledger
+        elif self._unread:
+            self._recover(damaged or "")
+            if damaged is not None:
+                self._damaged = self.dirty = True
+        damaged = None
 
         if os.path.isfile(self.journal_path):
             try:
-                with open(self.journal_path, "r", encoding="utf-8") as handle:
+                with open(self.journal_path, "r", encoding="utf-8", errors="replace") as handle:
                     for line in handle:
                         line = line.strip()
                         if not line:
                             continue
                         try:
                             row = json.loads(line)
-                        except ValueError:
-                            continue
-                        if not isinstance(row, dict):
-                            continue
-                        k = row.get("k")
-                        if not k:
+                        except (ValueError, RecursionError):
+                            row = None
+                        k = row.get("k") if isinstance(row, dict) else None
+                        if not isinstance(k, str) or not k:
+                            self._journal_unread = True
                             continue
                         if row.get("d"):
                             self.entries.pop(k, None)
@@ -325,6 +422,39 @@ class Ledger:
         if not os.path.isfile(self.meta_path) and os.path.isfile(self.path) and not os.path.isfile(self.journal_path):
             self._save_meta()
 
+    def _recover(self, text: str) -> None:
+        """Rebuild the rows of a damaged ledger.json.
+
+        Sessions whose logs still exist are scanned again anyway. The ones whose logs
+        are gone exist only here, and ``ledger.meta.json`` holds a second copy of them.
+        """
+        entries = _readable_entries(text)
+        try:
+            with open(self.meta_path, "r", encoding="utf-8") as handle:
+                meta = json.load(handle)
+        except (OSError, ValueError):
+            meta = None
+        if isinstance(meta, dict) and meta.get("version") == LEDGER_VERSION:
+            orphans = meta.get("orphans")
+            paths = meta.get("source_paths")
+            for key, session in (orphans.items() if isinstance(orphans, dict) else ()):
+                if key not in entries and isinstance(session, dict):
+                    known = paths.get(key) if isinstance(paths, dict) else None
+                    entries[key] = {"source_paths": known, "source_path": session.get("file"), "session": session}
+        for entry in entries.values():
+            _migrate_entry(entry)
+        self.entries = entries
+
+    def _set_aside(self, path: str) -> None:
+        """Keep a file this run could not (fully) read: it may hold the only copy of old sessions."""
+        base = "%s.unreadable-%s" % (path, time.strftime("%Y%m%dT%H%M%S", time.gmtime()))
+        target, n = base, 2
+        while os.path.lexists(target):
+            target, n = "%s-%d" % (base, n), n + 1
+        replace_with_retry(path, target)
+        sys.stderr.write("kanjo: could not read %s; kept it as %s and wrote a new one with %d recovered rows\n"
+                         % (path, os.path.basename(target), len(self._entries)))
+
     def _find_entries(self, target_keys: Iterable[str]) -> Dict[str, dict]:
         results = {}
         missing = [k for k in target_keys if k not in self._entries]
@@ -335,7 +465,7 @@ class Ledger:
                 with mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as data:
                     dec = json.JSONDecoder()
                     for k in missing:
-                        needle = json.dumps(k, ensure_ascii=False).encode("utf-8") + b":"
+                        needle = json.dumps(k, ensure_ascii=False).encode("utf-8", "replace") + b":"
                         pos = data.find(needle)
                         if pos < 0:
                             continue
@@ -377,12 +507,14 @@ class Ledger:
         key = entry_key(agent, session_id, parent)
         return self.is_known_key(key)
 
-    def note_file(self, session: Session, source_paths: Union[str, List[str]]) -> None:
+    def note_file(self, session: Session, source_paths: Union[str, List[str]], partial: bool = False) -> None:
         """Upsert ``session``, unioning ``source_paths`` with any already stored.
 
         ``source_paths`` is one path or a list. No-op when every path is already
         recorded and its signature is unchanged. ``source_path`` stays the first
-        sorted path so older readers still see a single file.
+        sorted path so older readers still see a single file. ``partial`` marks a
+        result that misses a file beside the log; a complete one replaces it even
+        though the log itself is the same.
         """
         incoming = [source_paths] if isinstance(source_paths, str) else list(source_paths or [])
         deduped: List[str] = []
@@ -392,8 +524,9 @@ class Ledger:
         if not deduped:
             return
         for path in deduped:
+            self._drop_folder_name_row(session, path)
             self._drop_marker(session.agent, path)
-        sigs_now = {path: _signature(path) for path in deduped}
+        sigs_now = {path: self._signature_when_read(path) for path in deduped}
         key = entry_key(session.agent, session.id, session.subagent_of)
         old = self._entries.get(key)
         if old is None and not self._loaded and hasattr(self, "_known_keys") and key in self._known_keys:
@@ -403,7 +536,8 @@ class Ledger:
         new_paths = sorted(set(old_paths) | set(deduped))
         old_sigs = _known_sigs(old) if old_is_session else {}
         if (old_is_session and set(deduped) <= set(old_paths)
-                and all(old_sigs.get(path) == sigs_now[path] for path in deduped)):
+                and all(old_sigs.get(path) == sigs_now[path] for path in deduped)
+                and (partial or not old.get("partial"))):
             return
         dumped = _dump_session(session)
         if old_is_session and old.get("session") == dumped:
@@ -414,6 +548,9 @@ class Ledger:
             if len(new_paths) > 1:
                 old["path_sigs"] = {path: known[path] for path in new_paths if path in known}
             old["file_sig"] = known.get(new_paths[0])
+            old.pop("partial", None)
+            if partial:
+                old["partial"] = True
             self._entries[key] = old
             self.dirty = True
             self.dirty_keys.add(key)
@@ -431,6 +568,8 @@ class Ledger:
             "imported_at": iso_utc(time.time()),
             "file_sig": file_sig,
         }
+        if partial:
+            entry["partial"] = True
         if len(new_paths) > 1:
             entry["path_sigs"] = {path: known[path] for path in new_paths if path in known}
         self._entries[key] = entry
@@ -451,7 +590,7 @@ class Ledger:
         is not exported as a session later.
         """
         self._ensure_loaded()
-        sig = _signature(source_path)
+        sig = self._signature_when_read(source_path)
         key = marker_key(agent, source_path)
         paths = [source_path]
         old = self.entries.get(key)
@@ -476,6 +615,16 @@ class Ledger:
         self.dirty = True
         self.dirty_keys.add(key)
 
+    def drop_partial(self, agent: str, source_path: str, keep: str) -> None:
+        """Remove incomplete results of ``source_path`` other than row ``keep``: the file that was
+        missing may hold the session's id, and the session would count twice."""
+        for key, entry in list(self.entries.items()):
+            if (key != keep and _is_session_entry(entry) and entry.get("partial")
+                    and agent_of(key, entry) == agent and source_path in paths_of(entry)):
+                del self.entries[key]
+                self.dirty = True
+                self.dirty_keys.add(key)
+
     def _drop_marker(self, agent: str, source_path: str) -> None:
         key = marker_key(agent, source_path)
         if key in self._entries or (not self._loaded and hasattr(self, "_known_keys") and key in self._known_keys):
@@ -484,6 +633,95 @@ class Ledger:
                 self._known_keys.discard(key)
             self.dirty = True
             self.dirty_keys.add(key)
+
+    def _drop_folder_name_row(self, session: Session, path: str) -> None:
+        """Kimi names a session after its folder until ``state.json`` gives the id. The row
+        saved before that is the same session and would count twice once the log is gone."""
+        if session.agent != "kimicode":
+            return
+        folder = os.path.dirname(path)
+        name = os.path.basename(folder)
+        above = os.path.dirname(folder)
+        if os.path.basename(above) == "agents":
+            name = "%s_%s" % (os.path.basename(os.path.dirname(above)), name)
+        if name == session.id:
+            return
+        key = entry_key(session.agent, name, session.subagent_of)
+        if key not in self._entries and (self._loaded or key not in getattr(self, "_known_keys", ())):
+            return
+        row = self._entries.get(key) or self._find_single_entry(key)
+        if not _is_session_entry(row) or paths_of(row) != [path]:
+            return
+        self._entries.pop(key, None)
+        if hasattr(self, "_known_keys"):
+            self._known_keys.discard(key)
+        if hasattr(self, "_meta_orphans"):
+            self._meta_orphans.pop(key, None)
+        self.dirty = True
+        self.dirty_keys.add(key)
+
+    def restore_lost(self, session: Session, path: str) -> Session:
+        """``session`` was just read from ``path``. Put back what an earlier run learned from
+        files that are gone since: Qwen's usage files, or the side file with the id, project
+        folder and title. The parse cache cannot tell after an upgrade or a cleared cache."""
+        qwen = session.agent == "qwen"
+        if not qwen and not side_file_missing(path):
+            return session
+        rows = [row for row in self._rows_for_path(path)
+                if agent_of(None, row) == session.agent and isinstance(row["session"].get("messages"), list)]
+        if not rows:
+            return session
+        if qwen:
+            row = max(rows, key=lambda r: len(r["session"]["messages"]))
+            before, now = _known_sigs(row).get(path), _signature(path)
+            same_chat = isinstance(before, list) and now and before[:1] == now[:1]
+            if same_chat and len(row["session"]["messages"]) > len(session.messages):
+                return _load_session(row["session"])
+            return session
+        # Without its side file a session is named after its folder: prefer the row with the real id.
+        known = _load_session(max(rows, key=lambda r: r["session"].get("id") != session.id)["session"])
+        if known.id != session.id:
+            old, new = (":%s:" % sid.rsplit("/", 1)[-1] for sid in (session.id, known.id))
+            for message in session.messages:
+                message.key = message.key.replace(old, new, 1) if message.key else message.key
+            session.id, session.subagent_of = known.id, known.subagent_of
+        session.title = session.title or known.title
+        if known.cwd and not session.cwd:
+            session.cwd = known.cwd
+            session.cwd_counts = session.cwd_counts or known.cwd_counts
+            session.branch = session.branch or known.branch
+            session.remote_hints = session.remote_hints or known.remote_hints
+            for message in session.messages:
+                message.cwd = message.cwd or known.cwd
+                message.branch = message.branch or known.branch
+        return session
+
+    def _rows_for_path(self, path: str) -> List[dict]:
+        """Session rows that list ``path``, without loading the whole ledger for a few files."""
+        if self._keys_by_path is None:
+            self._keys_by_path = {}
+            listed = {} if self._loaded else dict(getattr(self, "_meta_source_paths", {}))
+            listed.update((key, paths_of(entry)) for key, entry in self._entries.items() if _is_session_entry(entry))
+            for key, paths in listed.items():
+                for each in paths if isinstance(paths, list) else ():
+                    if isinstance(each, str):
+                        self._keys_by_path.setdefault(each, []).append(key)
+            self._searches = 0
+        rows = []
+        for key in self._keys_by_path.get(path, ()):
+            if not self.is_known_key(key):
+                continue
+            row = self._entries.get(key)
+            if row is None and not self._loaded:
+                self._searches += 1
+                if self._searches > 32:
+                    self._ensure_loaded()
+                    row = self._entries.get(key)
+                else:
+                    row = self._find_single_entry(key)
+            if _is_session_entry(row):
+                rows.append(row)
+        return rows
 
     def _detach_path(self, agent: str, source_path: str) -> None:
         """Remove ``source_path`` from session rows. Drop a row whose last path it was."""
@@ -638,6 +876,8 @@ class Ledger:
         self._ensure_loaded()
         gone = []
         for key, entry in self.entries.items():
+            if any(wsl.log_state(path) in (wsl.AWAY, wsl.OFF) for path in paths_of(entry)):
+                continue  # out of reach is not gone
             if _is_session_entry(entry) and (key in recorded or _all_missing(entry, agent_of(key, entry), self._scope)):
                 gone.append(key)
         for key in gone:
@@ -645,11 +885,31 @@ class Ledger:
         if gone:
             self.dirty = True
             self.dirty_keys.update(gone)
-            self.save()
+            with self.locked():
+                self.save()
         return len(gone)
+
+    def _leave_newer_entries(self) -> None:
+        """Another process saved since this one started: do not write a session whose log
+        has changed since it was read here. The other process may have read the newer log;
+        if it did not, the next run has to: ``left_out`` tells the caller to take these logs out
+        of the parse cache, or that run would find them unchanged and record nothing."""
+        for key in list(self.dirty_keys):
+            entry = self._entries.get(key)
+            if not _is_session_entry(entry):
+                continue
+            for path, sig in _known_sigs(entry).items():
+                now = _signature(path)
+                if now is not None and now != sig:
+                    self.dirty_keys.discard(key)
+                    self.dirty = bool(self.dirty_keys)
+                    self.left_out.update(paths_of(entry))
+                    break
 
     def save(self) -> None:
         """Atomic replace, or append to journal when change is proportional."""
+        if self.dirty and self._files_now() != self._opened_at:
+            self._leave_newer_entries()
         if not self.dirty:
             return
         os.makedirs(self.dir, mode=0o700, exist_ok=True)
@@ -659,7 +919,7 @@ class Ledger:
         stamp = iso_utc(time.time())
 
         # Proportional save: append to journal if under threshold and ledger.json exists
-        if os.path.isfile(self.path) and self.dirty_keys and len(self.dirty_keys) <= 500:
+        if os.path.isfile(self.path) and not self._damaged and self.dirty_keys and len(self.dirty_keys) <= 500:
             try:
                 j_size = os.path.getsize(self.journal_path) if os.path.isfile(self.journal_path) else 0
                 if j_size < 5 * 1024 * 1024:
@@ -668,7 +928,7 @@ class Ledger:
                         with open(self.journal_path, "rb") as handle:
                             handle.seek(-1, os.SEEK_END)
                             needs_newline = handle.read(1) != b"\n"
-                    with open(self.journal_path, "a", encoding="utf-8", opener=_private) as handle:
+                    with open(self.journal_path, "a", encoding="utf-8", errors="replace", opener=_private) as handle:
                         if needs_newline:
                             handle.write("\n")
                         for key in sorted(self.dirty_keys):
@@ -679,23 +939,32 @@ class Ledger:
                     self.updated_at = stamp
                     self.dirty = False
                     self.dirty_keys.clear()
+                    self._opened_at = self._files_now()
                     return
             except OSError:
                 pass
 
-        self._ensure_loaded()
+        if not self._loaded or self._files_now() != self._read_from:
+            self._load_full()  # keeps what another process saved since; this run's changes win
         payload = {"version": LEDGER_VERSION, "updated_at": stamp, "entries": self.entries}
         tmp = "%s.%d.%s.tmp" % (self.path, os.getpid(), uuid.uuid4().hex[:8])
         try:
             data = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-            with open(tmp, "w", encoding="utf-8", opener=_private) as handle:
+            with open(tmp, "w", encoding="utf-8", errors="replace", opener=_private) as handle:
                 handle.write(data)
                 handle.write("\n")
             del data
+            if self._unread and os.path.lexists(self.path):
+                self._set_aside(self.path)
+                self._unread = self._damaged = False
             replace_with_retry(tmp, self.path)
             try:
                 if os.path.isfile(self.journal_path):
-                    os.unlink(self.journal_path)
+                    if self._journal_unread:
+                        self._set_aside(self.journal_path)
+                        self._journal_unread = False
+                    else:
+                        os.unlink(self.journal_path)
             except OSError:
                 pass
         except Exception:
@@ -707,9 +976,12 @@ class Ledger:
         self.updated_at = stamp
         self.dirty = False
         self.dirty_keys.clear()
+        self._opened_at = self._read_from = self._files_now()
         self._save_meta()
 
     def _save_meta(self) -> None:
+        if self._unread:
+            return  # it would describe the file as if the missing rows were not in it
         try:
             if not os.path.isfile(self.path):
                 return
@@ -742,7 +1014,7 @@ class Ledger:
                 "orphans": orphans,
             }
             tmp = "%s.%d.part" % (self.meta_path, os.getpid())
-            with open(tmp, "w", encoding="utf-8", opener=_private) as handle:
+            with open(tmp, "w", encoding="utf-8", errors="replace", opener=_private) as handle:
                 handle.write(json.dumps(meta, ensure_ascii=False, separators=(",", ":")))
             replace_with_retry(tmp, self.meta_path)
         except OSError:

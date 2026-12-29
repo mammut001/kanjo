@@ -39,6 +39,9 @@ enum KanjoTimelineBuilder {
             checkpoints.insert(nextMidnight)
         }
 
+        // 4. 倒计时和「几小时前」跟着时间走。
+        checkpoints.formUnion(WidgetSnapshot.clockTicks(after: now))
+
         let sortedDates = checkpoints.sorted()
         let entries = sortedDates.map { date in
             KanjoWidgetEntry(date: date, snapshot: snapshot, selectedAgentID: selectedAgentID, isPro: isPro)

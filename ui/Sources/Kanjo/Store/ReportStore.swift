@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import SwiftUI
 import KanjoCore
@@ -8,6 +9,14 @@ final class MenuBarState: ObservableObject {
     @Published var report: UsageReport?
     @Published var panelData: PanelData?
     @Published var error: String?
+    private var dayChange: AnyCancellable?
+
+    init(center: NotificationCenter = .default) {
+        // "Today" starts at 0 after midnight even when nothing new is written. Also sent on wake.
+        dayChange = center.publisher(for: .NSCalendarDayChanged)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+    }
 }
 
 @MainActor
@@ -44,6 +53,8 @@ final class ReportStore: ObservableObject {
     private let loader: ReportLoader
     private var logWatcher: LogWatcher?
     private var watcherPaths = WatcherPathsState()
+    /// Which path lookup is the newest; an older one that finishes later is ignored.
+    private var watcherRequest = 0
     private var scheduledTask: Task<Void, Never>?
     private let defaults: UserDefaults
     private let backgroundWork: ReportBackgroundWork
@@ -53,6 +64,7 @@ final class ReportStore: ObservableObject {
     private var writeQueue = WriteQueue()
     private var writeQueueTask: Task<Void, Never>?
     private var writingAccountEmail: String?
+    private var removingAccountEmails: Set<String> = []
 
     init(defaults: UserDefaults = AppDefaults.store, isSnapshot: Bool = AppDefaults.isRenderingMode()) {
         self.defaults = defaults
@@ -168,6 +180,7 @@ final class ReportStore: ObservableObject {
         self.report = report
         var busy = writeQueue.emails
         if let writingAccountEmail { busy.insert(writingAccountEmail) }
+        busy.formUnion(removingAccountEmails)
         var pending = pendingAntigravityAccountPlans
         panelState.commitReport(report, pendingAccountPlans: &pending, busyEmails: busy)
         if pending != pendingAntigravityAccountPlans {
@@ -365,6 +378,8 @@ final class ReportStore: ObservableObject {
             return
         }
         guard watcherPaths.begin(force: force) else { return }
+        watcherRequest += 1
+        let request = watcherRequest
         let cli = CLILaunch.command(defaults: defaults)
         let cwd = CLILaunch.workingDirectory(defaults: defaults)
         let cliSource = CLIDataSource(command: cli, workingDirectory: cwd)
@@ -374,15 +389,19 @@ final class ReportStore: ObservableObject {
                 let paths = Array(Set(pathsMap.values.flatMap { $0 }))
                 guard !Task.isCancelled else { return }
                 await MainActor.run {
-                    guard let self else { return }
-                    if self.watcherPaths.finish(paths: paths) || force {
+                    guard let self, request == self.watcherRequest else { return }
+                    let changed = self.watcherPaths.finish(paths: paths)
+                    // The source may have changed while the paths were loading.
+                    let kind = self.defaults.string(forKey: SettingsKeys.sourceKind)
+                    if (changed || force) && kind == SourceKind.cli.rawValue {
                         self.startLogWatcher(paths: paths)
                     }
                 }
             } catch {
                 // CLI paths unavailable; retried after the next successful refresh (fallback timer covers until then)
                 await MainActor.run {
-                    _ = self?.watcherPaths.finish(paths: nil)
+                    guard let self, request == self.watcherRequest else { return }
+                    _ = self.watcherPaths.finish(paths: nil)
                 }
             }
         }
@@ -559,17 +578,27 @@ final class ReportStore: ObservableObject {
         for email in normEmails {
             pendingAntigravityAccountPlans[email] = ""
         }
+        writeQueue.discard(emails: Set(normEmails))
         accountPlanError = nil
+        removingAccountEmails.formUnion(normEmails)
+        defer { removingAccountEmails.subtract(normEmails) }
+        // 已经在写的那一个停不下来：等它写完再写 "none"，否则它可能后写进去，套餐又回来。
+        while let email = writingAccountEmail, normEmails.contains(email) {
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+        var written = Set<String>()
         do {
             for email in normEmails {
-                writingAccountEmail = email
                 try await source.setAntigravityAccountPlan(email: email, plan: "none")
-                writingAccountEmail = nil
+                written.insert(email)
             }
             try await source.removeSubscription(agent: agent)
         } catch {
-            writingAccountEmail = nil
+            pendingAntigravityAccountPlans = AntigravityAggregation.undoingUnwrittenClears(
+                pendingAntigravityAccountPlans, emails: normEmails, written: written)
             await checkPython()
+            // 前几步可能已经写进配置，重新读一次。
+            refresh(quiet: true)
             throw error
         }
         refresh()
@@ -638,8 +667,7 @@ final class ReportStore: ObservableObject {
         guard writeQueueTask == nil else { return }
         writeQueueTask = Task { @MainActor [weak self] in
             while let self {
-                let batch = self.writeQueue.dequeueAllAndCoalesce()
-                if batch.isEmpty {
+                guard let write = self.writeQueue.dequeueNext() else {
                     try? await Task.sleep(nanoseconds: 1_000_000_000)
                     guard self.writeQueue.isEmpty else { continue }
                     self.writeQueueTask = nil
@@ -648,22 +676,20 @@ final class ReportStore: ObservableObject {
                 }
                 let source = ConfigDataSource(cliCommand: CLILaunch.command(defaults: self.defaults),
                                               workingDirectory: CLILaunch.workingDirectory(defaults: self.defaults))
-                for write in batch {
-                    self.writingAccountEmail = write.email
-                    do {
-                        try await source.setAntigravityAccountPlan(email: write.email, plan: write.plan)
-                    } catch {
-                        await self.checkPython()
-                        // 写失败就撤回这次选择（后面又排了新选择的话以新的为准）。
-                        if !self.writeQueue.emails.contains(write.email),
-                           self.pendingAntigravityAccountPlans[write.email]
-                            == AntigravityAggregation.normalizedPlanKey(write.plan) {
-                            self.pendingAntigravityAccountPlans.removeValue(forKey: write.email)
-                        }
-                        self.accountPlanError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                self.writingAccountEmail = write.email
+                do {
+                    try await source.setAntigravityAccountPlan(email: write.email, plan: write.plan)
+                } catch {
+                    await self.checkPython()
+                    // 写失败就撤回这次选择（后面又排了新选择的话以新的为准）。
+                    if !self.writeQueue.emails.contains(write.email),
+                       self.pendingAntigravityAccountPlans[write.email]
+                        == AntigravityAggregation.normalizedPlanKey(write.plan) {
+                        self.pendingAntigravityAccountPlans.removeValue(forKey: write.email)
                     }
-                    self.writingAccountEmail = nil
+                    self.accountPlanError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
                 }
+                self.writingAccountEmail = nil
             }
         }
     }

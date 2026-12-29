@@ -17,7 +17,7 @@ from kanjo.sources import base, antigravity, codex
 from kanjo.cache import REPO_CACHE_VERSION, RepoCache, SessionCache, _dump_session, _load_session, _negative_ttl
 from kanjo.sources.base import Message, Session, open_sqlite_ro, extract_paths
 from kanjo.config import Config
-from kanjo.export import _apportion_by_weight, build_export, check_invariants, dedupe, scan
+from kanjo.export import _apportion_by_weight, build_export, check_invariants, dedupe, scan, source_fingerprint
 from kanjo.ledger import Ledger
 
 from tests.support import ALICE, FIXTURE_DIRS, FIXTURES, GITHUB, standard_fs, validate_contract
@@ -43,6 +43,22 @@ class FixtureExportTest(unittest.TestCase):
         self.assertIn("ledger", self.doc)
         self.assertEqual(self.doc["ledger"]["orphaned"], 0)
         self.assertGreaterEqual(self.doc["ledger"]["sessions"], self.doc["totals"]["unique_sessions"])
+
+    def test_one_agent_that_cannot_be_listed_leaves_the_others(self):
+        with mock.patch.object(codex, "discover", side_effect=RuntimeError("new layout")):
+            result = scan(FIXTURE_DIRS)
+            source_fingerprint(FIXTURE_DIRS)
+        self.assertEqual({s.agent for s in result.sessions}, {"claude", "antigravity"})
+        self.assertEqual(result.failed_files, FIXTURE_DIRS["codex"])
+
+    def test_git_branch_with_unreadable_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, content in ((".git", b"gitdir: \xff\xfe"), (".git/HEAD", b"ref: refs/heads/\xff")):
+                folder = os.path.join(tmp, str(len(name)))
+                os.makedirs(os.path.join(folder, os.path.dirname(name)))
+                with open(os.path.join(folder, name), "wb") as handle:
+                    handle.write(content)
+                self.assertIsNone(base.git_branch(folder))
 
     def test_json_round_trip(self):
         self.assertEqual(json.loads(json.dumps(self.doc)), self.doc)
@@ -404,14 +420,16 @@ class CacheExportComparisonTest(unittest.TestCase):
     def test_save_deletes_stale_cache_versions(self):
         old_v3 = os.path.join(self.cache_dir, "parse-cache-v3.json")
         old_v2 = os.path.join(self.cache_dir, "parse-cache-v2.json")
+        old_journal = os.path.join(self.cache_dir, "parse-cache-v7.journal.jsonl")
         repo_v1 = os.path.join(self.cache_dir, "repo-cache-v1.json")
-        for p in (old_v3, old_v2, repo_v1):
+        for p in (old_v3, old_v2, old_journal, repo_v1):
             with open(p, "w", encoding="utf-8") as h:
                 h.write("{}")
         cache = SessionCache(self.cache_dir)
         cache.save()
         self.assertFalse(os.path.exists(old_v3))
         self.assertFalse(os.path.exists(old_v2))
+        self.assertFalse(os.path.exists(old_journal))
         self.assertTrue(os.path.exists(repo_v1))
 
 

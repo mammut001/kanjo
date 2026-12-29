@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import codecs
 import json
 import math
 import os
@@ -107,6 +108,32 @@ def read_mouse_event() -> Optional[Tuple[int, int, int]]:
     except Exception:
         return None
     return (x, y, bstate)
+
+
+ESC_WAIT_MS = 25
+
+
+def _is_key_combination(stdscr) -> bool:
+    """After an Esc byte: whether it began a key curses does not know (Alt+B, F13, ...).
+
+    Terminals send such keys as Esc and more characters at once; those are taken off the queue.
+    Esc alone quits, so without this any unknown combination would quit too.
+    """
+    stdscr.timeout(ESC_WAIT_MS)
+    ch = stdscr.getch()
+    if ch == -1:
+        return False
+    if ch == 27:  # Alt with a key that is itself a sequence
+        _is_key_combination(stdscr)
+    elif ch in (ord("["), ord("O")):
+        for _ in range(32):
+            ch = stdscr.getch()
+            if ch == -1 or 0x40 <= ch <= 0x7E:
+                break
+    else:
+        while 128 <= ch <= 255:  # the bytes of one character
+            ch = stdscr.getch()
+    return True
 
 
 def visible_row_count(state: "TUIState", project_rows: List[Any], model_rows: List[Any],
@@ -342,6 +369,12 @@ def _config_to_dict(config: Any) -> dict:
     return data
 
 
+# ``python -m kanjo`` would look for modules in the current folder first: a project's
+# token.py or string.py would then replace the standard one.
+_RUN_KANJO = ("import sys; sys.path[:] = [p for p in sys.path if p]; "
+              "from kanjo.cli import main; sys.exit(main())")
+
+
 def _build_export_subprocess_args(
     out_path: str,
     tmpdir: str,
@@ -351,8 +384,8 @@ def _build_export_subprocess_args(
     reuse_within: Optional[int] = None,
     env_overrides: Optional[Dict[str, str]] = None,
 ) -> Tuple[List[str], Dict[str, str]]:
-    """Build command and environment for ``python -m kanjo export``."""
-    cmd = [sys.executable, "-m", "kanjo", "export", "-o", out_path, "--compact"]
+    """Build command and environment for a child ``kanjo export``."""
+    cmd = [sys.executable, "-c", _RUN_KANJO, "export", "-o", out_path, "--compact"]
     if config is not None:
         source = getattr(config, "source", None)
         if source:
@@ -576,8 +609,11 @@ class ViewModelCache:
                 current = next((p for p in filtered.projects
                                 if (p.get("id") == project_id if project_id
                                     else p.get("name") == selected.get("name"))), None)
+                if current is None:
+                    # Nothing in this range: the row it was opened from is another range's.
+                    current = dict(selected, cost=0, tokens=0, sessions=0, by_agent=[], by_model=[])
                 detail_vm = build_project_detail(
-                    current or selected, now_dt, tz,
+                    current, now_dt, tz,
                     ascii_mode=state.ascii_mode, lang=lang,
                 )
 
@@ -714,6 +750,19 @@ class BackgroundScanner:
             self._trigger.clear()
 
 
+def read_utf8_char(first: int, getch: Callable[[], int]) -> str:
+    """The character whose first byte is ``first``. ``getch`` hands anything outside ASCII
+    over one UTF-8 byte at a time. Empty when the bytes are not a character."""
+    size = 2 if 0xC2 <= first <= 0xDF else 3 if 0xE0 <= first <= 0xEF else 4 if 0xF0 <= first <= 0xF4 else 0
+    data = bytearray([first])
+    while len(data) < size:
+        ch = getch()
+        if not 0x80 <= ch <= 0xBF:
+            return ""
+        data.append(ch)
+    return bytes(data).decode("utf-8", "ignore")
+
+
 def run_curses_tui(
     stdscr,
     initial_doc: Optional[dict] = None,
@@ -819,6 +868,9 @@ def run_curses_tui(
                 elif isinstance(result, dict):
                     payload = dict(result)
                     code = 0 if payload.get("status") == "ok" else 1
+                if code == 0 and switch_login is None:
+                    from ..quota_fetch import forget_provider
+                    forget_provider("antigravity")  # that quota is the previous account's
             except Exception:
                 code, payload = 1, {"status": "error", "error": "generic"}
             with switch_lock:
@@ -827,6 +879,7 @@ def run_curses_tui(
         switch_thread = threading.Thread(target=run_switch, daemon=True)
         switch_thread.start()
 
+    filter_decoder = codecs.getincrementaldecoder("utf-8")("ignore")
     vm_cache = ViewModelCache()
     doc = initial_doc
     filtered: Optional[FilteredData] = None
@@ -1081,6 +1134,11 @@ def run_curses_tui(
                     time.sleep(0.005)
                 continue
 
+            if ch == 27:
+                current_timeout = None  # set again on the next round
+                if _is_key_combination(stdscr):
+                    continue
+
             # Mouse: clicks on the header tabs, the F-key bar, a table row or a
             # column header behave exactly like the matching key; the wheel
             # scrolls the table.
@@ -1141,6 +1199,10 @@ def run_curses_tui(
 
             # Handle Filter input mode
             if state.filter_active:
+                if 128 <= ch <= 255:  # one byte of a character outside ASCII
+                    state.filter_input += filter_decoder.decode(bytes((ch,)))
+                    continue
+                filter_decoder.reset()
                 if ch in (curses.KEY_BACKSPACE, 127, 8):
                     state.filter_input = state.filter_input[:-1]
                 elif ch in (10, 13, curses.KEY_ENTER):
@@ -1153,6 +1215,8 @@ def run_curses_tui(
                     state.filter_input = state.filter_query
                 elif 32 <= ch <= 126:
                     state.filter_input += chr(ch)
+                elif 128 <= ch <= 255:
+                    state.filter_input += read_utf8_char(ch, stdscr.getch)
                 continue
 
             # Normal key bindings

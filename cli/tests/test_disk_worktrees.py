@@ -4,6 +4,7 @@ Every repo and worktree is created under a temp directory with real git.
 """
 
 import contextlib
+import errno
 import io
 import json
 import os
@@ -60,6 +61,25 @@ class MergedWorktreeTest(unittest.TestCase):
         disk._WORKTREE_DIRTY_CACHE.clear()
         shutil.rmtree(self.tmp, ignore_errors=True)
 
+    def test_an_unreadable_git_file_blocks_only_its_own_worktree(self):
+        paths = {}
+        for name in ("good", "bad"):
+            paths[name] = os.path.join(self.repo, ".claude", "worktrees", name)
+            git(self.repo, "worktree", "add", "-q", "-b", name, paths[name])
+        git_file = os.path.join(paths["bad"], ".git")
+        os.remove(git_file)  # git hides it on Windows, and a hidden file cannot be opened for writing
+        with open(git_file, "wb") as handle:
+            handle.write(b"gitdir: \xff\xfe\x80")
+        for path in paths.values():
+            self.idle(path)
+
+        roots = dict(self.roots, repos=[self.repo])
+        entries = self.entries(disk.report(roots=roots, now=time.time(), rescan=True))
+
+        self.assertEqual(entries["claude:repo-worktree:repo/good"]["blocked"], [])
+        self.assertIn("uncommitted_changes", entries["claude:repo-worktree:repo/bad"]["blocked"])
+        self.assertIsNone(disk._main_repo(paths["bad"]))
+
     # ---- helpers ------------------------------------------------------------------------
     def init_repo(self, path, branch="main"):
         os.makedirs(path)
@@ -107,6 +127,27 @@ class MergedWorktreeTest(unittest.TestCase):
     def wt_id(self, rel):
         return "claude:worktree:" + rel
 
+    @unittest.skipIf(winsupport.is_windows(), "looks for the monitor with git on POSIX")
+    def test_scan_does_not_start_a_file_system_monitor(self):
+        path = self.worktree("p/s/scratchpad/wt", "wt")
+        self.idle(path)
+        config = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.fsmonitor", "GIT_CONFIG_VALUE_0": "true"}
+        with mock.patch.dict(os.environ, config):
+            entry = self.entries(self.report())[self.wt_id("p/s/scratchpad/wt")]
+        status = subprocess.run(["git", "-C", path, "fsmonitor--daemon", "status"], capture_output=True)
+        if status.returncode == 0:
+            subprocess.run(["git", "-C", path, "fsmonitor--daemon", "stop"], capture_output=True)
+        self.assertNotEqual(status.returncode, 0)
+        self.assertEqual(entry["blocked"], [])
+
+    def test_file_name_that_is_not_utf8_counts_as_a_change(self):
+        blob = subprocess.run(["git", "-C", self.repo, "rev-parse", "HEAD:README"],
+                              check=True, capture_output=True).stdout.strip()
+        git(self.repo, "config", "core.quotePath", "false")
+        subprocess.run(["git", "-C", self.repo, "update-index", "--index-info"], check=True,
+                       input=b"100644 " + blob + b"\tcaf\xe9.txt\n")
+        self.assertTrue(disk._worktree_dirty(self.repo))
+
     def build_cases(self):
         """One worktree per case; returns ``{case: path}``, all idle for two days."""
         cases = {}
@@ -135,6 +176,19 @@ class MergedWorktreeTest(unittest.TestCase):
         for path in cases.values():
             self.idle(path)
         return cases
+
+    def test_new_files_git_is_told_to_hide_keep_the_worktree(self):
+        path = self.worktree("p/s1/scratchpad/wt-new", "new")
+        new_file = self.write(os.path.join(path, "new_module.py"), "work\n")
+        git(self.repo, "config", "status.showUntrackedFiles", "no")
+        self.idle(path)
+        entry = self.entries(self.report())[self.wt_id("p/s1/scratchpad/wt-new")]
+        self.assertIn("uncommitted_changes", entry["blocked"])
+        self.assertEqual(disk._clean_worktree(entry, None, time.time(), True)[2], "uncommitted_changes")
+        # Git's own check, the last one before the files go, must see them too.
+        with mock.patch.object(disk, "SHOW_UNTRACKED", "--untracked-files=no"):
+            self.assertEqual(disk._clean_worktree(entry, None, time.time(), True)[2], "worktree_remove_failed")
+        self.assertTrue(os.path.exists(new_file))
 
     # ---- saved dirty status ---------------------------------------------------------------
     def test_saved_clean_status_is_rechecked_after_later_edits(self):
@@ -375,6 +429,43 @@ class MergedWorktreeTest(unittest.TestCase):
         moved, _, reason, detail = disk._clean_worktree(entry, None, time.time(), True)
         self.assertEqual((moved, reason, detail), ([path], None, None))
         self.assertFalse(os.path.exists(path))
+
+    @unittest.skipUnless(os.name == "nt", "MAX_PATH is a Windows limit")
+    def test_windows_measures_files_over_260_characters(self):
+        root = os.path.join(self.tmp, "webapp")
+        self.addCleanup(shutil.rmtree, "\\\\?\\" + root, True)
+        now = time.time()
+        old = now - 30 * DAY
+        for top in ("node_modules", "src"):  # a dependency folder is measured by a function of its own
+            deep = "\\\\?\\" + os.path.join(root, top, *["d" * 40] * 7)
+            os.makedirs(deep)
+            with open(os.path.join(deep, "big.bin"), "wb") as handle:
+                handle.write(b"x" * 300000)
+        for folder, _, names in os.walk("\\\\?\\" + root, topdown=False):
+            for path in [os.path.join(folder, name) for name in names] + [folder]:
+                os.utime(path, (old, old))
+        measured = disk.measure(root, now)
+        self.assertEqual((measured["errors"], measured["files"], measured["active"]), (0, 2, False))
+        self.assertGreaterEqual(measured["bytes"], 600000)
+        self.assertFalse(disk._has_newer_file(root, now, 7))
+        os.utime(os.path.join(deep, "big.bin"), (now, now))
+        self.assertTrue(disk.measure(root, now)["active"])
+        self.assertTrue(disk._has_newer_file(root, now, 7))
+
+    @unittest.skipUnless(os.name == "nt", "MAX_PATH is a Windows limit")
+    def test_windows_moves_files_over_260_characters_to_another_volume(self):
+        source, target = os.path.join(self.tmp, "session"), os.path.join(self.tmp, "volume2", "session")
+        for folder in (source, target):
+            self.addCleanup(shutil.rmtree, "\\\\?\\" + folder, True)
+        deep = os.path.join(*["d" * 40] * 7, "note.txt")
+        os.makedirs(os.path.dirname("\\\\?\\" + os.path.join(source, deep)))
+        with open("\\\\?\\" + os.path.join(source, deep), "w") as handle:
+            handle.write("x")
+        other_volume = OSError(errno.EXDEV, "another volume")
+        with mock.patch("os.replace", side_effect=other_volume), mock.patch("os.rename", side_effect=other_volume):
+            disk._relocate(source, target)
+        self.assertFalse(os.path.exists(source))
+        self.assertTrue(os.path.isfile("\\\\?\\" + os.path.join(target, deep)))
 
     @contextlib.contextmanager
     def held(self, how, path, filename):

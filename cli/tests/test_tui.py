@@ -39,10 +39,10 @@ from kanjo.tui.render import (
 from kanjo import perf as kanjo_perf
 from kanjo.tui.static import canvas_to_ansi, render_static_snapshot
 from kanjo.tui.term import (
-    BUTTON1_BITS, BackgroundScanner, MOUSE_WHEEL_ROWS, ViewModelCache,
+    BUTTON1_BITS, ESC_WAIT_MS, BackgroundScanner, MOUSE_WHEEL_ROWS, ViewModelCache,
     WHEEL_DOWN_BITS, WHEEL_UP_BITS, _build_export_subprocess_args,
     apply_mouse_event, mouse_click_key, mouse_event_kind, run_curses_tui,
-    run_export_subprocess, visible_row_count
+    read_utf8_char, run_export_subprocess, visible_row_count
 )
 from kanjo.tui.i18n import app_language, resolve_lang, t
 from kanjo.antigravity_accounts import compute_antigravity_accounts_window
@@ -81,12 +81,13 @@ class FakeStdscr:
         self.keys = list(keys or [ord("q")])
         self.captured = []
         self.frames = [0]
+        self.at_once = []  # what the terminal sends together with an Esc
 
     def getmaxyx(self):
         return (self.h, self.w)
 
     def timeout(self, ms):
-        pass
+        self.wait = ms
 
     def keypad(self, flag):
         pass
@@ -105,9 +106,30 @@ class FakeStdscr:
         pass
 
     def getch(self):
+        if getattr(self, "wait", None) == ESC_WAIT_MS:
+            return self.at_once.pop(0) if self.at_once else -1
         if self.keys:
             return self.keys.pop(0)
         return ord("q")
+
+
+@unittest.skipIf(curses is None, "requires curses")
+class EscapeKeyTest(unittest.TestCase):
+    def _filter_after(self, *at_once):
+        """Esc plus what arrives with it, then a filter for "x": shown only if the view is still open."""
+        scr = FakeStdscr(width=100, height=24, keys=[27, ord("/"), ord("x"), 10, ord("q")])
+        scr.at_once = list(at_once)
+        run_curses_tui(scr, initial_doc=load_sample_fixture(), data_path="fake.json", no_color=True, mouse=False)
+        return len(scr.keys)
+
+    def test_esc_alone_quits(self):
+        self.assertEqual(self._filter_after(), 4)
+
+    def test_unknown_key_combinations_do_not_quit(self):
+        for name, rest in (("Alt+B", b"b"), ("F13", b"[25~"), ("Alt+Up", b"\x1b[A"), ("Left", b"OD"),
+                           ("Alt+\u8d26", "\u8d26".encode("utf-8"))):
+            with self.subTest(name):
+                self.assertEqual(self._filter_after(*rest), 0)
 
 
 class FakeMouseStdscr(FakeStdscr):
@@ -2380,6 +2402,39 @@ class TUIAgentPerfAndDetailTest(unittest.TestCase):
         self.assertEqual(rows_reset["codex"].speed_str, "50.0/s")
         self.assertEqual(rows_reset["codex"].ttft_str, format_ttft(perf_reset["codex"].ttft_median))
 
+    def test_agent_detail_breakdown_uses_the_model_days_of_the_range(self):
+        # One session over two days: mostly cache on the first, half cache today.
+        doc = json.loads('''{"schema_version": 1, "generated_at": "2026-11-10T12:00:00Z", "timezone": "UTC", "currency": "USD", "cost_note": "",
+ "totals": {"cost": 2, "tokens": {"input": 1000, "output": 200, "cache_read": 10000, "cache_write": 0, "thinking": 0, "total": 11200}, "sessions": 1},
+ "projects": [{"id": "p", "name": "p", "remote": null, "paths": ["/p"], "cost": 2, "sessions": 1,
+  "tokens": {"input": 1000, "output": 200, "cache_read": 10000, "cache_write": 0, "thinking": 0, "total": 11200},
+  "first_active": "2026-11-09", "last_active": "2026-11-10",
+  "by_agent": [{"agent": "claude", "label": "Claude Code", "cost": 2, "sessions": 1,
+   "tokens": {"input": 1000, "output": 200, "cache_read": 10000, "cache_write": 0, "thinking": 0, "total": 11200}}],
+  "by_model": [],
+  "by_day": [
+   {"day": "2026-11-09", "cost": 1, "tokens": 9100, "by_agent": {"claude": 1}, "by_agent_tokens": {"claude": 9100}},
+   {"day": "2026-11-10", "cost": 1, "tokens": 2100, "by_agent": {"claude": 1}, "by_agent_tokens": {"claude": 2100}}],
+  "by_model_by_day": [
+   {"day": "2026-11-09", "model": "m", "agent": "claude", "cost": 1, "estimated": false,
+    "tokens": {"input": 0, "output": 100, "cache_read": 9000, "cache_write": 0, "thinking": 0, "total": 9100}},
+   {"day": "2026-11-10", "model": "m", "agent": "claude", "cost": 1, "estimated": false,
+    "tokens": {"input": 1000, "output": 100, "cache_read": 1000, "cache_write": 0, "thinking": 0, "total": 2100}}],
+  "sessions_detail": [{"id": "s", "agent": "claude", "label": "Claude Code", "started": "2026-11-09T10:00:00Z", "ended": "2026-11-10T11:00:00Z",
+   "cwd": "/p", "branch": null, "models": ["m"], "title": null, "cost": 2, "share": 1, "attribution": "files", "subagents": 0,
+   "tokens": {"input": 1000, "output": 200, "cache_read": 10000, "cache_write": 0, "thinking": 0, "total": 11200}}]}],
+ "buckets": {
+  "unattributed": {"cost": 0, "tokens": {"total": 0}, "sessions": 0, "sessions_detail": []},
+  "excluded": {"cost": 0, "tokens": {"total": 0}, "sessions": 0, "sessions_detail": []},
+  "parse_failed": {"sessions": 0, "files": []}}}''')
+        now = datetime(2026, 11, 10, 12, 0, 0, tzinfo=timezone.utc)
+        today = build_agent_detail(doc, "claude", TimeRange.TODAY, now=now, lang="en")
+        self.assertEqual(today.cache_hit_rate, 0.5)
+        # A report from an older Kanjo has no model days: estimated from the session.
+        del doc["projects"][0]["by_model_by_day"]
+        today = build_agent_detail(doc, "claude", TimeRange.TODAY, now=now, lang="en")
+        self.assertAlmostEqual(today.cache_hit_rate, 10 / 11, places=2)
+
     def test_agent_detail_data_tokens_models_and_top_projects(self):
         doc = self._sample_doc()
         now = parse_iso_dt(doc["generated_at"])
@@ -3254,6 +3309,27 @@ class TUIRegressionTest(unittest.TestCase):
                          [ord(c) for c in target] + [10, 10, ord('q')])
         run_curses_tui(scr, initial_doc=doc, data_path="fake.json", no_color=True)
         self.assertIn("Project: " + target, screen_text(scr))
+
+    @unittest.skipIf(curses is None, "requires curses")
+    def test_filter_accepts_text_outside_ascii(self):
+        doc = load_sample_fixture()
+        doc["projects"] = [dict(doc["projects"][0], name=name, id=name)
+                           for name in ("\u65e5\u5386-one", "\u65e5\u8bb0-two")]
+        typed = list("\u65e5\u5386\u8bb0".encode("utf-8"))
+        # Backspace removes the whole last character, not one of its bytes.
+        scr = FakeStdscr(width=110, height=34, keys=[ord("/")] + typed + [127, 10, ord("q")])
+        run_curses_tui(scr, initial_doc=doc, data_path="fake.json", no_color=True)
+        self.assertIn("-one", screen_text(scr))
+        self.assertNotIn("-two", screen_text(scr))
+
+    def test_utf8_reader_joins_bytes_and_drops_broken_ones(self):
+        def read(data):
+            rest = iter(list(data[1:]) + [-1])
+            return read_utf8_char(data[0], lambda: next(rest))
+        for char in ("\u00e9", "\u65e5", "\U0001f600"):
+            self.assertEqual(read(char.encode("utf-8")), char)
+        for broken in (b"\x80", b"\xff", b"\xe6\x97", b"\xe6a", b"\xed\xa0\x80"):
+            self.assertEqual(read(broken), "")
 
     def test_sort_uses_exact_token_values(self):
         doc = load_sample_fixture()

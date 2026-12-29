@@ -97,12 +97,18 @@ struct DayChart: View {
         }
         .chartXScale(domain: lo...hi)
         .chartXAxis {
-            AxisMarks(values: .automatic(desiredCount: 4)) { _ in
+            // 只有几天时自动刻度会落在小时上，同一天的日期重复出现。
+            AxisMarks(values: hi.timeIntervalSince(lo) < 6 * 86_400
+                      ? .stride(by: .day) : .automatic(desiredCount: 4)) { v in
                 AxisGridLine().foregroundStyle(Color.primary.opacity(0.06))
-                // 显式用 secondaryLabelColor：层级样式 .secondary 在图表里会继承柱子的蓝色，玻璃上发暗。
-                AxisValueLabel(format: .dateTime.month(.abbreviated).day(), centered: false)
-                    .font(.system(size: 9).monospacedDigit())
-                    .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                // 标签画在刻度右侧：离右边缘不到一个标签宽时会被截成「1…」，不如不画。
+                if let d = v.as(Date.self), hi.timeIntervalSince(d) > hi.timeIntervalSince(lo) * 0.13 {
+                    // 显式用 secondaryLabelColor：层级样式 .secondary 在图表里会继承柱子的蓝色，玻璃上发暗。
+                    AxisValueLabel(format: .dateTime.month(.abbreviated).day()
+                                           .locale(Locale(identifier: L10n.currentLanguage)), centered: false)
+                        .font(.system(size: 9).monospacedDigit())
+                        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                }
             }
         }
         .chartYAxis {
@@ -110,7 +116,7 @@ struct DayChart: View {
                 AxisGridLine().foregroundStyle(Color.primary.opacity(0.08))
                 AxisValueLabel {
                     if let d = v.as(Double.self) {
-                        Text(axisMoney(d)).font(.system(size: 9).monospacedDigit())
+                        Text(Fmt.axisMoney(d, currency: currency)).font(.system(size: 9).monospacedDigit())
                             .foregroundStyle(Color(nsColor: .secondaryLabelColor))
                     }
                 }
@@ -218,11 +224,5 @@ struct DayChart: View {
                            < abs($1.date.addingTimeInterval(43_200).timeIntervalSince(date)) }
         guard let b = best, abs(b.date.addingTimeInterval(43_200).timeIntervalSince(date)) <= 43_200 * 1.2 else { return nil }
         return b
-    }
-
-    private func axisMoney(_ v: Double) -> String {
-        let symbol = currency.uppercased() == "USD" ? "$" : currency.uppercased() + " "
-        if v == v.rounded() { return symbol + String(Int(v)) }
-        return symbol + String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), v)
     }
 }

@@ -2,6 +2,15 @@ import XCTest
 @testable import KanjoCore
 
 final class FormattingTests: KanjoTestCase {
+    /// 相对时间用应用语言，不是系统语言。
+    func testRelativeTimeUsesAppLanguage() {
+        let now = Date(timeIntervalSince1970: 1_790_000_000)
+        let cases = [("en", "5 minutes ago"), ("de", "vor 5 Minuten"), ("fr", "il y a 5 minutes"), ("zh-Hans", "5分钟前")]
+        for (language, text) in cases {
+            XCTAssertEqual(Fmt.relative(now.addingTimeInterval(-300), now: now, language: language), text)
+        }
+    }
+
     func testCredits() {
         XCTAssertEqual(Fmt.credits(0), "0")
         XCTAssertEqual(Fmt.credits(0.004), "<0.01")
@@ -254,5 +263,16 @@ final class FormattingTests: KanjoTestCase {
     func testAttributionExplanationUsesThreshold() {
         XCTAssertTrue(AttributionInfo.explanation("dominant", threshold: 0.8).contains("80%"))
         XCTAssertTrue(AttributionInfo.explanation("weird", threshold: 0.8).contains("Unknown"))
+    }
+
+    /// 刻度之间要分得开：每天只花几分钱时不能都写成 "$0.0"。
+    func testAxisMoneyKeepsSmallTicksApart() {
+        let cases: [(Double, String)] = [
+            (0, "$0"), (5, "$5"), (2.5, "$2.5"), (1250, "$1250"), (0.5, "$0.5"), (0.25, "$0.25"),
+            (0.05, "$0.05"), (0.025, "$0.025"), (0.02, "$0.02"), (0.001, "$0.001"), (0.1 + 0.2, "$0.3"),
+            (0.06000000000000001, "$0.06"), (-0.0, "$0"),
+        ]
+        for (value, text) in cases { XCTAssertEqual(Fmt.axisMoney(value), text) }
+        XCTAssertEqual(Fmt.axisMoney(0.05, currency: "eur"), "EUR 0.05")
     }
 }

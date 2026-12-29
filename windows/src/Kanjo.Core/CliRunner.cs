@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text;
 
 namespace Kanjo.Core;
@@ -34,7 +35,8 @@ public static class ProcessRunner
         string? stdinText = null,
         CancellationToken cancellationToken = default,
         string? commandLine = null,
-        bool binaryStdout = false)
+        bool binaryStdout = false,
+        bool background = false)
     {
         if (!string.IsNullOrEmpty(workingDirectory) && !Directory.Exists(workingDirectory))
         {
@@ -79,7 +81,11 @@ public static class ProcessRunner
         }
 
         // Windows：子进程放进 kill-on-close 作业，应用被强杀时它们（和它们再开的子进程）一起结束。
-        if (OperatingSystem.IsWindows()) KillOnCloseJob.Shared?.TryAssign(process);
+        // background：用户没在等这次结果，作业顺带把它们降到低于正常的优先级。
+        if (OperatingSystem.IsWindows())
+        {
+            (background ? KillOnCloseJob.SharedBackground : KillOnCloseJob.Shared)?.TryAssign(process);
+        }
 
         using (process)
         using (ProcessLifetime.Shared.Track(process))
@@ -195,6 +201,13 @@ public sealed class CliRunner : IReportCommandRunner
     public IReadOnlyList<string> PythonPrefixArguments { get; init; } = [];
     public string? WorkingDirectory { get; init; }
     public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(300);
+
+    /// <summary>
+    /// 用户没在等结果的运行（定时刷新）：低优先级，不和前台程序抢 CPU（Mac 的 <c>qualityOfService: .background</c>）。
+    /// 磁盘扫描、日志目录和手机快照不看这一项，和 Mac 一样总是低优先级（<see cref="AlwaysBackground"/>）。
+    /// </summary>
+    public bool Background { get; init; }
+
     public IReadOnlyDictionary<string, string> Environment { get; init; } = new Dictionary<string, string>();
 
     /// <summary>
@@ -297,15 +310,24 @@ public sealed class CliRunner : IReportCommandRunner
             ? line
             : "python -m kanjo " + string.Join(" ", arguments);
 
+    /// <summary>
+    /// Mac 上固定用 <c>.background</c> / <c>.utility</c> 的命令：磁盘扫描、清理已合并的工作树（别的清理不算）、
+    /// 日志目录、手机快照。
+    /// </summary>
+    private static bool AlwaysBackground(IReadOnlyList<string> arguments) =>
+        arguments is ["disk", "--json", ..] or ["disk", "clean", "--merged-worktrees", ..]
+            or ["paths", ..] or ["export", "--mobile", ..];
+
     /// <summary>所有子命令的唯一启动点：自定义命令经 shell，否则内置 Python `-m kanjo`。</summary>
     private CliResult Launch(IReadOnlyList<string> arguments, TimeSpan timeout,
         IReadOnlyDictionary<string, string> environment, string? stdinText, CancellationToken cancellationToken,
-        bool binaryStdout = false)
+        bool binaryStdout = false, bool background = false)
     {
+        background |= Background || AlwaysBackground(arguments);
         if (Command is { } custom && CustomCliCommand.Line(custom, arguments) is { } line)
         {
             return CustomCliCommand.Run(line, CommandWorkingDirectory, timeout, environment, stdinText,
-                cancellationToken, binaryStdout);
+                cancellationToken, binaryStdout, background);
         }
         var python = PythonExecutable is null ? ResolvePython() : (PythonExecutable, PythonPrefixArguments);
         if (python is not { } py)
@@ -320,7 +342,7 @@ public sealed class CliRunner : IReportCommandRunner
         }
         var fullArgs = py.Item2.Concat(["-m", DefaultModule]).Concat(arguments).ToList();
         return ProcessRunner.Run(py.Item1, fullArgs, cwd, timeout, environment, stdinText, cancellationToken,
-            binaryStdout: binaryStdout);
+            binaryStdout: binaryStdout, background: background);
     }
 
     /// <summary>运行并把失败 / 超时 / 空输出转成 <see cref="DataSourceError"/>。</summary>
@@ -375,7 +397,7 @@ public sealed class CliRunner : IReportCommandRunner
     {
         var args = new List<string> { "disk", "--json" };
         if (rescan) args.Add("--rescan");
-        else if (maxAge is { } age) args.AddRange(["--max-age", ((int)age.TotalSeconds).ToString()]);
+        else if (maxAge is { } age) args.AddRange(["--max-age", ((int)age.TotalSeconds).ToString(CultureInfo.InvariantCulture)]);
         var result = RunChecked(args, cancellationToken: cancellationToken);
         return DiskDecoder.Decode(result.StdoutBytes);
     }
@@ -476,22 +498,22 @@ public sealed class CliRunner : IReportCommandRunner
     /// 和 <see cref="PublishUsage"/> 一样，但把「超时 / 非 0 退出 / 空输出」原样交回给调用方：
     /// 发布到网站要自己决定错误文案（Mac 是 <c>recordFailure</c>，不是抛异常）。
     /// </summary>
-    public CliResult RunPublishUsage(string repo, string file, string branch) =>
-        RunForReport(PublishUsageArguments(repo, file, branch), PublishStore.Timeout);
+    public CliResult RunPublishUsage(string repo, string file, string branch, bool background) =>
+        RunForReport(PublishUsageArguments(repo, file, branch), PublishStore.Timeout, background: background);
 
     /// <summary>同上，用于家庭上报。</summary>
-    public CliResult RunFamilyReport(string url, string? memberLabel, string token) =>
+    public CliResult RunFamilyReport(string url, string? memberLabel, string token, bool background) =>
         RunForReport(ReportFamilyArguments(url, memberLabel), FamilyReportStore.Timeout,
-            FamilyReportEnvironment(token));
+            FamilyReportEnvironment(token), background);
 
     private CliResult RunForReport(IReadOnlyList<string> arguments, TimeSpan timeout,
-        IReadOnlyDictionary<string, string>? extraEnvironment = null)
+        IReadOnlyDictionary<string, string>? extraEnvironment = null, bool background = false)
     {
         var env = new Dictionary<string, string>(Environment, StringComparer.Ordinal);
         if (extraEnvironment is not null)
         {
             foreach (var (key, value) in extraEnvironment) env[key] = value;
         }
-        return Launch(arguments, timeout, env, null, CancellationToken);
+        return Launch(arguments, timeout, env, null, CancellationToken, background: background);
     }
 }

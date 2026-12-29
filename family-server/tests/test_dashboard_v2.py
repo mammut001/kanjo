@@ -73,6 +73,17 @@ class DashboardV2RenderTests(unittest.TestCase):
                              device_id=device[0] if device else None, device_name=device[1] if device else None)
         return mid
 
+    def test_impossible_window_length_does_not_break_the_page(self):
+        for hours in (10 ** 15, 0, 0.001):
+            with self.subTest(hours=hours):
+                self._add("Alice", [_day("2026-11-17", 50000)], quota={"antigravity": {
+                    "weekly_resets_at": "2026-11-24T12:00:00Z", "weekly_window_hours": hours,
+                    "weekly_used_percent": 30.0}})
+                dashboard._cached_dashboard_merge.cache_clear()
+                for key in ranges.RANGE_ORDER:
+                    page = dashboard.generate_dashboard_html(self.db_path, now=NOW, range_key=key)
+                    self.assertEqual(_dash_json(page)["range"], key)
+
     def test_every_range_renders_and_default_is_this_week(self):
         quota = {"antigravity": {"weekly_resets_at": "2026-11-24T12:00:00Z", "weekly_window_hours": 168,
                                  "weekly_used_percent": 30.0}}
@@ -273,6 +284,16 @@ class DashboardV2HttpTests(unittest.TestCase):
                 self.assertEqual(headers["Content-Security-Policy"], EXPECTED_CSP)
                 self.assertIn(f'data-range="{key}" aria-current="page"', body)
                 self.assertNotIn("<script>", body)
+
+    def test_half_a_character_in_a_stored_report_does_not_break_the_page(self):
+        with open(os.path.join(os.path.dirname(__file__), "fixtures", "report.json"), encoding="utf-8") as handle:
+            data = json.load(handle)
+        data["timezone"] = "Asia/\ud83d"
+        with db.get_connection(self.db_path) as conn:
+            now = datetime.now(timezone.utc).isoformat()
+            db.insert_report(conn, db.get_member_by_name(conn, "Alice")["id"], data["generated_at"],
+                             json.dumps(data), received_at=now)
+        self.assertEqual(self._get("/")[0], 200)
 
     def test_dashboard_js_served_as_javascript_and_public_like_other_static(self):
         status, headers, body = self._get("/static/dashboard.js", auth=False)
@@ -788,6 +809,16 @@ class OptionalAuthAndAntigravityViewTests(unittest.TestCase):
             "replaceState",
         ):
             self.assertIn(marker, js_src)
+
+
+class RoundingTests(unittest.TestCase):
+    def test_halves_go_up_as_in_the_page_script(self):
+        from family_server.dashboard import format_tokens
+        from family_server.dashboard_view import format_approx_cost
+        self.assertEqual([format_tokens(n) for n in (999, 1249, 1250, 1_125_000, 2_500_000_000)],
+                         ["999", "1.2k", "1.3k", "1.13M", "2.50B"])
+        self.assertEqual([format_approx_cost(c) for c in (0, 3.5, 12.5, 1220, 1234567.5)],
+                         ["≈ $0", "≈ $3.50", "≈ $13", "≈ $1,220", "≈ $1,234,568"])
 
 
 if __name__ == "__main__":

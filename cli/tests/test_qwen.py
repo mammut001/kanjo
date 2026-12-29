@@ -53,6 +53,21 @@ class QwenSourceTest(unittest.TestCase):
                     handle.write(json.dumps(record) + "\n")
             self.assertEqual(qwen.discover([tmp]), [(usage, None), (usage + "::valid", None)])
 
+    def test_a_half_written_character_does_not_hide_the_session(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = os.path.join(tmp, "qwen")
+            shutil.copytree(FIXTURE_QWEN, root)
+            for folder, _dirs, names in os.walk(root):
+                for name in names:
+                    if name.endswith(".jsonl"):
+                        with open(os.path.join(folder, name), "ab") as handle:
+                            handle.write(b'\n{"text": "\xe4\xbd\xa0\xe5')
+            discovered = qwen.discover([root])
+            self.assertEqual(len(discovered), 1)
+            session = qwen.parse_file(discovered[0][0])
+        self.assertEqual(session.title, "Implement auth module")
+        self.assertEqual([(m.input, m.output) for m in session.messages], [(700, 300)])
+
     def test_dedupe_keys_stable(self):
         discovered = qwen.discover([FIXTURE_QWEN])
         path = discovered[0][0]

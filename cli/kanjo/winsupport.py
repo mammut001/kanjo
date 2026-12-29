@@ -11,17 +11,21 @@ must never mistake "could not look" for "nothing there".
 
 from __future__ import annotations
 
+import contextvars
 import ctypes
 from ctypes import wintypes
 from dataclasses import dataclass, field
+import fnmatch
+import glob
 import ntpath
 import os
 import posixpath
 import re
+import shutil
 import stat
 import subprocess
 import sys
-from typing import Callable, Iterable, List, Optional
+from typing import Callable, List, Optional
 
 
 # Credential Manager constants (wincred.h)
@@ -60,6 +64,30 @@ class CREDENTIALW(ctypes.Structure):
 def is_windows() -> bool:
     """Return True if running on a Windows system."""
     return os.name == "nt" or sys.platform.startswith("win")
+
+
+# ---- finding programs ------------------------------------------------------------------
+
+def ignore_programs_in_current_folder() -> None:
+    """Windows looks for a program in the current folder before it looks at ``PATH``. Kanjo is
+    started from project folders, and a ``git.exe`` that lies in one is not the user's Git."""
+    if is_windows():
+        os.environ.setdefault("NoDefaultCurrentDirectoryInExePath", "1")
+
+
+def which(name: str) -> Optional[str]:
+    """``shutil.which`` that never answers with a file of the current folder; on Windows Python
+    before 3.12 does, whatever ``ignore_programs_in_current_folder`` asked for."""
+    found = shutil.which(name)
+    if not found or not is_windows() or ntpath.isabs(found):
+        return found
+    # That file hides the real one further down PATH: ask for each folder's by its full path.
+    for folder in os.environ.get("PATH", "").split(";"):
+        folder = folder.strip('"')
+        found = shutil.which(ntpath.join(folder, name)) if ntpath.isabs(folder) else None
+        if found:
+            return found
+    return None
 
 
 # ---- per-user directories ------------------------------------------------------------
@@ -157,6 +185,19 @@ def config_dir(name: str) -> str:
     return os.path.expanduser(os.path.join("~", ".config", name))
 
 
+# Files a person writes by hand.
+def read_user_text(path: str) -> str:
+    """Text of a hand-written file: UTF-8, or UTF-16 with a byte-order mark.
+
+    Windows PowerShell 5.1 writes UTF-16 with ``>`` and ``Out-File``. Raises
+    ``UnicodeDecodeError`` (a ``ValueError``) for any other encoding.
+    """
+    with open(path, "rb") as handle:
+        raw = handle.read()
+    encoding = "utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig"
+    return raw.decode(encoding).replace("\r\n", "\n").replace("\r", "\n")
+
+
 # Kanjo's own directories. ``KANJO_CONFIG_DIR`` / ``KANJO_DATA_DIR`` / ``KANJO_CACHE_DIR``
 # override all of them on every platform.
 def kanjo_config_dir() -> str:
@@ -182,6 +223,9 @@ def kanjo_cache_dir() -> str:
 # ---- path helpers ---------------------------------------------------------------------
 _WIN_ABS = re.compile(r"^(?:[A-Za-z]:[\\/]|\\\\)")
 
+# The Linux home folder that ``~`` means while a log from WSL is parsed (wsl.py).
+HOME: contextvars.ContextVar = contextvars.ContextVar("kanjo_home", default=None)
+
 
 def expanduser(path: str) -> str:
     """``os.path.expanduser`` with the Windows profile as ``~``.
@@ -196,6 +240,9 @@ def expanduser(path: str) -> str:
     literal: one spelling of the separator is forced there so ``~/.claude/projects``
     and ``os.path.join("~", ".claude", "projects")`` agree.
     """
+    home = HOME.get()
+    if home and (path == "~" or path.startswith("~/")):
+        return home + path[1:]
     if not is_windows():
         expanded = os.path.expanduser(path)
         if os.sep == "/":
@@ -325,6 +372,23 @@ def normcase_key(path: str) -> str:
     return ntpath.normcase(canonical_windows_path(path))
 
 
+def network_share(path: Optional[str]) -> Optional[str]:
+    """``\\\\server\\share`` (case-folded) for a network path, ``None`` for any other.
+
+    ``//server/share`` counts too: Windows opens both spellings. The answer is only
+    the start of the path; nothing is looked up.
+    """
+    if not path or path[:2] not in ("\\\\", "//", "\\/", "/\\"):
+        return None
+    rest = path[2:].replace("/", "\\").strip("\\")
+    if "\\" not in rest:  # only a host name: ntpath before Python 3.12 takes it for a local path
+        return "\\\\" + rest.lower() if rest else None
+    key = normcase_key("\\\\" + rest)
+    if not key.startswith("\\\\"):
+        return None  # \\?\C:\dir or \\localhost\C$\dir: this computer
+    return "\\\\" + "\\".join(key[2:].split("\\")[:2])
+
+
 def same_path(a: Optional[str], b: Optional[str]) -> bool:
     """True when both names refer to the same path (case-insensitively on Windows)."""
     if a is None or b is None:
@@ -367,6 +431,50 @@ def extended_path(path: str) -> str:
     if full.startswith("\\\\"):
         return "\\\\?\\UNC\\" + full[2:]
     return "\\\\?\\" + full
+
+
+def glob_below(root: str, *pattern: str) -> List[str]:
+    """``glob`` for ``pattern`` below ``root``. On Windows it also finds what ordinary paths
+    cannot list: folders over 260 characters, common for agents that name a folder after the
+    project's URL-encoded path (one Chinese character becomes nine). The results are spelled
+    like ``root``; open them with ``openable_path``."""
+    if os.name != "nt":
+        return glob.glob(os.path.join(glob.escape(root), *pattern), recursive="**" in pattern)
+    # ``glob`` itself does not work here: before Python 3.11 it finds nothing below ``\\?\UNC\``.
+    found: List[str] = []
+    _glob_folder(extended_path(root), root, pattern, found)
+    return found
+
+
+def _glob_folder(folder: str, shown: str, pattern: tuple, found: List[str]) -> None:
+    name, rest = pattern[0], pattern[1:]
+    if name != "**" and not glob.has_magic(name):
+        path = os.path.join(folder, name)
+        if rest:
+            _glob_folder(path, os.path.join(shown, name), rest, found)
+        elif os.path.lexists(path):
+            found.append(os.path.join(shown, name))
+        return
+    if name == "**":  # matches no folder as well
+        _glob_folder(folder, shown, rest, found)
+    try:
+        with os.scandir(folder) as it:
+            entries = [ent for ent in it if not ent.name.startswith(".")]
+    except OSError:
+        return
+    for ent in entries:
+        if name != "**" and not fnmatch.fnmatch(ent.name, name):
+            continue
+        below = os.path.join(shown, ent.name)
+        if name != "**" and not rest:
+            found.append(below)
+            continue
+        try:
+            is_folder = ent.is_dir()
+        except OSError:
+            continue
+        if is_folder:
+            _glob_folder(ent.path, below, pattern if name == "**" else rest, found)
 
 
 def openable_path(path: str) -> str:
@@ -441,33 +549,6 @@ def abspath_of(path: str, cwd: Optional[str] = None) -> str:
     if path.startswith("/"):
         return posixpath.normpath(path)
     return os.path.abspath(path)
-
-
-# ---- agents without a Windows build ---------------------------------------------------
-# Sources whose desktop app / CLI is macOS-only (or whose Windows storage location is
-# unknown): skipped silently on Windows instead of crashing, and listed in
-# ``kanjo paths --json`` under ``windows_unsupported``.
-WINDOWS_UNSUPPORTED = {
-    "grok_bot": "Grok Bot is a macOS-only desktop app",
-    "qoderwork": "QoderWork is a macOS-only desktop app",
-    "qoder_ide": "Qoder IDE is not available on Windows",
-    "mimocode": "MiMo Code is a macOS-only desktop app",
-}
-
-
-def unsupported_agents() -> dict:
-    """``agent -> reason`` when running on Windows, empty elsewhere."""
-    return dict(WINDOWS_UNSUPPORTED) if is_windows() else {}
-
-
-def is_supported(agent: str) -> bool:
-    """False on Windows for agents that have no Windows build."""
-    return not (is_windows() and agent in WINDOWS_UNSUPPORTED)
-
-
-def supported_agents(agents: Iterable[str]) -> list:
-    """Drop the unsupported agents, keeping the input order."""
-    return [agent for agent in agents if is_supported(agent)]
 
 
 def _get_advapi32():
@@ -1116,3 +1197,35 @@ def _get_shell32():
         return ctypes.WinDLL("shell32", use_last_error=True)
     except (AttributeError, OSError):
         return None
+
+
+# Files that are there but could not be opened during this scan: another program holds them, or a
+# permission is missing. What was read without them is used again only while they stay unreadable.
+unread: List[str] = []
+_SYSTEM_ERROR = re.compile(r"\[(?:Errno|WinError) (\d+)\]")
+_LOCKED_DATABASE = re.compile(r"database (?:table )?is locked|unable to open database|disk I/O error")
+
+
+def note_unread(path: str, error: BaseException) -> None:
+    """Remember ``path`` if ``error``, which may be a ParseError that quotes the system's, says that
+    it could not be opened. For a file that does not exist there is nothing to try again."""
+    if isinstance(error, (FileNotFoundError, NotADirectoryError)):
+        return
+    number = _SYSTEM_ERROR.search(str(error))
+    if number and number.group(1) not in ("2", "3", "20") or _LOCKED_DATABASE.search(str(error)):
+        unread.append(path)
+
+
+def readable(path: str) -> bool:
+    """Whether a file of ``unread`` can be opened by now; one that is gone counts too, as nothing
+    is missing without it."""
+    try:
+        name = openable_path(path).partition("::")[0]
+        if os.path.isdir(name):  # a session that is a folder; Windows cannot open one like a file
+            os.listdir(name)
+            return True
+        with open(name, "rb") as handle:
+            handle.read(1)
+        return True
+    except OSError as exc:
+        return isinstance(exc, (FileNotFoundError, NotADirectoryError))

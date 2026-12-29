@@ -206,6 +206,9 @@ public enum FamilyReportSchedule {
         guard isValidURL(url) else { return false }
         guard !noNetwork else { return false }
 
+        let lastSuccessAt = ScheduleClock.plausible(lastSuccessAt, now: now)
+        let lastAttemptAt = ScheduleClock.plausible(lastAttemptAt, now: now)
+
         // Backoff: if last attempt was a failure (after last success, or no success yet),
         // wait at least failureRetryBackoff (30 minutes) before retrying.
         if let attempt = lastAttemptAt {

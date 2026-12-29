@@ -6,6 +6,138 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- iPhone: **Subscriptions page** (the card next to the yearly recap on Overview). It adds up what your subscriptions cost per month and per year, what is still due this month and when each one renews. Subscriptions the Mac cannot see can be added by hand, monthly or yearly. For synced plans you can set the price you really pay and the renewal day, or leave a plan out of the total. These changes stay on the iPhone. The subscription value list is now at the bottom of this page.
+- Windows: a welcome window on the first launch, like on the Mac. It says where the tray icon is, shows the usage already found on the PC, and offers iCloud sync (where the build supports it) and opening at sign-in. Existing users don't see it; it can be opened from Settings > General.
+- Windows: **agents that run in WSL can be counted too** (Settings → Data → "Include agents in WSL", or `kanjo config set wsl.enabled true`). Off by default, and the switch is only there when a WSL distribution is installed. A repository inside WSL joins the project with the same Git remote, and work on `/mnt/c/...` joins the project of that Windows folder. A stopped WSL 2 distribution is never started: its usage counted so far stays, and new usage is added once it runs again. Kanjo writes nothing inside WSL, and disk cleaning does not look there. Agents on the default Linux user's default folders are read; Antigravity, MiniMax and desktop apps are not.
+
+### Changed
+
+- Windows: refreshing, opening Settings and scanning the disk are faster. The installed app now ships its command-line tool already compiled, instead of compiling all of it again on every call; on the test machine a refresh with a warm cache went from 1.8 to 0.9 seconds.
+- Windows: throwaway folders that tools create for single runs no longer fill the project list and mosaic. They are collected in one collapsed "Temporary" line above the hidden line, and their rows are only built when it is opened. The share image leaves them out too, and folders on network shares and in mixed letter case are recognised the same way.
+- Mac: refreshing, opening Settings and scanning the disk start faster. Kanjo's command-line tool is no longer compiled again on every call: the compiled files are kept in `~/Library/Caches/com.lanshuagent.kanjo/pycache`, outside the signed app.
+- Claude Code: a session's sub-agent logs are no longer read twice in a full scan, or all again each time the session itself grows. With a running session of 39 MB and 79 sub-agents, a refresh went from about 9.5 to 3 seconds.
+- Windows: refreshes that nobody is waiting for no longer compete with the programs in front. The scheduled refresh, disk scans, the cleaning of merged worktrees, the phone snapshot and scheduled publishing and family reports now run the CLI, and the git processes it starts, below normal priority, as the Mac app does with its background quality of service. Refreshes you ask for, and the first one after the app starts, keep normal priority.
+- Claude Code: of a large log that is still growing, a refresh reads only what was added. Kanjo keeps where it stopped and goes on from there, after checking that nothing before that point has changed; otherwise it reads the whole log as before. For a running session of 55 MB, that step went from about 1.6 to 0.3 seconds, once a minute while the session runs.
+- Windows: while the panel is closed, Kanjo no longer wakes the processor at the refresh rate of the screen. The drawing thread now runs twice a second then, and at full speed as soon as a window opens.
+- Windows: the first click on the tray icon opens the panel in about half the time. Kanjo now builds the panel a few seconds after it starts, while nothing else is going on, instead of on the first click. A closed panel is also no longer redrawn with every refresh; it is built from the current numbers when it opens, as before.
+
+### Fixed
+
+- Windows: opening Kanjo while it is already running no longer leaves a panel that stays on top after you click elsewhere. The panel now gets the focus, and if Windows refuses it (for example when a script opened Kanjo), a click outside still closes it. The same applies when the browser returns from the iCloud sign-in.
+- Windows: a client that holds Kanjo's single-instance pipe open no longer delays or drops the next request to open the panel.
+- Windows: the usage recap window and the panel now fit on small or scaled-up screens. On a 1080p screen at 150% the recap's Copy and Save buttons ended up behind the taskbar. The recap window also opens in the middle of the screen, comes back into view if it no longer fits where it was, and reappears when it was minimized.
+- `kanjo usage`: the filter box (`/`) accepts Chinese, Japanese, accented letters and other text outside plain ASCII. Those keys were ignored before.
+- Pressing Ctrl+C during `kanjo export` or `kanjo usage --once` now stops quietly with a line break instead of printing a Python traceback, and the command exits with code 130.
+- `kanjo usage` written to a file or piped to another command no longer fills it with colour codes. Set `FORCE_COLOR=1` to keep colour, for example with `kanjo usage | less -R`; `NO_COLOR` and `--no-color` still turn colour off.
+- `kanjo report-family` no longer sends anything when `KANJO_NO_NETWORK=1` or `no_network = true` is set, as the README says and as the app already did. It says so and exits with an error.
+- Disk: merged worktrees can be cleaned again when git's file system monitor (`core.fsmonitor`) is on. Kanjo's own `git status` started a monitor in every worktree it checked, then took that monitor for a program still using the folder. Kanjo no longer starts one, and one that is already running no longer blocks cleaning.
+- Disk: one file name that is not UTF-8 in a worktree no longer stops the whole scan.
+- Most agents: one log entry or database row with an unexpected value no longer drops the whole session from the totals, and a negative token count is read as 0 instead of lowering the cost.
+- Mac: Kanjo no longer fails to read its own data when a shell startup file such as `.zprofile` prints text, or waits until the timeout when one starts a background process.
+- A damaged `ledger.json` no longer costs the history of deleted logs. Kanjo used to start over with an empty ledger; now it recovers the sessions it can and keeps the damaged file next to the new one.
+- `attribution.toml` on Python 3.9 and 3.10 (the Python that ships with macOS): `exclude` may span several lines, dates need no quotes, and paths with `\\` or non-English names are read correctly. On every version, a UTF-16 file from PowerShell loads, and other encodings give a clear message instead of a crash.
+- Windows: the panel works with the keyboard and with a screen reader. Range pills, segmented controls, project rows and plan rows can be reached with Tab and pressed with Enter or Space. Narrator reads each one as a named button and says which range or tab is selected. Pick lists, switches and text fields in Settings and in the recap window are read with their labels. Keyboard focus stays where it was when the page reloads, and a focused project row shows its pin and hide buttons.
+- Windows: pointing at a project no longer moves the rows below it down by two pixels.
+- Family server: in `token` mode a caller could get around the limit of 10 sign-in attempts per minute by sending a made-up `CF-Connecting-IP` header, and guess the token without limit. Silent connections are now dropped after 30 seconds, and made-up Google key IDs no longer hold up other sign-ins.
+- Usage outside any project and in excluded projects is split by agent from the recorded days, not from how long each session was open. The agent rows and subscription multipliers in all three apps, and the terminal's day table, now add up to the total shown above them. Credits of a chosen range are likewise the recorded ones: they could appear next to an agent that was not used in that range.
+- iPhone widgets count the same usage as the app: today, yesterday and the recent days now include work outside any project and excluded projects. A background refresh no longer replaces newer widget numbers with an older snapshot from iCloud.
+- Quota reset times are read whatever their number of decimals. With macOS's own Python 3.9 a time such as `12:00:00.5Z` was not understood, so that quota went missing.
+- TUI: project names with accents, kana marks or Korean letters stored as separate characters, as macOS often does, are shown whole and can be found with the filter. Control characters in a name no longer reach the terminal.
+- The parse cache's journals of earlier versions, up to 5 MB each, were left in the cache folder for good. They are now removed together with the old caches.
+- `ui/package.sh` no longer asks for a GitHub password from the keychain while downloading Sparkle; cancelling that prompt made the build fail.
+- "This week" tokens on the Mac and Windows overview include usage outside any project and excluded projects, like the totals next to it.
+- When removing an Antigravity subscription fails halfway, the accounts show their plans again instead of "no plan" until the next launch, and can be removed again (Mac and Windows).
+- An idle Mac no longer refreshes every minute because of its own reading: opening an agent's closed SQLite database (OpenCode, Copilot and others) changed a helper file next to it, which the app took for new usage.
+- One damaged value in a log no longer stops every export. A prompt cut in the middle of an
+  emoji, a date outside any calendar, a token count of 19 digits or text that is not text now
+  costs that value, not the whole report.
+- Windows: the panel did not open at all on systems whose region writes a decimal comma or its own digits' point, such as German, French, Spanish, Italian, Russian, Brazilian, Turkish or Saudi settings, in every version since 0.5.2. The outline of the settings icon was put together in the region's number format and could not be read back. What the app shows and computes no longer depends on the Windows region; as on the Mac, only the language chosen in Kanjo counts.
+- Windows: in the custom date fields, the separators and the first day of the week in the calendar follow the language chosen in Kanjo, not the Windows region.
+- Family server: a report with an impossible quota window length no longer makes the dashboard fail to open for everyone.
+- Sessions of Qwen Code, Grok, GitHub Copilot and Kimi Code no longer stay incomplete when an export runs while they are being written. These agents keep the billed tokens (Qwen) or the project folder and title (the others) in a second file; one that arrived later was ignored until the session changed again. If that second file is deleted later, what Kanjo already knew from it now survives an update and a log clean.
+- Windows: when an error stops Kanjo, it says so and names a file with the details (`%APPDATA%\Kanjo\last-crash.txt`, kept on your computer). Until now the icon just disappeared from the taskbar, or stayed there as an empty shell until the mouse passed over it.
+- QwenWork: history stays when a session's log files are deleted but its empty folder is left behind.
+- Publishing usage to a website repository accepts a folder written with `~`, and no longer stops when git prints text that is not UTF-8.
+- Usage history is complete after an agent deletes its old logs. Responses written while Kanjo was scanning, or while two copies of it ran at once (the app and a terminal), could be missing from the permanent ledger; the numbers were right only as long as the logs existed.
+- Disk clean: cleaning sessions by age no longer takes old files out of a session that is still in use (project folder, title, attachments, sub-agent logs), and no longer moves Trae, QwenWork, Kimi Code, Muse Code and OpenClaw logs that were not imported yet. Kimi Code and Muse Code sessions could also be cleaned completely without being imported.
+- Mac app: the disk clean confirmation no longer freezes the app when an age-based clean lists thousands of files.
+- Windows app: the disk clean confirmation no longer freezes the app when an age-based clean lists thousands of files.
+- Settings: a background refresh no longer discards a chosen quota reset day or time before it is applied (Mac and Windows). On the Mac it also no longer scrolls the page back to the subscription it was opened for, or takes the focus out of the subscription form while typing.
+- Family usage: changing the start date several times in a row always keeps the last date (Mac and Windows). The writes ran at the same time, so an earlier date could win.
+- Showing all sessions of a project with thousands of them no longer freezes the panel for seconds (Mac, Windows and iPhone), and neither does the project list of the usage recap (Mac and Windows). Only the rows in view are created.
+- iPhone: a background refresh or a slow widget fetch no longer replaces a newer cached snapshot with an older one, and rearranging agents in Widget layout keeps the position and hidden state of agents that currently have no quota data.
+- iPhone widgets: the time left until a quota resets and the "hours ago" label now move on between refreshes instead of standing still for half an hour or longer.
+- Windows: "Show in Explorer" opened "This PC" for a project whose path contains a comma and no space. It now shows the folder.
+- The daily cost chart labels its cost axis correctly when a project costs only cents a day; it used to show "$0.0" more than once. On Windows the dates now cover the whole chart when it spans more than eleven months.
+- iCloud sync (Mac): turning sync off, or turning on "hide project names", while an upload is being prepared now applies to that upload too. It used to go out with the old settings, project names included.
+- Prices for model names with extras: `claude-opus-5-6[1m]` was priced as the much dearer Opus 4, and names with a serving prefix (`azure/gpt-6-sol`, `openrouter/anthropic/claude-opus-5.6`) as another model of the family. Both now use the price of the model they name.
+- Windows: quotas, model prices and family reports no longer fail with "unable to get local issuer certificate" on a PC that has not met the server's certificate authority before. Windows downloads root certificates only when one of its own programs needs them, and Kanjo's command line could not ask for one. It now lets Windows check the server and tries once more. Certificates that Windows does not trust are refused as before.
+- Windows: usage of projects in long paths was partly or completely missing for Claude Code, Grok, Command Code, Pi, Qoder and Qwen Code, because Windows does not list a log folder whose own path passes 260 characters. Grok reaches that with quite short Chinese or Japanese project paths, since each such character takes nine in its folder names. Finding Claude Code's logs also takes about half the time now.
+- Windows: after the usage recap window had been opened once, every background refresh drew its whole image again, even with the window closed, which froze the app for about 0.4 seconds each time. A closed window now waits until it is opened again.
+- Windows: the disk page counted worktrees and scratch folders too small when they hold paths over 260 characters, as nested node_modules often do, and did not see recent changes in there when deciding whether a worktree is still in use or newer than the chosen age.
+- Trae: sessions of newer versions belong to the folder that is open in their window again.
+- Windows: usage of Trae, Trae CN, Qoder IDE, QoderWork, MiMo Code and Grok Bot is counted. Kanjo treated them as Mac-only apps and skipped them, but all of them have a Windows version.
+- Windows: `kanjo` started from a project folder no longer runs a `git.exe`, `gh.exe` or `zstd.exe` that lies in that folder. Windows looks there before it looks at `PATH`.
+- Windows: a path with single backslashes in `attribution.toml` or `attribution.json` now works or says how to write it. `"C:\temp\new"` was read as a path with a tab and a line break and silently matched nothing; `"C:\Users\me"` only reported `Invalid hex value`.
+- A session no longer disappears from the totals when its log could not be read for a moment, for example because an antivirus or backup program had it open. The failure was remembered until the log changed again, so a finished session stayed away for good. Sessions already lost this way come back. The same goes for the project, the title or the usage that Grok, Copilot, Kimi Code and Qwen Code keep in a file beside the log. `kanjo disk clean` no longer moves logs that Kanjo has not been able to read.
+- A project no longer changes its name, or joins the repository around it, for good when its git config file could not be read for a moment, for example because an antivirus or backup program had it open. Projects already renamed this way are recognized again. A new Git remote is also noticed when the logs contain a deleted worktree of another repository.
+- `kanjo disk clean` no longer moves Trae's whole profile (settings, login, chats) when its logs were cleaned before, leaves OpenClaw's logins and databases where they are, and never removes a worktree with new files when git is set to hide untracked files.
+- A repository whose folder name looks like a file name, for example `next.js` or `name.github.io`, is recognized by its Git remote like any other. Its sessions could be listed under the folder path instead, or under the repository around it.
+- When an API balance server (DeepSeek, OpenRouter, Moonshot) cannot be reached, Kanjo waits for it once every five minutes instead of up to 10 seconds on every refresh.
+- When no quota server can be reached, Kanjo waits up to 10 seconds for them once every two minutes instead of on every refresh.
+- Refreshes, publishing and family reports no longer stop when the computer's clock was ahead for a while and is then set back.
+- Family reports: a token with a line break or another invalid character inside is no longer shown in the error message, and a reply that did not come from a Kanjo server is reported as that. A server address that redirects is an error that names the new address; the report was shown as sent although it was not.
+- `kanjo config set` and `kanjo export -o` keep a symlinked file (for example in a dotfiles folder) and update the file it points to.
+- Windows: the logs of an agent installed while Kanjo is running are now watched within about half an hour, not only after a restart; on both platforms Kanjo no longer starts watching logs again after the data source was changed.
+- Switching Antigravity CLI accounts on a Mac: a login too long for the macOS keychain tool is refused with a message. Before, a cut-off copy could replace the saved or the current login. A keychain that refuses the change now also gives a clear error, and one that cannot be read (locked, or access denied) is no longer taken for an empty one.
+- Projects from git remotes: a password with `@` in the remote URL no longer leaves its end in the project id, clones through `ssh.github.com` count as the same project as `github.com`, and a comment after the URL in `.git/config` is ignored. Deleted worktrees that git registered with a relative path keep their project, and a damaged worktree file no longer stops the export.
+- A deleted project is no longer counted as part of another one because both have a file with a common name such as `src/index.ts`. A deleted folder now counts as a worktree of a project only when at least half of the files used there exist in it.
+- Charts on Mac and iPhone show the day daylight saving time starts in Chile, Egypt, Lebanon and Cuba. That day has no midnight there, so it was left out. Its usage is no longer counted again in the "Today" of the next day, nor in the week after it, and on that day "This week" and "Last week" start on Monday again instead of an hour late.
+- Disk: one worktree with an unreadable `.git` file no longer makes the whole disk report fail; only that worktree is kept from being cleaned.
+- Reading a Qwen Code log at the moment it was being written could end in the middle of a character and stop the whole report, for every agent; Command Code lost that session. Both now read the finished lines, and an agent whose folders cannot be listed no longer stops the others.
+- Agents: input, output and cache tokens and the cache hit rate for a time range are now the range's own numbers. They were estimated from whole sessions, and on iPhone every range showed the all-time cache hit rate.
+- Mac: the last active date in the project list is no longer cut short ("aktiv 1…"); longer languages leave out other words instead. Token labels and subagent counts in project details stay whole.
+- Mac and iPhone: date fields, and "last reported" and "last published" times in Settings, follow the language chosen in Kanjo instead of the system language. Date fields, the custom range included, keep the day and month order of your region.
+- Mac and iPhone: dates under the daily cost chart follow the language chosen in Kanjo, are not repeated when only a few days are shown, and are not cut off.
+- Mac: in the project list the agent dots no longer cover the cost or the "path missing" label when a project name is long.
+- iPhone: long project names in the overview's cost chart end with "…" instead of being cut off in the middle of a letter.
+- iPhone: amounts, tokens and credits in lists, and reset times on the quota page, are no longer cut short ("266,2…", "1,23…") with large text or long names. With accessibility text sizes the amount moves to its own line.
+- iPhone widgets: percentages and times are no longer cut short ("8…", "4 T…") when the system text size is large or the language uses longer words.
+- `kanjo` stopped with an error when started in a folder with a file named like one of Python's own modules, such as `token.py` or `string.py`, and ran that file. It now only loads its own code. Run `install.sh` again to get the new launcher.
+- `kanjo projects` had a column for each of the 30 supported agents and wrapped into an unreadable table. It now lists only the agents that the shown projects used, and project names in Chinese or Japanese no longer push the columns out of line.
+- `kanjo export` is about a third faster when there are thousands of sessions and a log has grown, which is what every refresh of the app runs.
+- `no_network = true` and `price_refresh = false` in `attribution.toml` also work at the end of the file, below a table such as `[subscriptions.claude]`. They were ignored there without a message, so Kanjo kept using the network.
+- Totals of three agents: Copilot CLI output written after a session was resumed is counted right away instead of only after the next clean exit, Hermes helper tasks that ran through two providers are both counted, and Trae credits are no longer counted twice when a session continues after a restart or two windows are open.
+- Antigravity: when the desktop app and the command line are signed in to different accounts, the app's quota is shown for the app's account. It replaced the reading of the account used on the command line.
+- Settings: changing only the plan or the price of a subscription no longer changes its renewal day (Mac and Windows). An unknown day was saved as the 1st and a detected 29th to 31st as the 28th, which moved the billing cycle and its usage.
+- A quota window that has not been used yet shows 0% and "Not used yet" on Mac, Windows, the iPhone overview and in the terminal. It was shown as "Window ended" without a percentage.
+- Antigravity: when the price of one account's plan is not known, the subscription shows "—" as its price instead of $0 or a sum without that account, which made the value multiplier too high.
+- Disk: the list of files to clean shows its totals and "Other" in the app's language, and on Mac the button for merged worktrees shows "Checking…" while it works.
+- Menu bar and Windows tray: "Today" goes back to 0 at midnight. It kept yesterday's amount until new usage arrived.
+- iPhone: the year in review counts usage from excluded folders, like the Mac's. It was left out, so the two showed different totals for the same year.
+- Mac: VoiceOver reads what the pin, hide, sort, copy-image and dismiss buttons do, instead of the name of their icon.
+- Family: a member name that is an email address no longer makes the server refuse every report; the @ is sent as -.
+- Family: limiting the family report to some Antigravity accounts no longer lowers the totals published to a website, which cover everything except excluded projects.
+- Family dashboard: when the tracking start date is more than two months ago, "All" now says that its month is counted as a whole, and the daily average uses the same days. Reports no longer hold the single days of that month.
+- iPhone: the model lists are headed with the range they show when the chosen one is not available in the current data.
+- Windows: turning iCloud sync off while it is uploading no longer leaves a red failure under the switched-off setting, and a custom range of one day is written as that day ("Mar 3, 2026") instead of "Mar 3 – Mar 3, 2026".
+- iPhone sync: when the small iCloud copy is a mix of uploads from two Macs, the iPhone now uses the CloudKit copy instead of showing an error, and damaged snapshots are recognised by their checksum.
+- Quotas: when the Claude API does not answer, an older reading in Claude's own files no longer replaces a newer one, and after switching the Antigravity account the previous account's quota is no longer shown for up to five minutes.
+- Terminal view: an open project no longer keeps another range's figures when it has no usage in the chosen range, and the one-line quota meters show Copilot's monthly percentage and use the chosen language.
+- Family dashboard: filtering by an agent shows that agent's own tokens and cost per model instead of every agent's total for that model, and a dash when the reports do not say which agent used it.
+- Family dashboard: a rejected member name stays in its field, numbers no longer change by one step on the first click, and the setup steps stay when another range is chosen before any member exists.
+- Terminal view (`kanjo top`): Esc responds at once instead of after a second, and key combinations it does not know, such as Alt with a letter, no longer quit it.
+- A full disk or a data folder that cannot be written now ends a `kanjo` command with one line instead of a Python traceback, which the app also showed.
+- Family server: a report with a broken character, such as a cut emoji in a device name, no longer makes the dashboard fail for everyone.
+- An index or cache file of Kanjo's own that holds values of the wrong type is rebuilt instead of making every command fail.
+- A `weekly_window_hours` in the settings that is far too large, such as one with extra zeros, gives a clear message instead of stopping the report with an error about dates.
+
+### Security
+
+- Windows: text in the logs that looks like a network path (`\\server\share`, or an escape such as `\\u001b`) no longer makes Kanjo contact that host. Only a share that an agent worked in is opened. This also removes a wait of two to three seconds per such path: the first full scan on the test machine went from 59 to 28 seconds.
+
 ## [0.6.26] - 2026-12-25
 
 ### Changed

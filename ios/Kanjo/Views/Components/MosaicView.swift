@@ -144,8 +144,9 @@ struct MosaicLabel: View {
     static let minVisibleChars = 3
     private static let fullHeight: CGFloat = 40
     private static let padTop: CGFloat = 5
-    private static let nameFont = UIFont.systemFont(ofSize: 11, weight: .semibold)
-    private static let amountFont = UIFont.monospacedDigitSystemFont(ofSize: 10, weight: .regular)
+    // 总览用等宽字体，量宽度也要用等宽字体：普通字体更窄，会把放不下的名字当成放得下，切在字中间。
+    private static let nameFont = UIFont.monospacedSystemFont(ofSize: 11, weight: .semibold)
+    private static let amountFont = UIFont.monospacedSystemFont(ofSize: 10, weight: .regular)
 
     private static func horizontalPadding(forWidth width: CGFloat) -> CGFloat {
         width < 56 ? 4 : 6
@@ -158,13 +159,13 @@ struct MosaicLabel: View {
         VStack(alignment: .leading, spacing: 1) {
             if let name = fit.name {
                 Text(name)
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
                     .lineLimit(1)
                     .fixedSize()
             }
             if fit.amount {
                 Text(amount)
-                    .font(.system(size: 10).monospacedDigit())
+                    .font(.system(size: 10, design: .monospaced))
                     .lineLimit(1)
                     .fixedSize()
             }

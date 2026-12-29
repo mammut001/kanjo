@@ -117,9 +117,12 @@ public sealed class SegmentedControl : Border
             label.TextAlignment = TextAlignment.Center;
             label.VerticalAlignment = VerticalAlignment.Center;
 
-            var chip = new Border
+            var chip = new Pressable
             {
                 Child = label,
+                Selected = isSelected,
+                // 选中的那段也能走到（读得出现在是哪个），按了没有动作。
+                Press = isSelected ? () => { } : () => onSelect(index),
                 CornerRadius = new CornerRadius(12),
                 Padding = new Thickness(8, 2, 8, 2),
                 Background = isSelected ? Palette.Tint(0.13) : Brushes.Transparent,

@@ -27,13 +27,12 @@ usable time to first token, so ``ttft_s`` stays unset.
 
 from __future__ import annotations
 
-import glob
 import json
 import os
 from typing import Dict, List, Optional, Tuple
 
 from .. import winsupport
-from .base import Message, ParseError, Session, env_dirs, parse_iso, short_title, split_path_list
+from .base import Message, ParseError, Session, env_dirs, parse_iso, short_title, split_path_list, text_or_none
 
 AGENT = "grok"
 
@@ -106,7 +105,8 @@ def _unified_inference_by_sid(log_path: str) -> Dict[str, List[Tuple[float, floa
                 elapsed = ctx.get("model_elapsed_ms")
                 if isinstance(elapsed, (int, float)) and not isinstance(elapsed, bool) and elapsed > 0:
                     by_sid.setdefault(sid, []).append((ts, float(elapsed)))
-    except OSError:
+    except OSError as exc:
+        winsupport.note_unread(real_path, exc)
         return {}
 
     for recs in by_sid.values():
@@ -161,7 +161,7 @@ def _session_file(session_dir: str) -> Optional[str]:
     """
     for name in ("updates.jsonl", "usage.json"):
         path = os.path.join(session_dir, name)
-        if os.path.isfile(path):
+        if os.path.isfile(winsupport.openable_path(path)):
             return path
     return None
 
@@ -175,8 +175,8 @@ def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]
             continue
         session_dirs = set()
         for name in ("usage.json", "updates.jsonl"):
-            for pattern in (os.path.join(glob.escape(root), "*", "*", name), os.path.join(glob.escape(root), "*", name)):
-                session_dirs.update(os.path.dirname(p) for p in glob.glob(pattern))
+            for pattern in (("*", "*", name), ("*", name)):
+                session_dirs.update(os.path.dirname(p) for p in winsupport.glob_below(root, *pattern))
         for session_dir in sorted(session_dirs):
             path = _session_file(session_dir)
             if path is None:
@@ -186,7 +186,7 @@ def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]
                 continue
             seen.add(real)
             subagent_of = None
-            sum_path = os.path.join(session_dir, "summary.json")
+            sum_path = winsupport.openable_path(os.path.join(session_dir, "summary.json"))
             if os.path.isfile(sum_path):
                 try:
                     with open(sum_path, "r", encoding="utf-8") as f:
@@ -197,7 +197,9 @@ def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]
                         subagent_of = str(pid)
                     elif kind and "subagent" in str(kind):
                         subagent_of = "subagent"
-                except (OSError, ValueError):
+                except OSError as exc:
+                    winsupport.note_unread(sum_path, exc)
+                except ValueError:
                     pass
             found.append((path, subagent_of))
     return found
@@ -293,7 +295,7 @@ def _turn_completed(updates_path: str) -> List[Tuple[Optional[float], str, dict]
             meta = params.get("_meta") if isinstance(params.get("_meta"), dict) else {}
             ts: Optional[float] = None
             ms = meta.get("agentTimestampMs")
-            if isinstance(ms, (int, float)) and not isinstance(ms, bool) and ms > 0:
+            if isinstance(ms, (int, float)) and not isinstance(ms, bool) and 0 < ms < 1e18:
                 ts = ms / 1000.0
             else:
                 sec = obj.get("timestamp")
@@ -326,15 +328,19 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
         try:
             with open(summary_path, "r", encoding="utf-8") as handle:
                 summary_data = json.load(handle)
-        except (OSError, ValueError):
+        except OSError as exc:
+            winsupport.note_unread(summary_path, exc)
+        except ValueError:
             summary_data = {}
     if not isinstance(summary_data, dict):
         summary_data = {}
 
-    info = summary_data.get("info") or {}
+    info = summary_data.get("info")
+    if not isinstance(info, dict):
+        info = {}
     sid = str(info.get("id") or fallback_id)
-    cwd = info.get("cwd") or None
-    branch = summary_data.get("head_branch") or None
+    cwd = text_or_none(info.get("cwd"))
+    branch = text_or_none(summary_data.get("head_branch"))
     title = summary_data.get("generated_title") or summary_data.get("session_summary") or None
     created_at = summary_data.get("created_at")
     pid = summary_data.get("parent_session_id")
@@ -361,7 +367,7 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
     if branch:
         session.branch = branch
 
-    git_root = summary_data.get("git_root_dir")
+    git_root = text_or_none(summary_data.get("git_root_dir"))
     remotes = summary_data.get("git_remotes")
     if isinstance(remotes, list) and git_root:
         for r in remotes:

@@ -9,6 +9,7 @@ from enum import Enum
 import math
 import os
 import re
+import unicodedata
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 from zoneinfo import ZoneInfo
 
@@ -22,6 +23,7 @@ from .range_engine import (
     FilteredUsage as _FilteredUsage,
     aggregate_models,
     apportion as _apportion_tokens,
+    bucket_usage_by_agent,
     build_range_helpers as _build_range_helpers,
     filtered_usage,
     parse_iso_dt as _engine_parse_iso_dt,
@@ -307,6 +309,13 @@ def _extra_window_title(ew_id: str, raw_title, lang: str) -> str:
     if ew_id == "3p-5h":
         return t("meter.claude_gpt_five_hour", lang)
     return localize_window_title(str(raw_title or t("meter.extra", lang)), lang)
+
+
+def _window_without_reset(percent: Optional[float], lang: str) -> dict:
+    """A window starts with its first use, so 0% without a reset time is unused, not ended."""
+    if percent is not None and percent <= 0:
+        return {"percent": 0.0, "level": quota_level(0.0), "detail": t("meter.window_unused", lang)}
+    return {"percent": None, "level": None, "detail": t("meter.window_ended", lang)}
 
 
 def format_reset_countdown(reset_dt: Optional[datetime], now: datetime, tz: datetime.tzinfo,
@@ -734,7 +743,6 @@ def filter_report(doc: dict, time_range: TimeRange = TimeRange.ALL,
     """Filter projects and totals by selected range, matching TimeRange.swift semantics."""
     doc = doc or {}
     fu = filtered_usage(doc, time_range, now=now)
-    tz, now_dt, _, _, _, session_in_range_cost_tokens = _build_range_helpers(doc, time_range, now=now)
 
     filtered_projects = [_filtered_project_dict(fp, fu.spec) for fp in fu.projects]
     filtered_projects.sort(key=lambda p: (-p.get("cost", 0.0), str(p.get("name", "")).lower()))
@@ -768,12 +776,10 @@ def filter_report(doc: dict, time_range: TimeRange = TimeRange.ALL,
             except (ValueError, TypeError):
                 acost = 0.0
             agent_cost_total[ag] = agent_cost_total.get(ag, 0.0) + acost
-    for s in (filtered_unattr.get("sessions_detail") or []) + (filtered_excl.get("sessions_detail") or []):
-        if not isinstance(s, dict):
-            continue
-        sc, _ = session_in_range_cost_tokens(s)
-        ag = s.get("agent", "")
-        agent_cost_total[ag] = agent_cost_total.get(ag, 0.0) + sc
+    bucket_usage = [bucket_usage_by_agent(b, fu.spec) for b in (fu.unattributed, fu.excluded)]
+    for usage in bucket_usage:
+        for ag, (sc, _) in usage.items():
+            agent_cost_total[ag] = agent_cost_total.get(ag, 0.0) + sc
 
     agent_shares: List[Tuple[str, str, float, float]] = []
     tot_for_share = total_cost if total_cost > 0 else 1.0
@@ -802,10 +808,14 @@ def filter_report(doc: dict, time_range: TimeRange = TimeRange.ALL,
                 d_t = 0
             daily_agg[d_str]["cost"] += d_c
             daily_agg[d_str]["tokens"] += d_t
-    for s in (filtered_unattr.get("sessions_detail") or []) + (filtered_excl.get("sessions_detail") or []):
-        if not isinstance(s, dict):
-            continue
-        for d_str, d_c, d_t in _session_day_split(s, fu.spec):
+    for bucket in (fu.unattributed, fu.excluded):
+        if bucket.by_model_by_day is not None:
+            bucket_days = [(row["day"], row["cost"], row["tokens"]["total"])
+                           for row in bucket.by_model_by_day if fu.spec.includes_model_day(row)]
+        else:
+            bucket_days = [part for s in bucket.sessions_detail if isinstance(s, dict)
+                           for part in _session_day_split(s, fu.spec)]
+        for d_str, d_c, d_t in bucket_days:
             if d_str not in daily_agg:
                 daily_agg[d_str] = {"day": d_str, "cost": 0.0, "tokens": 0}
             daily_agg[d_str]["cost"] += d_c
@@ -857,11 +867,12 @@ def filter_report(doc: dict, time_range: TimeRange = TimeRange.ALL,
                 tok_count = 0
             agent_rows[ag]["tokens"] += tok_count
 
+    bucket_sessions: Dict[str, int] = {}
     for s in (filtered_unattr.get("sessions_detail") or []) + (filtered_excl.get("sessions_detail") or []):
-        if not isinstance(s, dict):
-            continue
-        sc, st = session_in_range_cost_tokens(s)
-        ag = s.get("agent", "")
+        if isinstance(s, dict):
+            ag = s.get("agent", "")
+            bucket_sessions[ag] = bucket_sessions.get(ag, 0) + 1
+    for ag in {**bucket_usage[0], **bucket_usage[1], **bucket_sessions}:
         if ag not in agent_rows:
             agent_rows[ag] = {
                 "agent": ag,
@@ -870,9 +881,11 @@ def filter_report(doc: dict, time_range: TimeRange = TimeRange.ALL,
                 "tokens": 0,
                 "cost": 0.0,
             }
-        agent_rows[ag]["cost"] += sc
-        agent_rows[ag]["tokens"] += st
-        agent_rows[ag]["sessions"] += 1
+        for usage in bucket_usage:
+            sc, st = usage.get(ag, (0.0, 0))
+            agent_rows[ag]["cost"] += sc
+            agent_rows[ag]["tokens"] += st
+        agent_rows[ag]["sessions"] += bucket_sessions.get(ag, 0)
 
     agent_perf = compute_agent_perf(doc, time_range, now=now)
     by_agent_list = []
@@ -1247,9 +1260,7 @@ def build_subscription_meters(doc: dict, now: Optional[datetime] = None,
                 # window has ended (CONTRACT.md): say so instead of hiding it.
                 windows.append(QuotaMeterWindow(
                     name=five_title,
-                    percent=None,
-                    level=None,
-                    detail=t("meter.window_ended", lang),
+                    **_window_without_reset(five_pct, lang),
                 ))
 
         # Extra windows (e.g. Claude & GPT weekly in Antigravity)
@@ -1279,9 +1290,7 @@ def build_subscription_meters(doc: dict, now: Optional[datetime] = None,
             else:
                 windows.append(QuotaMeterWindow(
                     name=ew_title,
-                    percent=None,
-                    level=None,
-                    detail=t("meter.window_ended", lang),
+                    **_window_without_reset(ew_pct, lang),
                 ))
 
         if not windows:
@@ -1497,13 +1506,14 @@ def build_project_rows(filtered: FilteredData, now: datetime, tz: datetime.tzinf
     """Build row view models for the Projects view table."""
     now = ensure_aware(now, tz) or datetime.now(tz)
     rows: List[ProjectRowViewModel] = []
-    query = filter_query.strip().lower()
+    # macOS may store a folder name with separate accents and kana marks.
+    query = unicodedata.normalize("NFC", filter_query.strip().lower())
 
     for p in (filtered.projects if filtered else []):
         if not isinstance(p, dict):
             continue
         name = str(p.get("name") or "Unnamed")
-        if query and query not in name.lower():
+        if query and query not in unicodedata.normalize("NFC", name.lower()):
             continue
         c_str = format_money(float(p.get("cost") or 0.0))
         toks = p.get("tokens")
@@ -2072,6 +2082,13 @@ def build_agent_detail(
             )
             multiplier_str = f"{cycle_usage / price:.1f}×" if cycle_usage > 0 else "—"
 
+    has_model_days = (
+        any("by_model_by_day" in p for p in (doc.get("projects") or []) if isinstance(p, dict))
+        or any("by_model_by_day" in b for b in (doc.get("buckets") or {}).values() if isinstance(b, dict)))
+    range_usage = filtered_usage(doc, time_range, now=now_dt) if has_model_days else None
+    range_models = ([m for m in aggregate_models(range_usage) if m["agent"] == agent]
+                    if range_usage is not None else [])
+
     # Token breakdown (input / output / cache_read / cache_write)
     exact_map = _exact_agent_breakdowns(doc)
     exact = exact_map.get(agent)
@@ -2094,6 +2111,15 @@ def build_agent_detail(
                       + (filtered.excluded.get("sessions_detail") or [])):
                 if isinstance(s, dict) and s.get("agent") == agent:
                     in_range_sessions.append(s)
+            # With model days for all of the range's usage the models' tokens are exact.
+            if range_usage is not None and all(
+                    fp.tokens <= 0 or fp.project.get("by_model_by_day") is not None
+                    for fp in range_usage.projects) and all(
+                    b.tokens <= 0 or b.by_model_by_day is not None
+                    for b in (range_usage.unattributed, range_usage.excluded)):
+                w_in, w_out, w_cr, w_cw = (float(sum(m["parts"][i] for m in range_models)) for i in range(4))
+                if w_in + w_out + w_cr + w_cw > 0:
+                    in_range_sessions = []
             for s in in_range_sessions:
                 _, st = session_in_range_cost_tokens(s)
                 if st <= 0:
@@ -2168,13 +2194,10 @@ def build_agent_detail(
             cur[5] += m_tot
             cur[6] = cur[6] or est
 
-    projects_with_model_days = any("by_model_by_day" in p for p in (doc.get("projects") or []) if isinstance(p, dict))
-    buckets_with_model_days = any("by_model_by_day" in b for b in (doc.get("buckets") or {}).values() if isinstance(b, dict))
-    if projects_with_model_days or buckets_with_model_days:
-        for m in aggregate_models(filtered_usage(doc, time_range, now=now_dt)):
-            if m["agent"] == agent:
-                mi, mo, mcr, mcw, _, mtot = m["parts"]
-                add_model_entry(m["model"], m["cost"], mi, mo, mcr, mcw, mtot, m["estimated"])
+    if range_usage is not None:
+        for m in range_models:
+            mi, mo, mcr, mcw, _, mtot = m["parts"]
+            add_model_entry(m["model"], m["cost"], mi, mo, mcr, mcw, mtot, m["estimated"])
     elif time_range == TimeRange.ALL:
         for p in (doc.get("projects") or []):
             if not isinstance(p, dict):

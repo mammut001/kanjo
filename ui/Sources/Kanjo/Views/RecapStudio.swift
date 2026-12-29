@@ -148,7 +148,7 @@ struct RecapStudio: View {
 
     private func projectList(_ options: RecapOptions) -> some View {
         ScrollView {
-            VStack(spacing: 0) {
+            LazyVStack(spacing: 0) {
                 ForEach(result.candidates) { p in
                     row(p.name, tokens: p.tokens, isOn: Binding(
                         get: { !options.excluded.contains(p.id) },

@@ -9,13 +9,12 @@ Checkpoints files (``*.checkpoints.jsonl``) are excluded.
 
 from __future__ import annotations
 
-import glob
 import json
 import os
 from typing import Dict, List, Optional, Set, Tuple
 
 from .. import winsupport
-from .base import Message, ParseError, Session, env_dirs, paths_from_args, parse_iso, short_title, split_path_list, unique
+from .base import Message, ParseError, Session, env_dirs, paths_from_args, parse_iso, short_title, split_path_list, unique, text_or_none
 
 AGENT = "commandcode"
 PATH_KEYS = {
@@ -49,8 +48,8 @@ def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]
         if not os.path.isdir(root):
             continue
         candidates = (
-            glob.glob(os.path.join(glob.escape(root), "*", "*.jsonl"))
-            + glob.glob(os.path.join(glob.escape(root), "*.jsonl"))
+            winsupport.glob_below(root, "*", "*.jsonl")
+            + winsupport.glob_below(root, "*.jsonl")
         )
         for path in sorted(candidates):
             if path.endswith(".checkpoints.jsonl"):
@@ -84,7 +83,7 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
     messages: List[Message] = []
 
     try:
-        handle = open(path, "r", encoding="utf-8")
+        handle = open(path, "r", encoding="utf-8", errors="replace")
     except OSError as exc:
         raise ParseError(str(exc))
 
@@ -143,7 +142,7 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
             if isinstance(content, list):
                 for block in content:
                     if isinstance(block, dict) and block.get("type") == "tool_use":
-                        tid = block.get("id") or f"tool_{len(tool_order)}"
+                        tid = text_or_none(block.get("id")) or f"tool_{len(tool_order)}"
                         args = block.get("input")
                         found_paths = paths_from_args(args, session.cwd, PATH_KEYS, CMD_KEYS)
                         if tid not in tools:
@@ -152,10 +151,10 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
                         tools[tid].update(found_paths)
 
             try:
-                inp = int(usage.get("inputTokens") or 0)
-                out = int(usage.get("outputTokens") or 0)
-                cache_r = int(usage.get("cacheReadTokens") or 0)
-                cache_w = int(usage.get("cacheWriteTokens") or 0)
+                inp = max(int(usage.get("inputTokens") or 0), 0)
+                out = max(int(usage.get("outputTokens") or 0), 0)
+                cache_r = max(int(usage.get("cacheReadTokens") or 0), 0)
+                cache_w = max(int(usage.get("cacheWriteTokens") or 0), 0)
             except (TypeError, ValueError, OverflowError):
                 continue
             non_cached_in = max(0, inp - cache_r)

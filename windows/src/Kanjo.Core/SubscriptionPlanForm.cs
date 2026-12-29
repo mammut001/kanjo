@@ -72,7 +72,7 @@ public static class SubscriptionPlanForm
         string priceText,
         bool hasKnownPlans,
         IReadOnlyList<KnownPlan>? plans,
-        int day)
+        int? day)
     {
         var isCustom = !hasKnownPlans || planKey == OtherPlanTag;
         var plan = isCustom ? customText.Trim() : planKey;

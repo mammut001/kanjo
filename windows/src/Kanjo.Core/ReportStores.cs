@@ -9,11 +9,14 @@ namespace Kanjo.Core;
 /// </summary>
 public interface IReportCommandRunner
 {
-    /// <summary>`kanjo publish-usage --repo … [--file …] [--branch …]`，超时 120 秒。</summary>
-    CliResult RunPublishUsage(string repo, string file, string branch);
+    /// <summary>
+    /// `kanjo publish-usage --repo … [--file …] [--branch …]`，超时 120 秒。
+    /// <paramref name="background"/>：到点自动发的（低优先级），不是用户点的。
+    /// </summary>
+    CliResult RunPublishUsage(string repo, string file, string branch, bool background);
 
     /// <summary>`kanjo report-family --url … [--member-label …]`（超时 45 秒），令牌只走环境变量。</summary>
-    CliResult RunFamilyReport(string url, string? memberLabel, string token);
+    CliResult RunFamilyReport(string url, string? memberLabel, string token, bool background);
 }
 
 /// <summary>
@@ -244,7 +247,7 @@ public sealed class PublishStore
         if (!due) return;
         try
         {
-            PublishNow();
+            Publish(background: true);
         }
         catch (Exception)
         {
@@ -253,7 +256,9 @@ public sealed class PublishStore
     }
 
     /// <summary>立刻发布一次（同步执行；UI 层放后台线程）。</summary>
-    public void PublishNow()
+    public void PublishNow() => Publish(background: false);
+
+    private void Publish(bool background)
     {
         var repo = RepoPath.Trim();
         if (repo.Length == 0) return;
@@ -263,7 +268,7 @@ public sealed class PublishStore
         {
             var runner = _runner();
             if (runner is null) throw DataSourceError.LaunchFailed("Python not found.");
-            var result = runner.RunPublishUsage(repo, FilePath, Branch);
+            var result = runner.RunPublishUsage(repo, FilePath, Branch, background);
             Record(result, now);
         }
         catch (Exception e)
@@ -386,7 +391,7 @@ public sealed class FamilyReportStore
         if (!due) return;
         try
         {
-            ReportNow();
+            Send(background: true);
         }
         catch (Exception)
         {
@@ -395,7 +400,9 @@ public sealed class FamilyReportStore
     }
 
     /// <summary>立刻上报（同步；UI 层放后台线程）。</summary>
-    public void ReportNow()
+    public void ReportNow() => Send(background: false);
+
+    private void Send(bool background)
     {
         if (Activity.IsBusy) return;
         var token = _tokens.LoadToken();
@@ -414,7 +421,7 @@ public sealed class FamilyReportStore
         {
             var runner = _runner();
             if (runner is null) throw DataSourceError.LaunchFailed("Python not found.");
-            var result = runner.RunFamilyReport(url, MemberLabel, cleanToken);
+            var result = runner.RunFamilyReport(url, MemberLabel, cleanToken, background);
             Record(result, now);
         }
         catch (Exception e)

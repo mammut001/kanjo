@@ -133,6 +133,10 @@ public static class ConfigCommand
         return string.IsNullOrEmpty(trimmed) ? ["config", "unset", key] : ["config", "set", key, trimmed];
     }
 
+    /// <summary>Windows 独有：也统计 WSL 里的 AI 工具（CLI 的 <c>wsl.py</c>）。关掉时写 false 而不是 unset：attribution.toml 里可能开着。</summary>
+    public static IReadOnlyList<string> WslArguments(bool enabled) =>
+        ["config", "set", "wsl.enabled", enabled ? "true" : "false"];
+
     public static IReadOnlyList<string> PlansArguments() => ["config", "plans", "--json"];
 
     private const string AllowedEmailChars =

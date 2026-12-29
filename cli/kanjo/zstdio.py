@@ -9,13 +9,14 @@ from __future__ import annotations
 
 import io
 import os
-import shutil
 import subprocess
 from typing import Optional
 
+from . import winsupport
+
 
 def zstd_executable() -> Optional[str]:
-    for candidate in (shutil.which("zstd"), "/opt/homebrew/bin/zstd",
+    for candidate in (winsupport.which("zstd"), "/opt/homebrew/bin/zstd",
                       "/usr/local/bin/zstd", "/usr/bin/zstd"):
         if candidate and os.path.exists(candidate):
             return candidate
@@ -83,6 +84,7 @@ class _ZstdProcessStream(io.BufferedIOBase):
 
 def open_zstd(path: str):
     """Open a zstd file for binary reading. Raises OSError when no decoder can run."""
+    open(path, "rb").close()  # a file that cannot be read must not look like a missing decoder
     try:
         import zstandard
         source = open(path, "rb", buffering=0)

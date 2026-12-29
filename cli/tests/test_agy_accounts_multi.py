@@ -483,6 +483,17 @@ class AgyAccountsMultiTest(unittest.TestCase):
 
         self.assertNotIn("quota", by_email["charlie@example.com"])
 
+    def test_reading_is_saved_under_the_account_it_names(self):
+        reading = {"weekly_resets_at": "2026-11-24T12:00:00Z", "weekly_window_hours": 168, "weekly_used_percent": 90.0}
+        now_ts = datetime(2026, 11, 17, 12, 0, 0, tzinfo=timezone.utc).timestamp()
+        fake_idx = FakeAccountIndex(spans=[], current="cli@example.com")
+        with mock.patch("kanjo.antigravity_accounts.get_account_index", return_value=fake_idx):
+            quota_fetch.record_antigravity_account_quota(dict(reading, email="App@example.com"), now=now_ts)
+            self.assertEqual(set(quota_fetch.load_antigravity_account_quotas(now=now_ts)), {"app@example.com"})
+            quota_fetch.record_antigravity_account_quota(reading, now=now_ts)
+            self.assertEqual(set(quota_fetch.load_antigravity_account_quotas(now=now_ts)),
+                             {"app@example.com", "cli@example.com"})
+
     def test_fields_absent_in_mobile_family_public(self):
         now = datetime(2026, 11, 17, 12, 0, 0, tzinfo=timezone.utc)
         now_ts = now.timestamp()

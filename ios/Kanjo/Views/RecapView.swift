@@ -34,7 +34,9 @@ struct RecapView: View {
     /// 快照里出现过用量的年份，新的在前。
     private var years: [Int] {
         var days = report.projects.flatMap { $0.byDay.map(\.day) }
-        days += (report.buckets.unattributed.byModelByDay ?? []).map(\.day)
+        for bucket in [report.buckets.unattributed, report.buckets.excluded] {
+            days += (bucket.byModelByDay ?? []).map(\.day)
+        }
         let found = Set(days.compactMap { Int($0.prefix(4)) })
         let current = Int(today.prefix(4)) ?? 0
         return found.isEmpty ? [current] : found.sorted(by: >)
@@ -84,10 +86,13 @@ struct RecapView: View {
                     Text(L10n.tr("ios.recap.custom")).tag(Period.custom)
                 }
                 if selectedPeriod == .custom {
-                    DatePicker(L10n.tr("ios.recap.from"), selection: $customFrom, in: ...customTo,
-                               displayedComponents: .date)
-                    DatePicker(L10n.tr("ios.recap.to"), selection: $customTo, in: customFrom...Date(),
-                               displayedComponents: .date)
+                    Group {
+                        DatePicker(L10n.tr("ios.recap.from"), selection: $customFrom, in: ...customTo,
+                                   displayedComponents: .date)
+                        DatePicker(L10n.tr("ios.recap.to"), selection: $customTo, in: customFrom...Date(),
+                                   displayedComponents: .date)
+                    }
+                    .environment(\.locale, L10n.dateFieldLocale)
                 }
                 Toggle(L10n.tr("ios.recap.mask"), isOn: $maskNames)
             }
@@ -95,16 +100,15 @@ struct RecapView: View {
                 Section {
                     ForEach(entries) { entry in
                         Toggle(isOn: binding(for: entry)) {
-                            HStack {
+                            ValueRow {
                                 Text(entry.isUnattributed ? L10n.tr("overview.unattributed") : entry.name)
                                     .lineLimit(1)
                                     .truncationMode(.middle)
-                                Spacer(minLength: 8)
+                            } value: {
                                 Text(entry.cost > 0 ? Fmt.money(entry.cost, currency: report.currency)
                                                     : Fmt.tokens(entry.tokens))
                                     .foregroundStyle(.secondary)
                                     .monospacedDigit()
-                                    .lineLimit(1)
                             }
                         }
                     }

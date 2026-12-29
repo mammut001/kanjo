@@ -8,7 +8,6 @@ Legacy desktop transcript mirrors (paths containing /transcript/) are excluded.
 
 from __future__ import annotations
 
-import glob
 import json
 import os
 import re
@@ -60,11 +59,11 @@ def discover(dirs: Optional[List[str]] = None, agent: str = "qodercli") -> List[
         if not os.path.isdir(root):
             continue
         candidates = (
-            glob.glob(os.path.join(glob.escape(root), "*", "*.jsonl"))
-            + glob.glob(os.path.join(glob.escape(root), "*", "*", "subagents", "*.jsonl"))
+            winsupport.glob_below(root, "*", "*.jsonl")
+            + winsupport.glob_below(root, "*", "*", "subagents", "*.jsonl")
         )
         if not candidates:
-            candidates = glob.glob(os.path.join(glob.escape(root), "**", "*.jsonl"), recursive=True)
+            candidates = winsupport.glob_below(root, "**", "*.jsonl")
 
         for path in sorted(candidates):
             # Exclude legacy desktop transcript mirrors
@@ -84,7 +83,7 @@ def discover(dirs: Optional[List[str]] = None, agent: str = "qodercli") -> List[
 def _safe_int(val: Any) -> int:
     try:
         return max(int(val or 0), 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0
 
 
@@ -97,11 +96,13 @@ def _safe_float(val: Any) -> float:
 
 def _parse_ts(val: Any) -> Optional[float]:
     if isinstance(val, (int, float)) and not isinstance(val, bool):
+        if not abs(val) < 1e18:
+            return None
         sec = float(val) / 1000.0 if val > 10_000_000_000 else float(val)
         return sec
     if isinstance(val, str):
         val_str = val.strip()
-        if val_str.isdigit():
+        if val_str.isdigit() and len(val_str) < 19:
             num = int(val_str)
             return float(num) / 1000.0 if num > 10_000_000_000 else float(num)
         return parse_iso(val_str)

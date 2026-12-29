@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -46,18 +47,17 @@ public sealed class QuotaResetRow : StackPanel
 
     /// <summary>
     /// 页面重建时用新报告刷新这一行（行实例保留，已经选好但还没 Apply 的星期 / 时刻不丢）。
-    /// 和 Mac 的 <c>onChange(of: quota)</c> 一样：只有这个 agent 的额度窗口变了才重读星期和时刻。
+    /// 和 Mac 一样：只有重置时间变了才重读星期和时刻。额度的已用百分比每次刷新都会变，不算。
     /// </summary>
     public void Update(UsageReport report)
     {
+        var before = QuotaResetValue.Parse(_quota, _timezone);
         _timezone = RangeEngine.TimezoneOf(report);
         QuotaWindow? quota = null;
         report.QuotaWindows?.TryGetValue(_agent, out quota);
-        if (!Equals(quota, _quota))
-        {
-            _quota = quota;
-            (_weekday, _time) = QuotaResetValue.Parse(_quota, _timezone);
-        }
+        _quota = quota;
+        var after = QuotaResetValue.Parse(_quota, _timezone);
+        if (after != before) (_weekday, _time) = after;
         _displayLabel = report.AgentLabels().GetValueOrDefault(_agent)
                         ?? AgentColors.DefaultLabels.GetValueOrDefault(_agent, _agent);
         Build();
@@ -65,6 +65,7 @@ public sealed class QuotaResetRow : StackPanel
 
     private void Build()
     {
+        var focus = KeyboardFocus.Capture(this);
         Children.Clear();
         var header = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
         var left = Ui.H(6);
@@ -130,7 +131,7 @@ public sealed class QuotaResetRow : StackPanel
         {
             _weekday = Weekdays[index].Key;
             Build();
-        }, enabled: CanEdit, minWidth: 96));
+        }, enabled: CanEdit, minWidth: 96).Named(_displayLabel));
 
         var times = AvailableTimes;
         var timeIndex = times.IndexOf(_time);
@@ -138,7 +139,7 @@ public sealed class QuotaResetRow : StackPanel
         {
             _time = times[index];
             Build();
-        }, enabled: CanEdit, minWidth: 92));
+        }, enabled: CanEdit, minWidth: 92).Named(_displayLabel));
 
         var buttons = Ui.H(8);
         buttons.HorizontalAlignment = HorizontalAlignment.Right;
@@ -184,6 +185,7 @@ public sealed class QuotaResetRow : StackPanel
             block.Margin = new Thickness(Metrics.RowInset, 0, Metrics.RowInset, 10);
             Children.Add(block);
         }
+        focus?.Restore(this);
     }
 
     private bool CanEdit => _services.CanEditSubscriptions && !_saving && !_services.IsLoading;
@@ -220,10 +222,11 @@ public sealed class QuotaResetRow : StackPanel
         var local = TimeZoneInfo.ConvertTime(date, timezone);
         var lang = L10n.CurrentLanguage;
         var culture = Fmt.CultureFor(lang);
+        var time = local.ToString("HH:mm", CultureInfo.InvariantCulture);
         if (lang.StartsWith("zh", StringComparison.Ordinal))
         {
             var weekday = culture.DateTimeFormat.GetAbbreviatedDayName(local.DayOfWeek);
-            return $"{local.Month}月{local.Day}日 {weekday} {local:HH:mm}";
+            return $"{local.Month}月{local.Day}日 {weekday} {time}";
         }
         if (lang.StartsWith("ja", StringComparison.Ordinal))
         {
@@ -243,7 +246,7 @@ public sealed class QuotaResetRow : StackPanel
         }
         var enWeekday = culture.DateTimeFormat.GetAbbreviatedDayName(local.DayOfWeek);
         var enMonth = culture.DateTimeFormat.GetAbbreviatedMonthName(local.Month);
-        return $"{enWeekday}, {enMonth} {local.Day} at {local:HH:mm}";
+        return $"{enWeekday}, {enMonth} {local.Day} at {time}";
     }
 }
 

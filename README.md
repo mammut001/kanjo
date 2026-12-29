@@ -65,7 +65,7 @@ cd kanjo && ./install.sh
 
 This installs `kanjo` for terminal use; the app already includes its own CLI. Python 3.9+ and the standard library only.
 
-The CLI also runs on Windows (Python 3.9+): agent logs are read from `%USERPROFILE%\.claude`, `%USERPROFILE%\.codex`, `%APPDATA%` and `%LOCALAPPDATA%`, and `kanjo disk clean` moves files to the Recycle Bin.
+The CLI also runs on Windows (Python 3.9+): agent logs are read from `%USERPROFILE%\.claude`, `%USERPROFILE%\.codex`, `%APPDATA%` and `%LOCALAPPDATA%`, and `kanjo disk clean` moves files to the Recycle Bin. Agents that run in WSL are counted too after `kanjo config set wsl.enabled true` ([details](cli/README.md#agents-in-wsl-windows)); the tray app has a switch for it in Settings → Data.
 
 ```bash
 kanjo usage       # htop-style full-screen terminal UI (or `kanjo top`)
@@ -251,6 +251,8 @@ The full rules are in [ATTRIBUTION.md](ATTRIBUTION.md). The code implements them
 | Trae | `~/Library/Application Support/Trae/logs/*/window*/renderer.log` | repo bound to the session |
 | Trae CN | `~/Library/Application Support/Trae CN/logs/*/window*/renderer.log` | repo bound to the session |
 
+On Windows, `~` is `%USERPROFILE%` and `~/Library/Application Support` is `%APPDATA%`. Devin, Muse Code and MiMo Code are read from `%LOCALAPPDATA%`, MiMo Code also from `~/.local/share`.
+
 Antigravity sessions are detected automatically from both `~/.gemini/antigravity-cli` and `~/.gemini/antigravity` (Antigravity 2.0 app). MiniMax and OpenCode shared sessions are identified and counted only once. Everything runs locally. Nothing is uploaded. Kanjo reads token counts, paths and timestamps; it never stores conversation text.
 
 **Credits.** Qoder and WorkBuddy report a credit charge next to their token counts; Trae keeps its session database encrypted, so no token counts are readable and Kanjo bills it from the credits balance the app writes to its log. All three carry a `credits` figure per session, project and total; the API-equivalent cost stays 0 where no tokens are visible.
@@ -424,7 +426,7 @@ Without a profile the build is unchanged (no entitlements, sync stays off). Prof
 
 ## Configuration
 
-Optional, at `~/.config/kanjo/attribution.toml`:
+Optional, at `~/.config/kanjo/attribution.toml` (Windows: `%APPDATA%\kanjo\attribution.toml`):
 
 ```toml
 dominant_threshold = 0.8
@@ -563,7 +565,7 @@ kanjo export      # 导出完整 JSON 数据
 - 中英文界面（`--lang auto|en|zh`，默认 `auto`：优先读取 macOS App 语言，其次 `LC_ALL`/`LC_MESSAGES`/`LANG`）；中文紧凑 token 使用万/亿，日期写作 `10月14日 00:00`（今天则写 `今天 13:00`）
 - 仅依赖 Python 标准库，支持 256 色/真彩色与 `--once` / `--ascii` / `--no-color` 静态输出；静态快照只显示前 15 个项目，没有选中高亮和 F 键栏
 
-CLI 现在也能在 Windows 上运行（Python 3.9+）：日志从 `%USERPROFILE%\.claude`、`%USERPROFILE%\.codex`、`%APPDATA%`、`%LOCALAPPDATA%` 读取，`kanjo disk clean` 会移到回收站。
+CLI 现在也能在 Windows 上运行（Python 3.9+）：日志从 `%USERPROFILE%\.claude`、`%USERPROFILE%\.codex`、`%APPDATA%`、`%LOCALAPPDATA%` 读取，`kanjo disk clean` 会移到回收站。执行 `kanjo config set wsl.enabled true` 后也统计 WSL 里的工具（[说明](cli/README.md#agents-in-wsl-windows)），托盘应用的开关在“设置 → 数据”。
 
 </details>
 
@@ -686,6 +688,8 @@ CLI 现在也能在 Windows 上运行（Python 3.9+）：日志从 `%USERPROFILE
 | QwenWork | `~/.qwenworkcn/logs/sessions/**/segments/*.jsonl` | 碰过的文件、当前工作目录 |
 | Trae | `~/Library/Application Support/Trae/logs/*/window*/renderer.log` | 会话绑定的仓库 |
 | Trae CN | `~/Library/Application Support/Trae CN/logs/*/window*/renderer.log` | 会话绑定的仓库 |
+
+Windows 上 `~` 即 `%USERPROFILE%`，`~/Library/Application Support` 即 `%APPDATA%`。Devin、Muse Code 与 MiMo Code 从 `%LOCALAPPDATA%` 读取，MiMo Code 也会读 `~/.local/share`。
 
 Antigravity 会话自动识别 `~/.gemini/antigravity-cli` 与 `~/.gemini/antigravity`（Antigravity 2.0 app）。MiniMax 与 OpenCode 的共享会话仅计一次。全部本地运行，不上传任何东西，只读 token 数、路径和时间戳，不存对话内容。
 

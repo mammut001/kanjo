@@ -123,4 +123,13 @@ final class AntigravityAggregationTests: XCTestCase {
             "busy-empty@test.com": "",
         ])
     }
+
+    func testUnknownPriceMakesTheSumUnknown() {
+        let team = AntigravityAccountPlan(plan: "team", planLabel: "team", monthlyPriceUsd: nil)
+        let sum = AntigravityAggregation.aggregate(accounts: [account("a@test.com", pro), account("b@test.com", team),
+                                                              account("c@test.com", pro)])
+        XCTAssertNotNil(sum)
+        XCTAssertNil(sum?.monthlyPriceUsd)
+        XCTAssertEqual(sum?.accountsPriced, 3)
+    }
 }

@@ -154,6 +154,48 @@ final class SnapshotRecordTests: XCTestCase {
         XCTAssertEqual(report.buckets.parseFailed.files, [])
     }
 
+    /// Two files of the same length, cut and joined in the middle: the length fits, the checksum does not.
+    func testGzipRejectsPiecesOfTwoFiles() throws {
+        let (a, b, mixed) = Self.mixedGzip
+        XCTAssertEqual(try Gzip.decompress(a).count, 400)
+        XCTAssertEqual(try Gzip.decompress(b).count, 400)
+        XCTAssertThrowsError(try Gzip.decompress(mixed)) { XCTAssertEqual($0 as? GzipError, .decompressionFailed) }
+    }
+
+    func testAMixedKeyValueCopyIsIgnored() {
+        let (a, _, mixed) = Self.mixedGzip
+        func stored(_ payload: Data) -> SnapshotRecord? {
+            let store = MemoryKeyValueStore()
+            let record = SnapshotRecord(deviceID: "d", deviceName: "Mac", generatedAt: Date(timeIntervalSince1970: 1_772_550_000),
+                                        schemaVersion: 1, payload: payload)
+            XCTAssertTrue(UbiquitousSnapshotStore.save(record, to: store))
+            return UbiquitousSnapshotStore.load(from: store)
+        }
+        XCTAssertEqual(stored(a)?.payload, a)
+        XCTAssertNil(stored(mixed))
+    }
+
+    private static let mixedGzip: (Data, Data, Data) = {
+        let a = Data(base64Encoded: "H4sIAAAAAAAE/wGQAW/+YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYa+KDaaQAQAA")!
+        let b = Data(base64Encoded: "H4sIAAAAAAAE/wGQAW/+YmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYqO8bzyQAQAA")!
+        return (a, b, a.prefix(200) + b.suffix(from: 200))
+    }()
+
+    private final class MemoryKeyValueStore: NSUbiquitousKeyValueStore {
+        private var values: [String: Any] = [:]
+        override func set(_ value: Any?, forKey key: String) { values[key] = value }
+        override func set(_ value: Data?, forKey key: String) { values[key] = value }
+        override func set(_ value: String?, forKey key: String) { values[key] = value }
+        override func set(_ value: Double, forKey key: String) { values[key] = value }
+        override func set(_ value: Int64, forKey key: String) { values[key] = value }
+        override func removeObject(forKey key: String) { values[key] = nil }
+        override func string(forKey key: String) -> String? { values[key] as? String }
+        override func data(forKey key: String) -> Data? { values[key] as? Data }
+        override func double(forKey key: String) -> Double { values[key] as? Double ?? 0 }
+        override func longLong(forKey key: String) -> Int64 { values[key] as? Int64 ?? 0 }
+        override func synchronize() -> Bool { true }
+    }
+
     func testSplitPayloadHandlesEmptyData() {
         XCTAssertEqual(UbiquitousSnapshotStore.splitPayload(Data()), [])
     }

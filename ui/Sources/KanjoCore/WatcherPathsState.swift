@@ -16,7 +16,8 @@ public struct WatcherPathsState: Equatable {
     public mutating func begin(force: Bool, now: Date = Date()) -> Bool {
         if !force {
             guard !isFetching else { return false }
-            if let lastSuccess, now.timeIntervalSince(lastSuccess) < Self.refetchInterval { return false }
+            // A negative time means the clock was set back since then.
+            if let lastSuccess, (0..<Self.refetchInterval).contains(now.timeIntervalSince(lastSuccess)) { return false }
         }
         isFetching = true
         return true

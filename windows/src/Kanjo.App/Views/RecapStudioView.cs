@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -79,12 +80,24 @@ public sealed class RecapStudioView : Grid
         base.OnAttachedToVisualTree(e);
         Background = Palette.PanelBackground;
         Appearance.Changed += OnAppearanceChanged;
+        if (e.Root is Window window) window.PropertyChanged += OnWindowPropertyChanged;
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
         Appearance.Changed -= OnAppearanceChanged;
+        if (e.Root is Window window) window.PropertyChanged -= OnWindowPropertyChanged;
+    }
+
+    /// <summary>
+    /// 窗口关掉只是隐藏：收起期间不跟着每次后台刷新重算、重画整张图（在界面线程上），重新打开时再补。
+    /// </summary>
+    private bool IsPutAway => TopLevel.GetTopLevel(this) is Window { IsVisible: false };
+
+    private void OnWindowPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == IsVisibleProperty && e.GetNewValue<bool>()) Refresh(reopened: true);
     }
 
     private void OnAppearanceChanged() => Dispatcher.UIThread.Post(() =>
@@ -144,8 +157,11 @@ public sealed class RecapStudioView : Grid
     // MARK: - 计算与刷新
 
     /// <summary>选项、风格、语言或报告变了才重算（和 Mac 的 <c>.task(id: request)</c> 一样）。</summary>
-    private void Refresh()
+    private void Refresh() => Refresh(reopened: false);
+
+    private void Refresh(bool reopened)
     {
+        if (IsPutAway) return;
         if (_services.Report is not { } report)
         {
             _ready = true;
@@ -160,6 +176,15 @@ public sealed class RecapStudioView : Grid
         var style = Style;
         var key = Key(report, options, style);
         if (key == _key) return;
+        // 收起期间改了选项（比如刚隐藏了一个项目）：新图算好之前，旧图不能再露出来，也不能被复制走。
+        var choices = key[key.IndexOf('|')..];
+        if (reopened && _key?.EndsWith(choices, StringComparison.Ordinal) != true)
+        {
+            _image = null;
+            _ready = false;
+            _controlKey = null;
+            Apply();
+        }
         _key = key;
         var request = ++_request;
         _ = ComputeAsync(request, report, options, style);
@@ -201,7 +226,7 @@ public sealed class RecapStudioView : Grid
     private string ControlKey(RecapOptions options, RecapStyle style, Computed computed, bool hasImage) =>
         string.Join("|",
             style,
-            options.Year?.ToString() ?? "-",
+            options.Year?.ToString(CultureInfo.InvariantCulture) ?? "-",
             options.Range.Raw,
             options.TopCount,
             options.MaskNames,
@@ -231,7 +256,7 @@ public sealed class RecapStudioView : Grid
         string.Join("|",
             report.GeneratedAt,
             options.Range.Raw,
-            options.Year?.ToString() ?? "-",
+            options.Year?.ToString(CultureInfo.InvariantCulture) ?? "-",
             string.Join(",", options.Excluded.OrderBy(x => x, StringComparer.OrdinalIgnoreCase)),
             options.IncludeUnassigned,
             options.TopCount,
@@ -244,9 +269,19 @@ public sealed class RecapStudioView : Grid
     private void Apply()
     {
         var offset = _listScroll?.Offset ?? default;
+        var focus = KeyboardFocus.Capture(_controls);
         _tokenBlocks.Clear();
         _controls.Children.Clear();
         _controls.Children.Add(BuildControls());
+        // 项目列表在滚动容器里，布局之后才找得到；排在下面恢复滚动位置之前。
+        if (focus is not null)
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                UpdateLayout();
+                focus.Restore(_controls);
+            }, DispatcherPriority.Loaded);
+        }
         // 重建后把项目列表的滚动位置放回去（布局还没完成时直接设会被夹到 0，所以再排一次）。
         if (_listScroll is { } list && offset != default)
         {
@@ -334,7 +369,7 @@ public sealed class RecapStudioView : Grid
                 _custom = null;
             }
             Later(Refresh);
-        }));
+        }).Named(L10n.Tr("recap.period")));
         if (_custom is { } custom)
         {
             box.Children.Add(new CustomRangeFields(custom, next =>
@@ -351,11 +386,21 @@ public sealed class RecapStudioView : Grid
     {
         var rows = Ui.V(0);
         var options = _options;
-        foreach (var candidate in _candidates)
+        // 刷新只改 token 数时列表不重建，滚回来的行要读新的数，所以按序号现取。
+        Control Row(int i)
         {
+            var candidate = _candidates[i];
             var on = options is null || !options.Excluded.Contains(candidate.Id);
-            rows.Children.Add(ProjectRow(candidate.Name, candidate.Tokens, on,
-                included => SetIncluded(candidate.Id, included), candidate.Id));
+            return ProjectRow(candidate.Name, candidate.Tokens, on,
+                included => SetIncluded(candidate.Id, included), candidate.Id);
+        }
+        if (_candidates.Count > LongList.Threshold)
+        {
+            rows.Children.Add(LongList.Make(_candidates.Count, Row));
+        }
+        else
+        {
+            for (var i = 0; i < _candidates.Count; i++) rows.Children.Add(Row(i));
         }
         if (_unassigned > 0)
         {
@@ -388,6 +433,7 @@ public sealed class RecapStudioView : Grid
         Grid.SetColumn(count, 1);
         content.Children.Add(count);
         var box = new CheckBox { IsChecked = on, Content = content, HorizontalAlignment = HorizontalAlignment.Stretch };
+        box.Named(name, Fmt.Tokens(tokens));
         box.Padding = new Thickness(6, 2, 10, 2);
         box.IsCheckedChanged += (_, _) => onChange(box.IsChecked == true);
         return new Border { Padding = new Thickness(0, 2, 6, 2), Child = box };
@@ -398,9 +444,17 @@ public sealed class RecapStudioView : Grid
         var count = TopCount;
         var row = Ui.H(8);
         row.Children.Add(Ui.Text(L10n.Tr("recap.top_count", count), 12, null, Palette.Foreground, maxLines: 1));
-        row.Children.Add(Ui.StandardButton("−", () => Step(-1), enabled: count > RecapOptions.MinTopCount));
-        row.Children.Add(Ui.StandardButton("+", () => Step(1), enabled: count < RecapOptions.MaxTopCount));
+        row.Children.Add(StepButton("−", -1, count > RecapOptions.MinTopCount));
+        row.Children.Add(StepButton("+", 1, count < RecapOptions.MaxTopCount));
         return row;
+    }
+
+    private Control StepButton(string sign, int delta, bool enabled)
+    {
+        var button = Ui.StandardButton(sign, () => Step(delta), enabled: enabled);
+        button.Tag = new Ui.FieldTag($"recap:top:{delta}", "");
+        // 「−」读不出来：读按下后会显示前几个。
+        return button.Named(L10n.Tr("recap.top_count", RecapOptions.ClampTopCount(TopCount + delta)));
     }
 
     private void Step(int delta)
@@ -418,7 +472,7 @@ public sealed class RecapStudioView : Grid
         {
             _services.Settings.Set(SettingsKeys.RecapMaskNames, on);
             Later(Refresh);
-        }));
+        }).Named(L10n.Tr("recap.mask")));
         row.Children.Add(Ui.Text(L10n.Tr("recap.mask"), 12, null, Palette.Foreground, maxLines: 1));
         return row;
     }
@@ -542,13 +596,18 @@ public sealed class RecapWindow : Window
 {
     private static RecapWindow? _shared;
 
-    private RecapWindow(AppServices services)
+    private readonly RecapStudioView _view;
+    private bool _placed;
+
+    /// <summary>平时用 <see cref="Show(AppServices)"/>；直接建只给测试用。</summary>
+    public RecapWindow(AppServices services)
     {
         Title = L10n.Tr("recap.window_title");
         Width = RecapStudioView.ViewSize.Width;
         Height = RecapStudioView.ViewSize.Height;
         CanResize = false;
-        Content = new RecapStudioView(services);
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        Content = _view = new RecapStudioView(services);
         Closing += (_, e) =>
         {
             if (e.CloseReason != WindowCloseReason.WindowClosing) return;
@@ -557,11 +616,44 @@ public sealed class RecapWindow : Window
         };
     }
 
+    /// <summary>第一次居中（Mac 的 <c>center()</c>），以后留在原处，只在那里放不下时挪一挪。</summary>
+    private void Place()
+    {
+        var screen = (PanelWindow.TryGetCursorPosition() is { } cursor ? Screens.ScreenFromPoint(cursor) : null)
+                     ?? Screens.Primary;
+        if (screen is null) return;
+        Place(Screens.All.Select(Area).ToList(), Area(screen));
+    }
+
+    private static ScreenArea Area(Avalonia.Platform.Screen screen)
+    {
+        var work = screen.WorkingArea;
+        return new ScreenArea(new ScreenRect(work.X, work.Y, work.Width, work.Height), screen.Scaling);
+    }
+
+    /// <summary>放到这些屏幕里的一块上；第一次（或原来的屏幕没了）用 <paramref name="preferred"/>。</summary>
+    public void Place(IReadOnlyList<ScreenArea> screens, ScreenArea preferred)
+    {
+        var size = RecapStudioView.ViewSize;
+        ScreenRect? current = _placed
+            ? new ScreenRect(Position.X, Position.Y,
+                (int)(Width * DesktopScaling), (int)((Height + WindowFit.TitleBarDip) * DesktopScaling))
+            : null;
+        var fit = WindowFit.Place(screens, preferred, size.Width, size.Height, current);
+        Width = _view.Width = fit.Width;
+        Height = _view.Height = fit.Height;
+        Position = new PixelPoint(fit.X, fit.Y);
+        _placed = true;
+    }
+
     /// <summary>打开（或把已经开着的窗口提到前面）。</summary>
     public static void Show(AppServices services)
     {
         _shared ??= new RecapWindow(services);
         _shared.Title = L10n.Tr("recap.window_title");
+        // 最小化着也算开着：先还原，不然点了按钮什么也不出现。
+        if (_shared.WindowState == WindowState.Minimized) _shared.WindowState = WindowState.Normal;
+        _shared.Place();
         if (!_shared.IsVisible) _shared.Show();
         _shared.Activate();
     }

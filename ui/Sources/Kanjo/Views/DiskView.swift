@@ -36,6 +36,7 @@ struct DiskView: View {
     @State private var selected: Set<String> = []
     @State private var age: DiskAge = .any
     @State private var checking = false
+    @State private var checkingMerged = false
     @State private var applying = false
     @State private var pending: DiskCleanPreview?
     @State private var finished: CleanResult?
@@ -211,7 +212,7 @@ struct DiskView: View {
                     }
                     if summary.reclaimableCount > 0 {
                         Button(action: dryRunMerged) {
-                            Text(checking && (pending?.merged == true) ? L10n.tr("disk.checking") : L10n.tr("disk.merged.clean_button"))
+                            Text(checkingMerged ? L10n.tr("disk.checking") : L10n.tr("disk.merged.clean_button"))
                                 .font(.system(size: 11.5))
                         }
                         .buttonStyle(.bordered)
@@ -241,6 +242,7 @@ struct DiskView: View {
                         }
                         .buttonStyle(.plain)
                         .foregroundStyle(.tertiary)
+                        .accessibilityLabel(L10n.tr("disk.merged.dismiss"))
                         .hoverTip(L10n.tr("disk.merged.dismiss"))
                     }
                 }
@@ -422,15 +424,9 @@ struct DiskView: View {
                     .monospacedDigit()
                     .foregroundStyle(Color.accentColor)
                 // 部分成功也列 moved；skipped 单独渲染（合并模式会滤掉 not_merged）。
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 10) {
-                        planBody(CleanResult(moved: result.moved, freedBytes: result.freedBytes, skipped: []),
-                                 mergedMode: finishedMerged)
-                        skippedList(result, mergedMode: finishedMerged)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .frame(maxHeight: 320)
+                CleanPlanList(report: disk.report ?? .empty, result: result, mergedMode: finishedMerged)
+                    .equatable()
+                    .frame(maxHeight: 320)
                 Button(L10n.tr("common.done")) { finished = nil; actionError = nil; finishedMerged = false }
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
@@ -444,11 +440,9 @@ struct DiskView: View {
                          ?? L10n.tr("disk.age.caption.any")))
                     .font(.system(size: 10.5)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                ScrollView {
-                    planBody(result, mergedMode: preview.merged)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .frame(maxHeight: 320)
+                CleanPlanList(report: disk.report ?? .empty, result: result, mergedMode: preview.merged)
+                    .equatable()
+                    .frame(maxHeight: 320)
                 Text(preview.merged ? L10n.tr("disk.merged.warning") : L10n.tr("disk.card.warning"))
                     .font(.system(size: 10.5)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -481,59 +475,6 @@ struct DiskView: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(CardSurfaceBackground(shape: RoundedRectangle(cornerRadius: 12, style: .continuous)))
-    }
-
-    @ViewBuilder private func planBody(_ result: CleanResult, mergedMode: Bool) -> some View {
-        let groups = CleanPlan.groups(report: disk.report ?? .empty, moved: result.moved)
-        if result.moved.isEmpty {
-            Text(L10n.tr("disk.card.nothing_moved")).font(.system(size: 12)).foregroundStyle(.secondary)
-        }
-        VStack(alignment: .leading, spacing: 8) {
-            ForEach(Array(groups.enumerated()), id: \.offset) { _, g in
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(g.title).font(.system(size: 12, weight: .medium))
-                    ForEach(g.paths, id: \.self) { path in
-                        Text(path)
-                            .font(.system(size: 10, design: .monospaced))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .textSelection(.enabled)
-                            .hoverTip(path)
-                    }
-                    Text(CleanPlan.countAndSize(count: g.paths.count, bytes: g.bytes))
-                        .font(.system(size: 10.5)).foregroundStyle(.secondary).monospacedDigit()
-                }
-            }
-            Text(L10n.tr("disk.card.total", CleanPlan.countAndSize(count: result.moved.count, bytes: result.freedBytes)))
-                .font(.system(size: 11, weight: .medium)).monospacedDigit()
-        }
-        skippedList(result, mergedMode: mergedMode)
-    }
-
-    @ViewBuilder private func skippedList(_ result: CleanResult, mergedMode: Bool) -> some View {
-        // 清理已合并的工作树时，未合并的 worktree 本来就不在候选里，不逐条列出。
-        let skipped = mergedMode ? result.skipped.filter { $0.reason != "not_merged" } : result.skipped
-        if !skipped.isEmpty {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(L10n.tr("disk.card.skipped")).font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
-                ForEach(Array(skipped.enumerated()), id: \.offset) { _, skip in
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("\(skip.id) — \(DiskBlock.short(skip.reason))")
-                            .font(.system(size: 11)).foregroundStyle(AgentPalette.warnInk)
-                        Text(DiskBlock.explanation(skip.reason))
-                            .font(.system(size: 10)).foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if let detail = skip.detail {
-                            Text(detail)
-                                .font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
-                                .textSelection(.enabled)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                }
-            }
-        }
     }
 
     private func failure(_ message: String) -> some View {
@@ -572,6 +513,7 @@ struct DiskView: View {
     private func dryRunMerged() {
         guard !checking, !applying else { return }
         checking = true
+        checkingMerged = true
         actionError = nil
         Task {
             do {
@@ -581,6 +523,7 @@ struct DiskView: View {
                 actionError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             }
             checking = false
+            checkingMerged = false
         }
     }
 
@@ -629,6 +572,70 @@ struct DiskView: View {
                 actionError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             }
             applying = false
+        }
+    }
+}
+
+/// 确认卡和结果卡里的路径清单。按文件清理时会有几千条：只画看得见的行，
+/// 输入没变（悬停、按钮状态变化）时不重新分组。
+struct CleanPlanList: View, Equatable {
+    let report: DiskReport
+    let result: CleanResult
+    let mergedMode: Bool
+
+    var body: some View {
+        let groups = CleanPlan.groups(report: report, moved: result.moved)
+        // 清理已合并的工作树时，未合并的 worktree 本来就不在候选里，不逐条列出。
+        let skipped = mergedMode ? result.skipped.filter { $0.reason != "not_merged" } : result.skipped
+        ScrollView {
+            // 行要直接放在 LazyVStack 里：外面再套一层 VStack 就会一次全部画出来。
+            LazyVStack(alignment: .leading, spacing: 2) {
+                if result.moved.isEmpty {
+                    Text(L10n.tr("disk.card.nothing_moved")).font(.system(size: 12)).foregroundStyle(.secondary)
+                        .padding(.bottom, 6)
+                }
+                ForEach(groups, id: \.entryID) { g in
+                    Text(g.title).font(.system(size: 12, weight: .medium))
+                    ForEach(g.paths, id: \.self) { path in
+                        Text(path)
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .textSelection(.enabled)
+                            .hoverTip(path)
+                    }
+                    Text(CleanPlan.countAndSize(count: g.paths.count, bytes: g.bytes))
+                        .font(.system(size: 10.5)).foregroundStyle(.secondary).monospacedDigit()
+                        .padding(.bottom, 6)
+                }
+                Text(L10n.tr("disk.card.total", CleanPlan.countAndSize(count: result.moved.count, bytes: result.freedBytes)))
+                    .font(.system(size: 11, weight: .medium)).monospacedDigit()
+                if !skipped.isEmpty {
+                    Text(L10n.tr("disk.card.skipped")).font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
+                        .padding(.top, 8)
+                    ForEach(Array(skipped.enumerated()), id: \.offset) { _, skip in
+                        skippedRow(skip)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func skippedRow(_ skip: CleanSkip) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text("\(skip.id) — \(DiskBlock.short(skip.reason))")
+                .font(.system(size: 11)).foregroundStyle(AgentPalette.warnInk)
+            Text(DiskBlock.explanation(skip.reason))
+                .font(.system(size: 10)).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let detail = skip.detail {
+                Text(detail)
+                    .font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 }

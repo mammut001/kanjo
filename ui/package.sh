@@ -217,7 +217,9 @@ if [[ "$REGEN_ICON" == 1 || ! -f "$ICNS" || "$ICON_PNG" -nt "$ICNS" ]]; then
 fi
 
 mkdir -p "$BUILD_DIR"
-SWIFT_FLAGS=(--cache-path "$BUILD_DIR/cache" --config-path "$BUILD_DIR/config" --security-path "$BUILD_DIR/security")
+# 依赖都是公开的，不需要登录。不加 --disable-keychain 的话，SwiftPM 下载 Sparkle 前会去钥匙串找
+# github.com 的密码并弹出密码框：取消就构建失败，没人理就一直卡住。
+SWIFT_FLAGS=(--disable-keychain --cache-path "$BUILD_DIR/cache" --config-path "$BUILD_DIR/config" --security-path "$BUILD_DIR/security")
 SLICES=()
 for arch in "${ARCHS[@]}"; do
     swift build --scratch-path "$BUILD_DIR/swiftpm-$arch" "${SWIFT_FLAGS[@]}" -c release --arch "$arch" --product "$APP_NAME"

@@ -237,4 +237,23 @@ final class PublishScheduleTests: XCTestCase {
         XCTAssertTrue(cmd.contains("--file src/data/token-usage.json"))
         XCTAssertTrue(cmd.contains("--branch main"))
     }
+
+    func testTimesSavedWithAWrongClockAreIgnored() {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        func due(_ frequency: PublishFrequency, _ success: TimeInterval?, _ attempt: TimeInterval?) -> Bool {
+            PublishSchedule.shouldPublish(
+                enabled: true, repoPath: dummyRepo, frequency: frequency,
+                lastSuccessAt: success.map(now.addingTimeInterval), lastAttemptAt: attempt.map(now.addingTimeInterval),
+                now: now
+            )
+        }
+        let years: TimeInterval = 800 * 86400
+        for frequency in [PublishFrequency.daily, .weekly, .monthly] {
+            XCTAssertFalse(due(frequency, 3600, 3600))
+            XCTAssertTrue(due(frequency, years, years))
+            XCTAssertTrue(due(frequency, nil, years))
+            // A real failure a minute ago still waits.
+            XCTAssertFalse(due(frequency, years, -60))
+        }
+    }
 }

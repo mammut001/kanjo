@@ -614,6 +614,44 @@ class QuotaFetchTest(unittest.TestCase):
         self.assertEqual(res["five_hour_resets_at"], "2024-10-27T08:00:00Z")
         self.assertEqual(res["source"], "live")
 
+    def test_an_old_claude_file_does_not_replace_a_newer_reading(self):
+        now = 1730000000.0
+        def reading(weekly, five, reset="2024-10-31T10:00:00Z", **more):
+            return dict({"weekly_resets_at": reset, "weekly_window_hours": 168, "weekly_used_percent": weekly,
+                         "five_hour_resets_at": None, "five_hour_window_hours": 5, "five_hour_used_percent": five,
+                         "source": "live"}, **more)
+        def run(at, result):
+            with mock.patch.object(quota_fetch, "FETCHERS", {"claude": lambda now: dict(result)}), \
+                    mock.patch.object(quota_fetch, "is_network_disabled", return_value=False):
+                return quota_fetch.fetch_all_quotas(now=at)["claude"]
+
+        self.assertEqual(run(now, reading(80.0, 0))["_source"], "live")
+        old = reading(30.0, 0, reset="2024-10-31T10:00:01Z", _fallback=True)
+        got = run(now + 400, old)
+        self.assertEqual((got["weekly_used_percent"], got["_source"]), (80.0, "cache"))
+        saved = quota_fetch.load_quota_cache()
+        self.assertEqual(saved["providers"]["claude"]["weekly_used_percent"], 80.0)
+        self.assertEqual(saved["provider_fetched_at"]["claude"], now)
+        self.assertEqual(saved["fetched_at"], now + 400)
+        # A fallback that knows more, or a later week, is taken; an answer from the API always is.
+        self.assertEqual(run(now + 800, reading(85.0, 0, _fallback=True))["weekly_used_percent"], 85.0)
+        later = run(now + 1200, reading(2.0, 0, reset="2024-11-07T10:00:00Z", _fallback=True))
+        self.assertEqual((later["weekly_used_percent"], "_fallback" in later), (2.0, False))
+        self.assertEqual(run(now + 1600, reading(1.0, 0))["weekly_used_percent"], 1.0)
+
+    def test_forgetting_a_provider_fetches_again(self):
+        now = 1730000000.0
+        quota_fetch.save_quota_cache({"version": quota_fetch.CACHE_VERSION, "fetched_at": now,
+                                      "providers": {"antigravity": {"email": "a@x"}, "codex": {"weekly_used_percent": 1}},
+                                      "provider_fetched_at": {"antigravity": now, "codex": now}})
+        quota_fetch.forget_provider("antigravity")
+        fetchers = {"antigravity": lambda now: {"email": "b@x"}}
+        with mock.patch.object(quota_fetch, "FETCHERS", fetchers), \
+                mock.patch.object(quota_fetch, "is_network_disabled", return_value=False), \
+                mock.patch.object(quota_fetch, "record_antigravity_account_quota"):
+            self.assertEqual(quota_fetch.fetch_all_quotas(now=now + 5)["antigravity"]["email"], "b@x")
+        self.assertEqual(quota_fetch.load_quota_cache()["providers"]["codex"], {"weekly_used_percent": 1})
+
     def _assert_open_misses_home(self, relative, loader, env_name):
         missing = os.path.join(self.tmp, "missing-auth.json")
         home_file = os.path.abspath(os.path.join(os.path.expanduser("~"), *relative))

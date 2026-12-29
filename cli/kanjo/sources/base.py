@@ -17,7 +17,7 @@ from datetime import datetime, timedelta, timezone, tzinfo
 from functools import lru_cache
 from typing import Dict, Iterable, List, Optional
 
-from .. import winsupport
+from .. import winsupport, wsl
 
 AGENT_LABELS = {
     "claude": "Claude Code",
@@ -129,14 +129,121 @@ class Session:
             self.ended = ts
 
     def note_cwd(self, cwd: Optional[str], weight: int = 1) -> None:
-        if cwd:
+        if cwd and isinstance(cwd, str):
             self.cwd_counts[cwd] = self.cwd_counts.get(cwd, 0) + weight
             if self.cwd is None:
                 self.cwd = cwd
 
 
+# More than any single response (or any session an agent logs as one total) can use.
+MAX_COUNT = 10 ** 12
+# 1970 (the time of a response whose log has none) to 2100. Python cannot turn every
+# number outside it into a date.
+_MIN_TIME, _MAX_TIME = 0, 4102444800
+_SURROGATE = re.compile("[\ud800-\udfff]")
+
+
+def drop_impossible_numbers(session: Session) -> None:
+    """Set counts no response can have to 0 (timings to None) and drop responses without a real date.
+
+    A damaged log line can hold any number. A count of 19 digits does not fit the apps'
+    64-bit integers, NaN or Infinity is not JSON, and an impossible time has no day to be
+    counted under: each would cost the whole report, not just this session.
+    """
+    dated = True
+    for m in session.messages:
+        if (m.input > MAX_COUNT or m.output > MAX_COUNT or m.cache_read > MAX_COUNT or m.cache_write > MAX_COUNT
+                or m.cache_write_1h > MAX_COUNT or m.thinking > MAX_COUNT):
+            for name in ("input", "output", "cache_read", "cache_write", "cache_write_1h", "thinking"):
+                if getattr(m, name) > MAX_COUNT:
+                    setattr(m, name, 0)
+            m.cache_write_1h = min(m.cache_write_1h, m.cache_write)
+            m.thinking = min(m.thinking, m.output)
+        # Written so that NaN, which fails every comparison, is caught too.
+        if not -MAX_COUNT < m.credits < MAX_COUNT:
+            m.credits = 0.0
+        if m.gen_s is not None and not 0 <= m.gen_s < MAX_COUNT:
+            m.gen_s = None
+        if m.ttft_s is not None and not 0 <= m.ttft_s < MAX_COUNT:
+            m.ttft_s = None
+        if not _MIN_TIME <= m.ts < _MAX_TIME:
+            dated = False
+    if not dated:
+        session.messages = [m for m in session.messages if _MIN_TIME <= m.ts < _MAX_TIME]
+    times = None
+    for name, pick in (("started", min), ("ended", max), ("origin_ts", None)):
+        value = getattr(session, name)
+        if value is not None and not _MIN_TIME <= value < _MAX_TIME:
+            times = times or [m.ts for m in session.messages]
+            setattr(session, name, pick(times) if pick and times else None)
+
+
+def valid_text(value) -> Optional[str]:
+    """``value`` with lone surrogates replaced; ``None`` when it is not text."""
+    if not isinstance(value, str):
+        return None
+    return value if value.isascii() else _SURROGATE.sub("\ufffd", value)
+
+
+def repair_text(session: Session) -> None:
+    """Make every text of a session one that can be written to a file.
+
+    JSON can escape half a character, UTF-8 cannot hold one, and an agent that cuts a text
+    to a length can cut an emoji in half. One such title would otherwise make every write
+    of the ledger, the cache and the report fail. A value that is not text counts as missing.
+    """
+    session.id = valid_text(session.id) or valid_text(str(session.id))
+    for name in ("cwd", "branch", "subagent_of", "title"):
+        setattr(session, name, valid_text(getattr(session, name)))
+    for m in session.messages:
+        m.model = valid_text(m.model) or "unknown"
+        for name in ("cwd", "branch", "key", "account"):
+            value = getattr(m, name)
+            if value is not None:
+                setattr(m, name, valid_text(value))
+    session.tool_paths = [[p for p in map(valid_text, call) if p] for call in session.tool_paths]
+    session.cwd_counts = {valid_text(path): n for path, n in session.cwd_counts.items() if valid_text(path)}
+    session.remote_hints = {valid_text(path): valid_text(url) for path, url in session.remote_hints.items()
+                            if valid_text(path) and valid_text(url)}
+
+
 class ParseError(Exception):
     """The file is not in a format this parser understands."""
+
+
+def token_count(value) -> int:
+    """A token count from a log: never negative, and 0 for anything that is not a number.
+
+    One odd field must cost that field, not the whole session.
+    """
+    if isinstance(value, bool):
+        return 0
+    try:
+        return max(int(value or 0), 0)
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
+def text_or_none(value) -> Optional[str]:
+    """``value`` when it is a non-empty string, else ``None``."""
+    return value if isinstance(value, str) and value else None
+
+
+def epoch_seconds(value) -> Optional[float]:
+    """Epoch seconds from seconds, milliseconds, microseconds or an ISO 8601 string.
+
+    ``None`` for anything else, including times no calendar date exists for.
+    """
+    if isinstance(value, str):
+        try:
+            value = float(value)
+        except ValueError:
+            return parse_iso(value.strip())
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if value > 1e11:
+        value = value / 1000 if value <= 1e14 else value / 1e6 if value <= 1e17 else 0
+    return float(value) if value > 0 else None
 
 
 def parse_iso(ts) -> Optional[float]:
@@ -903,7 +1010,7 @@ def git_branch(cwd: Optional[str]) -> Optional[str]:
                         if not os.path.isabs(gdir):
                             gdir = os.path.normpath(os.path.join(cwd, gdir))
                         head_file = os.path.join(gdir, "HEAD")
-        except OSError:
+        except (OSError, UnicodeDecodeError):
             pass
     if head_file and os.path.isfile(head_file):
         try:
@@ -911,7 +1018,7 @@ def git_branch(cwd: Optional[str]) -> Optional[str]:
                 c = hf.read().strip()
                 if c.startswith("ref: refs/heads/"):
                     return c[len("ref: refs/heads/"):].strip()
-        except OSError:
+        except (OSError, UnicodeDecodeError):
             pass
     return None
 
@@ -943,21 +1050,57 @@ def sqlite_uri_path(path: str) -> str:
     return quote(os.path.abspath(path), safe="/")
 
 
+_SQLITE_QUIET_SECONDS = 10
+
+
+def _sqlite_wal_at_rest(path: str) -> bool:
+    """True for a WAL-mode database whose content is all in the main file and that
+    nobody wrote to just now.
+
+    Opening such a file with ``mode=ro`` still creates or rewrites its ``-shm`` (and an
+    empty ``-wal``) when no other program has it open. The app watches these folders, so
+    each refresh would announce a change and cause the next one, for ever.
+    """
+    try:
+        with open(path, "rb") as fh:
+            if fh.read(20)[18:20] != b"\x02\x02":
+                return False  # rollback journal: reading leaves no trace
+        changed = os.stat(path).st_mtime
+        try:
+            wal = os.stat(path + "-wal")
+        except FileNotFoundError:
+            pass
+        else:
+            if wal.st_size:
+                return False  # the newest rows are only in the -wal
+            changed = max(changed, wal.st_mtime)
+    except OSError:
+        return False
+    return abs(time.time() - changed) > _SQLITE_QUIET_SECONDS
+
+
 @contextlib.contextmanager
 def open_sqlite_ro(path: str):
     """Open SQLite db in read-only mode.
     Tries direct connection with mode=ro first, avoiding copying. Falls back to
     copying db + -wal + -shm to temp only on 'unable to open'/locked errors.
-    Never uses immutable=1 when a -wal exists.
+    Never uses immutable=1 when a -wal holds data.
     """
     if not os.path.isfile(path):
         raise ParseError("database file not found: %s" % path)
+    try:
+        path = wsl.local_copy(path)
+    except OSError as exc:
+        raise ParseError("cannot copy database %s: %s" % (path, exc))
 
+    if os.path.islink(path):
+        path = os.path.realpath(path)  # SQLite keeps the -wal next to the real file
     abs_path = sqlite_uri_path(path)
     wal_exists = os.path.isfile(path + "-wal")
     direct_conn = None
+    leave_no_trace = "&immutable=1" if _sqlite_wal_at_rest(path) else ""
     try:
-        c = sqlite3.connect(f"file:{abs_path}?mode=ro", uri=True, timeout=1)
+        c = sqlite3.connect(f"file:{abs_path}?mode=ro{leave_no_trace}", uri=True, timeout=1)
         try:
             c.execute("SELECT 1 FROM sqlite_master LIMIT 1")
         except sqlite3.Error:
@@ -993,8 +1136,8 @@ def open_sqlite_ro(path: str):
         if wal_exists:
             try:
                 shutil.copy2(path + "-wal", tmp_db + "-wal")
-            except OSError:
-                pass
+            except OSError as exc:  # the newest replies are missing
+                winsupport.note_unread(path + "-wal", exc)
         shm_path = path + "-shm"
         if os.path.isfile(shm_path):
             try:
@@ -1007,8 +1150,9 @@ def open_sqlite_ro(path: str):
         finally:
             conn.close()
     except (sqlite3.Error, OSError) as exc:
+        if isinstance(exc, OSError):
+            winsupport.note_unread(path, exc)
         raise ParseError("cannot open database %s: %s" % (path, exc))
     finally:
         if os.path.exists(tmp_dir):
             shutil.rmtree(tmp_dir, ignore_errors=True)
-

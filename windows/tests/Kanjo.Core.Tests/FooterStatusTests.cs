@@ -14,8 +14,8 @@ public sealed class FooterStatusTests : KanjoTestCase
         var chosen = ShortDate.UpdatedAt(lastRefresh, now, snapshotMode: false);
 
         Assert.Equal(lastRefresh, chosen);
-        var expectedClock = lastRefresh.ToLocalTime().ToString("HH:mm");
-        var currentClock = now.ToLocalTime().ToString("HH:mm");
+        var expectedClock = ShortDate.Clock(lastRefresh);
+        var currentClock = ShortDate.Clock(now);
         Assert.NotEqual(currentClock, expectedClock);
         Assert.Equal(
             $"Updated {expectedClock}",
@@ -31,7 +31,7 @@ public sealed class FooterStatusTests : KanjoTestCase
         var chosen = ShortDate.UpdatedAt(lastRefresh, reportTime, snapshotMode: true);
 
         Assert.Equal(reportTime, chosen);
-        var expectedClock = reportTime.ToLocalTime().ToString("HH:mm");
+        var expectedClock = ShortDate.Clock(reportTime);
         Assert.Equal(
             $"Updated {expectedClock}",
             L10n.TrL(null, "menu.updated_at", ShortDate.Clock(chosen!.Value)));

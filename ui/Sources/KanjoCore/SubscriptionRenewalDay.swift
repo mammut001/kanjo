@@ -9,6 +9,13 @@ public enum SubscriptionRenewalDay {
         min(manualMax, max(1, anchorDay ?? 1))
     }
 
+    /// The day the plan form should save, or nil to leave the renewal day alone. Editing only the plan or the
+    /// price must not turn a detected day, or the stepper's placeholder for an unknown one, into a manual day.
+    public static func dayToSave(selected: Int, sub: Subscription?, settingDay: Bool) -> Int? {
+        guard let sub, !settingDay else { return selected }
+        return selected == stepperValue(anchorDay: sub.anchorDay) ? nil : selected
+    }
+
     /// Detected anchors above ``manualMax`` follow the real subscription calendar (e.g. day 31 → Feb 28/29).
     public static func isDetectedHighAnchor(_ sub: Subscription) -> Bool {
         guard let day = sub.anchorDay else { return false }

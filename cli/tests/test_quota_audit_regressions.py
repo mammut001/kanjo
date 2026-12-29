@@ -517,7 +517,7 @@ class ZstdNoWindowTest(_IsolatedTest):
     def test_zstd_cli_call_hides_console_window(self):
         payload = b"\x28\xb5\x2f\xfd" + b"synthetic"
         with mock.patch.dict(sys.modules, {"zstandard": None}), \
-                mock.patch("kanjo.quota_claude_cache.shutil.which", return_value=r"C:\synthetic\zstd.exe"), \
+                mock.patch("kanjo.winsupport.shutil.which", return_value=r"C:\synthetic\zstd.exe"), \
                 mock.patch("kanjo.quota_claude_cache.subprocess.run",
                            return_value=mock.Mock(stdout=b"plain")) as run:
             self.assertEqual(quota_claude_cache._decompress_payload(payload), b"plain")

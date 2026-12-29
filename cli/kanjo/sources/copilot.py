@@ -13,6 +13,7 @@ import os
 import sqlite3
 from typing import Dict, List, Optional, Tuple
 
+from .. import winsupport
 from .base import (
     Message,
     ParseError,
@@ -24,6 +25,8 @@ from .base import (
     parse_iso,
     relocated_dirs,
     short_title,
+    token_count,
+    text_or_none,
 )
 
 AGENT = "copilot"
@@ -46,8 +49,8 @@ def _parse_yaml_simple(path: str) -> Dict[str, str]:
                     v = v.strip().strip("'\"")
                     if k and k not in data and v:
                         data[k] = v
-    except OSError:
-        pass
+    except OSError as exc:
+        winsupport.note_unread(path, exc)
     return data
 
 
@@ -139,14 +142,17 @@ def _parse_events_file(path: str, subagent_of: Optional[str] = None) -> Session:
                 stripped = line.strip()
                 if stripped:
                     try:
-                        events.append(json.loads(stripped))
+                        event = json.loads(stripped)
                     except (ValueError, TypeError):
-                        pass
+                        continue
+                    if isinstance(event, dict):
+                        events.append(event)
     except OSError as exc:
         raise ParseError("cannot read Copilot events %s: %s" % (path, exc))
 
     user_title = None
     asst_messages: List[dict] = []
+    after_shutdown: List[dict] = []  # a session resumed later, not summed up in modelMetrics yet
     shutdown_event = None
 
     for event in events:
@@ -165,9 +171,11 @@ def _parse_events_file(path: str, subagent_of: Optional[str] = None) -> Session:
 
         elif etype == "assistant.message":
             asst_messages.append(event)
+            after_shutdown.append(event)
 
         elif etype == "session.shutdown":
             shutdown_event = event
+            after_shutdown = []
 
     session.title = user_title or short_title(ws_data.get("name"))
 
@@ -182,11 +190,11 @@ def _parse_events_file(path: str, subagent_of: Optional[str] = None) -> Session:
             if not isinstance(mdata, dict):
                 continue
             usage = mdata.get("usage") if isinstance(mdata.get("usage"), dict) else {}
-            inp = int(usage.get("inputTokens") or 0)
-            out = int(usage.get("outputTokens") or 0)
-            cache_read = int(usage.get("cacheReadTokens") or 0)
-            cache_write = int(usage.get("cacheWriteTokens") or 0)
-            reasoning = int(usage.get("reasoningTokens") or 0)
+            inp = token_count(usage.get("inputTokens"))
+            out = token_count(usage.get("outputTokens"))
+            cache_read = token_count(usage.get("cacheReadTokens"))
+            cache_write = token_count(usage.get("cacheWriteTokens"))
+            reasoning = token_count(usage.get("reasoningTokens"))
 
             # Do not emit empty message if everything is zero
             if not (inp or out or cache_read or cache_write or reasoning):
@@ -207,12 +215,13 @@ def _parse_events_file(path: str, subagent_of: Optional[str] = None) -> Session:
                     key=key,
                 )
             )
-    elif asst_messages:
-        # Fallback to individual assistant.message events if shutdown was not recorded
-        for amsg in asst_messages:
+    # Individual assistant.message events for everything no shutdown has recorded
+    pending = after_shutdown if model_metrics else asst_messages
+    if pending:
+        for amsg in pending:
             adata = amsg.get("data") or {}
             model_id = adata.get("model") or "unknown"
-            out = int(adata.get("outputTokens") or 0)
+            out = token_count(adata.get("outputTokens"))
             msg_ts = parse_iso(amsg.get("timestamp")) or 0.0
             mid = adata.get("messageId") or amsg.get("id") or str(msg_ts)
             key = f"copilot:{sid}:{mid}"
@@ -268,9 +277,9 @@ def _parse_db_session(path: str, subagent_of: Optional[str] = None) -> Session:
         if not srow:
             raise ParseError("session %s not found in %s" % (sid, db_path))
 
-        cwd = srow["cwd"]
-        branch = srow["branch"] or git_branch(cwd)
-        repo = srow["repository"]
+        cwd = text_or_none(srow["cwd"])
+        branch = text_or_none(srow["branch"]) or git_branch(cwd)
+        repo = text_or_none(srow["repository"])
         summary = srow["summary"]
         created_at = srow["created_at"]
 
@@ -300,12 +309,12 @@ def _parse_db_session(path: str, subagent_of: Optional[str] = None) -> Session:
 
         for row in cur:
             ts = parse_iso(row["created_at"]) or 0.0
-            model = row["model"] or "unknown"
-            inp = int(row["input_tokens"] or 0)
-            out = int(row["output_tokens"] or 0)
-            cache_read = int(row["cache_read_tokens"] or 0)
-            cache_write = int(row["cache_write_tokens"] or 0)
-            reasoning = int(row["reasoning_tokens"] or 0)
+            model = text_or_none(row["model"]) or "unknown"
+            inp = token_count(row["input_tokens"])
+            out = token_count(row["output_tokens"])
+            cache_read = token_count(row["cache_read_tokens"])
+            cache_write = token_count(row["cache_write_tokens"])
+            reasoning = token_count(row["reasoning_tokens"])
             row_id = row["id"]
             key = f"copilot:{sid}:{row_id}"
 

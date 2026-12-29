@@ -6,7 +6,11 @@ import shutil
 import tempfile
 import unittest
 from datetime import datetime, timezone
+from unittest import mock
 
+from kanjo import export
+from kanjo.cache import SessionCache
+from kanjo.ledger import Ledger
 from kanjo.sources import claude
 from kanjo.sources.base import ParseError
 
@@ -284,6 +288,49 @@ class ForkedProcessTest(unittest.TestCase):
                 for m in claude.parse_file(os.path.join(tmp, name + ".jsonl")).messages:
                     counted[m.key] = m.input
         self.assertEqual(sum(counted.values()), 450)
+
+class SubAgentReuseTest(unittest.TestCase):
+    """A scan reads each sub-agent log once, also when only the main session has grown."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="kanjo-claude-reuse-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.root = os.path.join(self.tmp, "projects")
+        self.path = os.path.join(self.root, "-work-a", SID + ".jsonl")
+        subagents = os.path.join(self.root, "-work-a", SID, "subagents")
+        self.rows = [msg(T0, "msg_p1", 100, 10), user(T0 + 10), cost(T0 - 10, (SONNET, 230, 23, 0, 0, 0))]
+        write(self.path, self.rows)
+        write(os.path.join(subagents, "agent-a.jsonl"), [msg(T0 + 5, "msg_s1", 40, 4)])
+        write(os.path.join(subagents, "workflows", "wf_1", "agent-w.jsonl"), [msg(T0 + 6, "msg_w1", 30, 3)])
+
+    def scan(self, cached=True):
+        parsed = []
+        real = claude.parse_file
+
+        def counting(path, *args, **kwargs):
+            parsed.append(os.path.basename(path))
+            return real(path, *args, **kwargs)
+
+        cache = SessionCache(os.path.join(self.tmp, "cache")) if cached else None
+        with mock.patch.object(claude, "parse_file", counting):
+            result = export.scan({"claude": [self.root]}, cache=cache, ledger=Ledger(os.path.join(self.tmp, "data")))
+        found = {(s.subagent_of, s.id): tokens(s.messages) for s in result.sessions}
+        return sorted(parsed), found
+
+    def test_each_log_is_parsed_once(self):
+        everything = sorted([SID + ".jsonl", "agent-a.jsonl", "agent-w.jsonl"])
+        _, expected = self.scan(cached=False)
+        parsed, found = self.scan()
+        self.assertEqual(parsed, everything)
+        self.assertEqual(found, expected)
+        self.assertIn((SONNET, 60, 6, 0, 0, 0), found[(None, SID)])
+        self.assertEqual(self.scan(), ([], expected))
+
+        write(self.path, self.rows + [msg(T0 + 20, "msg_p2", 5, 1)])
+        parsed, found = self.scan()
+        self.assertEqual(parsed, [SID + ".jsonl"])
+        self.assertEqual(found, self.scan(cached=False)[1])
+
 
 if __name__ == "__main__":
     unittest.main()

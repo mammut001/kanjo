@@ -32,6 +32,7 @@ struct SettingsSyncTab: View {
     @State private var pendingFamilyAgentsWrite: String?? = nil
     @State private var isWritingFamilyAgents = false
     @State private var pendingFamilySince: String?? = nil
+    @State private var pendingFamilySinceWrite: String?? = nil
     @State private var isWritingFamilySince = false
     @State private var defaultScopeSinceDate: Date = Calendar.current.startOfDay(for: Date())
     @State private var familyScopeError: String? = nil
@@ -441,6 +442,7 @@ struct SettingsSyncTab: View {
                             ),
                             displayedComponents: [.date]
                         )
+                        .environment(\.locale, L10n.dateFieldLocale)
                         .font(.system(size: 11))
                         .disabled(!store.canEditSubscriptions)
 
@@ -734,19 +736,31 @@ struct SettingsSyncTab: View {
         }
     }
 
+    /// 连点日期箭头会连续写好几次：一次只写一个，写完再写最后选的那天，中间的跳过。
+    /// 同时写的话先后不定，较早的日期可能最后落盘。
     private func updateFamilySince(_ since: String?) {
         familyScopeError = nil
         pendingFamilySince = .some(since)
+        pendingFamilySinceWrite = .some(since)
+        guard !isWritingFamilySince else { return }
         isWritingFamilySince = true
         Task {
-            do {
-                try await store.setFamilySince(since)
-                isWritingFamilySince = false
+            var failed = false
+            while let next = pendingFamilySinceWrite {
+                pendingFamilySinceWrite = nil
+                do {
+                    try await store.setFamilySince(next)
+                } catch {
+                    familyScopeError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                    pendingFamilySinceWrite = nil
+                    pendingFamilySince = nil
+                    failed = true
+                    break
+                }
+            }
+            isWritingFamilySince = false
+            if !failed {
                 reconcilePendingFamilyScope(with: store.report)
-            } catch {
-                familyScopeError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-                pendingFamilySince = nil
-                isWritingFamilySince = false
             }
         }
     }
@@ -785,10 +799,7 @@ struct SettingsSyncTab: View {
             return L10n.tr("settings.publish.status.failed", err)
         }
         if let success = publishStore.lastSuccessAt {
-            let formatter = RelativeDateTimeFormatter()
-            formatter.unitsStyle = .full
-            let relative = formatter.localizedString(for: success, relativeTo: Date())
-            return L10n.tr("settings.publish.status.last_published", relative)
+            return L10n.tr("settings.publish.status.last_published", Fmt.relative(success))
         }
         return L10n.tr("settings.publish.status.never")
     }

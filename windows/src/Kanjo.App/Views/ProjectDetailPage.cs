@@ -78,6 +78,7 @@ public sealed class ProjectDetailPage : ScrollPage, IRefreshablePage
     {
         var keepOffset = !_snapshot ? TargetOffset : 0;
         // 不在这里收悬停卡：同一个 id 的行重建后会重新接上（钉住的卡片不因刷新消失）。
+        KeepKeyboardFocus();
         Content = Build();
         if (keepOffset > 0) RestoreOffsetLater(keepOffset);
     }

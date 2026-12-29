@@ -11,13 +11,14 @@ each line holds a different block.
 
 from __future__ import annotations
 
-import glob
+import fnmatch
 import json
 import os
 import re
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from .. import winsupport
+from ..checkpoints import Checkpoints
 from . import claude_side
 from .base import Message, ParseError, Session, paths_from_args, parse_iso, relocated_dirs, short_title, unique
 
@@ -66,6 +67,11 @@ def _note_line_time(raw: bytes, when: Dict[str, float], via: Dict[str, Optional[
                 when[uid] = ts
 
 
+def _plain(value: Any) -> Any:
+    """An id or name from the log, or None when it is a list or an object: those cannot be keys."""
+    return value if isinstance(value, (str, int, float)) else None
+
+
 def _request_start(parent: Optional[str], when: Dict[str, float],
                    via: Dict[str, Optional[str]]) -> Optional[float]:
     for _ in range(64):
@@ -84,6 +90,26 @@ def roots() -> List[str]:
     return relocated_dirs("KANJO_CLAUDE_DIR", ["~/.claude/projects"], "CLAUDE_CONFIG_DIR", ["projects"])
 
 
+def _walk(folder: str):
+    """``os.walk`` that also lists folders whose path is over Windows' 260 characters, which a
+    sub-agent folder of a deeply nested project easily is. Yields the path below ``folder``
+    ("" for itself), the folder names and the file names."""
+    root = winsupport.extended_path(folder) if os.name == "nt" else folder
+    for path, folders, files in os.walk(root):
+        folders.sort()
+        yield "" if path == root else os.path.relpath(path, root), folders, files
+
+
+def _folders(root: str) -> List[str]:
+    for _, folders, _ in _walk(root):
+        return [name for name in folders if not name.startswith(".")]
+    return []
+
+
+def _logs(names: List[str]) -> List[str]:
+    return [name for name in fnmatch.filter(names, "*.jsonl") if not name.startswith(".")]
+
+
 def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]]:
     """[(file, parent session id for sub-agents)]"""
     found = []
@@ -91,37 +117,26 @@ def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]
     for root in dirs if dirs is not None else roots():
         if not os.path.isdir(root):
             continue
-        for path in sorted(glob.glob(os.path.join(glob.escape(root), "*", "*.jsonl"))):
-            norm = os.path.normpath(path)
-            if norm not in seen:
-                seen.add(norm)
-                found.append((path, None))
-        for path in sorted(glob.glob(os.path.join(glob.escape(root), "*", "*", "subagents", "*.jsonl"))):
-            norm = os.path.normpath(path)
-            if norm not in seen:
-                seen.add(norm)
-                parent = os.path.basename(os.path.dirname(os.path.dirname(path)))
-                found.append((path, parent))
-        for sub_dir in sorted(glob.glob(os.path.join(glob.escape(root), "*", "*", "subagents"))):
-            if not os.path.isdir(sub_dir):
-                continue
-            parent = os.path.basename(os.path.dirname(sub_dir))
-            nested = []
-            walk_root = winsupport.extended_path(sub_dir) if os.name == "nt" else sub_dir
-            for dirpath, dirnames, filenames in os.walk(walk_root):
-                dirnames.sort()
-                if dirpath == walk_root:
+        sessions, agents, nested = [], [], []
+        for project in _folders(root):
+            folder = os.path.join(root, project)
+            _, names, files = next(_walk(folder), ("", [], []))
+            sessions.extend((os.path.join(folder, name), None) for name in _logs(files))
+            for parent in names:
+                if parent.startswith("."):
                     continue
-                inside = os.path.relpath(dirpath, walk_root)
-                for name in filenames:
-                    if name.startswith("agent-") and name.endswith(".jsonl"):
-                        if os.path.isfile(os.path.join(dirpath, name)):
-                            nested.append(os.path.join(sub_dir, inside, name))
-            for path in sorted(nested):
-                norm = os.path.normpath(path)
-                if norm not in seen:
-                    seen.add(norm)
-                    found.append((path, parent))
+                sub_dir = os.path.join(folder, parent, "subagents")
+                for inside, _, files in _walk(sub_dir):
+                    if not inside:
+                        agents.extend((os.path.join(sub_dir, name), parent) for name in _logs(files))
+                        continue
+                    nested.extend((os.path.join(sub_dir, inside, name), parent) for name in files
+                                  if name.startswith("agent-") and name.endswith(".jsonl"))
+        for path, parent in sorted(sessions) + sorted(agents) + sorted(nested):
+            norm = os.path.normpath(path)
+            if norm not in seen:
+                seen.add(norm)
+                found.append((path, parent))
     return found
 
 
@@ -152,38 +167,74 @@ def _user_text(message) -> Optional[str]:
     return stripped
 
 
-def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
-    stem = os.path.splitext(os.path.basename(path))[0]
-    session = Session(id=stem, agent=AGENT, file=path, subagent_of=subagent_of)
-    messages: Dict[str, Message] = {}
-    order: List[str] = []
-    tools: Dict[str, Set[str]] = {}
-    tool_order: List[str] = []
-    branches: Dict[str, int] = {}
-    when: Dict[str, float] = {}
-    via: Dict[str, Optional[str]] = {}
-    req_events: Dict[str, List[Tuple[float, Optional[str], object, str]]] = {}
-    good = bad = 0
-    snapshots = []
-    stamped = b""
-    try:
-        handle = open(path, "rb")
-    except OSError as exc:
-        raise ParseError(str(exc))
-    with handle:
-        for raw in handle:
+class _Log:
+    """What the lines read so far say. ``state`` and ``restore`` carry it over to the next run
+    (see ``checkpoints``); everything that follows from it is worked out in ``_session_of``."""
+
+    def __init__(self, path: str, subagent_of: Optional[str]):
+        self.path = path
+        self.stem = os.path.splitext(os.path.basename(path))[0]
+        self.session = Session(id=self.stem, agent=AGENT, file=path, subagent_of=subagent_of)
+        self.messages: Dict[str, Message] = {}  # in the order of each id's first line
+        self.tools: Dict[str, Set[str]] = {}
+        self.branches: Dict[str, int] = {}
+        self.when: Dict[str, float] = {}
+        self.via: Dict[str, Optional[str]] = {}
+        self.req_events: Dict[str, List[Tuple[float, Optional[str], object, str]]] = {}
+        self.good = self.bad = 0
+        self.snapshots: List[claude_side.Snapshot] = []
+        self.stamped = b""
+
+    def state(self) -> dict:
+        """Plain JSON data. Ids come from the log and need not be strings, so no dict keys."""
+        s = self.session
+        stamp = _TS.search(self.stamped)
+        return {
+            "session": [s.id, s.started, s.ended, s.origin_ts, s.cwd, s.title, list(s.cwd_counts.items())],
+            "messages": [[k, m.ts, m.model, m.input, m.output, m.cache_read, m.cache_write, m.cache_write_1h,
+                          m.thinking, m.cwd, m.branch, m.key] for k, m in self.messages.items()],
+            "tools": [[k, sorted(paths)] for k, paths in self.tools.items()],
+            "branches": list(self.branches.items()),
+            "when": list(self.when.items()),
+            "via": list(self.via.items()),
+            "requests": list(self.req_events.items()),
+            "lines": [self.good, self.bad],
+            "snapshots": [[s.at, s.start, s.usage] for s in self.snapshots],
+            "stamp": stamp.group(1).decode("latin-1") if stamp else None,
+        }
+
+    def restore(self, state: dict) -> None:
+        s = self.session
+        s.id, s.started, s.ended, s.origin_ts, s.cwd, s.title, cwds = state["session"]
+        s.cwd_counts = dict(cwds)
+        self.messages = {row[0]: Message(*row[1:]) for row in state["messages"]}
+        self.tools = {k: set(paths) for k, paths in state["tools"]}
+        self.branches = dict(state["branches"])
+        self.when = dict(state["when"])
+        self.via = dict(state["via"])
+        self.req_events = {k: [tuple(event) for event in events] for k, events in state["requests"]}
+        self.good, self.bad = state["lines"]
+        self.snapshots = [claude_side.Snapshot(*row) for row in state["snapshots"]]
+        stamp = state["stamp"]
+        self.stamped = b'"timestamp":"%s"' % stamp.encode("latin-1") if stamp else b""
+
+    def read(self, lines: Iterable[bytes]) -> None:
+        session, subagent_of = self.session, self.session.subagent_of
+        messages, tools, branches, when, via, req_events = (
+            self.messages, self.tools, self.branches, self.when, self.via, self.req_events)
+        for raw in lines:
             if subagent_of is None:
                 # Cheap tests only: the time is parsed when a snapshot needs it.
                 if raw.startswith(b'{"type":"cost-state"'):
-                    m_line = _TS.search(stamped)
+                    m_line = _TS.search(self.stamped)
                     latest = parse_iso(m_line.group(1).decode("ascii", "replace")) if m_line else None
                     snapshot = claude_side.read_snapshot(raw, latest)
                     if snapshot is not None:
-                        snapshots.append(snapshot)
-                        good += 1
+                        self.snapshots.append(snapshot)
+                        self.good += 1
                         continue
                 elif b'"timestamp"' in raw:
-                    stamped = raw
+                    self.stamped = raw
             if session.origin_ts is None:
                 m_ts = _TS.search(raw[:4096])
                 if m_ts:
@@ -192,24 +243,24 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
             want_user = session.title is None and b'"user"' in raw
             want_custom = b'"custom-title"' in raw
             if not is_assistant and not want_user and not want_custom:
-                if good == 0 and bad == 0 and raw.strip():
+                if self.good == 0 and self.bad == 0 and raw.strip():
                     # still validate that the file is JSON lines at all
                     try:
                         json.loads(raw)
-                        good += 1
+                        self.good += 1
                     except ValueError:
-                        bad += 1
+                        self.bad += 1
                 _note_line_time(raw, when, via)
                 continue
             try:
                 obj = json.loads(raw)
             except ValueError:
-                bad += 1
+                self.bad += 1
                 continue
             if not isinstance(obj, dict):
-                bad += 1
+                self.bad += 1
                 continue
-            good += 1
+            self.good += 1
             kind = obj.get("type")
             ts = parse_iso(obj.get("timestamp"))
             uid = obj.get("uuid")
@@ -252,7 +303,7 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
             if not isinstance(msg, dict):
                 continue
             session.note_time(ts)
-            branch = obj.get("gitBranch") or None
+            branch = _plain(obj.get("gitBranch")) or None
             # tool calls: content blocks plus the wire-level inputs (which keep
             # the real "cd /abs/path && ..." prefix the transcript strips)
             content = msg.get("content")
@@ -263,20 +314,19 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
                 for block in content:
                     if not isinstance(block, dict) or block.get("type") != "tool_use":
                         continue
-                    tid = block.get("id") or "%s:%d" % (obj.get("uuid"), len(tool_order))
+                    tid = _plain(block.get("id")) or "%s:%d" % (obj.get("uuid"), len(tools))
                     found = paths_from_args(block.get("input"), cwd, PATH_KEYS, CMD_KEYS)
                     found += paths_from_args(wire.get(tid), cwd, PATH_KEYS, CMD_KEYS)
                     if tid not in tools:
                         tools[tid] = set()
-                        tool_order.append(tid)
                     tools[tid].update(found)
             usage = msg.get("usage")
             if not isinstance(usage, dict) or ts is None:
                 continue
-            mid = msg.get("id") or obj.get("uuid")
+            mid = _plain(msg.get("id")) or _plain(uid)
             details = usage.get("output_tokens_details") or {}
             cache = usage.get("cache_creation") or {}
-            model = msg.get("model") or "unknown"
+            model = _plain(msg.get("model")) or "unknown"
             if usage.get("speed") == "fast" and str(model).startswith("claude-"):
                 model = "%s-fast" % model
             try:
@@ -295,24 +345,52 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
                 )
             except (TypeError, ValueError, OverflowError):
                 continue
-            k = mid or "line:%d" % len(order)
-            if k not in messages:
-                order.append(k)
+            k = mid or "line:%d" % len(messages)
             messages[k] = m  # last line of a message id wins
-            request_id = obj.get("requestId") or obj.get("request_id")
+            request_id = _plain(obj.get("requestId")) or _plain(obj.get("request_id"))
             req_key = request_id or mid or k
             req_events.setdefault(req_key, []).append(
-                (ts, obj.get("parentUuid"), obj.get("thinkingDurationMs"), k)
+                (ts, _plain(obj.get("parentUuid")), obj.get("thinkingDurationMs"), k)
             )
             if cwd:
                 session.note_cwd(cwd)
             if branch:
                 branches[branch] = branches.get(branch, 0) + 1
-            if obj.get("sessionId") and subagent_of is None:
+            if _plain(obj.get("sessionId")) and subagent_of is None:
                 session.id = obj["sessionId"]
-    if good == 0 and bad > 0:
+
+
+def parse_file(path: str, subagent_of: Optional[str] = None,
+               read_sub_agent: Optional[Callable[[str, str], Session]] = None,
+               checkpoints: Optional[Checkpoints] = None) -> Session:
+    """``read_sub_agent(path, session id)`` supplies the session's sub-agent logs when its side
+    calls are worked out; by default they are parsed here. With ``checkpoints`` only the new
+    part of a log that keeps growing is read."""
+    log = _Log(path, subagent_of)
+    try:
+        handle = open(path, "rb")
+    except OSError as exc:
+        raise ParseError(str(exc))
+    with handle:
+        mark = checkpoints.open(AGENT, path, subagent_of, handle) if checkpoints else None
+        if mark is None:
+            log.read(handle)
+        else:
+            if mark.state is not None:
+                try:
+                    log.restore(mark.state)
+                except Exception:  # whatever is wrong with it, the log itself is still there
+                    log = _Log(path, subagent_of)
+                    mark.restart()
+            log.read(mark.lines(log.state))
+    return _session_of(log, read_sub_agent or parse_file)
+
+
+def _session_of(log: _Log, read_sub_agent: Callable[[str, str], Session]) -> Session:
+    session, messages, tools, branches = log.session, log.messages, log.tools, log.branches
+    if log.good == 0 and log.bad > 0:
         raise ParseError("no valid JSON lines")
-    for group in req_events.values():
+    for group in log.req_events.values():
         end = max(ev_ts for ev_ts, _, _, _ in group)
         first = None
         for ev_ts, _, think_ms, _ in group:
@@ -324,7 +402,7 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
                 if tms > 0:
                     first = ev_ts - tms / 1000.0
                     break
-        start = _request_start(group[0][1], when, via)
+        start = _request_start(group[0][1], log.when, log.via)
         gen = ttft = None
         if first is not None and end > first:
             gen = end - first
@@ -340,14 +418,14 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
                 if m is not None:
                     m.gen_s = gen_s
                     m.ttft_s = ttft_s
-    session.messages = [messages[k] for k in order]
-    if snapshots:
+    session.messages = list(messages.values())
+    if log.snapshots:
         session.messages += claude_side.side_messages(
-            path, snapshots, session.messages, session.origin_ts,
-            lambda sub: parse_file(sub, stem).messages)
-    session.tool_paths = [unique(sorted(tools[t])) for t in tool_order if tools[t]]
+            log.path, log.snapshots, session.messages, session.origin_ts,
+            lambda sub: read_sub_agent(sub, log.stem).messages)
+    session.tool_paths = [unique(sorted(paths)) for paths in tools.values() if paths]
     if branches:
         session.branch = max(branches.items(), key=lambda kv: kv[1])[0]
-    if subagent_of:
-        session.id = "%s/%s" % (subagent_of, stem)
+    if session.subagent_of:
+        session.id = "%s/%s" % (session.subagent_of, log.stem)
     return session

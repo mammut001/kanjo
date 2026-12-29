@@ -23,6 +23,21 @@ public static class Fmt
     }
 
     /// <summary>
+    /// 图表金额轴的刻度：整数不带小数，其余写到看得出差别为止（"$2.5"、"$0.25"、"$0.02"），不留末尾的 0。
+    /// 每天只花几分钱时，固定一位小数会把几个刻度都写成 "$0.0"。
+    /// </summary>
+    public static string AxisMoney(double v, string currency = "USD")
+    {
+        if (!double.IsFinite(v)) return "—";
+        var magnitude = Math.Abs(v);
+        var digits = magnitude is > 0 and < 1
+            ? Math.Min(12, (int)Math.Ceiling(-Math.Log10(magnitude)) + 1)
+            : 2;
+        var body = v.ToString("F" + digits.ToString(Posix), Posix).TrimEnd('0').TrimEnd('.');
+        return Symbol(currency) + (body is "-0" or "-" or "" ? "0" : body);
+    }
+
+    /// <summary>
     /// 菜单栏 / 托盘金额：&lt; 100 两位小数；100..&lt;10,000 不带小数并带千分位；&gt;= 10,000 紧凑 K/M 一位小数并去尾部 .0。
     /// </summary>
     public static string MenuBarMoney(double v, string currency = "USD")

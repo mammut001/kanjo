@@ -159,8 +159,15 @@ public sealed class AtomicFileTests : KanjoTestCase
         var path = Path.Combine(TempDir(), "settings.json");
         File.WriteAllText(path, "old contents");
         var reader = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        using var release = new Timer(_ => reader.Dispose(), null, 60, Timeout.Infinite);
+        // 用专门的线程，不用 Timer：Timer 回调走线程池，别的测试占满线程池时会晚到，超过重试的总时长。
+        var release = new Thread(() =>
+        {
+            Thread.Sleep(60);
+            reader.Dispose();
+        }) { IsBackground = true };
+        release.Start();
         AtomicFile.WriteAllText(path, "new contents");
+        release.Join();
         Assert.Equal("new contents", File.ReadAllText(path));
     }
 

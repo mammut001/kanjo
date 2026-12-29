@@ -69,7 +69,7 @@
   - `sessions(id_hash, email, created_at, expires_at)`：服务端 7 天会话存储，只存 session id 的 SHA-256 哈希
   - `settings(key, value)`：服务端管理设置（键值存储）：
     - `cycle_anchor_day`：计费周期起始日（1–31；较短月份遇无该日自动使用当月最后一天）
-    - `tracking_start`：可选 YYYY-MM-DD，早于该日期的历史用量在看板各处完全忽略
+    - `tracking_start`：可选 YYYY-MM-DD，早于该日期的历史用量在看板各处完全忽略（例外：起始日早于约两个月前时，「全部」里起始月只有整月数据，按整月计入并注明）
     - `timezone`：IANA 时区名称（默认读取环境变量 `FAMILY_TIMEZONE`，兜底 `America/Toronto`；使用 `zoneinfo` 校验）
 - **令牌与认证**：
   - 一键初始化：`python -m family_server init` 自动生成 `family.env`（`0600`），默认 `FAMILY_AUTH_MODE=token`、`NO_TUNNEL=1`、`FAMILY_ANTIGRAVITY=auto` 与随机 `FAMILY_DASHBOARD_TOKEN`。
@@ -98,7 +98,7 @@
   - 安全响应头：全页面注入 Content-Security-Policy、Strict-Transport-Security (max-age=31536000)、X-Content-Type-Options nosniff、Referrer-Policy no-referrer、Cross-Origin-Opener-Policy same-origin-allow-popups，认证页面带 Cache-Control: no-store。
   - CSRF 保护：面板所有 POST 请求必须匹配 `Origin: FAMILY_PUBLIC_ORIGIN` 或 `Sec-Fetch-Site: same-origin`，否则一律 403。
   - 请求体上限：`/auth/session` 限制 64 KB。
-  - 频控：`/auth/session` 按客户端 IP（`CF-Connecting-IP`）限制每分钟 10 次。
+  - 频控：`/auth/session` 按客户端 IP 限制每分钟 10 次。只有 `google` 模式（经 Cloudflare Tunnel）相信 `CF-Connecting-IP`；`token` 模式用实际连接的地址，所以放在反向代理后面时，所有人共用这 10 次。
 - **上报接口** `POST /api/report`：
   - `Authorization: Bearer <令牌>`；令牌无效或已作废 → 401。
   - 请求体 ≤ 2 MB，JSON，`kind == "kanjo-family-report"`，结构校验不过 → 400。

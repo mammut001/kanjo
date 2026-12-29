@@ -532,7 +532,7 @@ def _aggregate_antigravity_accounts(antigravity_accounts: Optional[Dict[str, dic
     counts: Dict[str, int] = {}
     max_price: Dict[str, float] = {}
     distinct_keys = set()
-    total_price = 0.0
+    total_price: Optional[float] = 0.0
     priced_count = 0
     for spec in antigravity_accounts.values():
         resolved = resolve_antigravity_account_plan(spec)
@@ -542,7 +542,8 @@ def _aggregate_antigravity_accounts(antigravity_accounts: Optional[Dict[str, dic
         distinct_keys.add(resolved["plan"])
         label = resolved["plan_label"]
         price = float(resolved["monthly_price_usd"] or 0.0)
-        total_price += price
+        # One unknown price makes the sum unknown: a partial one would inflate the multiplier.
+        total_price = None if total_price is None or resolved["monthly_price_usd"] is None else total_price + price
         counts[label] = counts.get(label, 0) + 1
         if label not in max_price or price > max_price[label]:
             max_price[label] = price
@@ -554,7 +555,7 @@ def _aggregate_antigravity_accounts(antigravity_accounts: Optional[Dict[str, dic
     return {
         "plan": plan_key,
         "plan_label": " + ".join(parts),
-        "monthly_price_usd": round(total_price, 4),
+        "monthly_price_usd": None if total_price is None else round(total_price, 4),
         "accounts_priced": priced_count,
     }
 

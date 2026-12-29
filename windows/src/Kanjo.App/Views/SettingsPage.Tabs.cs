@@ -78,6 +78,7 @@ public sealed partial class SettingsPage
             var item = new Clickable(chip, () => SelectTab(tab), radius: 6, hoverFill: !active)
             {
                 Tag = new Ui.FieldTag($"tab:{tab.Anchor()}", ""),
+                Selected = active,
                 Margin = new Thickness(1, 0),
             };
             Avalonia.Automation.AutomationProperties.SetName(item, name);
@@ -118,7 +119,12 @@ public sealed partial class SettingsPage
         var general = new List<Control> { LanguageRow(), PanelViewRow(), AppearanceRow() };
         general.AddRange(MenuBarRows());
         // Mac：LoginItem 不可用（非安装版）时整行不显示。
-        if (_services.LaunchAtLogin.IsAvailable) general.Add(LaunchAtLoginRow());
+        if (_services.LaunchAtLogin.IsAvailable) general.Add(LaunchAtLoginRow(_services, Rebuild));
+        general.Add(new Border
+        {
+            Child = Ui.StandardButton(L10n.Tr("welcome.show_button"), () => WelcomeWindow.Show(_services)),
+            Padding = new Thickness(Metrics.RowInset, 6),
+        });
         yield return GroupedSection(L10n.Tr("settings.section.general"), general);
         yield return ProjectsSection();
         // Mac 只在更新器可用（打包版）时显示这一节；Windows 对应「安装版」。
@@ -128,14 +134,14 @@ public sealed partial class SettingsPage
     /// <summary>
     /// 「登录时打开」开关（Mac 的 <c>LoginItemToggleRow</c>）。状态每次从注册表读；失败时在开关下面用红字说明原因。
     /// </summary>
-    private Control LaunchAtLoginRow()
+    internal static Control LaunchAtLoginRow(AppServices services, Action rebuild)
     {
-        var login = _services.LaunchAtLogin;
+        var login = services.LaunchAtLogin;
         login.Refresh();
         var toggle = ToggleRow(L10n.Tr("settings.login.toggle"), null, login.IsOn, value =>
         {
             login.SetEnabled(value);
-            Rebuild();
+            rebuild();
         });
         if (login.ErrorMessage is not { } error) return toggle;
 

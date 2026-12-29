@@ -30,7 +30,7 @@ import os
 from typing import Dict, List, Optional, Set, Tuple
 
 from .. import winsupport
-from .base import Message, ParseError, Session, env_dirs, parse_iso, short_title
+from .base import Message, ParseError, Session, env_dirs, parse_iso, short_title, token_count
 
 AGENT = "qwen"
 
@@ -38,6 +38,8 @@ AGENT = "qwen"
 _USAGE_CACHE: Dict[Tuple[str, int, int], List[dict]] = {}
 # filepath -> (records list it was built from, {sessionId: [records in file order]})
 _USAGE_BY_SID: Dict[str, Tuple[List[dict], Dict[str, List[dict]]]] = {}
+# root -> its usage files, as the last discover() found them
+_USAGE_FILES: Dict[str, List[str]] = {}
 
 
 def roots() -> List[str]:
@@ -66,7 +68,7 @@ def _read_usage_records(path: str) -> List[dict]:
         return _USAGE_CACHE[key]
     records = []
     try:
-        with open(path, "r", encoding="utf-8") as handle:
+        with open(path, "r", encoding="utf-8", errors="replace") as handle:
             for line in handle:
                 line = line.strip()
                 if not line:
@@ -75,7 +77,8 @@ def _read_usage_records(path: str) -> List[dict]:
                     records.append(json.loads(line))
                 except ValueError:
                     continue
-    except OSError:
+    except OSError as exc:
+        winsupport.note_unread(path, exc)
         return []
     _USAGE_CACHE[key] = records
     return records
@@ -95,6 +98,24 @@ def _usage_by_sid(path: str) -> Dict[str, List[dict]]:
     return by_sid
 
 
+def usage_count(chat_path: str) -> int:
+    """How many billed requests the usage files hold for a chat; 0 for any other file.
+
+    They are written after the chat, to other files: a chat that did not change may
+    still have usage that was not there when it was parsed.
+    """
+    folder, name = os.path.split(os.path.abspath(chat_path))
+    if not name.endswith(".jsonl") or name.startswith("token-usage-") or os.path.basename(folder) != "chats":
+        return 0
+    # Other agents have "chats" folders too: only a file inside a Qwen folder counts.
+    root = next((r for r in map(os.path.abspath, roots()) if folder.startswith(os.path.join(r, ""))), None)
+    if root is None:
+        return 0
+    sid = os.path.splitext(name)[0]
+    usage_files = _USAGE_FILES[root] if root in _USAGE_FILES else _find_usage_files(root)
+    return sum(len(_usage_by_sid(path).get(sid, ())) for path in usage_files)
+
+
 def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]]:
     """[(session_file_path, parent session id)]"""
     found = []
@@ -107,12 +128,12 @@ def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]
 
         # 1. Discover per-session chat transcript files
         chat_patterns = [
-            os.path.join(glob.escape(root), "projects", "*", "chats", "*.jsonl"),
-            os.path.join(glob.escape(root), "*", "chats", "*.jsonl"),
-            os.path.join(glob.escape(root), "chats", "*.jsonl"),
+            ("projects", "*", "chats", "*.jsonl"),
+            ("*", "chats", "*.jsonl"),
+            ("chats", "*.jsonl"),
         ]
         for pattern in chat_patterns:
-            for path in sorted(glob.glob(pattern)):
+            for path in sorted(winsupport.glob_below(root, *pattern)):
                 real = os.path.realpath(path)
                 if real in seen:
                     continue
@@ -123,7 +144,8 @@ def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]
 
         # 2. Check token-usage files for any session not having a chat file
         newest: Dict[str, str] = {}  # sessionId -> last usage file that has it
-        for u_path in _find_usage_files(root):
+        usage_files = _USAGE_FILES[os.path.abspath(root)] = _find_usage_files(root)
+        for u_path in usage_files:
             for rec in _read_usage_records(u_path):
                 if not isinstance(rec, dict):
                     continue
@@ -137,7 +159,7 @@ def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]
                     # else branch below to leave them unbilled.
                     newest[sid] = u_path
                     # Check if a runtime.json file exists for this session
-                    r_candidates = glob.glob(os.path.join(glob.escape(root), "projects", "*", "chats", f"{sid}.runtime.json"))
+                    r_candidates = winsupport.glob_below(root, "projects", "*", "chats", f"{sid}.runtime.json")
                     if r_candidates:
                         real = os.path.realpath(r_candidates[0])
                         if real not in seen:
@@ -197,14 +219,14 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
     if usage_sid is None and path.endswith(".jsonl") and not base_name.startswith("token-usage-"):
         chat_path = path
     else:
-        candidates = glob.glob(os.path.join(glob.escape(root), "projects", "*", "chats", f"{sid}.jsonl"))
+        candidates = winsupport.glob_below(root, "projects", "*", "chats", f"{sid}.jsonl")
         if candidates:
-            chat_path = candidates[0]
+            chat_path = winsupport.openable_path(candidates[0])
 
     branches: Dict[str, int] = {}
     if chat_path and os.path.isfile(chat_path):
         try:
-            with open(chat_path, "r", encoding="utf-8") as handle:
+            with open(chat_path, "r", encoding="utf-8", errors="replace") as handle:
                 for line in handle:
                     line = line.strip()
                     if not line:
@@ -247,22 +269,24 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
 
     # 2. Fallbacks for cwd and branch from runtime.json or usage_record.jsonl
     if session.cwd is None:
-        runtime_files = glob.glob(os.path.join(glob.escape(root), "projects", "*", "chats", f"{sid}.runtime.json"))
+        runtime_files = winsupport.glob_below(root, "projects", "*", "chats", f"{sid}.runtime.json")
         for rf in runtime_files:
             try:
-                with open(rf, "r", encoding="utf-8") as handle:
+                with open(winsupport.openable_path(rf), "r", encoding="utf-8") as handle:
                     data = json.load(handle)
                 if isinstance(data, dict) and data.get("work_dir"):
                     session.note_cwd(data["work_dir"])
                     break
-            except (OSError, ValueError):
+            except OSError as exc:
+                winsupport.note_unread(rf, exc)
+            except ValueError:
                 pass
 
     if session.cwd is None:
         rec_path = os.path.join(root, "usage_record.jsonl")
         if os.path.isfile(rec_path):
             try:
-                with open(rec_path, "r", encoding="utf-8") as handle:
+                with open(rec_path, "r", encoding="utf-8", errors="replace") as handle:
                     for line in handle:
                         try:
                             d = json.loads(line)
@@ -271,8 +295,8 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
                                 break
                         except ValueError:
                             continue
-            except OSError:
-                pass
+            except OSError as exc:
+                winsupport.note_unread(rec_path, exc)
 
     # 3. Read billed token requests from usage/token-usage-*.jsonl
     usage_files = _find_usage_files(root)
@@ -298,10 +322,10 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
             session.note_time(ts)
 
             model = rec.get("model") or "qwen"
-            inp = int(rec.get("inputTokens") or 0)
-            out = int(rec.get("outputTokens") or 0)
-            cached = int(rec.get("cachedTokens") or 0)
-            thoughts = int(rec.get("thoughtsTokens") or 0)
+            inp = token_count(rec.get("inputTokens"))
+            out = token_count(rec.get("outputTokens"))
+            cached = token_count(rec.get("cachedTokens"))
+            thoughts = token_count(rec.get("thoughtsTokens"))
 
             # Follow base.py semantics: input is non-cached input tokens,
             # output includes thinking tokens, cache_read is cached tokens.

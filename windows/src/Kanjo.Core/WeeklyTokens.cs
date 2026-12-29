@@ -1,7 +1,8 @@
 namespace Kanjo.Core;
 
 /// <summary>
-/// 总览「本周 token」：从参考时刻所在周的周一 00:00 起，把各项目 <c>by_day</c> 的 token 加起来。
+/// 总览「本周 token」：从参考时刻所在周的周一 00:00 起，把各项目 <c>by_day</c> 的 token 加起来，
+/// 再加上未归属 / 已排除两个桶在同一段时间里的 token（总计里也有它们），桶的算法与其他范围相同。
 /// 一周固定从周一开始。时区由传入的 <see cref="TimeZoneInfo"/> 决定（对应用户日历）。
 /// </summary>
 public static class WeeklyTokens
@@ -16,7 +17,8 @@ public static class WeeklyTokens
     /// <summary>
     /// <paramref name="now"/> 所在周的周一 00:00（<paramref name="timeZone"/>）及之后的 token 之和。没有上界。
     /// </summary>
-    public static long Since(DateTimeOffset now, IReadOnlyList<Project> projects, TimeZoneInfo timeZone)
+    public static long Since(DateTimeOffset now, IReadOnlyList<Project> projects,
+        IReadOnlyList<SessionBucket> buckets, TimeZoneInfo timeZone)
     {
         var monday = Time.MondayOnOrBefore(timeZone, Time.LocalDate(timeZone, now));
         long total = 0;
@@ -29,6 +31,9 @@ public static class WeeklyTokens
                 total += day.Tokens;
             }
         }
+        var spec = new RangeSpec(TimeRange.Custom, timeZone, Time.AtDay(timeZone, monday), null,
+            new Dictionary<string, DateTimeOffset>());
+        foreach (var bucket in buckets) total += RangeEngine.Filter(bucket, spec).Tokens;
         return total;
     }
 }

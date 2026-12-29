@@ -100,6 +100,7 @@ public sealed class DiskSelectionTests : KanjoTestCase
     {
         Assert.Equal("1 path · 4.6 GB", CleanPlan.CountAndSize(1, 4_600_000_000));
         Assert.Equal("2 paths", CleanPlan.CountAndSize(2, null));
+        Assert.Equal("1 Pfad", L10n.TrL("de", "disk.card.path.singular", 1));
     }
 
     [Fact]

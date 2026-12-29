@@ -8,6 +8,27 @@ public static class WindowsL10n
 {
     private static readonly Dictionary<string, Dictionary<string, string>> Overrides = new(StringComparer.Ordinal)
     {
+        // 意外退出时的提示（CrashReport）；Mac 上由系统显示，字符串表里没有。
+        ["crash.message"] = new(StringComparer.Ordinal)
+        {
+            ["en"] = "Kanjo ran into a problem and has to close. You can open it again from the Start menu.",
+            ["zh-Hans"] = "Kanjo 遇到问题，需要关闭。可以从开始菜单重新打开。",
+            ["fr"] = "Kanjo a rencontré un problème et doit se fermer. Vous pouvez le rouvrir depuis le menu Démarrer.",
+            ["ja"] = "問題が発生したため、Kanjo を終了します。スタートメニューからもう一度開けます。",
+            ["de"] = "Kanjo ist auf ein Problem gestoßen und muss beendet werden. Über das Startmenü lässt es sich wieder öffnen.",
+            ["es"] = "Kanjo ha tenido un problema y debe cerrarse. Puedes volver a abrirlo desde el menú Inicio.",
+            ["hi"] = "Kanjo में कोई समस्या आई और उसे बंद करना पड़ रहा है। आप इसे स्टार्ट मेन्यू से फिर खोल सकते हैं।",
+        },
+        ["crash.details"] = new(StringComparer.Ordinal)
+        {
+            ["en"] = "If you report this, please include this file:\n%@",
+            ["zh-Hans"] = "反馈时请附上这个文件：\n%@",
+            ["fr"] = "Si vous le signalez, joignez ce fichier :\n%@",
+            ["ja"] = "報告する場合は、このファイルを添えてください：\n%@",
+            ["de"] = "Wenn du das meldest, füge bitte diese Datei bei:\n%@",
+            ["es"] = "Si lo comunicas, incluye este archivo:\n%@",
+            ["hi"] = "रिपोर्ट करते समय कृपया यह फ़ाइल जोड़ें:\n%@",
+        },
         // 资源管理器没有「Finder」，菜单项直接说 Explorer。
         ["context.show_in_explorer"] = new(StringComparer.Ordinal)
         {
@@ -73,6 +94,27 @@ public static class WindowsL10n
             ["es"] = "No se pudo mover el archivo o la carpeta (por ejemplo, porque está en uso). Lo que ya se movió queda en la Papelera de reciclaje; el resto se dejó como estaba.",
             ["hi"] = "फ़ाइल या फ़ोल्डर हटाया नहीं जा सका (जैसे वह इस्तेमाल में है)। जो पहले हट चुका वह रीसायकल बिन में है; बाकी जैसा था वैसा छोड़ दिया गया।",
         },
+        // 欢迎窗口：Mac 说的是菜单栏和「这台 Mac」。Windows 11 默认把新图标收在 ^ 里，要告诉人去哪找。
+        ["welcome.title"] = new(StringComparer.Ordinal)
+        {
+            ["en"] = "Kanjo is running in the system tray",
+            ["zh-Hans"] = "Kanjo 已在系统托盘运行",
+            ["fr"] = "Kanjo s’exécute dans la zone de notification",
+            ["ja"] = "Kanjo はシステムトレイで実行中です",
+            ["de"] = "Kanjo läuft im Infobereich",
+            ["es"] = "Kanjo se ejecuta en la bandeja del sistema",
+            ["hi"] = "Kanjo सिस्टम ट्रे में चल रहा है",
+        },
+        ["welcome.subtitle"] = new(StringComparer.Ordinal)
+        {
+            ["en"] = "Look for it next to the clock, or behind the ^ arrow there. It reads logs on this PC only.",
+            ["zh-Hans"] = "图标在时钟旁边，没看到就点那里的 ^ 箭头。只读取这台电脑上的日志。",
+            ["fr"] = "Retrouvez-le à côté de l’horloge, ou derrière la flèche ^. Il lit uniquement les journaux de ce PC.",
+            ["ja"] = "時計の横、またはその ^ の中にあります。このPCのログだけを読み込みます。",
+            ["de"] = "Du findest es neben der Uhr oder hinter dem Pfeil ^. Es liest nur Protokolle auf diesem PC.",
+            ["es"] = "Encuéntralo junto al reloj o tras la flecha ^. Solo lee registros en este PC.",
+            ["hi"] = "इसे घड़ी के पास या वहाँ के ^ तीर के पीछे देखें। यह केवल इस PC पर मौजूद लॉग पढ़ता है।",
+        },
         ["disk.badge.reclaimable_help"] = new(StringComparer.Ordinal)
         {
             ["en"] = "The CLI can move this to the Recycle Bin. Numbers stay in the ledger after the files are gone.",
@@ -116,6 +158,27 @@ public static class WindowsL10n
             ["hi"] = "cmd /c से चलता है और stdout से kanjo export JSON पढ़ता है।",
         },
         // 回收站，不是废纸篓。
+        // WSL 是 Windows 才有的，Mac 的字符串表里没有。
+        ["settings.wsl"] = new(StringComparer.Ordinal)
+        {
+            ["en"] = "Include agents in WSL",
+            ["zh-Hans"] = "统计 WSL 里的工具",
+            ["fr"] = "Inclure les agents dans WSL",
+            ["ja"] = "WSL 内のエージェントも集計",
+            ["de"] = "Agenten in WSL einbeziehen",
+            ["es"] = "Incluir los agentes en WSL",
+            ["hi"] = "WSL के एजेंट शामिल करें",
+        },
+        ["settings.wsl_note"] = new(StringComparer.Ordinal)
+        {
+            ["en"] = "Reads the logs of agents that run in Linux on this PC. A stopped WSL 2 system is not started; its usage counted so far stays.",
+            ["zh-Hans"] = "读取在这台电脑的 Linux 里运行的工具的日志。不会启动已停止的 WSL 2 系统，之前统计的用量会保留。",
+            ["fr"] = "Lit les journaux des agents exécutés sous Linux sur ce PC. Un système WSL 2 arrêté n'est pas démarré ; l'utilisation déjà comptée est conservée.",
+            ["ja"] = "この PC の Linux で動くエージェントのログを読み取ります。停止中の WSL 2 は起動せず、集計済みの使用量はそのまま残ります。",
+            ["de"] = "Liest die Protokolle von Agenten, die auf diesem PC unter Linux laufen. Ein angehaltenes WSL-2-System wird nicht gestartet; die bisher gezählte Nutzung bleibt erhalten.",
+            ["es"] = "Lee los registros de los agentes que se ejecutan en Linux en este PC. No se inicia un sistema WSL 2 detenido; el uso ya contado se conserva.",
+            ["hi"] = "इस PC के Linux में चलने वाले एजेंट के लॉग पढ़ता है। रुका हुआ WSL 2 सिस्टम शुरू नहीं किया जाता; अब तक गिना गया उपयोग बना रहता है।",
+        },
         ["settings.disk_command_help"] = new(StringComparer.Ordinal)
         {
             ["en"] = "Derived from the command above by replacing export with disk --json. Cleanup runs disk clean and moves files to the Recycle Bin.",

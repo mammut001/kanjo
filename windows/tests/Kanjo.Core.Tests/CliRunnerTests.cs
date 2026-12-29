@@ -297,11 +297,12 @@ public sealed class ProcessRegressionTests : KanjoTestCase
     {
         var python = CliRunner.ResolvePython();
         Assert.NotNull(python);
-        var args = python.Value.Prefix.Concat(["-c", "import time; time.sleep(3)"]).ToArray();
+        var args = python.Value.Prefix.Concat(["-c", "import time; time.sleep(60)"]).ToArray();
         var watch = System.Diagnostics.Stopwatch.StartNew();
         var result = ProcessRunner.Run(python.Value.Executable, args, timeout: TimeSpan.FromMilliseconds(300), stdinText: new string('x', 2_000_000));
         Assert.True(result.TimedOut);
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2));
+        // 不测速度，只看有没有等脚本自己结束：CI 机器忙时，光启动 Python 就可能超过两秒。
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(30));
     }
 }
 
@@ -330,9 +331,10 @@ public sealed class ProcessLifetimeTests
         var path = Path.Combine(Path.GetTempPath(), $"kanjo-process-{Guid.NewGuid():N}");
         try
         {
-            var args = python.Value.Prefix.Concat(["-c", "import pathlib,sys,time; pathlib.Path(sys.argv[1]).write_text('ready'); time.sleep(30)", path]).ToArray();
+            var args = python.Value.Prefix.Concat(["-c", "import pathlib,sys,time; pathlib.Path(sys.argv[1]).write_text('ready'); time.sleep(60)", path]).ToArray();
             var run = Task.Run(() => ProcessRunner.Run(python.Value.Executable, args, cancellationToken: cancellation.Token));
-            Assert.True(SpinWait.SpinUntil(() => File.Exists(path), TimeSpan.FromSeconds(5)));
+            // 只是等 Python 启动，不测速度：CI 机器忙时要好几秒。脚本自己睡得更久，取消无效时仍会失败。
+            Assert.True(SpinWait.SpinUntil(() => File.Exists(path), TimeSpan.FromSeconds(30)));
             cancellation.Cancel();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await run.WaitAsync(TimeSpan.FromSeconds(5)));
         }
@@ -346,7 +348,7 @@ public sealed class ProcessLifetimeTests
         Assert.NotNull(python);
         var value = "路径 with spaces \"quote\"";
         var args = python.Value.Prefix.Concat(["-c", "import sys; sys.stderr.write('é'*100000); print(sys.argv[1])", value]).ToArray();
-        var result = ProcessRunner.Run(python.Value.Executable, args, timeout: TimeSpan.FromSeconds(5));
+        var result = ProcessRunner.Run(python.Value.Executable, args, timeout: TimeSpan.FromSeconds(30));
         Assert.False(result.TimedOut);
         Assert.Equal(value, result.Stdout.Trim());
         Assert.Equal(new string('é', 100000), result.Stderr);

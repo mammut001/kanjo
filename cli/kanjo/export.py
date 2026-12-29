@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import math
@@ -12,6 +13,7 @@ import sys
 import tempfile
 import time
 from collections import defaultdict
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime, timezone, timedelta
 from typing import Callable, Dict, List, Optional, Set, Tuple
@@ -20,9 +22,9 @@ from . import attribution as attr
 from . import balances
 from . import perf as perf_mod
 from . import quota
-from . import winsupport
+from . import winsupport, wsl
 from .config import Config, default_config_paths, family_scope, normalize_family_agents
-from .cache import _cache_dir, _dump_session, _load_session, _signature, _FILE_LIKE, source_path
+from .cache import _cache_dir, _dump_session, _load_session, _signature, _FILE_LIKE, not_readable, source_path
 from .atomic_io import replace_with_retry
 from .device import build_device_info
 from .ledger import Ledger, ScanScope, entry_key, marker_key
@@ -39,8 +41,8 @@ from .sources import (
     qwenwork, trae, trae_cn, workbuddy, workbuddy_ai, zcode,
 )
 from . import __version__
-from .sources.base import (AGENT_LABELS, Message, ParseError, Session, iso_utc, local_day,
-                           local_timezone_name, local_zone, session_label)
+from .sources.base import (AGENT_LABELS, Message, ParseError, Session, drop_impossible_numbers, iso_utc,
+                           local_day, local_timezone_name, local_zone, repair_text, session_label, valid_text)
 
 SCHEMA_VERSION = 1
 COST_NOTE = "API-equivalent cost estimated from public API prices. Not actual subscription spend."
@@ -103,6 +105,15 @@ class ScanResult:
 # Agents whose session start comes from the session's own creation time.
 _START_FROM_ORIGIN = frozenset({"grok"})
 
+def _discover(module, roots: List[str]) -> Optional[list]:
+    """The agent's log files, or ``None`` when looking for them failed: one
+    agent's unexpected files must not take the others' usage down with them."""
+    try:
+        return list(module.discover(roots))
+    except Exception:
+        return None
+
+
 def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Optional[Ledger] = None) -> ScanResult:
     """Parse every log file. ``dirs`` maps agent -> directories (defaults to the
     standard locations, overridable with KANJO_<AGENT>_DIR).
@@ -119,14 +130,20 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
     failed: List[str] = []
     stats: Dict[str, SourceStats] = {}
     ledger = ledger or Ledger()
+    ledger._keys_by_path = None  # this scan starts from what the ledger holds now
     if cache is not None:
         # usage/accounts pass only antigravity. A later cache.save() (including
         # the one at the end of this function and the one in build_export) must
         # not treat every other agent's rows as deleted files.
         cache._evict_agents = None if dirs is None else set(dirs)
+    if dirs is None:
+        winsupport.unread.clear()
+    partial: Set[str] = set()  # logs whose result misses a file that could not be opened
+    stale: Set[str] = set()  # logs that could not be opened themselves, with the result of an earlier run
     seen = set()
     grouped: Dict[str, List[Session]] = {}
     grouped_paths: Dict[str, List[str]] = {}
+    signatures = ledger.signatures = getattr(cache, "signatures", {}) if cache else {}
     scope = ScanScope()
     if dirs is None or "antigravity" in dirs:
         _record_app_login()
@@ -134,31 +151,60 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
         if dirs is not None:
             roots = dirs.get(agent, [])
         else:
-            # On Windows a macOS-only agent's roots() returns [] unless the user
-            # points a KANJO_*_DIR at real logs, so an override is still honoured.
-            roots = module.roots()
+            roots = module.roots() + wsl.roots(agent)
         st = SourceStats(agent=agent, dirs=[r for r in roots])
         stats[agent] = st
+        parse = module.parse_file
+        if cache and agent == claude.AGENT:
+            # A session needs its sub-agent logs, which are scanned on their own as well.
+            parse = functools.partial(claude.parse_file, checkpoints=cache.checkpoints)
+            log_parser = wsl.reader(parse)
+            parse = functools.partial(parse, read_sub_agent=lambda path, parent:
+                                      cache.get(claude.AGENT, path, parent, log_parser))
+        parse = wsl.reader(parse)
+        found = _discover(module, roots)
+        if found is None:
+            st.failed += 1
+            failed.extend(roots)
+            continue
         scope.note_roots(agent, roots)
-        for path, parent in module.discover(roots):
+        # Outside everything else, because the ledger holds the paths as wsl.reader writes them.
+        # Bound now: the loop variable moves on.
+        def read(path, parent, parse=parse):
+            return ledger.restore_lost(parse(path, parent), path)
+
+        for path, parent in found:
+            before = len(winsupport.unread)
             path = winsupport.openable_path(path)
+            parent = valid_text(parent)
             scope.note_path(agent, path)
             st.files += 1
+            if not cache:
+                signatures[path] = _signature(path)
             try:
-                session = cache.get(agent, path, parent, module.parse_file) if cache else module.parse_file(path, parent)
+                session = cache.get(agent, path, parent, read) if cache else read(path, parent)
             except ParseError as exc:
                 st.failed += 1
                 failed.append(path)
+                if not_readable(exc):
+                    continue  # nothing is known about what is in it, so nothing is recorded
                 if not cache or path in getattr(cache, "modified_keys", set()) or not ledger.is_known_key(marker_key(agent, path)):
                     ledger.note_unparsed(agent, path, error=_error_text(exc))
                 continue
             except Exception as exc:  # unknown format change: count it, never abort the scan
                 st.failed += 1
                 failed.append(path)
+                if not_readable(exc):
+                    continue  # nothing is known about what is in it, so nothing is recorded
                 if not cache or path in getattr(cache, "modified_keys", set()) or not ledger.is_known_key(marker_key(agent, path)):
                     ledger.note_unparsed(agent, path, error=_error_text(exc))
                 continue
+            if not cache:  # the cache does this once, when it parses the file
+                repair_text(session)
+            drop_impossible_numbers(session)
             if not session.messages:
+                if len(winsupport.unread) > before:
+                    continue  # perhaps not empty at all; what the ledger has stays
                 m_key = marker_key(agent, path)
                 if not cache or path in getattr(cache, "modified_keys", set()) or not ledger.is_known_key(m_key):
                     ledger.note_unparsed(agent, path)
@@ -173,6 +219,10 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
             sessions.append(session)
             grouped.setdefault(key, []).append(session)
             grouped_paths.setdefault(key, []).append(path)
+            if len(winsupport.unread) > before:
+                partial.add(path)
+                if path in winsupport.unread[before:]:
+                    stale.add(path)
         skipped = getattr(module, "skipped_paths", None)
         if callable(skipped):
             for path in skipped():
@@ -181,8 +231,9 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
     if hasattr(ledger, "set_scan_scope"):
         ledger.set_scan_scope(scope)
     modified_keys = getattr(cache, "modified_keys", None) if cache else None
+    completed = getattr(cache, "completed", set())
     changed = [key for key, paths in grouped_paths.items()
-               if modified_keys is None or any(path in modified_keys for path in paths)]
+               if modified_keys is None or any(path in modified_keys or path in partial for path in paths)]
     if hasattr(ledger, "prepare_updates"):
         ledger.prepare_updates(changed)
     for key, group in grouped.items():
@@ -191,13 +242,21 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
         # Skip rewriting unchanged sessions already recorded in ledger.
         head = group[0]
         paths = grouped_paths[key]
-        if (modified_keys is not None and not any(p in modified_keys for p in paths)
-                and ledger.is_known(head.agent, head.id, head.subagent_of)):
+        fresh = modified_keys is None or any(p in modified_keys for p in paths)
+        incomplete = any(p in partial for p in paths)
+        known = ledger.is_known(head.agent, head.id, head.subagent_of)
+        if incomplete and (any(p in stale for p in paths) or fresh and known):
+            continue  # the next run can usually read everything; what the ledger has stays until then
+        if not fresh and not incomplete and known:
             continue
-        ledger.note_file(_merged_copy(group), paths)
+        ledger.note_file(_merged_copy(group), paths, partial=incomplete)
+        if not incomplete:
+            for path in completed.intersection(paths):
+                ledger.drop_partial(head.agent, path, key)
     for key, session in ledger.orphan_sessions(exclude_keys=seen):
-        if key in seen:
+        if key in seen or wsl.log_state(session.file) == wsl.OFF:
             continue
+        drop_impossible_numbers(session)  # recorded before this check existed
         if session.agent == "antigravity":
             try:
                 from .antigravity_accounts import apply_accounts
@@ -214,9 +273,13 @@ def scan(dirs: Optional[Dict[str, List[str]]] = None, cache=None, ledger: Option
         else:
             st.sessions += 1
     _follow_parents(sessions)
-    ledger.save()
-    if cache:
-        cache.save()
+    with getattr(ledger, "locked", nullcontext)():
+        ledger.save()
+        if cache:
+            left_out = getattr(ledger, "left_out", None)
+            if left_out:
+                cache.forget(left_out)
+            cache.save()
     return ScanResult(sessions=sessions, failed_files=failed, stats=stats, ledger=ledger.summary())
 
 
@@ -701,9 +764,13 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
             resolver.add_remote_hint(path, remote)
     prewarm_paths = set()
     norm_memo = {}
-    search_file_like = _FILE_LIKE.search
     dirname = os.path.dirname
+
+    def search_file_like(p: str) -> bool:
+        return bool(_FILE_LIKE.search(p)) and not (repo_cache is not None and repo_cache.is_root(resolver.clean(p)))
     for s in sessions:
+        resolver.allow_shares(s.cwd_counts)
+        resolver.allow_shares(s.remote_hints)
         prewarm_paths.update(s.cwd_counts)
         for call in s.tool_paths:
             for p in call:
@@ -748,7 +815,6 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
     # decision runs, so it is the same whether or not decisions come from cache.
     identity_sigs: Dict[int, str] = {}
     if attr_cache is not None:
-        fast_resolved = resolver._fast_resolve_cache
         for unit in units:
             top = unit.top
             seen_paths = set(top.cwd_counts)
@@ -760,7 +826,8 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
                     seen_paths.add(r)
             pairs = []
             for p in sorted(seen_paths):
-                proj = fast_resolved.get((p, False))
+                # Not just looked up: folding a deleted worktree empties the resolver's caches.
+                proj = resolver.resolve(p)
                 if proj is not None:
                     pairs.append(p + "\0" + proj.id)
             identity_sigs[id(top)] = "%s:%s" % (
@@ -1343,6 +1410,7 @@ def build_export(config: Optional[Config] = None, dirs: Optional[Dict[str, List[
                 "since": config.family_since,
                 "agents": normalize_family_agents(config.family_agents),
             },
+            **({"wsl": {"enabled": config.wsl_enabled}} if wsl.installed() else {}),
         },
         "quota_windows": quota.quota_windows(config.quota_windows, now.timestamp(),
                                              timezone_name=tz_name,
@@ -1650,13 +1718,19 @@ def source_fingerprint(dirs: Optional[Dict[str, List[str]]] = None,
             pass
     backing_files = defaultdict(list)
     for agent, module in SOURCES.items():
-        roots = dirs.get(agent, []) if dirs is not None else module.roots()
-        for path, parent in module.discover(roots):
+        roots = dirs.get(agent, []) if dirs is not None else module.roots() + wsl.roots(agent)
+        found = _discover(module, roots)
+        if found is None:
+            items.append(("__discover_failed__", agent, None))
+            continue
+        for path, parent in found:
             path = winsupport.openable_path(path)
-            backing_files[source_path(path)].append((agent, path, parent))
+            backing_files[source_path(path)].append((agent, path, valid_text(parent)))
     for path, sessions in backing_files.items():
         items.append((path, _signature(path), sorted(sessions, key=lambda s: (s[0], s[1], s[2] or ""))))
 
+    if wsl.installed():
+        items.append(("wsl", wsl.installed(), wsl.enabled()))
     cfg = config or Config()
     config_paths = []
     if cfg.source:
@@ -1774,13 +1848,22 @@ def load_fast_export(fingerprint: Optional[str], directory: Optional[str] = None
         current = time.time() if now is None else now
         if current - scanned_at < 0 or current - scanned_at >= max_age:
             return None
+        if not ignore_fingerprint and not _still_unread(payload):
+            return None
         doc = payload.get("doc")
         if isinstance(doc, dict):
             _drop_unreset_quota_windows(doc)
+            if "buckets" in doc:
+                check_invariants(doc)  # a damaged copy fails here and is computed again
             return doc
-    except (OSError, ValueError):
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
         pass
     return None
+
+
+def _still_unread(payload: dict) -> bool:
+    """Whether every file that was missing from a saved document still cannot be read."""
+    return not any(winsupport.readable(path) for path in payload.get("unread") or [])
 
 
 def save_fast_export(fingerprint: str, doc: dict, directory: Optional[str] = None,
@@ -1792,9 +1875,10 @@ def save_fast_export(fingerprint: str, doc: dict, directory: Optional[str] = Non
     try:
         os.makedirs(cdir, exist_ok=True)
         fd, tmp = tempfile.mkstemp(prefix=".export-last-", dir=cdir)
-        payload = {"fingerprint": fingerprint, "scanned_at": current, "doc": doc}
+        payload = {"fingerprint": fingerprint, "scanned_at": current, "doc": doc,
+                   "unread": sorted(set(winsupport.unread))}
         data = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        with os.fdopen(fd, "w", encoding="utf-8", errors="replace") as handle:
             handle.write(data)
         del data
         replace_with_retry(tmp, path)
@@ -2041,18 +2125,14 @@ def _aggregate_public_summary_data(config: Optional[Config] = None, dirs: Option
         if rule is not None and rule[0] == "exclude":
             continue
 
-        effective_filter_accounts = filter_accounts
-        if effective_filter_accounts is None and config.family_accounts is not None:
-            effective_filter_accounts = set(config.family_accounts)
-
         for m in unit.messages:
             agent = unit.top.agent
             if filter_agents is not None and agent not in filter_agents:
                 continue
             if since_ts is not None and m.ts < since_ts:
                 continue
-            if agent == "antigravity" and effective_filter_accounts is not None:
-                if not m.account or m.account.lower() not in effective_filter_accounts:
+            if agent == "antigravity" and filter_accounts is not None:
+                if not m.account or m.account.lower() not in filter_accounts:
                     continue
             cost, _ = prices.cost(m.model, agent, m.input, m.output, m.cache_read,
                                   m.cache_write, m.cache_write_1h)
@@ -2124,6 +2204,13 @@ def build_public_summary(config: Optional[Config] = None, dirs: Optional[Dict[st
         "months": month_periods,
         "weeks": week_periods,
     }
+
+
+def _reported_label(label: Optional[str]) -> Optional[str]:
+    """The family server refuses every report that contains an email address, the name included."""
+    if not label:
+        return None
+    return re.sub(r"([A-Za-z0-9._%+-])@(?=[A-Za-z0-9.-]+\.[A-Za-z]{2})", r"\1-", label)
 
 
 def build_family_report(config: Optional[Config] = None, dirs: Optional[Dict[str, List[str]]] = None,
@@ -2230,7 +2317,7 @@ def build_family_report(config: Optional[Config] = None, dirs: Optional[Dict[str
     return {
         "schema_version": 1,
         "kind": "kanjo-family-report",
-        "member_label": member_label if member_label else None,
+        "member_label": _reported_label(member_label),
         "device": device,
         "generated_at": now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "timezone": tz_name,
@@ -2337,6 +2424,8 @@ def load_fast_public_summary(fingerprint: str, directory: Optional[str] = None,
         current = time.time() if now is None else now
         if current - scanned_at < 0 or current - scanned_at >= 1800.0:  # 30 minutes
             return None
+        if not _still_unread(payload):
+            return None
         doc = payload.get("doc")
         if isinstance(doc, dict):
             _drop_unreset_quota_windows(doc)
@@ -2355,9 +2444,10 @@ def save_fast_public_summary(fingerprint: str, doc: dict, directory: Optional[st
     try:
         os.makedirs(cdir, exist_ok=True)
         fd, tmp = tempfile.mkstemp(prefix=".public-summary-last-", dir=cdir)
-        payload = {"fingerprint": fingerprint, "scanned_at": current, "doc": doc}
+        payload = {"fingerprint": fingerprint, "scanned_at": current, "doc": doc,
+                   "unread": sorted(set(winsupport.unread))}
         data = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        with os.fdopen(fd, "w", encoding="utf-8", errors="replace") as handle:
             handle.write(data)
         del data
         replace_with_retry(tmp, path)
@@ -2511,13 +2601,15 @@ def load_fast_family_report(fingerprint: str, directory: Optional[str] = None,
         current = time.time() if now is None else now
         if current - scanned_at < 0 or current - scanned_at >= 1800.0:  # 30 minutes
             return None
+        if not _still_unread(payload):
+            return None
         doc = payload.get("doc")
         if isinstance(doc, dict):
             if scope is not None and doc.get("scope") != scope:
                 return None
             if device is not None and doc.get("device") != device:
                 return None
-            doc["member_label"] = member_label if member_label else None
+            doc["member_label"] = _reported_label(member_label)
             _drop_unreset_quota_windows(doc)
             return doc
     except (OSError, ValueError):
@@ -2544,9 +2636,10 @@ def save_fast_family_report(fingerprint: str, doc: dict, directory: Optional[str
             "doc": doc,
             "scope": saved_scope,
             "device": saved_device,
+            "unread": sorted(set(winsupport.unread)),
         }
         data = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        with os.fdopen(fd, "w", encoding="utf-8", errors="replace") as handle:
             handle.write(data)
         del data
         replace_with_retry(tmp, path)

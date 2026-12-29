@@ -33,7 +33,8 @@ AGENT = "trae"
 _LINE_RE = re.compile(r"^(\d{4}-\d{2}-\d{2}T[\d:.]+(?:[+-]\d{2}:\d{2}|Z)) \[\w+\] (.*)$")
 _SESSION_RE = re.compile(r'"(?:sessionId|session_id|currentSessionId)":"([0-9A-Za-z_-]{8,64})"')
 _CREDITS_RE = re.compile(r"credits mutation refresh completed (\{.*\})\s*$")
-_REPO_RE = re.compile(r"setRepoInfo called: (\{.*\})\s*$")
+# Newer versions leave out "called" once the window has a folder open.
+_REPO_RE = re.compile(r"setRepoInfo(?: called)?: (?:Local mode )?(\{.*\})\s*$")
 _METADATA_RE = re.compile(r"received metadata (\{.*\})\s*$")
 
 # One log file is read once per process even though every session in it is
@@ -45,20 +46,16 @@ _ROOT_CACHE: Dict[str, Tuple[tuple, dict]] = {}
 def roots(agent: str = AGENT) -> List[str]:
     if agent == "trae_cn":
         env_val = os.environ.get("KANJO_TRAE_CN_DIR")
-        default = "~/Library/Application Support/Trae CN/logs"
+        app = "Trae CN"
     else:
         env_val = os.environ.get("KANJO_TRAE_DIR")
-        default = "~/Library/Application Support/Trae/logs"
+        app = "Trae"
 
     if env_val:
         return [winsupport.abspath(winsupport.expanduser(p)) for p in split_path_list(env_val) if p]
     if os.environ.get("KANJO_DATA_DIR"):
         return []
-    if winsupport.is_windows():
-        # The desktop app is macOS-only here; an explicit KANJO_TRAE*_DIR is the
-        # only way to scan logs copied from another machine.
-        return []
-    return [winsupport.abspath(winsupport.expanduser(default))]
+    return [winsupport.abspath(winsupport.join(winsupport.app_support_dir(app), "logs"))]
 
 
 def _log_files(root: str) -> List[str]:
@@ -141,7 +138,8 @@ def _read_file(path: str) -> dict:
 
     turns: Dict[str, Dict[str, dict]] = {}
     repos: Dict[str, str] = {}
-    snapshots: List[Tuple[Optional[str], float]] = []
+    snapshots: List[Tuple[float, Optional[str], float]] = []
+    clock = 0.0
     active: Optional[str] = None
     window_repo: Optional[str] = None
 
@@ -149,7 +147,6 @@ def _read_file(path: str) -> dict:
         match = _LINE_RE.match(line)
         if not match:
             continue
-        line_ts = parse_iso(match.group(1))
         body = match.group(2)
 
         session_match = _SESSION_RE.search(body)
@@ -176,7 +173,7 @@ def _read_file(path: str) -> dict:
             created = obj.get("created_at")
             ts = (float(created) / 1000.0
                   if isinstance(created, (int, float)) and not isinstance(created, bool)
-                  else line_ts)
+                  else parse_iso(match.group(1)))  # only here: a log has thousands of other lines
             context = obj.get("user_message_context")
             turn = turns.setdefault(sid, {}).setdefault(str(mid), {"ts": ts})
             if ts is not None and (turn.get("ts") is None or ts < turn["ts"]):
@@ -191,7 +188,7 @@ def _read_file(path: str) -> dict:
                 turn["repo"] = window_repo
             continue
 
-        if "setRepoInfo called" in body:
+        if "setRepoInfo" in body:
             payload = _REPO_RE.search(body)
             if not payload:
                 continue
@@ -201,7 +198,7 @@ def _read_file(path: str) -> dict:
                 continue
             if not isinstance(obj, dict):
                 continue
-            repo = obj.get("repoPath")
+            repo = obj.get("repoPath") or obj.get("localRepoPath")
             if not isinstance(repo, str) or not repo:
                 continue
             window_repo = repo
@@ -222,7 +219,9 @@ def _read_file(path: str) -> dict:
                 continue
             remaining = _number(obj.get("remaining"))
             if remaining is not None:
-                snapshots.append((active, remaining))
+                line_ts = parse_iso(match.group(1))
+                clock = line_ts if line_ts is not None else clock
+                snapshots.append((clock, active, remaining))
 
     data = {"turns": turns, "repos": repos, "snapshots": snapshots, "sig": sig}
     _FILE_CACHE[path] = (sig, data)
@@ -234,7 +233,10 @@ def _read_root(root: str) -> dict:
 
     The balance is account-wide, so the series has to run across launches: a
     drop between the last snapshot of one launch and the first of the next is
-    charged to whoever was active at the newer snapshot.
+    charged to whoever was active at the newer snapshot. Windows open at the same
+    time log the same balance to files of their own, so snapshots go by time, not
+    by file. A session resumed after a restart is in several files; each drop
+    counts in the one that logged it: ``credits`` is keyed by (log path, session id).
     """
     paths = _log_files(root)
     sigs = []
@@ -251,13 +253,17 @@ def _read_root(root: str) -> dict:
     if cached is not None and cached[0] == sig:
         return cached[1]
 
-    credits: Dict[str, float] = {}
+    credits: Dict[Tuple[str, str], float] = {}
     previous: Optional[float] = None
-    for path in sorted(files):
-        for active, remaining in files[path]["snapshots"]:
-            if previous is not None and remaining < previous and active:
-                credits[active] = credits.get(active, 0.0) + (previous - remaining)
-            previous = remaining
+    timeline = [(ts, path, active, remaining) for path in sorted(files)
+                for ts, active, remaining in files[path]["snapshots"]]
+    timeline.sort(key=lambda snapshot: snapshot[0])
+    for _ts, path, active, remaining in timeline:
+        if previous is not None and remaining < previous and active:
+            if active not in files[path]["turns"]:  # opened here, but its turns are in an older log
+                path = next((p for p in sorted(files, reverse=True) if active in files[p]["turns"]), path)
+            credits[(path, active)] = credits.get((path, active), 0.0) + (previous - remaining)
+        previous = remaining
 
     data = {"files": files, "credits": credits}
     _ROOT_CACHE[root] = (sig, data)
@@ -346,7 +352,7 @@ def parse_file(path: str, subagent_of: Optional[str] = None, agent: str = AGENT)
     # The balance drop is charged to the session as a whole; it lands on the last
     # turn so the session total stays right without inventing a turn of its own.
     root = _root_of(log_path)
-    charged = _read_root(root)["credits"].get(sid, 0.0) if root else 0.0
+    charged = _read_root(root)["credits"].get((log_path, sid), 0.0) if root else 0.0
     messages[-1].credits = round(charged, 6)
 
     session.messages = messages

@@ -1,8 +1,17 @@
 name: CI
 
 on:
+  # Pull requests run through pull_request; branch pushes are not built a second time.
+  # The macOS runners are the bottleneck: jobs that wait too long are cancelled by GitHub.
   push:
+    branches: [main]
+    tags: ["v*"]
   pull_request:
+
+# A newer push to the same pull request or to main replaces the run before it. Tags always finish.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 permissions:
   contents: read
@@ -63,6 +72,33 @@ jobs:
         run: find .build -name '*.lproj' -path '*Kanjo_KanjoCore*' | head
       - name: Test
         run: swift test
+
+  ios:
+    name: iPhone app (build + test)
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode
+        run: |
+          XCODE="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1)"
+          if [ -n "$XCODE" ]; then sudo xcode-select -s "$XCODE"; fi
+          xcodebuild -version
+      - name: Build and test
+        run: |
+          UDID="$(xcrun simctl list devices available | grep -E '^ *iPhone' | grep -oE '[0-9A-F-]{36}' | head -n 1)"
+          xcodebuild test -project ios/Kanjo.xcodeproj -scheme Kanjo \
+            -destination "id=$UDID" -resultBundlePath ios-tests.xcresult
+      - name: Export screenshots
+        if: always()
+        run: xcrun xcresulttool export attachments --path ios-tests.xcresult --output-path ios-screenshots
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-screenshots
+          path: ios-screenshots
+          if-no-files-found: ignore
 
   windows:
     name: Windows (Python ${{ matrix.python }})
@@ -190,7 +226,7 @@ jobs:
           tmp = tempfile.mkdtemp()
           env = dict(os.environ)
           env.pop('KANJO_FAMILY_TOKEN', None)
-          env['KANJO_NO_NETWORK'] = '1'
+          env.pop('KANJO_NO_NETWORK', None)  # report-family sends nothing with it
           env['KANJO_DATA_DIR'] = os.path.join(tmp, 'data')
           env['KANJO_CACHE_DIR'] = os.path.join(tmp, 'cache')
           env['KANJO_CLAUDE_DIR'] = os.path.abspath('cli/tests/fixtures/claude')
@@ -246,7 +282,7 @@ jobs:
           }
           Write-Host "Family token cleared by uninstall."
 
-  # Desktop app: build + unit tests on every push / PR. The installers are only built for tags,
+  # Desktop app: build + unit tests on every PR and on main. The installers are only built for tags,
   # because the self-contained publish + vpk pack takes a few minutes per architecture.
   windows-app:
     name: Windows app

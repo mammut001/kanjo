@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -5,6 +6,7 @@ using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
+using Kanjo.App.Views;
 using Kanjo.Core;
 using Velopack;
 
@@ -13,10 +15,19 @@ namespace Kanjo.App;
 public static class Program
 {
     /// <summary>
+    /// 界面上的数字和日期只看应用内语言（<see cref="Fmt"/> 自己带格式），和 Mac 一样不跟随系统「区域」。
+    /// 把整个进程固定住，漏写格式的地方才不会在德语系统上拼出「1,5」、在泰语系统上写出佛历年份。
+    /// 系统语言的判断用的是 <see cref="CultureInfo.CurrentUICulture"/>，不受影响。
+    /// </summary>
+    public static void PinFormats() =>
+        CultureInfo.CurrentCulture = CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
+
+    /// <summary>
     /// 启动模式：
     /// - `--snapshot &lt;out.png&gt; [...]`：离屏渲染成 PNG 后退出 0（macOS 上也能跑，用于开发对图）。
     /// - `--share-image &lt;out.png&gt; --data &lt;json&gt;`：离屏渲染用量分享图后退出 0。
     /// - `--window`：普通窗口（开发调试用）。
+    /// - `--welcome`：只开欢迎窗口（开发调试用）。
     /// - 默认：托盘应用（Windows 上是通知区域图标 + 弹出面板）。
     /// </summary>
     [STAThread]
@@ -38,6 +49,7 @@ public static class Program
             });
         }
         velopack.Run();
+        PinFormats();
 
         // 浏览器带着登录回调拉起的进程：把地址交给正在运行的实例就退出，别的参数一概不看
         // （地址是网页能控制的内容）。没有正在运行的实例就没有正在等的登录，直接丢掉。
@@ -77,9 +89,9 @@ public static class Program
         }
 
         // 单实例：托盘应用第二次启动时把「激活面板」发给已运行的实例，然后自己退出。
-        // --window（开发预览）不限制，方便同时开窗口和托盘。
+        // --window / --welcome（开发预览）不限制，方便同时开窗口和托盘。
         SingleInstanceCoordinator? single = null;
-        if (!args.Contains("--window"))
+        if (!args.Contains("--window") && !args.Contains("--welcome"))
         {
             single = new SingleInstanceCoordinator();
             if (!single.IsPrimary)
@@ -92,6 +104,7 @@ public static class Program
 
         // 主实例：协调器交给 KanjoApplication，收到「激活」时把面板弹出来。
         KanjoApplication.SingleInstance = single;
+        CrashReport.Install();
 
         try
         {
@@ -104,9 +117,11 @@ public static class Program
         }
         catch (Exception e)
         {
+            // 运行中没处理的异常也会到这里。
+            CrashReport.Report(e);
             // 无显示器 / 沙箱环境（远程 CI、没有窗口服务器的会话）里原生后端起不来。
             // 截图模式不需要窗口，用 --snapshot；这里给出可读的提示而不是一串堆栈。
-            Console.Error.WriteLine($"Kanjo could not start the desktop backend: {e.Message}");
+            Console.Error.WriteLine($"Kanjo stopped or could not start the desktop backend: {e.Message}");
             Console.Error.WriteLine("If this machine has no display, use --snapshot <out.png> instead.");
             return 1;
         }
@@ -144,6 +159,8 @@ public sealed class KanjoApplication : Application
         }
 
         var args = desktop.Args ?? Environment.GetCommandLineArgs();
+        // 要在 AppServices.Create 之前看：那里的设置迁移会写键，新用户也会变得像用过。
+        var hasPriorUse = WelcomeGate.HasPriorUse(AppSettings.ForLaunch(args), new LastExportCache().FilePath);
         _services = AppServices.Create(args);
         var services = _services;
         L10n.Store = services.Settings;
@@ -152,7 +169,17 @@ public sealed class KanjoApplication : Application
         Appearance.Apply(services.Settings);
         desktop.Exit += (_, _) => DisposeServices();
 
-        if (args.Contains("--window"))
+        if (args.Contains("--welcome"))
+        {
+            desktop.Startup += async (_, _) =>
+            {
+                await Task.Run(services.StartBackground);
+                services.NotifyChanged();
+            };
+            desktop.MainWindow = new WelcomeWindow(services);
+            desktop.MainWindow.Show();
+        }
+        else if (args.Contains("--window"))
         {
             // 开发预览：可以带 --route 直接打开某一页（和 Mac 的 --window --route 一致）。
             // 后台行为（监听 / 定时器）在预览模式下也运行（Mac 的 ReportStore 是单例）。
@@ -181,7 +208,18 @@ public sealed class KanjoApplication : Application
             // 提示，用户点「Update」才下载、装上并重启。
             _updates = UpdateService.Create(args, dispatch: services.DispatchAction, settings: services.Settings);
             services.UseUpdates(_updates);
+            // 面板收起时渲染线程歇着；只有托盘应用需要，开发用的窗口模式一直开着。
+            IdleRendering.Install();
+            desktop.ShutdownRequested += (_, _) => IdleRendering.Wake();
             _tray = new TrayController(services, _updates);
+            services.ShowSyncSettings = _tray.ShowSyncSettings;
+
+            // 新用户第一次启动：告诉他图标在哪（测试用的设置 suite 不弹）。
+            if (AppSettings.SuiteName(args, AppSettings.ReadEnvironment()) is null &&
+                WelcomeGate.TakeFirstLaunch(services.Settings, hasPriorUse))
+            {
+                desktop.Startup += (_, _) => WelcomeWindow.Show(services);
+            }
 
             // 第二次启动的实例请求激活：把已运行实例的面板弹出来。
             if (SingleInstance is { IsPrimary: true } coordinator)
@@ -198,6 +236,7 @@ public sealed class KanjoApplication : Application
                 _updates?.Start();
                 await Task.Run(services.StartBackground);
                 services.NotifyChanged();
+                _tray?.PreparePanelWhenIdle();
             };
         }
 
@@ -214,6 +253,27 @@ public sealed class KanjoApplication : Application
         catch (Exception)
         {
             // 登录没成不影响别的；设置页上仍然是「登录」按钮或重试。
+        }
+    }
+
+    /// <summary>
+    /// 异常退出时不会走 <c>desktop.Exit</c>：收掉托盘图标（不然它会留在任务栏上，直到鼠标划过）和还在跑的 CLI。
+    /// 收尾本身再出错也不能盖住原来的异常。
+    /// </summary>
+    public static void CleanUpAfterCrash()
+    {
+        if (!Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
+        {
+            Avalonia.Threading.Dispatcher.UIThread.Post(CleanUpAfterCrash);
+            return;
+        }
+        try
+        {
+            (Current as KanjoApplication)?.DisposeServices();
+        }
+        catch (Exception)
+        {
+            // 进程马上就结束，剩下的由系统回收。
         }
     }
 

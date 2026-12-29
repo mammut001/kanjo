@@ -105,7 +105,7 @@ public static class Icons
         }
         sb.Append(" Z ");
         // 中心孔（反向绕，形成孔洞）。
-        sb.Append($"M{cx - holeRadius:0.###},{cy:0.###} A{holeRadius:0.###},{holeRadius:0.###} 0 1 0 " +
+        sb.Append(CultureInfo.InvariantCulture, $"M{cx - holeRadius:0.###},{cy:0.###} A{holeRadius:0.###},{holeRadius:0.###} 0 1 0 " +
                   $"{cx + holeRadius:0.###},{cy:0.###} A{holeRadius:0.###},{holeRadius:0.###} 0 1 0 " +
                   $"{cx - holeRadius:0.###},{cy:0.###} Z");
         return sb.ToString();
@@ -114,8 +114,8 @@ public static class Icons
         {
             var x = cx + r * Math.Cos(angle);
             var y = cy + r * Math.Sin(angle);
-            if (first) b.Append($"M{x:0.###},{y:0.###} ");
-            else b.Append($"L{x:0.###},{y:0.###} ");
+            // 路径里的小数点必须是「.」：按系统区域拼出「1,5」的话解析会抛异常，整个面板都打不开。
+            b.Append(CultureInfo.InvariantCulture, $"{(first ? 'M' : 'L')}{x:0.###},{y:0.###} ");
         }
     }
 
@@ -129,6 +129,11 @@ public static class Icons
         "M7.2,1 L11,4.8 L9.6,5.4 L7.2,7.8 L7.2,9.9 L5,7.7 L2,10.7 L1.3,10 L4.3,7 L2.1,4.8 " +
         "L4.2,4.8 L6.6,2.4 Z",
         size, brush, filled: true);
+
+    /// <summary>clock.arrow.circlepath（「临时」分组）：一圈箭头，里面是时针和分针。</summary>
+    public static Control ClockArrow(double size = 9, IBrush? brush = null) => Glyph(
+        "M2.1,3.75 A4.5,4.5 0 1 1 1.5,6 M0.3,7.3 L1.5,6 L2.7,7.3 M6,3.6 L6,6 L7.6,7",
+        size, brush, filled: false);
 
     /// <summary>eye.slash。</summary>
     public static Control EyeSlash(double size = 10, IBrush? brush = null) => Glyph(

@@ -230,7 +230,7 @@ The family manager configures the billing cycle anchor day, optional tracking st
   - **成员与上报令牌 (`POST /settings/members/add`, `/rotate`, `/revoke`)**: Add members, rotate tokens, or revoke members directly from `/settings` (same admin auth + CSRF checks). Newly created or rotated tokens are rendered once (`Cache-Control: no-store`, never in URLs or logs) with one-click copy buttons for the token and ready-to-run client commands.
 - **Configurable Settings**:
   - `cycle_anchor_day`: Billing cycle anchor day (1–31). Shorter months clamp to the last day of the month (e.g. Feb 28/29, Apr 30). Defaults to calendar month (1) if unset.
-  - `tracking_start`: Optional `YYYY-MM-DD` start date. Reports before this date are excluded everywhere on the dashboard.
+  - `tracking_start`: Optional `YYYY-MM-DD` start date. Reports before this date are excluded everywhere on the dashboard. Exception: once the date is more than about two months ago, "All" counts its month as a whole and says so, because reports only carry two months of daily numbers.
   - `timezone`: IANA timezone name (e.g. `America/Toronto`, `Asia/Shanghai`). Defaults to `FAMILY_TIMEZONE` or `America/Toronto`.
 
 ### CLI Settings (`settings get` / `settings set`)

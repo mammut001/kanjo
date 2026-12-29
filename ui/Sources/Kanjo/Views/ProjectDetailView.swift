@@ -320,7 +320,7 @@ struct ProjectDetailView: View {
                 GridRow {
                     tok(L10n.tr("project.token.cache_read"), t.cacheRead, AgentPalette.tokenCacheRead, L10n.tr("project.token.cache_read_help"))
                     tok(L10n.tr("project.token.cache_write"), t.cacheWrite, AgentPalette.tokenCacheWrite, L10n.tr("project.token.cache_write_help"))
-                    Color.clear.frame(height: 1)
+                        .gridCellColumns(2)
                 }
             }
         }
@@ -333,6 +333,7 @@ struct ProjectDetailView: View {
                 if let color { Circle().fill(color).frame(width: 6, height: 6) }
                 else { Circle().strokeBorder(Color.secondary, lineWidth: 1).frame(width: 6, height: 6) }
                 Text(label).font(.system(size: 10.5)).foregroundStyle(.secondary)
+                    .lineLimit(1).minimumScaleFactor(0.75)
             }
             Text(Fmt.tokens(v)).font(.system(size: 13, weight: .medium, design: .rounded).monospacedDigit())
         }

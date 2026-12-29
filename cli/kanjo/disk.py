@@ -161,15 +161,14 @@ def default_roots() -> dict:
     On Windows the defaults follow each tool's own layout: dot-dirs stay in
     ``%USERPROFILE%``, Electron apps move from ``~/Library/Application Support`` to
     ``%APPDATA%``, XDG data dirs to ``%LOCALAPPDATA%`` (OpenCode keeps
-    ``%USERPROFILE%\\.local\\share\\opencode``), and macOS-only desktop apps are skipped.
+    ``%USERPROFILE%\\.local\\share\\opencode``).
     """
     win = winsupport.is_windows()
 
     def _dir(env_name: str, mac_default: str, windows_default: Optional[str] = None) -> Optional[str]:
         """An explicit env override always wins; otherwise the platform default.
 
-        ``windows_default=None`` marks a macOS-only tool: nothing is scanned on
-        Windows unless the user points ``KANJO_*_DIR`` at it.
+        Without ``windows_default`` the first one is already right for both.
         """
         explicit = os.environ.get(env_name)
         if explicit:
@@ -179,13 +178,14 @@ def default_roots() -> dict:
         if win:
             # The Windows defaults are written "~/.tool" like the macOS ones; they
             # must be expanded or every scan below looks at a literal "~" folder.
-            return winsupport.expanduser(windows_default) if windows_default else None
+            return winsupport.expanduser(windows_default or mac_default)
         return winsupport.expanduser(mac_default)
 
     opencode_default = (winsupport.join(winsupport.user_profile() or "", ".local", "share", "opencode")
                         if win else "~/.local/share/opencode")
     devin_default = winsupport.join(winsupport.local_data_dir("devin"), "cli") if win else "~/.local/share/devin/cli"
     musecode_default = winsupport.local_data_dir("muse") if win else "~/.local/share/muse"
+    mimocode_default = next(iter(mimocode.roots()), None) if win else None
     # Same isolation as ``_dir``: ``KANJO_DATA_DIR`` without the explicit override
     # must not point at the real scratch dir or the real Claude app cache.
     scratch = (winsupport.expanduser(os.environ["KANJO_SCRATCH_DIR"])
@@ -224,24 +224,26 @@ def default_roots() -> dict:
         "qwenwork": winsupport.expanduser(os.environ["KANJO_QWENWORK_DIR"]) if os.environ.get("KANJO_QWENWORK_DIR") else (
             None if os.environ.get("KANJO_DATA_DIR") else winsupport.expanduser("~/.qwenworkcn")
         ),
-        "grok_bot": _dir("KANJO_GROK_BOT_DIR", "~/Library/Application Support/Grok Bot"),
-        "qoderwork": _dir("KANJO_QODERWORK_DIR", "~/Library/Application Support/QoderWork"),
+        "grok_bot": _dir("KANJO_GROK_BOT_DIR", winsupport.app_support_dir("Grok Bot")),
+        "qoderwork": _dir("KANJO_QODERWORK_DIR", winsupport.app_support_dir("QoderWork")),
         "qodercli": _dir("KANJO_QODERCLI_DIR", "~/.qoder", "~/.qoder"),
         "qodercli_cn": _dir("KANJO_QODERCLI_CN_DIR", "~/.qoder-cn", "~/.qoder-cn"),
         "zcode": _dir("KANJO_ZCODE_DIR", "~/.zcode", "~/.zcode"),
         "kimicode": _dir("KANJO_KIMICODE_DIR", "~/.kimi-code", "~/.kimi-code"),
         "musecode": _dir("KANJO_MUSECODE_DIR", "~/.local/share/muse", musecode_default),
         "codebuddy": _dir("KANJO_CODEBUDDY_DIR", "~/.codebuddy", "~/.codebuddy"),
-        "qoder_ide": _dir("KANJO_QODER_IDE_DIR", "~/Library/Application Support/Qoder/SharedClientCache/cache/db"),
+        "qoder_ide": _dir("KANJO_QODER_IDE_DIR", winsupport.join(
+            winsupport.app_support_dir("Qoder"), "SharedClientCache", "cache", "db")),
         "hermes": _dir("KANJO_HERMES_DIR", "~/.hermes", "~/.hermes"),
         "openclaw": _dir("KANJO_OPENCLAW_DIR", "~/.openclaw", "~/.openclaw"),
         "devin": _dir("KANJO_DEVIN_DIR", "~/.local/share/devin/cli", devin_default),
-        "mimocode": _dir("KANJO_MIMOCODE_DIR", "~/Library/Application Support/mimocode"),
+        "mimocode": _dir("KANJO_MIMOCODE_DIR", "~/Library/Application Support/mimocode",
+                         mimocode_default),
         "prime_agent": _dir("KANJO_PRIME_AGENT_DIR", "~/.prime/agent/sessions", "~/.prime/agent/sessions"),
         "omp": _dir("KANJO_OMP_DIR", "~/.omp/agent/sessions", "~/.omp/agent/sessions"),
         "deepseek_harness": _dir("KANJO_DEEPSEEK_HARNESS_DIR", "~/.dsh/sessions", "~/.dsh/sessions"),
-        "trae": _dir("KANJO_TRAE_DIR", "~/Library/Application Support/Trae"),
-        "trae_cn": _dir("KANJO_TRAE_CN_DIR", "~/Library/Application Support/Trae CN"),
+        "trae": _dir("KANJO_TRAE_DIR", winsupport.app_support_dir("Trae")),
+        "trae_cn": _dir("KANJO_TRAE_CN_DIR", winsupport.app_support_dir("Trae CN")),
     }
 
 
@@ -287,6 +289,18 @@ def _real_dir(ent) -> bool:
         return False
 
 
+def _scandir(path: str):
+    """``os.scandir`` that also opens folders over Windows' 260 characters, which nested
+    ``node_modules`` easily pass. Their entries carry the extended spelling as well, so
+    everything below opens directly."""
+    try:
+        return os.scandir(path)
+    except OSError:
+        if not winsupport.is_windows() or len(path) < 240:
+            raise
+        return os.scandir(winsupport.extended_path(path))
+
+
 def _has_reparse_below(root: str) -> bool:
     """True when a junction or link is anywhere under ``root`` (links are not followed).
 
@@ -295,7 +309,7 @@ def _has_reparse_below(root: str) -> bool:
     folders = [root]
     while folders:
         try:
-            with os.scandir(folders.pop()) as it:
+            with _scandir(folders.pop()) as it:
                 for ent in it:
                     try:
                         st = ent.stat(follow_symlinks=False)
@@ -339,7 +353,7 @@ def _measure_heavy_dir(dir_path: str, dir_st) -> Tuple[int, int, Optional[float]
     while stack:
         cur = stack.pop()
         try:
-            it = os.scandir(cur)
+            it = _scandir(cur)
         except OSError:
             errors += 1
             continue
@@ -455,7 +469,7 @@ def measure(path: str, now: float, exclude: Optional[List[str]] = None,
             continue
         seen.add(current)
         try:
-            iterator = os.scandir(current)
+            iterator = _scandir(current)
         except OSError:
             errors += 1
             continue
@@ -1025,7 +1039,8 @@ def _collect(roots: dict, now: float, imported: Dict[str, set],
     if oc_root and _isdir(oc_root):
         cand = oc_root if os.path.basename(oc_root) == "agents" else os.path.join(oc_root, "agents")
         if _isdir(cand):
-            add("openclaw", take_id("openclaw:sessions"), "sessions", cand, note="OpenClaw sessions.")
+            add("openclaw", take_id("openclaw:sessions"), "sessions", cand, note="OpenClaw sessions.",
+                exclude=_kept_in_sessions("openclaw", cand) or None)
 
     dv_root = roots.get("devin")
     if dv_root and (_isdir(dv_root) or os.path.isfile(dv_root)):
@@ -1058,9 +1073,11 @@ def _collect(roots: dict, now: float, imported: Dict[str, set],
     for agent in ("trae", "trae_cn"):
         trae_root = roots.get(agent)
         if trae_root and _isdir(trae_root):
-            cand = os.path.join(trae_root, "logs") if _isdir(os.path.join(trae_root, "logs")) else trae_root
-            add(agent, take_id(f"{agent}:sessions"), "sessions", cand,
-                note=f"{LABELS[agent]} renderer logs.")
+            # The folder above the logs is the app's whole profile: settings, login, chats.
+            cand = trae_root if os.path.basename(trae_root) == "logs" else os.path.join(trae_root, "logs")
+            if _isdir(cand):
+                add(agent, take_id(f"{agent}:sessions"), "sessions", cand,
+                    note=f"{LABELS[agent]} renderer logs.")
 
     if winsupport.is_windows():
         # The in-use probe renames a folder, which NTFS refuses while this scan's own threads
@@ -1185,14 +1202,16 @@ def _imported_index(ledger: Ledger) -> Dict[str, set]:
     A later export re-imports a file whose size or mtime changed. Matching the
     signature here kept live session logs ``not_imported`` forever. Every path
     on a row counts, including the other files of a merged session and the
-    lightweight empty / error rows.
+    lightweight empty / error rows. A log that could not be opened, or only
+    without a file beside it, does not count: its usage would be lost.
     """
+    from .cache import not_readable
     found: Dict[str, set] = {}
     for key, entry in ledger.entries.items():
         if not isinstance(entry, dict):
             continue
         agent = _entry_agent(key, entry)
-        if not agent:
+        if not agent or entry.get("partial") or not_readable(entry.get("error")):
             continue
         bucket = found.setdefault(agent, set())
         for path in paths_of(entry):
@@ -1222,11 +1241,125 @@ def _import_counts(agent: str, root: str, imported: Dict[str, set]) -> Tuple[int
     return len(logs), imported_files
 
 
-def _log_paths(agent: str, root: str) -> Optional[List[str]]:
+def _log_root(agent: str, root: str) -> str:
+    """The folder the parser of ``agent`` expects for the sessions entry at ``root``.
+
+    The entry is the folder with the sessions, but these parsers look for it inside the
+    tool's home folder: Kimi Code and Muse Code would find no log at all, OpenClaw none
+    of its databases.
+    """
+    name = {"kimicode": "sessions", "musecode": "sessions", "openclaw": "agents"}.get(agent)
+    folder, last = os.path.split(os.path.normpath(root))
+    return folder if name is not None and last == name else root
+
+
+def _path_under(path: str, root: str) -> Optional[str]:
+    """``path`` spelled below ``root``, also when it was resolved through a symlink."""
+    path, root = winsupport.normpath(path), winsupport.normpath(root)
+    if _inside(path, root) or path == root:
+        return path
+    real = os.path.realpath(root)
+    if _inside(path, real):
+        return os.path.join(root, os.path.relpath(path, real))
+    return None
+
+
+def _logs_with_parents(agent: str, root: str) -> Optional[List[Tuple[str, Optional[str]]]]:
     module = _PARSERS.get(agent)
     if module is None:
         return None
-    return [winsupport.openable_path(path) for path, _parent in module.discover([root])]
+    base = _log_root(agent, root)
+    return [(winsupport.openable_path(path), parent) for path, parent in module.discover([base])
+            if base == root or _path_under(path.split("::", 1)[0], root) is not None]
+
+
+def _log_paths(agent: str, root: str) -> Optional[List[str]]:
+    logs = _logs_with_parents(agent, root)
+    return None if logs is None else [path for path, _parent in logs]
+
+
+# Logs named after what they are; the folder around them is the session.
+_FIXED_LOG_NAMES = {"events", "wire", "session"}
+_SQLITE_SIDE = ("-wal", "-shm", "-journal")
+
+
+class _SessionFiles:
+    """Which files under a sessions entry an age-based clean has to leave alone.
+
+    One session is often several files: a log, and next to it the project folder, the
+    title, attachments, or the logs of its sub-agents. Those are written once, so they
+    look old while the session is still in use, and tools cannot reopen a session with
+    a part missing. A session is held as a whole while any of its logs is newer than
+    the cutoff or not imported yet.
+    """
+
+    def __init__(self, root: str, logs: List[Tuple[str, Optional[str]]], known: set, now: float, days: int):
+        self.root = winsupport.normpath(root)
+        self.unknown = set()  # files (or log folders) with a session that is not imported
+        self.held = set()  # session folders; "<folder>.<anything>" belongs to them too
+        limit = days * 86400
+        for key, parent in logs:
+            # "<file>::<session id>" for logs and databases that hold several sessions.
+            path = key.split("::", 1)[0]
+            path = _path_under(path, root) or winsupport.normpath(path)
+            imported = key in known or winsupport.normpath(key) in known
+            if not imported:
+                self.unknown.add(path)
+            newest = self._newest(path)
+            if not imported or (newest is not None and now - newest < limit):
+                self.held.add(self._folder(path, parent))
+
+    @staticmethod
+    def _newest(path: str) -> Optional[float]:
+        paths = [path] + [path + end for end in _SQLITE_SIDE]
+        if os.path.isdir(path):
+            paths = [os.path.join(folder, name) for folder, _dirs, names in os.walk(path) for name in names]
+        newest = None
+        for item in paths:
+            try:
+                mtime = os.lstat(item).st_mtime
+            except OSError:
+                continue
+            newest = mtime if newest is None else max(newest, mtime)
+        return newest
+
+    def _folder(self, path: str, parent: Optional[str]) -> str:
+        if os.path.isdir(path):
+            return path
+        folder, name = os.path.split(path)
+        above = folder
+        while _inside(above, self.root):
+            # <session>/subagents/<agent>.jsonl, <session>/agents/<agent>/wire.jsonl
+            if parent and os.path.basename(above) == parent:
+                return above
+            if os.path.basename(above) in ("subagents", "subagent"):
+                return os.path.dirname(above)
+            above = os.path.dirname(above)
+        stem = name.split(".", 1)[0]
+        return folder if stem in _FIXED_LOG_NAMES else os.path.join(folder, stem)
+
+    def not_imported(self, path: str) -> bool:
+        if not self.unknown:
+            return False
+        for end in _SQLITE_SIDE:
+            if path.endswith(end):
+                path = path[:-len(end)]
+        return path in self.unknown or any(up in self.unknown for up in self._above(path))
+
+    def in_use(self, path: str) -> bool:
+        if not self.held:
+            return False
+        folder, name = os.path.split(path)
+        if path in self.held or os.path.join(folder, name.split(".", 1)[0]) in self.held:
+            return True
+        return any(up in self.held for up in self._above(path))
+
+    @staticmethod
+    def _above(path: str):
+        up = os.path.dirname(path)
+        while up and up != path:
+            yield up
+            path, up = up, os.path.dirname(up)
 
 
 def _reimport_changed_logs(agent: str, root: str, ledger: Ledger) -> None:
@@ -1253,7 +1386,7 @@ def _reimport_changed_logs(agent: str, root: str, ledger: Ledger) -> None:
             break
     if changed:
         from .export import scan
-        scan({agent: [root]}, cache=None, ledger=ledger)
+        scan({agent: [_log_root(agent, root)]}, cache=None, ledger=ledger)
 
 
 def _kept_in_sessions(agent: str, root: str) -> List[str]:
@@ -1261,8 +1394,10 @@ def _kept_in_sessions(agent: str, root: str) -> List[str]:
 
     Claude Code keeps its per-project auto-memory in ``<projects>/<project>/memory``,
     next to the logs. Cleaning the logs must leave it where Claude Code reads it.
+    OpenClaw keeps each agent's logins and database in ``<agents>/<agent>/agent``,
+    next to ``sessions``.
     """
-    if agent != "claude":
+    if agent not in ("claude", "openclaw"):
         return []
     found = []
     try:
@@ -1271,6 +1406,13 @@ def _kept_in_sessions(agent: str, root: str) -> List[str]:
     except OSError:
         return []
     for project in projects:
+        if agent == "openclaw":
+            try:
+                found.extend(_norm(os.path.join(project, name)) for name in sorted(os.listdir(project))
+                             if name != "sessions")
+            except OSError:
+                found.append(_norm(project))
+            continue
         memory = os.path.join(project, "memory")
         if os.path.lexists(memory):
             found.append(_norm(memory))
@@ -1347,7 +1489,7 @@ def _git_head_index_mtimes(path: str) -> Optional[Tuple[int, int]]:
             if line.startswith("gitdir:"):
                 raw = line.split(":", 1)[1].strip()
                 gitdir = raw if os.path.isabs(raw) else os.path.normpath(os.path.join(path, raw))
-        except OSError:
+        except (OSError, UnicodeDecodeError):
             return None
     elif os.path.isdir(git_path):
         gitdir = git_path
@@ -1366,6 +1508,11 @@ def _git_head_index_mtimes(path: str) -> Optional[Tuple[int, int]]:
     return (head_mtime, index_mtime)
 
 
+# With ``status.showUntrackedFiles=no`` git leaves new files out of its status, then deletes them
+# together with the worktree.
+SHOW_UNTRACKED = "--untracked-files=normal"
+
+
 def _worktree_dirty(path: str, edited_after: Optional[float] = None) -> bool:
     """True when ``git status --porcelain`` is non-empty, or git cannot say.
 
@@ -1380,8 +1527,9 @@ def _worktree_dirty(path: str, edited_after: Optional[float] = None) -> bool:
     checked_at = time.time()
     try:
         proc = subprocess.run(
-            ["git", "-c", "core.hooksPath=" + _no_hooks(), "-C", path, "status", "--porcelain"],
-            capture_output=True, text=True, encoding="utf-8", timeout=60, env=_git_env(),
+            _git_command() + ["-C", path, "status", "--porcelain", SHOW_UNTRACKED],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=60, env=_git_env(),
         )
     except (OSError, subprocess.TimeoutExpired):
         return True
@@ -1403,7 +1551,7 @@ def _main_repo(path: str) -> Optional[str]:
     try:
         with open(git_file, encoding="utf-8") as handle:
             line = handle.read().strip()
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return None
     if not line.startswith("gitdir:"):
         return None
@@ -1415,7 +1563,7 @@ def _main_repo(path: str) -> Optional[str]:
         try:
             with open(common_file, encoding="utf-8") as handle:
                 common = handle.read().strip()
-        except OSError:
+        except (OSError, UnicodeDecodeError):
             common = ""
         if common:
             if not os.path.isabs(common):
@@ -1618,7 +1766,7 @@ _PATHSPEC_CHUNK = 200
 def _git(path: str, *args: str, timeout: int = 60) -> Optional[subprocess.CompletedProcess]:
     try:
         return subprocess.run(
-            ["git", "-c", "core.hooksPath=" + _no_hooks(), "-C", path] + list(args),
+            _git_command() + ["-C", path] + list(args),
             capture_output=True, timeout=timeout, env=_git_env(),
         )
     except (OSError, subprocess.TimeoutExpired):
@@ -1741,6 +1889,8 @@ def _start_cwd_probe() -> Optional[subprocess.Popen]:
 
 
 _LSOF_HEX = re.compile(rb"\\x([0-9a-fA-F]{2})")
+# The socket every ``git fsmonitor--daemon`` listens on, in the worktree's git directory.
+_FSMONITOR_SOCKET = b"/fsmonitor--daemon.ipc"
 
 
 def _finish_cwd_probe(proc: Optional[subprocess.Popen]) -> Optional[List[str]]:
@@ -1757,21 +1907,32 @@ def _finish_cwd_probe(proc: Optional[subprocess.Popen]) -> Optional[List[str]]:
         return None
     # lsof exits 1 when some processes could not be inspected; the rest is still valid.
     # This scan's own git commands run inside the worktrees, so they do not count.
+    # Nor does git's file system monitor: it holds a worktree open for as long as the
+    # machine runs, whether or not anybody works there.
     me = str(os.getpid()).encode()
-    found: List[str] = []
-    seen = set()
-    ours = False
+    found: Dict[str, None] = {}
+    names: List[bytes] = []
+    ignored = False
+
+    def add_process() -> None:
+        if ignored:
+            return
+        for name in names:
+            p = _LSOF_HEX.sub(lambda m: bytes([int(m.group(1), 16)]), name).decode("utf-8", "surrogateescape")
+            found.setdefault(p)
+
     for line in out.splitlines():
         if line.startswith(b"p"):
-            ours = line[1:] == me
+            add_process()
+            names = []
+            ignored = line[1:] == me
         elif line.startswith(b"R"):
-            ours = ours or line[1:] == me
-        elif line.startswith(b"n") and not ours:
-            p = _LSOF_HEX.sub(lambda m: bytes([int(m.group(1), 16)]), line[1:]).decode("utf-8", "surrogateescape")
-            if p not in seen:
-                seen.add(p)
-                found.append(p)
-    return found
+            ignored = ignored or line[1:] == me
+        elif line.startswith(b"n"):
+            names.append(line[1:])
+            ignored = ignored or line.endswith(_FSMONITOR_SOCKET)
+    add_process()
+    return list(found)
 
 
 def _lsof_bin() -> Optional[str]:
@@ -1871,20 +2032,21 @@ def _clean_tree(entry: dict, days: Optional[int], now: float, do_it: bool, trash
             except OSError:
                 return _partial_root_move(entry, root, before, now)
         return [root], entry["bytes"], None, []
-    logs = None
-    if entry.get("kind") == "sessions":
-        logs = _log_paths(agent, root)
-    # Empty when the entry is not a sessions folder (nothing is a log file then).
-    log_set = set(winsupport.normpath(path) for path in logs or ())
     known = (imported or {}).get(agent) or set()
+    # None when the entry is not a sessions folder (nothing is a log file then).
+    logs = _logs_with_parents(agent, root) if entry.get("kind") == "sessions" else None
+    sessions = _SessionFiles(root, logs, known, now, days) if logs else None
     files = _files_older_than(root, now, days, skip=nested)
     movable = []
     file_skips = []
     for path, nbytes, rel in files:
-        norm = winsupport.normpath(path)
-        if norm in log_set and path not in known and norm not in known:
-            file_skips.append({"id": path, "reason": "not_imported"})
-            continue
+        if sessions is not None:
+            norm = winsupport.normpath(path)
+            if sessions.not_imported(norm):
+                file_skips.append({"id": path, "reason": "not_imported"})
+                continue
+            if sessions.in_use(norm):
+                continue
         movable.append((path, nbytes, rel))
     if not movable and not file_skips:
         return [], 0, "newer_than_cutoff", []
@@ -1929,7 +2091,7 @@ def _clean_worktree(entry: dict, days: Optional[int], now: float, do_it: bool):
     if days is not None and _has_newer_file(path, now, days):
         return [], 0, "newer_than_cutoff", None
     # Recheck immediately before removal; the report's cached status can be stale.
-    status = _git(path, "status", "--porcelain")
+    status = _git(path, "status", "--porcelain", SHOW_UNTRACKED)
     if status is None or status.returncode != 0 or status.stdout.strip():
         return [], 0, "uncommitted_changes", None
     head = _git_text(path, "rev-parse", "--verify", "-q", "HEAD")
@@ -1950,9 +2112,10 @@ def _clean_worktree(entry: dict, days: Optional[int], now: float, do_it: bool):
     long_paths = ["-c", "core.longpaths=true"] if winsupport.is_windows() else []
     try:
         subprocess.run(
-            ["git", "-c", "core.hooksPath=" + _no_hooks()] + long_paths
-            + ["-C", main, "worktree", "remove", path],
-            check=True, capture_output=True, text=True, encoding="utf-8", timeout=120, env=_git_env(),
+            _git_command() + long_paths
+            + ["-c", "status.showUntrackedFiles=normal", "-C", main, "worktree", "remove", path],
+            check=True, capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=120, env=_git_env(),
         )
     except subprocess.CalledProcessError as exc:
         lines = [line.strip() for line in (exc.stderr or "").splitlines() if line.strip()]
@@ -2039,6 +2202,8 @@ def _files_older_than(root: str, now: float, days: int,
 
 def _has_newer_file(root: str, now: float, days: int) -> bool:
     limit = days * 86400
+    if winsupport.is_windows():
+        root = winsupport.extended_path(root)  # or files over 260 characters are not seen
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         dirnames[:] = [d for d in dirnames if not _is_link_path(os.path.join(dirpath, d))]
         for name in filenames:
@@ -2079,6 +2244,9 @@ def _relocate(src: str, dst: Optional[str]) -> None:
         # be copied into the Trash, and the source then removed. Refuse instead.
         if winsupport.is_windows() and os.path.isdir(src) and _has_reparse_below(src):
             raise OSError(errno.EXDEV, "junction inside %s: not moved across volumes" % src, src)
+        if winsupport.is_windows():
+            # Or the copy stops at the first path over 260 characters and is left behind.
+            src, dst = winsupport.extended_path(src), winsupport.extended_path(dst)
         shutil.move(src, dst)
 
 
@@ -2143,6 +2311,16 @@ def _git_env() -> dict:
     env["GIT_TERMINAL_PROMPT"] = "0"
     env["GIT_OPTIONAL_LOCKS"] = "0"
     return env
+
+
+def _git_command() -> List[str]:
+    """``git`` with hooks and the file system monitor off.
+
+    With ``core.fsmonitor`` on, a plain ``git status`` leaves a daemon behind that
+    keeps the worktree open. An empty value is off for every git version: before 2.36
+    the setting was only the path of a hook to run.
+    """
+    return ["git", "-c", "core.hooksPath=" + _no_hooks(), "-c", "core.fsmonitor="]
 
 
 def _no_hooks() -> str:

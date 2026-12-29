@@ -8,6 +8,8 @@ Security rules:
 3. Short request timeouts and a bounded overall fetch budget; never raise.
 4. Results cached in ~/.local/share/kanjo/balance_cache.json with 5-minute TTL,
    storing only public balance/currency/timestamp information (mode 0600).
+   A check that failed everywhere is remembered as long, so it is not repeated
+   on every export.
 5. KANJO_NO_NETWORK=1 disables all outbound requests.
 6. KANJO_BALANCE_DEBUG=1 prints only provider name + failure category to stderr.
 """
@@ -29,7 +31,7 @@ from typing import Dict, List, Optional
 
 from . import winsupport
 from .atomic_io import replace_with_retry
-from .net import ssl_context
+from .net import open_url, ssl_context
 
 CACHE_VERSION = 1
 CACHE_TTL = 300  # 5 minutes
@@ -77,16 +79,6 @@ def _iso_utc(ts: Optional[float]) -> Optional[str]:
     try:
         return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     except (OverflowError, OSError, ValueError):
-        return None
-
-
-def _parse_iso(text: Optional[str]) -> Optional[float]:
-    if not isinstance(text, str) or not text.strip():
-        return None
-    raw = text.strip().replace("Z", "+00:00")
-    try:
-        return datetime.fromisoformat(raw).timestamp()
-    except (ValueError, TypeError):
         return None
 
 
@@ -271,7 +263,7 @@ def fetch_deepseek_balance(now: float, timeout: int = REQUEST_TIMEOUT) -> List[d
     req.add_unredirected_header("Authorization", f"Bearer {key}")
 
     try:
-        with urllib.request.urlopen(req, timeout=min(timeout, REQUEST_TIMEOUT), context=ssl_context()) as res:
+        with open_url(req, timeout=min(timeout, REQUEST_TIMEOUT), context=ssl_context()) as res:
             parsed_url = urllib.parse.urlparse(res.geturl())
             if parsed_url.scheme != "https" or parsed_url.hostname != "api.deepseek.com":
                 _debug_log("deepseek", "parse_error")
@@ -368,7 +360,7 @@ def fetch_openrouter_balance(now: float, timeout: int = REQUEST_TIMEOUT) -> List
     req.add_unredirected_header("Authorization", f"Bearer {key}")
 
     try:
-        with urllib.request.urlopen(req, timeout=min(timeout, REQUEST_TIMEOUT), context=ssl_context()) as res:
+        with open_url(req, timeout=min(timeout, REQUEST_TIMEOUT), context=ssl_context()) as res:
             parsed_url = urllib.parse.urlparse(res.geturl())
             if parsed_url.scheme != "https" or parsed_url.hostname != "openrouter.ai":
                 _debug_log("openrouter", "parse_error")
@@ -473,7 +465,7 @@ def fetch_moonshot_balance(now: float, timeout: int = REQUEST_TIMEOUT) -> List[d
     req.add_unredirected_header("Authorization", f"Bearer {key}")
 
     try:
-        with urllib.request.urlopen(req, timeout=min(timeout, REQUEST_TIMEOUT), context=ssl_context()) as res:
+        with open_url(req, timeout=min(timeout, REQUEST_TIMEOUT), context=ssl_context()) as res:
             parsed_url = urllib.parse.urlparse(res.geturl())
             if parsed_url.scheme != "https" or parsed_url.hostname != "api.moonshot.cn":
                 _debug_log("moonshot", "parse_error")
@@ -507,6 +499,20 @@ BALANCE_FETCHERS = {
     "openrouter": fetch_openrouter_balance,
     "moonshot": fetch_moonshot_balance,
 }
+
+
+_KEY_LOADERS = (_load_deepseek_key, _load_openrouter_key, _load_moonshot_key)
+
+
+def _has_credentials() -> bool:
+    """True when some provider was really asked, not just skipped for want of a key."""
+    for load_key in _KEY_LOADERS:
+        try:
+            if load_key():
+                return True
+        except Exception:
+            continue
+    return False
 
 
 def _sort_entries(entries: List[dict]) -> List[dict]:
@@ -594,6 +600,11 @@ def fetch_all_balances(now: Optional[float] = None, no_network: bool = False) ->
             items = _fresh_cached_entries(cached, now, source_tag="cache")
             if items:
                 return items
+        # The last check failed for every provider: an unreachable server costs up to
+        # FETCH_BUDGET, so it is not asked again on every export.
+        checked_at = _float_val(cached.get("checked_at"))
+        if checked_at is not None and 0 <= now - checked_at < CACHE_TTL:
+            return _fresh_cached_entries(cached, now, source_tag="cache")
 
     if no_network or is_network_disabled():
         return _fresh_cached_entries(cached, now, source_tag="cache")
@@ -669,4 +680,6 @@ def fetch_all_balances(now: Optional[float] = None, no_network: bool = False) ->
                 out_entries.append(copy)
         return private_provider_balances(out_entries)
 
+    if _has_credentials():
+        save_balance_cache(dict(cached or {"version": CACHE_VERSION, "providers": {}}, checked_at=now))
     return _fresh_cached_entries(cached, now, source_tag="cache")

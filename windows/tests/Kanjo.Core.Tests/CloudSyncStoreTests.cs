@@ -409,6 +409,23 @@ public sealed class CloudSyncStoreTests : KanjoTestCase
         Assert.Single(_server.Modifies);
     }
 
+    /// <summary>关掉同步之后，正在跑的那一轮才失败：状态仍是关闭。</summary>
+    [Fact]
+    public async Task AFailureAfterTurningSyncOffStaysOff()
+    {
+        CloudSyncStore? store = null;
+        store = Make(export: _ =>
+        {
+            Settings.Set(SettingsKeys.CloudSyncEnabled, false);
+            store!.SetEnabled(false);
+            throw new InvalidOperationException("export failed");
+        });
+
+        await store.ReportDidRefreshAsync(Report());
+
+        Assert.Equal(CloudSyncStatus.Off, store.Status);
+    }
+
     [Fact]
     public async Task QuotaShowsTheMacMessageAndRetriesOnTheNextRefresh()
     {

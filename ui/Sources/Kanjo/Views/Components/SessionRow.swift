@@ -65,6 +65,8 @@ struct SessionRow: View {
                     Text(session.subagents == 1
                          ? L10n.tr("session.subagent.singular", session.subagents)
                          : L10n.tr("session.subagent.plural", session.subagents))
+                        .lineLimit(1)
+                        .fixedSize()
                         .hoverTip(L10n.tr("session.subagents_help"))
                 }
                 Spacer(minLength: 4)
@@ -142,6 +144,7 @@ struct SessionList: View {
                 }
                 .buttonStyle(.borderless)
                 .foregroundStyle(.secondary)
+                .accessibilityLabel(descending ? L10n.tr("session.sort.descending") : L10n.tr("session.sort.ascending"))
                 .hoverTip(descending ? L10n.tr("session.sort.descending") : L10n.tr("session.sort.ascending"))
                 Spacer()
                 AttributionLegendButton(threshold: threshold)
@@ -150,20 +153,28 @@ struct SessionList: View {
                 Text(L10n.tr("session.empty")).font(.system(size: 11)).foregroundStyle(.secondary)
             }
             let list = sorted
-            let shown = showAll ? list : Array(list.prefix(initialLimit))
-            ForEach(Array(shown.enumerated()), id: \.offset) { i, s in
-                if i > 0 { Divider().opacity(0.6) }
-                SessionRow(
-                    session: s,
-                    threshold: threshold,
-                    currency: currency,
-                    agentHoverId: idPrefix.map { "\($0):session:\(i)" }
-                )
+            if showAll {
+                // 一个项目可能有几千个会话，全部创建会卡住好几秒：只创建看得见的行。
+                LazyVStack(alignment: .leading, spacing: 4) { rows(list) }
+            } else {
+                rows(Array(list.prefix(initialLimit)))
             }
             if list.count > initialLimit {
                 ShowAllButton(expanded: $showAll, total: list.count, noun: L10n.tr("project.noun.sessions"))
                     .padding(.top, 4)
             }
+        }
+    }
+
+    private func rows(_ shown: [Session]) -> some View {
+        ForEach(Array(shown.enumerated()), id: \.offset) { i, s in
+            if i > 0 { Divider().opacity(0.6) }
+            SessionRow(
+                session: s,
+                threshold: threshold,
+                currency: currency,
+                agentHoverId: idPrefix.map { "\($0):session:\(i)" }
+            )
         }
     }
 }

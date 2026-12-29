@@ -237,4 +237,17 @@ final class RefreshSchedulerTests: XCTestCase {
         XCTAssertTrue(scheduler.pendingWakeRefresh)
         XCTAssertEqual(scheduler.onFallbackTimerFired(at: start.addingTimeInterval(31 * 60)), .none)
     }
+
+    func testClockSetBackDoesNotStopRefreshes() {
+        let now = Date(timeIntervalSince1970: 1000)
+        let fresh = RefreshScheduler(backgroundInterval: 60, lastRefreshTime: Date(timeIntervalSince1970: 1_000_000))
+        var event = fresh
+        XCTAssertEqual(event.onFileEvent(at: now), .scheduleRefresh(after: 60))
+        var fallback = fresh
+        XCTAssertEqual(fallback.onFallbackTimerFired(at: now), .refreshNow)
+        var asleep = fresh
+        asleep.onSleep()
+        _ = asleep.onFileEvent(at: now)
+        XCTAssertEqual(asleep.onWake(at: now), .scheduleRefresh(after: 60))
+    }
 }

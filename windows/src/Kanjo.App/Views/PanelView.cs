@@ -210,6 +210,8 @@ public sealed class PanelView : Grid
             Avalonia.Threading.Dispatcher.UIThread.Post(RefreshContent);
             return;
         }
+        // 收起着：看不见，弹出时反正按那时的数据整页重建（Reopen）。
+        if (_wasHidden) return;
         if (!SnapshotMode && _page is DiskPage && Route.Kind == AppRouteKind.Disk)
         {
             RebuildBanners();
@@ -372,8 +374,10 @@ public sealed class PanelView : Grid
             return;
         }
         var selected = ShouldShowAgents() ? PanelViewMode.Agents : PanelViewMode.Projects;
+        var focus = KeyboardFocus.Capture(_modeHeaderHost);
         _modeHeaderHost.Child = BuildPanelModeHeader(selected);
         _modeHeaderHost.IsVisible = true;
+        focus?.Restore(_modeHeaderHost);
     }
 
     /// <summary>顶部 Projects | Agents 分段切换器（对应 Mac <c>MenuPanelView.panelModeHeader</c>）。</summary>
@@ -403,6 +407,7 @@ public sealed class PanelView : Grid
             };
             var button = new Clickable(chip, () => SelectPanelViewMode(captured), radius: 10, hoverFill: false)
             {
+                Selected = active,
                 VerticalAlignment = VerticalAlignment.Center,
             };
             row.Children.Add(button);
@@ -632,12 +637,15 @@ public sealed class PanelView : Grid
         ShareRender? image;
         try
         {
-            var hidden = ProjectPrefs.Parse(_services.Settings.Str(SettingsKeys.HiddenProjects, ""));
+            // 临时目录和总览一样不当项目列出；总额不变。
+            var pinned = ProjectPrefs.Parse(_services.Settings.Str(SettingsKeys.PinnedProjects, ""));
+            var unlisted = ProjectPrefs.Parse(_services.Settings.Str(SettingsKeys.HiddenProjects, ""));
+            unlisted.UnionWith(TemporaryProjects.Ids(report.Projects, pinned));
             var summary = ShareSummary.Build(
                 report,
                 _services.Settings.GetString(SettingsKeys.TimeRange),
                 _services.Now,
-                hidden);
+                unlisted);
             image = ShareImageRunner.Render(summary);
         }
         catch (Exception e)
@@ -783,6 +791,9 @@ public sealed class PanelView : Grid
         _contentHost.Child = null;
         Rebuild();
     }
+
+    /// <summary>还没弹出过、但已经提前建好的面板：和收起过的一样，弹出时换一个新页面，在那之前不重画。</summary>
+    public void TreatAsHidden() => _wasHidden = true;
 
     private void StartClock()
     {

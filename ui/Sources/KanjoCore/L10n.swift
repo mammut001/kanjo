@@ -136,6 +136,14 @@ public enum L10n {
         return b
     }
 
+    /// For fields where a date is typed: the app language's words in the order of the user's region.
+    /// Plain "en" means month first, which is wrong in most English-speaking countries.
+    public static var dateFieldLocale: Locale { dateFieldLocale(language: currentLanguage, region: Locale.current.region?.identifier) }
+
+    static func dateFieldLocale(language: String, region: String?) -> Locale {
+        Locale(identifier: region.map { "\(language)_\($0)" } ?? language)
+    }
+
     /// 当前有效语言代码（"en" / "zh-Hans" / "fr" / "ja" / "de" / "es" / "hi"）
     public static var currentLanguage: String {
         effectiveLanguage(for: AppDefaults.store.string(forKey: SettingsKeys.appLanguage))

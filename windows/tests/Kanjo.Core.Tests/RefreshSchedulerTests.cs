@@ -311,4 +311,16 @@ public sealed class RefreshSchedulerTests : KanjoTestCase
         third.Callback();
         Assert.Empty(refreshes);
     }
+
+    [Fact]
+    public void TestClockSetBackDoesNotStopRefreshes()
+    {
+        RefreshScheduler New() => new(lastRefreshTime: At(1_000_000), backgroundInterval: TimeSpan.FromSeconds(60));
+        Assert.Equal(TimeSpan.FromSeconds(60), New().OnFileEvent(At(1000)).Delay);
+        Assert.Equal(RefreshActionKind.RefreshNow, New().OnFallbackTimerFired(At(1000)).Kind);
+        var asleep = New();
+        asleep.OnSleep();
+        asleep.OnFileEvent(At(1000));
+        Assert.Equal(TimeSpan.FromSeconds(60), asleep.OnWake(At(1000)).Delay);
+    }
 }

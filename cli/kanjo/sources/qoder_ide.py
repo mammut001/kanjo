@@ -19,6 +19,8 @@ from .base import (
     env_dirs,
     open_sqlite_ro,
     split_path_list,
+    token_count,
+    epoch_seconds,
 )
 
 AGENT = "qoder_ide"
@@ -33,20 +35,12 @@ def roots() -> List[str]:
         return [winsupport.abspath(winsupport.expanduser(p)) for p in split_path_list(explicit) if p]
     if os.environ.get("KANJO_DATA_DIR"):
         return []
-    if winsupport.is_windows():
-        # Qoder IDE is a macOS-only desktop build; an explicit KANJO_QODER_IDE_DIR is
-        # the only way to scan it on Windows.
-        return []
-    candidates = [
-        winsupport.expanduser("~/Library/Application Support/Qoder/SharedClientCache/cache/db"),
-        winsupport.expanduser("~/Library/Application Support/QoderCN/SharedClientCache/cache/db"),
-    ]
+    app_roots = [winsupport.app_support_dir("Qoder"), winsupport.app_support_dir("QoderCN")]
+    candidates = [winsupport.join(root, "SharedClientCache", "cache", "db") for root in app_roots]
     existing = [winsupport.abspath(c) for c in candidates if os.path.isdir(c)]
     if existing:
         # Qoder and Qoder CN are separate installs with their own database.
         return existing
-    app_roots = [winsupport.expanduser("~/Library/Application Support/Qoder"),
-                 winsupport.expanduser("~/Library/Application Support/QoderCN")]
     fallbacks = [winsupport.abspath(c) for c in app_roots if os.path.exists(c)]
     return fallbacks[:1] if fallbacks else [winsupport.abspath(candidates[0])]
 
@@ -154,13 +148,7 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
 
         for row in rows:
             gmt_create = row["gmt_create"]
-            ts = None
-            if gmt_create is not None:
-                try:
-                    f_ts = float(gmt_create)
-                    ts = f_ts / 1000.0 if f_ts > 1e11 else f_ts
-                except (ValueError, TypeError):
-                    ts = None
+            ts = epoch_seconds(gmt_create)
 
             if ts:
                 session.note_time(ts)
@@ -187,10 +175,15 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
             elif isinstance(raw_model, dict):
                 mod = raw_model
 
-            prompt_tok = int(tok.get("prompt_tokens") or tok.get("promptTokens") or 0)
-            comp_tok = int(tok.get("completion_tokens") or tok.get("completionTokens") or 0)
-            cached_tok = int(tok.get("cached_tokens") or tok.get("cachedTokens") or 0)
-            reason_tok = int(tok.get("reasoning_tokens") or tok.get("reasoningTokens") or 0)
+            if not isinstance(tok, dict):
+                tok = {}
+            if not isinstance(mod, dict):
+                mod = {}
+
+            prompt_tok = token_count(tok.get("prompt_tokens") or tok.get("promptTokens"))
+            comp_tok = token_count(tok.get("completion_tokens") or tok.get("completionTokens"))
+            cached_tok = token_count(tok.get("cached_tokens") or tok.get("cachedTokens"))
+            reason_tok = token_count(tok.get("reasoning_tokens") or tok.get("reasoningTokens"))
 
             inp = max(0, prompt_tok - cached_tok)
             out = comp_tok

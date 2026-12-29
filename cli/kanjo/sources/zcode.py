@@ -20,6 +20,9 @@ from .base import (
     open_sqlite_ro,
     unique,
     split_path_list,
+    token_count,
+    epoch_seconds,
+    text_or_none,
 )
 
 AGENT = "zcode"
@@ -114,13 +117,12 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
         if title:
             session.title = clean_title(title)
 
-        directory = session_row["directory"] or session_row["path"]
+        directory = text_or_none(session_row["directory"]) or text_or_none(session_row["path"])
         if directory:
             session.note_cwd(winsupport.abspath(directory))
 
-        time_created = session_row["time_created"]
-        if time_created:
-            c_ts = float(time_created) / 1000.0 if float(time_created) > 100_000_000_000 else float(time_created)
+        c_ts = epoch_seconds(session_row["time_created"])
+        if c_ts:
             session.origin_ts = c_ts
             session.note_time(c_ts)
 
@@ -143,15 +145,15 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
 
         for r in usage_rows:
             raw_ts = r["completed_at"] or r["started_at"]
-            ts = float(raw_ts) / 1000.0 if raw_ts and float(raw_ts) > 100_000_000_000 else (float(raw_ts) if raw_ts else None)
+            ts = epoch_seconds(raw_ts)
             if ts:
                 session.note_time(ts)
 
-            inp_tot = int(r["input_tokens"] or 0)
-            out_tot = int(r["output_tokens"] or 0)
-            reasoning = int(r["reasoning_tokens"] or 0)
-            cw = int(r["cache_creation_input_tokens"] or 0)
-            cr = int(r["cache_read_input_tokens"] or 0)
+            inp_tot = token_count(r["input_tokens"])
+            out_tot = token_count(r["output_tokens"])
+            reasoning = token_count(r["reasoning_tokens"])
+            cw = token_count(r["cache_creation_input_tokens"])
+            cr = token_count(r["cache_read_input_tokens"])
 
             inp = max(0, inp_tot - cr - cw)
             thinking = min(reasoning, out_tot) if out_tot else reasoning

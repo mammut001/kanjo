@@ -1,3 +1,4 @@
+using System.Globalization;
 using Kanjo.Core;
 
 namespace Kanjo.App;
@@ -59,7 +60,7 @@ public static class ShortDate
         return $"{Fmt.Day(a)} – {Fmt.Day(b)}";
     }
 
-    public static string Clock(DateTimeOffset d) => d.ToLocalTime().ToString("HH:mm");
+    public static string Clock(DateTimeOffset d) => d.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture);
 
     /// <summary>
     /// 底栏「Updated HH:MM」使用的时间戳：正常运行时取上次刷新时间，--snapshot 时固定在报告时间（截图可复现）。

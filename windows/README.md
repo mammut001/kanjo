@@ -68,7 +68,8 @@ $HOME/.dotnet/dotnet run --project windows/src/Kanjo.App -- --window --route pro
 | `--data <file>` / `KANJO_DATA` | 直接读一份导出的 JSON，不跑 CLI |
 | `--disk-data <file>` | 磁盘页读这份磁盘报告 JSON，不跑 `kanjo disk` |
 | `--window` | 普通窗口（开发 / 调试），不使用托盘 |
-| `--defaults-suite <name>` / `KANJO_DEFAULTS_SUITE` | 用 `settings-<name>.json` 隔离设置；`--window` / `--snapshot` / `--share-image` 会自动用 `kanjo-preview` |
+| `--welcome` | 只开欢迎窗口（开发 / 调试）；正式运行时只在新用户第一次启动时弹出 |
+| `--defaults-suite <name>` / `KANJO_DEFAULTS_SUITE` | 用 `settings-<name>.json` 隔离设置；`--window` / `--welcome` / `--snapshot` / `--share-image` 会自动用 `kanjo-preview` |
 | `--route <value>` | 启动时打开哪一页（见下） |
 | `--snapshot <out.png>` | 离屏渲染面板到 PNG 后退出 0 |
 | `--snapshot-scale <n>` | 截图倍率（默认 2） |
@@ -128,7 +129,7 @@ $HOME/.dotnet/dotnet run --project windows/src/Kanjo.App -- \
 
 `--share-image` 和 `--snapshot` 一样走 Avalonia.Headless，不依赖显示器。卡片始终是深色（不跟应用外观走），倍率固定 2。
 「现在」钉在报告的 `generated_at`。语言跟 `--snapshot` 同一套设置（自动用 `kanjo-preview`，没有单独的语言开关）。
-命令行不套用隐藏项目；面板底栏的按钮会用当前时间范围和隐藏项目。
+命令行不套用隐藏项目；面板底栏的按钮会用当前时间范围，并和总览一样不列出隐藏项目与临时目录（`TemporaryProjects`）。
 
 ## 设计（Design）
 
@@ -198,6 +199,14 @@ Body 14 / Caption 12。Windows 上用 Segoe UI Variable（回退 Segoe UI）。
 - 和 Mac 一样：换页和面板弹出不做动画，只有顶部 Projects | Agents 切换时内容 150ms 淡入（`Theme/Motion.cs`）。
   系统关掉动画（`UISettings.AnimationsEnabled`）或 `--snapshot` 时一律不做动画。
   换页（包括返回总览）从顶部开始，和 Mac 一样；数据刷新时的原地重画保留滚动位置。
+
+### 键盘与讲述人
+
+- 自己排版的可点控件都从 `Theme/Pressable.cs` 派生（`Clickable` 也是）：能用 Tab 走到，回车或空格触发，有自动化对象。**不要**再给普通 `Border` 单独挂点击事件，那样只有鼠标能用。
+- 名称取自控件里看得见的文字；只有图标时用它的提示（`ToolTip`）。两样都没有的（例如方块图里的小块）用 `AutomationProperties.SetName` 写明。
+- 几个里选一个的（范围、分段、分页）设 `Selected`，讲述人会读出选中状态。
+- 整页重建前调 `KeepKeyboardFocus()`，键盘焦点会回到同名的控件上；鼠标点过的不动。
+- `AccessibilityTests` 会走遍每一页，可点的控件没有名称就失败。
 
 ## 设置与数据位置
 
@@ -333,7 +342,7 @@ Windows 上返回 `%USERPROFILE%` / `%APPDATA%` / `%LOCALAPPDATA%` 下的真实�
 **只用其中一个**：用 App 就把计划任务停掉（`Disable-ScheduledTask -TaskName "Kanjo 家庭上报"`），反之亦然。
 Mac 上不存在这个脚本，所以 App 里没有对应提示。
 
-**单实例：** 只有托盘模式限制单实例；`--window`（开发预览）和 `--snapshot`（离屏截图）可以随便开多个。
+**单实例：** 只有托盘模式限制单实例；`--window` / `--welcome`（开发预览）和 `--snapshot`（离屏截图）可以随便开多个。
 第二次启动会等 2 秒尝试连上主实例的管道，连不上就当作自己启动（宁可多开也不开不起来）。
 
 ## 打包、安装、更新（批次 5）
@@ -401,7 +410,7 @@ Avalonia 的原生库必须和 exe 并排；**不做 trimming**，Avalonia 依�
   CLI 失败时显示 Mac 的错误状态（`OverviewPage.ErrorOrLoading`）。
 - 设置页的命令占位符就是实际执行的命令：有内置 Python 时是
   `<appdir>\python\python.exe -m kanjo export`（`DefaultPaths.DefaultCliCommand`）。
-- `cli\` 的内容除了多一个 `VERSION`，和 CI 里 `kanjo-cli.zip` 那一步完全一样（同一个目录结构、同样剔掉字节码）。
+- `cli\` 的源码除了多一个 `VERSION`，和 CI 里 `kanjo-cli.zip` 那一步完全一样；另外带上给内置 Python 3.12 编译好的字节码（`__pycache__`）。应用调用 CLI 时不写字节码，没有它的话每次都要把全部源码重新编译一遍，启动慢一倍。
 
 ### 安装
 
@@ -487,7 +496,7 @@ file
 ### CI
 
 `.github/workflows/ci.yml` 的 `windows-app` 任务（`windows-latest`）：`dotnet build -warnaserror` +
-`dotnet test windows/Kanjo.Windows.sln`（每次 push / PR）。打 tag（`v*`）时额外跑
+`dotnet test windows/Kanjo.Windows.sln`（每次 PR 和 main）。打 tag（`v*`）时额外跑
 `build-release.ps1` 的 win-x64 与 win-arm64、`vpk pack`，把 `Setup.exe` / `nupkg` / `RELEASES` / zip
 作为 workflow artifact 上传；如果维护者已经建好了对应的 GitHub Release，再用 `gh release upload` 附上去
 （release 还不存在只记一条 warning，不会让任务失败）。tag 名必须和 `VERSION` 一致。

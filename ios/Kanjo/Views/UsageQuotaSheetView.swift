@@ -226,29 +226,22 @@ private struct QuotaWindowLineView: View {
                     }
                 }
             } else {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(row.label)
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(row.isEnded ? Color.secondary : Color.primary)
-                        .lineLimit(1)
-                        .layoutPriority(1)
-                    if !row.isEnded, let countdown = row.countdownText {
-                        Text(L10n.tr("ios.usage_sheet.resets_in", countdown))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
-                            .layoutPriority(0)
+                // 名目长或语言长时倒计时放到下一行：截成「2 h 5…」会被读成别的时间。
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        label
+                        countdown
+                        Spacer(minLength: 8)
+                        remaining
                     }
-                    Spacer(minLength: 8)
-                    Text(row.remainingPercent.map(QuotaStyle.remainingText) ?? "—")
-                        .font(.system(.body, design: .monospaced).weight(.semibold))
-                        .foregroundStyle(row.isEnded ? Color.secondary : QuotaStyle.percentColor(row.level))
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .layoutPriority(2)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            label
+                            Spacer(minLength: 8)
+                            remaining
+                        }
+                        countdown
+                    }
                 }
             }
 
@@ -269,6 +262,34 @@ private struct QuotaWindowLineView: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    private var label: some View {
+        Text(row.label)
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(row.isEnded ? Color.secondary : Color.primary)
+            .lineLimit(1)
+    }
+
+    @ViewBuilder
+    private var countdown: some View {
+        if !row.isEnded, let countdown = row.countdownText {
+            Text(L10n.tr("ios.usage_sheet.resets_in", countdown))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+                .lineLimit(1)
+        }
+    }
+
+    private var remaining: some View {
+        Text(row.remainingPercent.map(QuotaStyle.remainingText) ?? "—")
+            .font(.system(.body, design: .monospaced).weight(.semibold))
+            .foregroundStyle(row.isEnded ? Color.secondary : QuotaStyle.percentColor(row.level))
+            .monospacedDigit()
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .layoutPriority(1)
     }
 }
 

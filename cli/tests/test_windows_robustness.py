@@ -18,6 +18,11 @@ from unittest import mock
 from kanjo import atomic_io, cli, config, config_cmd, winsupport
 from kanjo.tui import i18n
 
+try:
+    import tomllib
+except ImportError:  # Python 3.9 and 3.10
+    tomllib = None
+
 BOM = "\ufeff"
 
 
@@ -53,6 +58,44 @@ class BomUserFilesTest(unittest.TestCase):
         with mock.patch.dict("sys.modules", {"tomllib": None}):
             data = config._parse_text(BOM + "[subscriptions.codex]\nanchor_day = 5\n", "x.toml")
         self.assertEqual(data["subscriptions"]["codex"]["anchor_day"], 5)
+
+    def test_a_windows_path_with_single_backslashes_gets_a_usable_message(self):
+        for name, text, single_quotes in (
+                ("attribution.toml", 'exclude = ["C:\\Users\\me\\app"]', True),
+                ("attribution.toml", 'exclude = ["\\\\server\\share"]', True),
+                ("attribution.toml", 'exclude = ["~\\code"]', True),
+                ("attribution.json", '{"exclude": ["D:\\dev\\app"]}', False)):
+            if name.endswith(".toml") and not tomllib:
+                continue  # the small parser of Python 3.9 and 3.10 has its own messages
+            with self.subTest(text=text):
+                with self.assertRaises(config.ConfigError) as caught:
+                    config.load(self.write_bytes(name, text.encode("utf-8")))
+                self.assertIn('needs two backslashes each time: "C:\\\\code\\\\app"', str(caught.exception))
+                self.assertEqual("'C:\\code\\app'" in str(caught.exception), single_quotes)
+        with self.assertRaises(config.ConfigError) as caught:  # another mistake: no advice about paths
+            config.load(self.write_bytes("attribution.json", b'{"exclude": [}'))
+        self.assertNotIn("backslash", str(caught.exception))
+
+    def test_a_windows_path_whose_backslashes_look_like_tabs_and_newlines_still_works(self):
+        toml = '''exclude = ["C:\\temp\\new", "C:\\\\ok\\\\new", 'C:\\raw\\new', "/a\\tb"]
+[aliases]
+"github.com/me/app" = ["D:\\repos\\new"]
+[overrides]
+"D:\\repos\\fresh" = "github.com/me/app"
+'''
+        if not tomllib:
+            self.skipTest("the small parser of Python 3.9 and 3.10 leaves these escapes alone")
+        cfg = config.load(self.write_bytes("attribution.toml", toml.encode("utf-8")))
+        self.assertEqual(cfg.exclude, ["C:\\temp\\new", "C:\\ok\\new", "C:\\raw\\new", "/a\tb"])
+        self.assertEqual(cfg.aliases, {"github.com/me/app": ["D:\\repos\\new"]})
+        self.assertEqual(cfg.overrides, {"D:\\repos\\fresh": "github.com/me/app"})
+        cfg = config.load(self.write_bytes("attribution.json", b'{"exclude": ["C:\\temp\\new"]}'))
+        self.assertEqual(cfg.exclude, ["C:\\temp\\new"])
+        path = self.write_bytes(
+            "attribution.toml", b'exclude = ["~\\temp", "~/a", "\\\\nas\\temp", "\\\\\\\\nas\\\\new"]')
+        with mock.patch.object(config.os.path, "expanduser", lambda p: p.replace("~", "HOME", p.startswith("~"))):
+            cfg = config.load(path)
+        self.assertEqual(cfg.exclude, ["HOME\\temp", "HOME/a", "\\\\nas\\temp", "\\\\nas\\new"])
 
     def test_overrides_with_bom_are_read(self):
         path = self.write_bytes(

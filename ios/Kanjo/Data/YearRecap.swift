@@ -3,7 +3,7 @@ import KanjoCore
 
 /// 年度账单的数字。全部从手机快照现有字段算出来，算不出的项目为 nil，界面上直接不画。
 struct YearRecap: Equatable {
-    /// 参与勾选的一行：一个项目，或「未归属」桶。
+    /// 参与勾选的一行：一个项目，或「未归属」（unattributed 和 excluded 两个桶合成一行）。
     struct Entry: Equatable, Identifiable {
         var id: String
         var name: String
@@ -70,7 +70,15 @@ extension YearRecap {
 
     /// 可勾选的行（范围内有用量的），项目按花费降序，未归属排最后。
     static func entries(report: UsageReport, from: String, to: String) -> [Entry] {
-        slices(report: report, from: from, to: to).map(\.entry)
+        let all = slices(report: report, from: from, to: to).map(\.entry)
+        var entries = all.filter { !$0.isUnattributed }
+        let buckets = all.filter(\.isUnattributed)
+        if var row = buckets.first {
+            row.tokens = buckets.reduce(0) { $0 + $1.tokens }
+            row.cost = buckets.reduce(0) { $0 + $1.cost }
+            entries.append(row)
+        }
+        return entries
             .sorted { a, b in
                 if a.isUnattributed != b.isUnattributed { return b.isUnattributed }
                 return ranksBefore(a, b)
@@ -184,31 +192,33 @@ extension YearRecap {
             out.append(slice)
         }
 
-        let bucket = report.buckets.unattributed
-        var slice = Slice(entry: Entry(id: unattributedID, name: "", isUnattributed: true, tokens: 0, cost: 0))
-        if let rows = bucket.byModelByDay, !rows.isEmpty {
-            for row in rows where inRange(row.day) {
-                let usage = Usage(tokens: row.tokens.total, cost: row.cost)
-                slice.days[row.day, default: Usage()] += usage
-                slice.agents[row.agent, default: Usage()] += usage
+        // 和 Mac 一样，两个桶都算「未归属」：config 里排除的目录也是用掉的量。
+        for bucket in [report.buckets.unattributed, report.buckets.excluded] {
+            var slice = Slice(entry: Entry(id: unattributedID, name: "", isUnattributed: true, tokens: 0, cost: 0))
+            if let rows = bucket.byModelByDay, !rows.isEmpty {
+                for row in rows where inRange(row.day) {
+                    let usage = Usage(tokens: row.tokens.total, cost: row.cost)
+                    slice.days[row.day, default: Usage()] += usage
+                    slice.agents[row.agent, default: Usage()] += usage
+                }
+            } else {
+                // 旧快照的桶没有按日数据，只能按会话开始那天算。
+                for session in bucket.sessionsDetail {
+                    guard let day = dayKey(session.startedDate), inRange(day) else { continue }
+                    let usage = Usage(tokens: session.tokens.total, cost: session.cost)
+                    slice.days[day, default: Usage()] += usage
+                    slice.agents[session.agent, default: Usage()] += usage
+                }
             }
-        } else {
-            // 旧快照的桶没有按日数据，只能按会话开始那天算。
-            for session in bucket.sessionsDetail {
-                guard let day = dayKey(session.startedDate), inRange(day) else { continue }
-                let usage = Usage(tokens: session.tokens.total, cost: session.cost)
-                slice.days[day, default: Usage()] += usage
-                slice.agents[session.agent, default: Usage()] += usage
+            let coversAll = !bucket.sessionsDetail.isEmpty && bucket.sessionsDetail.allSatisfy {
+                guard let start = dayKey($0.startedDate), let end = dayKey($0.endedDate) else { return false }
+                return inRange(start) && inRange(end)
             }
+            slice.breakdown = breakdown(whole: coversAll ? bucket.tokens : nil,
+                                        rows: bucket.byModelByDay, allTokens: bucket.tokens.total, inRange: inRange)
+            slice.sessions = sessionCount(bucket.sessionsDetail)
+            out.append(slice)
         }
-        let coversAll = !bucket.sessionsDetail.isEmpty && bucket.sessionsDetail.allSatisfy {
-            guard let start = dayKey($0.startedDate), let end = dayKey($0.endedDate) else { return false }
-            return inRange(start) && inRange(end)
-        }
-        slice.breakdown = breakdown(whole: coversAll ? bucket.tokens : nil,
-                                    rows: bucket.byModelByDay, allTokens: bucket.tokens.total, inRange: inRange)
-        slice.sessions = sessionCount(bucket.sessionsDetail)
-        out.append(slice)
 
         return out.compactMap { slice in
             var slice = slice

@@ -64,9 +64,11 @@ class PublicModelPathTest(unittest.TestCase):
         self.assert_clean(report["summary"])
         self.assertIn("local-model", report["summary"]["all_time"]["models_used"])
 
-    def test_ordinary_ids_unchanged(self):
+    def test_ordinary_ids(self):
         prices = export.default_book()
-        self.assertEqual(export._public_model_name("openrouter/qwen/qwen3-max", "opencode", prices), "qwen/qwen3-max")
+        # The same model has one public name, whoever served it.
+        for raw in ("openrouter/qwen/qwen3-max", "qwen/qwen3-max", "qwen3-max"):
+            self.assertEqual(export._public_model_name(raw, "opencode", prices), "qwen3-max")
         self.assertEqual(export._public_model_name("my-local-model-high", "opencode", prices), "my-local-model")
 
     def test_server_backstop_rejects_relative_and_windows_paths(self):

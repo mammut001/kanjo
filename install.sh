@@ -48,7 +48,8 @@ trap - EXIT
 cat > "$LAUNCHER" <<LAUNCH
 #!/bin/sh
 # kanjo launcher, written by install.sh
-PYTHONPATH="$CLI_DEST\${PYTHONPATH:+:\$PYTHONPATH}" exec python3 -m kanjo "\$@"
+# Not "python3 -m kanjo": that looks for modules in the current folder first, so a token.py there broke it.
+PYTHONPATH="$CLI_DEST\${PYTHONPATH:+:\$PYTHONPATH}" exec python3 -c 'import sys; sys.path[:] = [p for p in sys.path if p]; from kanjo.cli import main; sys.exit(main())' "\$@"
 LAUNCH
 chmod +x "$LAUNCHER"
 

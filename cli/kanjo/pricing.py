@@ -40,6 +40,7 @@ from datetime import datetime
 from typing import Dict, Optional, Tuple
 
 from . import price_refresh
+from .winsupport import read_user_text
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _DATA_DIR = os.path.dirname(_HERE)
@@ -177,13 +178,14 @@ ZERO = {"in": 0.0, "out": 0.0, "cache_read": 0.0, "cache_write": 0.0, "write1h":
 
 _MODEL_LINE_RE = re.compile(r"^(.*?)(\d+)(?:\.(\d+))?((?:-[a-z][a-z0-9.]*)*)$")
 _UNSTABLE_SUFFIX_RE = re.compile(r"(?:-(?:preview|latest|exp|\d{8}|\d{4}-\d{2}-\d{2}|\d{4}))+$")
+_BRACKET_SUFFIX_RE = re.compile(r"\s*\[[^\[\]]*\]$")
+_LOCAL_PATH_RE = re.compile(r"[/~\\]|[a-z]:[/\\]")
 _ANTIGRAVITY_SUFFIX_RE = re.compile(r"-(?:low|medium|high|xhigh|thinking|n|tiered|control|default)$")
 
 
 def _load_json(path):
     try:
-        with open(path, "r", encoding="utf-8-sig") as handle:
-            return json.load(handle)
+        return json.loads(read_user_text(path))
     except (OSError, ValueError):
         return {}
 
@@ -260,6 +262,7 @@ class PriceBook:
                 self.prices[derived_id] = fast
                 self._derived_from[derived_id] = model_id
         self._lines = None
+        self._vendor_names = None
         self._cache: Dict[Tuple[str, str], Tuple[Optional[str], bool]] = {}
         self._price_cache: Dict[str, dict] = {}
         self._fast_cost_cache: Dict[Tuple[str, str], Tuple] = {}
@@ -268,13 +271,18 @@ class PriceBook:
     def sig(self) -> str:
         if not hasattr(self, "_sig"):
             import hashlib
-            self._sig = hashlib.sha1(json.dumps(["resolver-v7", sorted(self.prices.items()), sorted(self.aliases.items()), sorted(LONG_PROMPT_TIERS.items()), sorted(self._derived_from.items())]).encode("utf-8")).hexdigest()
+            self._sig = hashlib.sha1(json.dumps(["resolver-v8", sorted(self.prices.items()), sorted(self.aliases.items()), sorted(LONG_PROMPT_TIERS.items()), sorted(self._derived_from.items())]).encode("utf-8")).hexdigest()
         return self._sig
 
     # ---- catalog helpers -------------------------------------------------
     def known(self, model_id):
         price = self.prices.get(model_id)
         return bool(price) and all((price.get(k) or 0) >= 0 for k in ("in", "out", "cache_read", "cache_write"))
+
+    def _vendors(self):
+        if self._vendor_names is None:
+            self._vendor_names = {model_id.split("/", 1)[0] for model_id in self.prices if "/" in model_id}
+        return self._vendor_names
 
     @staticmethod
     def _model_line(name):
@@ -409,6 +417,11 @@ class PriceBook:
         if self.known(direct):
             return direct, False
 
+        # ``claude-opus-5-6[1m]``: the bracket names the context window, not another model.
+        bare = _BRACKET_SUFFIX_RE.sub("", raw)
+        if bare and bare != raw:
+            return self.resolve(bare, agent)
+
         # Service-tier ids: priced from the base model's derived tier id when the
         # tier is priced for that model; otherwise at the base's standard rate, estimated.
         low_raw = raw.lower()
@@ -436,6 +449,20 @@ class PriceBook:
         normalized = self.aliases.get(clean) or self.normalize(clean)
         if self.known(normalized):
             return normalized, False
+
+        # ``azure/gpt-6-sol``, ``openrouter/anthropic/claude-opus-5.6``: the prefix says who
+        # served the request, the rest names the model.
+        # A path to a local model file, or anything as deep as one, is not such a prefix.
+        tail = "" if _LOCAL_PATH_RE.match(clean) or clean.count("/") > 5 else clean
+        while "/" in tail:
+            vendor, tail = tail.split("/", 1)
+            if not tail:
+                break
+            model_id, estimated = self.resolve(tail, agent)
+            # The generic fallback says nothing about the model: ``gpt-6-sol/high`` is not "high".
+            generic = model_id == AGENT_DEFAULT.get(agent or "", GLOBAL_DEFAULT)
+            if model_id and (not estimated or not (generic or vendor in self._vendors())):
+                return model_id, estimated
         raw = clean
 
         is_free = bool(re.search(r"[:\-]free$", raw, re.IGNORECASE))

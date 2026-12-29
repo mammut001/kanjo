@@ -116,7 +116,6 @@ public sealed class LoadingPage : Grid
     private readonly DateTimeOffset _createdAt = DateTimeOffset.UtcNow;
     private readonly StackPanel _hint = new() { Orientation = Orientation.Vertical, Spacing = 6 };
     private readonly TextBlock _seconds;
-    private Avalonia.Threading.DispatcherTimer? _timer;
 
     public LoadingPage(double simulatedSeconds = 0, Func<DateTimeOffset?>? startedAt = null)
     {
@@ -158,18 +157,7 @@ public sealed class LoadingPage : Grid
             return;
         }
         Tick();
-        AttachedToVisualTree += (_, _) =>
-        {
-            _timer?.Stop();
-            _timer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-            _timer.Tick += (_, _) => Tick();
-            _timer.Start();
-        };
-        DetachedFromVisualTree += (_, _) =>
-        {
-            _timer?.Stop();
-            _timer = null;
-        };
+        ShownTimer.Run(this, TimeSpan.FromSeconds(1), Tick);
     }
 
     private void Tick()
@@ -194,9 +182,12 @@ public static class ProjectActions
     /// <summary>Optional launch override for isolated hosts.</summary>
     public static Action<string, IReadOnlyList<string>>? LaunchOverride { get; set; }
 
-    /// <summary>一次启动请求（程序、参数、工作目录；<c>OwnWindow</c> = 控制台程序要开自己的可见窗口）。</summary>
+    /// <summary>
+    /// 一次启动请求（程序、参数、工作目录；<c>OwnWindow</c> = 控制台程序要开自己的可见窗口；
+    /// <c>Verbatim</c> = 参数原样拼成命令行，引号已经写好）。
+    /// </summary>
     public sealed record LaunchRequest(string File, IReadOnlyList<string> Arguments, string? WorkingDirectory,
-        bool OwnWindow = false);
+        bool OwnWindow = false, bool Verbatim = false);
 
     /// <summary>带工作目录的启动覆盖（测试 / 隔离宿主）；优先于 <see cref="LaunchOverride"/>。</summary>
     public static Action<LaunchRequest>? LaunchRequestOverride { get; set; }
@@ -218,7 +209,7 @@ public static class ProjectActions
     public static void OpenInTerminal(string path)
     {
         var command = TerminalCommand(path, OperatingSystem.IsWindows() && WhichOnPath("wt.exe") is not null);
-        Launch(command.File, command.Arguments, command.WorkingDirectory, command.OwnWindow);
+        Launch(command);
     }
 
     /// <summary>
@@ -230,16 +221,23 @@ public static class ProjectActions
             ? new LaunchRequest("wt.exe", ["-d", "."], path)
             : new LaunchRequest("powershell.exe", ["-NoExit"], path, OwnWindow: true);
 
+    /// <summary>
+    /// 资源管理器按逗号拆自己的参数，路径必须带引号，否则 <c>C:\a,b</c> 会打开「此电脑」。
+    /// .NET 只在有空格时才加引号，所以这里自己写好整个参数。
+    /// </summary>
+    public static LaunchRequest ExplorerCommand(string path) =>
+        new("explorer.exe", [$"/select,\"{path}\""], null, Verbatim: true);
+
     /// <summary>在资源管理器里选中该项目路径。</summary>
     public static void ShowInExplorer(string path)
     {
         if (OperatingSystem.IsWindows())
         {
-            Launch("explorer.exe", ["/select,", path]);
+            Launch(ExplorerCommand(path));
             return;
         }
         // 开发运行为 macOS：用 open -R 近似（仅用于对图 / 自测）。
-        if (OperatingSystem.IsMacOS()) Launch("open", ["-R", path]);
+        if (OperatingSystem.IsMacOS()) Launch(new LaunchRequest("open", ["-R", path], null));
     }
 
     /// <summary>打开网址（billing 页面 / 部署指南）。</summary>
@@ -272,18 +270,17 @@ public static class ProjectActions
         }
     }
 
-    private static void Launch(string file, IReadOnlyList<string> args, string? workingDirectory = null,
-        bool ownWindow = false)
+    private static void Launch(LaunchRequest command)
     {
         if (LaunchRequestOverride is { } request)
         {
-            request(new LaunchRequest(file, args, workingDirectory, ownWindow));
+            request(command);
             return;
         }
-        if (LaunchOverride is { } launch) { launch(file, args); return; }
+        if (LaunchOverride is { } launch) { launch(command.File, command.Arguments); return; }
         try
         {
-            using var _ = Process.Start(StartInfo(new LaunchRequest(file, args, workingDirectory, ownWindow)));
+            using var _ = Process.Start(StartInfo(command));
         }
         catch (Exception)
         {
@@ -310,7 +307,8 @@ public static class ProjectActions
             CreateNoWindow = !request.OwnWindow,
         };
         if (request.WorkingDirectory is not null) psi.WorkingDirectory = request.WorkingDirectory;
-        foreach (var arg in request.Arguments) psi.ArgumentList.Add(arg);
+        if (request.Verbatim) psi.Arguments = string.Join(' ', request.Arguments);
+        else foreach (var arg in request.Arguments) psi.ArgumentList.Add(arg);
         return psi;
     }
 

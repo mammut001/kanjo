@@ -38,7 +38,7 @@ public struct WidgetDayCost: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
-/// 按报告时区汇总所有项目 `projects[].by_day` 得到的今日、昨日与最近 N 天花费。
+/// 按报告时区汇总得到的今日、昨日与最近 N 天花费。
 public struct DailyCostSummary: Equatable, Sendable {
     public var todayCost: Double
     public var yesterdayCost: Double
@@ -166,7 +166,7 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
 
     // MARK: - 按日花费汇总
 
-    /// 按报告时区（若为 nil 则回退到当前时区）汇总 `projects[].by_day`，计算相对于 `now` 的今天、昨天和最近 N 天花费（缺省日补 0，最早的在前，最后一项为今天）。
+    /// 按报告时区（若为 nil 则回退到当前时区）汇总 `projects[].by_day` 和未归属 / 已排除两个桶（与 App 总览同口径），计算相对于 `now` 的今天、昨天和最近 N 天花费（缺省日补 0，最早的在前，最后一项为今天）。
     public static func dailyCosts(
         from report: UsageReport,
         now: Date = Date(),
@@ -174,6 +174,7 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     ) -> DailyCostSummary {
         dailyCosts(
             projects: report.projects,
+            buckets: [report.buckets.unattributed, report.buckets.excluded],
             timezone: resolveTimezone(report.timezone),
             now: now,
             dayCount: dayCount
@@ -196,6 +197,7 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
 
     public static func dailyCosts(
         projects: [Project],
+        buckets: [SessionBucket] = [],
         timezone: TimeZone? = nil,
         now: Date = Date(),
         dayCount: Int = defaultDayCount
@@ -204,7 +206,7 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         let cal = RangeEngine.calendar(timezone: tz)
         let todayStart = cal.startOfDay(for: now)
         let todayKey = RangeEngine.dayString(todayStart, calendar: cal)
-        let yesterdayStart = cal.date(byAdding: .day, value: -1, to: todayStart) ?? todayStart
+        let yesterdayStart = cal.dayStart(-1, from: todayStart) ?? todayStart
         let yesterdayKey = RangeEngine.dayString(yesterdayStart, calendar: cal)
 
         var costByDay: [String: Double] = [:]
@@ -232,9 +234,22 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         }
 
         let count = max(0, dayCount)
+        // 至少包含昨天和今天：`todayCost` / `yesterdayCost` 不受 `dayCount` 限制。
+        let bucketDays = (0..<max(2, count)).reversed().compactMap {
+            cal.date(byAdding: .day, value: -$0, to: todayStart)
+        }
+        for (day, usage) in BucketDays.usage(of: buckets, dayStarts: bucketDays, calendar: cal) {
+            costByDay[day, default: 0] += usage.cost
+            tokensByDay[day, default: 0] += usage.tokens
+            if usage.credits > 0 { creditsByDay[day, default: 0] += usage.credits }
+            for (agent, cost) in usage.costByAgent {
+                agentCostByDay[day, default: [:]][agent, default: 0] += cost
+            }
+        }
+
         let recentDays: [WidgetDayCost] = (0..<count).compactMap { index in
             let offset = -(count - 1 - index)
-            guard let date = cal.date(byAdding: .day, value: offset, to: todayStart) else { return nil }
+            guard let date = cal.dayStart(offset, from: todayStart) else { return nil }
             let key = RangeEngine.dayString(date, calendar: cal)
             let cost = costByDay[key] ?? 0
             let byAgent = agentCostByDay[key]
@@ -316,7 +331,7 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     public func yesterdayCost(now: Date = Date()) -> Double {
         let cal = RangeEngine.calendar(timezone: resolvedTimezone)
         let todayStart = cal.startOfDay(for: now)
-        guard let yesterdayStart = cal.date(byAdding: .day, value: -1, to: todayStart) else { return 0 }
+        guard let yesterdayStart = cal.dayStart(-1, from: todayStart) else { return 0 }
         let yesterdayKey = RangeEngine.dayString(yesterdayStart, calendar: cal)
         return days.first(where: { $0.day == yesterdayKey })?.cost ?? 0
     }
@@ -353,7 +368,7 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         }
         return (0..<count).compactMap { index in
             let offset = -(count - 1 - index)
-            guard let date = cal.date(byAdding: .day, value: offset, to: todayStart) else { return nil }
+            guard let date = cal.dayStart(offset, from: todayStart) else { return nil }
             let key = RangeEngine.dayString(date, calendar: cal)
             return byKey[key] ?? WidgetDayCost(day: key, cost: 0)
         }
@@ -513,5 +528,12 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
             }
         }
         return dates.sorted()
+    }
+
+    /// 小组件里「2h 15m」「3 小时前」这类文字是画条目时算好的，两次刷新之间不会自己变。
+    /// 在这些时刻各加一个条目：第一个小时每 10 分钟，之后每 30 分钟直到 6 小时（系统推迟刷新时用得上）。
+    public static func clockTicks(after now: Date) -> [Date] {
+        let minutes = Array(stride(from: 10, through: 60, by: 10)) + Array(stride(from: 90, through: 360, by: 30))
+        return minutes.map { now.addingTimeInterval(TimeInterval($0 * 60)) }
     }
 }

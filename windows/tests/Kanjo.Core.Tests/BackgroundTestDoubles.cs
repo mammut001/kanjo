@@ -159,7 +159,7 @@ public sealed class FakePowerMonitor : IPowerMonitor
 /// <summary>假 CLI 运行器：记录发布 / 家庭上报的参数，返回预设结果。</summary>
 public sealed class FakeReportRunner : IReportCommandRunner
 {
-    public sealed record Call(string Kind, IReadOnlyList<string> Arguments, string? Token);
+    public sealed record Call(string Kind, IReadOnlyList<string> Arguments, string? Token, bool Background = false);
 
     private readonly List<Call> _calls = [];
 
@@ -174,23 +174,23 @@ public sealed class FakeReportRunner : IReportCommandRunner
     public Exception? ThrowOnPublish { get; set; }
     public Exception? ThrowOnFamily { get; set; }
 
-    public CliResult RunPublishUsage(string repo, string file, string branch)
+    public CliResult RunPublishUsage(string repo, string file, string branch, bool background)
     {
         lock (_calls)
         {
             _calls.Add(new Call("publish-usage",
-                CliRunner.PublishUsageArguments(repo, file, branch), null));
+                CliRunner.PublishUsageArguments(repo, file, branch), null, background));
         }
         if (ThrowOnPublish is { } e) throw e;
         return PublishResult;
     }
 
-    public CliResult RunFamilyReport(string url, string? memberLabel, string token)
+    public CliResult RunFamilyReport(string url, string? memberLabel, string token, bool background)
     {
         lock (_calls)
         {
             _calls.Add(new Call("report-family",
-                CliRunner.ReportFamilyArguments(url, memberLabel), token));
+                CliRunner.ReportFamilyArguments(url, memberLabel), token, background));
         }
         if (ThrowOnFamily is { } e) throw e;
         return FamilyResult;

@@ -172,6 +172,8 @@ public sealed class TypeParityTests : KanjoTestCase
             foreach (var project in projects) project!["by_day"] = new JsonArray();
             projects[0]!["by_day"] = JsonNode.Parse(
                 """[{"day":"2026-10-12","cost":0,"tokens":5},{"day":"2026-10-19","cost":0,"tokens":7}]""");
+            foreach (var name in new[] { "unattributed", "excluded" })
+                root["buckets"]![name]!["sessions_detail"] = new JsonArray();
             var path = Path.Combine(TempDir(), "report.json");
             File.WriteAllText(path, root.ToJsonString());
 

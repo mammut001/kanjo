@@ -35,6 +35,15 @@ class CommandCodeSourceTest(unittest.TestCase):
         self.assertEqual(len(session.messages), 1)
         self.assertEqual(session.messages[0].input, 1700)
 
+    def test_a_half_written_character_does_not_hide_the_session(self):
+        fixture = commandcode.discover([FIXTURE_CMD])[0][0]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "session.jsonl")
+            with open(fixture, "rb") as source, open(path, "wb") as handle:
+                handle.write(source.read() + b'\n{"text": "\xe4\xbd\xa0\xe5')
+            session = commandcode.parse_file(path)
+        self.assertEqual([m.input for m in session.messages], [1700])
+
     def test_parse_session(self):
         discovered = commandcode.discover([FIXTURE_CMD])
         self.assertEqual(len(discovered), 1)

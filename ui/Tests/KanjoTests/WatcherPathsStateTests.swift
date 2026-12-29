@@ -19,6 +19,8 @@ final class WatcherPathsStateTests: KanjoTestCase {
         XCTAssertTrue(state.begin(force: true, now: t0))
         XCTAssertTrue(state.finish(paths: ["/tmp/a"], now: t0))
         XCTAssertFalse(state.begin(force: false, now: t0.addingTimeInterval(60)))
+        var setBack = state
+        XCTAssertTrue(setBack.begin(force: false, now: t0.addingTimeInterval(-86400)), "clock set back")
         let later = t0.addingTimeInterval(WatcherPathsState.refetchInterval)
         XCTAssertTrue(state.begin(force: false, now: later))
         XCTAssertFalse(state.begin(force: false, now: later), "no overlapping fetches")

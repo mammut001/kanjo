@@ -9,7 +9,7 @@ import glob
 import json
 import os
 import sqlite3
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 from .. import winsupport
 from .base import (
@@ -20,6 +20,8 @@ from .base import (
     env_dirs,
     open_sqlite_ro,
     split_path_list,
+    token_count,
+    epoch_seconds,
 )
 
 AGENT = "mimocode"
@@ -42,9 +44,14 @@ def roots() -> List[str]:
     if os.environ.get("KANJO_DATA_DIR"):
         return []
     if winsupport.is_windows():
-        # MiMo Code is a macOS-only desktop app; an explicit KANJO_MIMOCODE_DIR is
-        # the only way to scan it on Windows.
-        return []
+        # The first is what MiMo Code documents, the second what the XDG library in its
+        # source answers on Windows. An empty folder must not hide a database elsewhere.
+        candidates = [
+            winsupport.local_data_dir("mimocode"),
+            winsupport.expanduser("~/.local/share/mimocode"),
+            winsupport.app_support_dir("mimocode"),
+        ]
+        return [c for c in candidates if _db_paths_for_root(c)] or candidates[:1]
     candidates = [
         winsupport.expanduser("~/Library/Application Support/mimocode"),
         winsupport.expanduser("~/Library/Application Support/mimocode/data"),
@@ -60,7 +67,7 @@ def _db_paths_for_root(root: str) -> List[str]:
         return [root]
     results: List[str] = []
     for pattern in ("mimocode.db", "data/mimocode.db", "mimocode-*.db", "data/mimocode-*.db", "*.db", "*.sqlite"):
-        for p in glob.glob(os.path.join(glob.escape(root), pattern)):
+        for p in glob.glob(os.path.join(glob.escape(root), *pattern.split("/"))):
             if os.path.isfile(p) and p not in results:
                 results.append(p)
     return results
@@ -97,16 +104,6 @@ def discover(dirs: Optional[List[str]] = None) -> List[Tuple[str, Optional[str]]
             except (ParseError, sqlite3.Error):
                 continue
     return found
-
-
-def _parse_ts(val: Any) -> Optional[float]:
-    if isinstance(val, (int, float)) and not isinstance(val, bool):
-        f = float(val)
-        return f / 1000.0 if f > 1e11 else f
-    if isinstance(val, str) and val.strip():
-        from .base import parse_iso
-        return parse_iso(val.strip())
-    return None
 
 
 def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
@@ -152,7 +149,7 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
                         session.note_cwd(str(srow["directory"]))
                     if srow["title"]:
                         session.title = clean_title(str(srow["title"]))
-                    c_ts = _parse_ts(srow["time_created"])
+                    c_ts = epoch_seconds(srow["time_created"])
                     if c_ts:
                         session.origin_ts = c_ts
                         session.note_time(c_ts)
@@ -205,12 +202,12 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
             if not isinstance(tokens, dict):
                 continue
 
-            inp = max(int(tokens.get("input") or 0), 0)
-            out = max(int(tokens.get("output") or 0), 0)
-            reason = max(int(tokens.get("reasoning") or 0), 0)
+            inp = token_count(tokens.get("input"))
+            out = token_count(tokens.get("output"))
+            reason = token_count(tokens.get("reasoning"))
             cache = tokens.get("cache") or {}
-            cr = max(int(cache.get("read") or 0), 0) if isinstance(cache, dict) else 0
-            cw = max(int(cache.get("write") or 0), 0) if isinstance(cache, dict) else 0
+            cr = token_count(cache.get("read")) if isinstance(cache, dict) else 0
+            cw = token_count(cache.get("write")) if isinstance(cache, dict) else 0
             thinking = min(reason, out) if out else reason
 
             if inp + out + cr + cw <= 0:
@@ -218,7 +215,7 @@ def parse_file(path: str, subagent_of: Optional[str] = None) -> Session:
 
             time_obj = data.get("time") or {}
             t_created = time_obj.get("created") if isinstance(time_obj, dict) else None
-            ts = _parse_ts(t_created) or _parse_ts(r["time_created"])
+            ts = epoch_seconds(t_created) or epoch_seconds(r["time_created"])
 
             if ts:
                 session.note_time(ts)

@@ -1,8 +1,11 @@
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Controls.Platform;
+using Avalonia.Controls.Presenters;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Kanjo.App.Views;
 using Kanjo.Core;
 
@@ -23,6 +26,7 @@ public sealed class PanelWindow : Window
     private readonly bool _taskbar;
     private long _lastDeactivatedTicks = long.MinValue;
     private int _holds;
+    private DispatcherTimer? _unfocusedWatch;
 
     public PanelWindow(AppServices services, bool taskbar = false, AppRoute? route = null)
     {
@@ -41,6 +45,8 @@ public sealed class PanelWindow : Window
         // Mica 可用时这里会透出系统材质；不可用时它就是退回的实色。
         Background = Brushes.Transparent;
 
+        // 不设的话是 Avalonia 的默认标题 Window，任务管理器和讲述人都会读到它。
+        Title = "Kanjo";
         Width = PanelView.PanelWidth;
         Height = PanelView.PanelHeight;
 
@@ -64,6 +70,7 @@ public sealed class PanelWindow : Window
         Closed += (_, _) =>
         {
             Appearance.Changed -= OnAppearanceChanged;
+            _unfocusedWatch?.Stop();
             if (ReferenceEquals(ProjectActions.ClipboardWriter, clipboardWriter))
             {
                 ProjectActions.ClipboardWriter = null;
@@ -81,6 +88,26 @@ public sealed class PanelWindow : Window
 
     public PanelView Panel => _panel;
 
+    /// <summary>
+    /// 不显示，先把样式、模板和布局都做一遍（托盘应用启动后空闲时调用）。第一次做这些要现场编译很多代码、
+    /// 加载主题和字体，留到用户点图标时才做的话，面板要等两秒多才出来。真正画到屏幕上那一步仍然要等第一次弹出。
+    /// </summary>
+    public void Prepare()
+    {
+        _panel.TreatAsHidden();
+        ApplyStyling();
+        ApplyTemplate();
+        // 没显示的窗口不参与布局，内容要自己挂上、自己量。
+        foreach (var presenter in Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(this).OfType<ContentPresenter>().ToList())
+        {
+            presenter.ApplyTemplate();
+            presenter.UpdateChild();
+        }
+        var size = new Size(Width, Height);
+        _surface.Measure(size);
+        _surface.Arrange(new Rect(size));
+    }
+
     /// <summary>失焦：面板收起（<c>--window</c> 预览和开着自己的系统对话框时除外）。</summary>
     public void OnFocusLost()
     {
@@ -88,6 +115,60 @@ public sealed class PanelWindow : Window
         if (_taskbar || !IsVisible || IsHeldOpen) return;
         _lastDeactivatedTicks = Environment.TickCount64;
         Hide();
+    }
+
+    /// <summary>
+    /// 系统不一定让后台进程抢到前台（比如被脚本或浏览器再次打开时），这时面板浮在最上层却没有焦点，
+    /// 永远等不到 <c>Deactivated</c>。拿到焦点之前自己盯着鼠标：在面板外按下就当作失焦。
+    /// </summary>
+    private void WatchUntilFocused()
+    {
+        if (_taskbar || !OperatingSystem.IsWindows()) return;
+        MouseJustPressed(); // 打开面板的那一下不算。
+        if (_unfocusedWatch is null)
+        {
+            _unfocusedWatch = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+            _unfocusedWatch.Tick += (_, _) => UnfocusedTick(IsForeground(), MouseJustPressed() && !ContainsCursor());
+        }
+        _unfocusedWatch.Start();
+    }
+
+    /// <summary><see cref="WatchUntilFocused"/> 的一次检查。</summary>
+    public void UnfocusedTick(bool focused, bool pressedOutside)
+    {
+        if (focused || !IsVisible) _unfocusedWatch?.Stop();
+        else if (pressedOutside) OnFocusLost();
+    }
+
+    // 不看 IsActive：没抢到前台的窗口也会收到 WM_ACTIVATE。
+    private bool IsForeground() => TryGetPlatformHandle()?.Handle is { } handle && GetForegroundWindow() == handle;
+
+    /// <summary>
+    /// 鼠标在面板上，或者在面板弹出的悬停卡片、菜单上：那些是另外的系统窗口，会伸到面板外面。
+    /// Kanjo 自己的其它窗口（账单、欢迎）算外面。
+    /// </summary>
+    private bool ContainsCursor()
+    {
+        const uint root = 2;
+        if (!GetCursorPos(out var at)) return false;
+        var windows = (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Windows;
+        return IsPanelOrPopup(GetAncestor(WindowFromPoint(at), root),
+            windows?.Where(w => w != this).Select(w => w.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero) ?? []);
+    }
+
+    /// <summary>本进程的窗口，但不是 <paramref name="others"/> 里的。仅 Windows。</summary>
+    public static bool IsPanelOrPopup(IntPtr window, IEnumerable<IntPtr> others)
+    {
+        _ = GetWindowThreadProcessId(window, out var process);
+        return process == Environment.ProcessId && !others.Contains(window);
+    }
+
+    /// <summary>左键或右键正按着，或者上次问过之后按过。</summary>
+    private static bool MouseJustPressed()
+    {
+        const int left = 1, right = 2;
+        // 两个都要问，否则另一个键的「按过」会留到下次。
+        return GetAsyncKeyState(left) != 0 | GetAsyncKeyState(right) != 0;
     }
 
     /// <summary>自己弹出的系统对话框还开着。</summary>
@@ -185,7 +266,11 @@ public sealed class PanelWindow : Window
     {
         base.OnPropertyChanged(change);
         // 重新弹出时页面会整页重建（PanelView 盯着 IsVisible）：要在那之前就算活动窗口。
-        if (change.Property == IsVisibleProperty && change.NewValue is true) WindowActivation.SetActive(true);
+        if (change.Property == IsVisibleProperty && change.NewValue is true)
+        {
+            WindowActivation.SetActive(true);
+            WatchUntilFocused();
+        }
         // Mica 真的套上了：把不透明的那层底去掉，让系统材质露出来。
         if (change.Property == TopLevel.ActualTransparencyLevelProperty &&
             ActualTransparencyLevel == WindowTransparencyLevel.Mica)
@@ -216,14 +301,20 @@ public sealed class PanelWindow : Window
         if (screen is null) return;
         var bounds = screen.Bounds;
         var work = screen.WorkingArea;
-        var (x, y) = TrayPanelPlacement.Place(
-            new ScreenRect(bounds.X, bounds.Y, bounds.Width, bounds.Height),
-            new ScreenRect(work.X, work.Y, work.Width, work.Height),
-            Width, Height, screen.Scaling);
+        PlaceOn(new ScreenRect(bounds.X, bounds.Y, bounds.Width, bounds.Height),
+            new ScreenRect(work.X, work.Y, work.Width, work.Height), screen.Scaling);
+    }
+
+    /// <summary>摆到指定的屏幕上；放不下时变矮。</summary>
+    public void PlaceOn(ScreenRect bounds, ScreenRect work, double scaling)
+    {
+        Height = _panel.Height = WindowFit.Length(
+            PanelView.PanelHeight, work.Height, scaling, 2 * TrayPanelPlacement.EdgeMarginDip);
+        var (x, y) = TrayPanelPlacement.Place(bounds, work, Width, Height, scaling);
         Position = new PixelPoint(x, y);
     }
 
-    private static PixelPoint? TryGetCursorPosition()
+    internal static PixelPoint? TryGetCursorPosition()
     {
         if (!OperatingSystem.IsWindows()) return null;
         try
@@ -252,4 +343,19 @@ public sealed class PanelWindow : Window
 
     [DllImport("user32.dll")]
     private static extern bool SetForegroundWindow(IntPtr window);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr WindowFromPoint(NativePoint point);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetAncestor(IntPtr window, uint which);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+
+    [DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int key);
 }
