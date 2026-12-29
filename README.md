@@ -29,7 +29,7 @@ In the sample above, **PocketTimer accounts for $139.98 of $275.99** across eigh
 | How many tokens came from cache? | Compare cache reads and writes with input and output tokens in the project breakdown. |
 | How much of my plan have I used? | Switch to **Agents** for quota windows and reset times. Under **Projects**, scroll past the repo list to compare plan fees with API costs. |
 
-**[New in v0.6.26](CHANGELOG.md#0626---2026-12-25)** · On the Mac, throwaway folders that tools create for single runs are collected in one collapsed "Temporary" line instead of filling the project list
+**[New in v0.6.27](CHANGELOG.md#0627---2026-12-28)** · A Subscriptions page on iPhone, a welcome window and optional WSL logs on Windows, a Windows panel that opens on systems with a decimal comma, faster refreshes, and many fixes to totals and disk clean
 
 ## Install
 
