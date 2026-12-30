@@ -927,5 +927,17 @@
 "ios.subs.notifications_off" = "Les notifications de Kanjo sont désactivées : les rappels ne peuvent pas arriver.";
 "ios.subs.notify.title" = "%@ se renouvelle demain";
 "ios.subs.notify.body" = "Résiliez aujourd’hui si vous n’en avez plus besoin.";
+"ios.subs.trial" = "Essai gratuit";
+"ios.subs.trial_detail" = "Pour toute app ou tout service qui devient payant à la fin de l’essai.";
+"ios.subs.trial.ends" = "Fin de l’essai";
+"ios.subs.trial.charge" = "Prix après l’essai";
+"ios.subs.trial.reminder_detail" = "Notifications à 9 h deux jours et un jour avant la fin de l’essai, à temps pour résilier.";
+"ios.subs.trial.not_counted" = "%d en essai gratuit, pas encore dans le total";
+"ios.subs.trial.ends_tomorrow" = "L’essai se termine demain";
+"ios.subs.trial.days_left" = "Encore %d jours d’essai";
+"ios.subs.trial.first_charge" = "premier paiement le %@";
+"ios.subs.notify.trial_tomorrow" = "%@ : l’essai gratuit se termine demain";
+"ios.subs.notify.trial_in_2_days" = "%@ : l’essai gratuit se termine dans 2 jours";
+"ios.subs.notify.trial_body" = "Résiliez maintenant pour ne pas être débité.";
 "ios.subs.empty_title" = "Voyez le coût de tous vos abonnements";
 "ios.subs.empty_detail" = "Ajoutez vidéo, musique, stockage cloud, logiciels et tout ce que vous payez régulièrement.";

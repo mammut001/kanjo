@@ -927,5 +927,17 @@
 "ios.subs.notifications_off" = "Kanjo की सूचनाएं बंद हैं, इसलिए रिमाइंडर नहीं आ सकते।";
 "ios.subs.notify.title" = "%@ कल रिन्यू होगा";
 "ios.subs.notify.body" = "ज़रूरत न हो तो आज ही रद्द करें।";
+"ios.subs.trial" = "मुफ़्त ट्रायल";
+"ios.subs.trial_detail" = "हर उस ऐप या सेवा के लिए जो ट्रायल के बाद अपने आप पैसे काटती है।";
+"ios.subs.trial.ends" = "ट्रायल समाप्ति";
+"ios.subs.trial.charge" = "ट्रायल के बाद की कीमत";
+"ios.subs.trial.reminder_detail" = "ट्रायल खत्म होने से दो दिन और एक दिन पहले सुबह 9 बजे सूचना, ताकि समय रहते रद्द कर सकें।";
+"ios.subs.trial.not_counted" = "%d मुफ़्त ट्रायल पर, अभी कुल में शामिल नहीं";
+"ios.subs.trial.ends_tomorrow" = "ट्रायल कल खत्म होगा";
+"ios.subs.trial.days_left" = "ट्रायल के %d दिन बाकी";
+"ios.subs.trial.first_charge" = "पहला भुगतान %@";
+"ios.subs.notify.trial_tomorrow" = "%@ का मुफ़्त ट्रायल कल खत्म होगा";
+"ios.subs.notify.trial_in_2_days" = "%@ का मुफ़्त ट्रायल 2 दिन में खत्म होगा";
+"ios.subs.notify.trial_body" = "पैसे न कटें, इसके लिए अभी रद्द करें।";
 "ios.subs.empty_title" = "देखें कि सभी सब्सक्रिप्शन पर कितना खर्च होता है";
 "ios.subs.empty_detail" = "वीडियो, संगीत, क्लाउड स्टोरेज, सॉफ़्टवेयर और हर वह चीज़ जोड़ें जिसका आप नियमित भुगतान करते हैं।";

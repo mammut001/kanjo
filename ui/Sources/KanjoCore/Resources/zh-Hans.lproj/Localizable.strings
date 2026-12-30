@@ -927,5 +927,17 @@
 "ios.subs.notifications_off" = "Kanjo 的通知是关闭的，收不到续费提醒。";
 "ios.subs.notify.title" = "%@ 明天续费";
 "ios.subs.notify.body" = "不想续的话，今天记得取消。";
+"ios.subs.trial" = "免费试用";
+"ios.subs.trial_detail" = "任何 app 或服务都可以，试用到期后会自动扣费的就打开。";
+"ios.subs.trial.ends" = "试用到期";
+"ios.subs.trial.charge" = "试用结束后每次扣费";
+"ios.subs.trial.reminder_detail" = "到期前 2 天和前 1 天早上 9 点各通知一次，来得及取消。";
+"ios.subs.trial.not_counted" = "%d 个还在免费试用，暂不计入合计";
+"ios.subs.trial.ends_tomorrow" = "试用明天到期";
+"ios.subs.trial.days_left" = "试用还剩 %d 天";
+"ios.subs.trial.first_charge" = "%@开始扣费";
+"ios.subs.notify.trial_tomorrow" = "%@ 的免费试用明天到期";
+"ios.subs.notify.trial_in_2_days" = "%@ 的免费试用还有 2 天到期";
+"ios.subs.notify.trial_body" = "不想继续的话，现在就去取消，免得自动扣费。";
 "ios.subs.empty_title" = "看看所有订阅一共花多少钱";
 "ios.subs.empty_detail" = "视频、音乐、云存储、软件，凡是定期扣费的都可以加进来。";
