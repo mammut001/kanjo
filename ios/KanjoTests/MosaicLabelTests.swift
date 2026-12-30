@@ -53,7 +53,9 @@ final class MosaicLabelTests: XCTestCase {
         for name in ["illicit-little-utilities", "PocketTimer-desktop-client-monorepo", "weather-cli-desktop"] {
             for width in stride(from: 40.0, through: 260.0, by: 10) {
                 let fit = MosaicLabel.fit(names: [name], amount: "$1.00", size: CGSize(width: width, height: 60))
-                let label = try XCTUnwrap(fit.name)
+                // 最窄的方块放不下 3 个字加省略号时不写名字；50pt 起一定有名字。
+                if fit.name == nil, width < 50 { continue }
+                let label = try XCTUnwrap(fit.name, "\(name) at \(width)")
                 let drawn = (label as NSString).size(withAttributes: [.font: font]).width
                 XCTAssertLessThanOrEqual(drawn, width - (width < 56 ? 10 : 20), "\(label) at \(width)")
             }
