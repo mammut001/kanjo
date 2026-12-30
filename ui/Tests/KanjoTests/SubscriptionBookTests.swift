@@ -27,9 +27,9 @@ final class SubscriptionBookTests: KanjoTestCase {
         return out
     }
 
-    func testMonthlyRenewalClampsAndRolls() {
+    func testMonthlyRenewalClampsAndRolls() throws {
         func next(_ day: Int, _ now: String) -> Date? {
-            SubscriptionLedger.nextRenewal(day: day, month: nil, now: date(now).addingTimeInterval(3600), calendar: calendar)
+            RenewalSchedule(day: day)?.next(onOrAfter: date(now).addingTimeInterval(3600), calendar: calendar)
         }
         XCTAssertEqual(next(27, "2026-12-27"), date("2026-12-27"), "a renewal today still counts as today")
         XCTAssertEqual(next(5, "2026-12-27"), date("2027-01-05"))
@@ -38,14 +38,78 @@ final class SubscriptionBookTests: KanjoTestCase {
         XCTAssertNil(next(0, "2026-12-27"))
     }
 
-    func testYearlyRenewal() {
-        func next(_ day: String, _ now: String) -> Date? {
-            let item = CustomSubscription(name: "x", price: 1, period: .yearly, billingDay: day)
-            return SubscriptionLedger.nextRenewal(of: item, now: date(now), calendar: calendar)
+    func testLongerPeriods() {
+        func next(_ day: String, _ period: BillingPeriod, _ now: String) -> Date? {
+            CustomSubscription(name: "x", price: 1, period: period, billingDay: day)
+                .schedule?.next(onOrAfter: date(now), calendar: calendar)
         }
-        XCTAssertEqual(next("2025-03-10", "2026-12-27"), date("2027-03-10"))
-        XCTAssertEqual(next("2024-02-29", "2027-01-01"), date("2027-02-28"))
-        XCTAssertNil(next("bad", "2027-01-01"))
+        XCTAssertEqual(next("2025-03-10", .yearly, "2026-12-27"), date("2027-03-10"))
+        XCTAssertEqual(next("2026-12-20", .yearly, "2026-12-27"), date("2027-12-20"))
+        XCTAssertEqual(next("2024-02-29", .yearly, "2027-01-01"), date("2027-02-28"))
+        XCTAssertEqual(next("2026-11-30", .quarterly, "2026-12-27"), date("2027-02-28"))
+        XCTAssertEqual(next("2026-08-15", .halfYearly, "2026-12-27"), date("2027-02-15"))
+        XCTAssertNil(next("bad", .monthly, "2027-01-01"))
+    }
+
+    func testCurrenciesAreNeverAddedTogether() throws {
+        let report = try report(["claude": sub("Claude Max 5x", price: 100, anchor: 10)])
+        var book = SubscriptionBook()
+        book.save(CustomSubscription(id: "n", name: "Netflix", price: 30, period: .monthly,
+                                     billingDay: "2026-12-28", category: .video, currency: "USD"))
+        book.save(CustomSubscription(id: "q", name: "QQ", price: 60, period: .quarterly,
+                                     billingDay: "2026-11-28", category: .music, currency: "CNY"))
+        book.save(CustomSubscription(id: "f", name: "Family", price: 500, period: .monthly,
+                                     billingDay: "2026-12-28", currency: "CNY", excluded: true))
+        let now = date("2026-12-27")
+        let totals = SubscriptionLedger.totals(SubscriptionLedger.lines(report: report, book: book, now: now),
+                                               report: report, now: now)
+        XCTAssertEqual(totals.count, 3)
+        XCTAssertEqual(totals.currencies.map(\.currency), ["USD", "CNY"], "the report currency leads")
+        XCTAssertEqual(totals.currencies[0].monthly, 130, accuracy: 0.001)
+        XCTAssertEqual(totals.currencies[0].dueThisMonth, 30, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(totals.currencies[0].paidShare), 100.0 / 130, accuracy: 0.001)
+        XCTAssertEqual(totals.currencies[1].monthly, 20, accuracy: 0.001)
+        XCTAssertNil(totals.currencies[1].paidShare, "the quarterly plan is not charged in December")
+    }
+
+    func testRemindersFireTheMorningBefore() throws {
+        let report = try report([:])
+        var book = SubscriptionBook()
+        book.save(CustomSubscription(id: "a", name: "A", price: 5, period: .monthly, billingDay: "2026-12-28", reminder: true))
+        book.save(CustomSubscription(id: "b", name: "B", price: 5, period: .yearly, billingDay: "2026-03-01", reminder: true))
+        book.save(CustomSubscription(id: "c", name: "C", price: 5, period: .monthly, billingDay: "2026-12-28"))
+        let now = date("2026-12-27").addingTimeInterval(10 * 3600)
+        let lines = SubscriptionLedger.lines(report: report, book: book, now: now)
+        let reminders = SubscriptionLedger.reminders(lines, timezone: utc, now: now)
+        XCTAssertEqual(reminders.first?.id, "phone:a:2027-01-28", "9 o'clock on the 27th has already passed")
+        let first = try XCTUnwrap(reminders.first?.fireAt)
+        XCTAssertEqual([first.year, first.month, first.day, first.hour], [2027, 1, 27, 9])
+        XCTAssertEqual(reminders.filter { $0.name == "B" }.map(\.id), ["phone:b:2027-03-01"])
+        XCTAssertFalse(reminders.contains { $0.name == "C" })
+        XCTAssertEqual(SubscriptionLedger.reminders(lines, timezone: utc, now: now, limit: 2).count, 2)
+    }
+
+    func testMoneyTellsSimilarSymbolsApart() {
+        XCTAssertEqual(SubscriptionLedger.money(1234.5, currency: "USD", language: "en"), "$1,234.50")
+        XCTAssertEqual(SubscriptionLedger.money(21, currency: "CNY", language: "zh-Hans"), "¥21.00")
+        XCTAssertEqual(SubscriptionLedger.money(1000, currency: "JPY", language: "zh-Hans"), "JP¥1,000")
+        XCTAssertEqual(SubscriptionLedger.money(1000, currency: "JPY", language: "ja"), "¥1,000")
+        XCTAssertEqual(SubscriptionLedger.money(9.9, currency: "CHF", language: "en"), "CHF 9.90")
+    }
+
+    /// 0.6.27 存下的数据没有分类、币种和提醒。
+    func testReadsBooksSavedByTheFirstVersion() throws {
+        let raw = """
+        {"custom":[{"agent":"cursor","billingDay":"2026-03-10","id":"c","name":"Cursor","period":"yearly","price":192}],
+         "overrides":{"claude":{"excluded":true}}}
+        """
+        let book = SubscriptionBook.parse(raw)
+        XCTAssertEqual(book.custom.first?.resolvedCategory, .ai)
+        XCTAssertNil(book.custom.first?.currency)
+        XCTAssertEqual(book.overrides["claude"]?.excluded, true)
+
+        let future = raw.replacingOccurrences(of: #""id":"c""#, with: #""id":"c","category":"pets""#)
+        XCTAssertEqual(SubscriptionBook.parse(future).custom.first?.category, .other)
     }
 
     func testLinesAndTotals() throws {
@@ -63,11 +127,11 @@ final class SubscriptionBookTests: KanjoTestCase {
         let lines = SubscriptionLedger.lines(report: report, book: book, now: now)
         XCTAssertEqual(lines.map(\.name), ["Copilot Business", "Claude Max 5x", "Cursor", "ChatGPT Plus", "X Premium+"])
 
-        let totals = SubscriptionLedger.totals(lines, timezone: utc, now: now)
+        let totals = SubscriptionLedger.totals(lines, report: report, now: now)
         XCTAssertEqual(totals.count, 4)
-        XCTAssertEqual(totals.monthly, 140, accuracy: 0.001)
-        XCTAssertEqual(totals.yearly, 1680, accuracy: 0.001)
-        XCTAssertEqual(totals.dueThisMonth, 340, accuracy: 0.001, "the yearly plan is charged in full this month")
+        XCTAssertEqual(totals.currencies[0].monthly, 140, accuracy: 0.001)
+        XCTAssertEqual(totals.currencies[0].yearly, 1680, accuracy: 0.001)
+        XCTAssertEqual(totals.currencies[0].dueThisMonth, 340, accuracy: 0.001, "the yearly plan is charged in full this month")
         XCTAssertEqual(totals.missingPrice, 1)
         XCTAssertEqual(totals.missingDate, 2)
     }

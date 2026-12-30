@@ -8,7 +8,6 @@ struct ProPaywallView: View {
     var pro: ProStore = .shared
     @Environment(\.dismiss) private var dismiss
 
-    private var accent: Color { IOSPalette.agent("claude") }
 
     var body: some View {
         NavigationStack {
@@ -34,7 +33,7 @@ struct ProPaywallView: View {
                 .padding(.top, 8)
                 .padding(.bottom, 28)
             }
-            .background(ReceiptPalette.desk)
+            .background(Tide.canvas)
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -64,7 +63,7 @@ struct ProPaywallView: View {
                 .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, 4)
+        .tideHero(level: 0.4)
     }
 
     // MARK: - 权益
@@ -86,7 +85,7 @@ struct ProPaywallView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color.primary.opacity(0.04))
         }
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: Tide.cardRadius, style: .continuous))
         .kanjoCard()
     }
 
@@ -94,7 +93,7 @@ struct ProPaywallView: View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: symbol)
                 .font(.body.weight(.semibold))
-                .foregroundStyle(accent)
+                .foregroundStyle(Tide.accent)
                 .frame(width: 28, height: 28)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
@@ -132,7 +131,7 @@ struct ProPaywallView: View {
                         .font(.body.weight(.medium))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
-                        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .background(Tide.track, in: RoundedRectangle(cornerRadius: Tide.controlRadius, style: .continuous))
                         .foregroundStyle(.primary)
                 }
                 .buttonStyle(.plain)
@@ -166,15 +165,15 @@ struct ProPaywallView: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 if busy {
-                    ProgressView().tint(.white)
+                    ProgressView().tint(Tide.onInk)
                 }
                 Text(title)
                     .font(.body.weight(.semibold))
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 15)
-            .background(accent.opacity(enabled ? 1 : 0.55), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .foregroundStyle(.white)
+            .background(Tide.ink.opacity(enabled ? 1 : 0.55), in: RoundedRectangle(cornerRadius: Tide.controlRadius, style: .continuous))
+            .foregroundStyle(Tide.onInk)
         }
         .buttonStyle(.plain)
         .disabled(!enabled)

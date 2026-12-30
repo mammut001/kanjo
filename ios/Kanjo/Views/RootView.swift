@@ -15,8 +15,8 @@ enum KanjoLinks {
 }
 
 enum MainTab: String, CaseIterable, Identifiable {
-    case quotas
     case overview
+    case quotas
 
     var id: String { rawValue }
 
@@ -24,6 +24,13 @@ enum MainTab: String, CaseIterable, Identifiable {
         switch self {
         case .quotas: return L10n.tr("ios.tab.quotas")
         case .overview: return L10n.tr("ios.tab.overview")
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .quotas: return "drop.fill"
+        case .overview: return "house.fill"
         }
     }
 }
@@ -136,29 +143,16 @@ struct RootView: View {
     var body: some View {
         NavigationStack {
             content
-                .navigationTitle("Kanjo")
-                .navigationBarTitleDisplayMode(.inline)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if showsMainToolbar { tabBar }
+                }
+                .navigationTitle(showsMainToolbar ? activeTab.label : "Kanjo")
+                .toolbarTitleDisplayMode(showsMainToolbar ? .inlineLarge : .inline)
+                .toolbarBackground(Tide.canvas, for: .navigationBar)
                 .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        KanjoAvatarIcon(size: 24)
-                    }
-                    if showsMainToolbar {
-                        ToolbarItem(placement: .principal) {
-                            Picker("", selection: Binding(
-                                get: { activeTab },
-                                set: { newValue in
-                                    withAnimation(.snappy(duration: 0.2)) {
-                                        mainTabRaw = newValue.rawValue
-                                    }
-                                }
-                            )) {
-                                ForEach(MainTab.allCases) { tab in
-                                    Text(tab.label).tag(tab)
-                                }
-                            }
-                            .pickerStyle(.segmented)
-                            .labelsHidden()
-                            .frame(width: 176)
+                    if !showsMainToolbar {
+                        ToolbarItem(placement: .topBarLeading) {
+                            KanjoAvatarIcon(size: 24)
                         }
                     }
                     ToolbarItem(placement: .topBarTrailing) {
@@ -190,8 +184,8 @@ struct RootView: View {
         )) {
             ProPaywallView(pro: pro)
         }
-        // 放在 sheet 之后，弹出的页面也继承同一套小票样式。
-        .receiptSkin()
+        // 放在 sheet 之后，弹出的页面也继承同一套外观。
+        .tideSkin()
         .task {
             pro.start()
             if CommandLine.arguments.contains("-startTabQuotas") {
@@ -258,6 +252,43 @@ struct RootView: View {
             }
         }
         .sensoryFeedback(.success, trigger: store.silentArrivalCount)
+    }
+
+    /// 浮在底部的标签栏。只在两个主页面上，点进详情页后不显示。
+    private var tabBar: some View {
+        HStack(spacing: 4) {
+            ForEach(MainTab.allCases) { tab in
+                let isSelected = tab == activeTab
+                Button {
+                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { mainTabRaw = tab.rawValue }
+                } label: {
+                    VStack(spacing: 2) {
+                        Image(systemName: tab.symbol)
+                            .font(.system(size: 19, weight: .semibold))
+                        Text(tab.label)
+                            .font(.caption2.weight(.semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                    .foregroundStyle(isSelected ? Tide.primary : Tide.tertiary)
+                    .frame(width: 104, height: 52)
+                    .background(isSelected ? Tide.track : .clear, in: Capsule())
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(tab.label)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+                .accessibilityIdentifier("tab.\(tab.rawValue)")
+            }
+        }
+        // 标签栏和系统的一样不随辅助功能字号放大。
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .padding(5)
+        .background(.regularMaterial, in: Capsule())
+        .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
+        .padding(.bottom, 6)
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isTabBar)
     }
 
     private func handleOpenURL(_ url: URL) {
@@ -348,8 +379,8 @@ struct RootView: View {
                             .font(.body.weight(.semibold))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 14)
-                            .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            .foregroundStyle(.white)
+                            .background(Tide.ink, in: RoundedRectangle(cornerRadius: Tide.controlRadius, style: .continuous))
+                            .foregroundStyle(Tide.onInk)
                     }
 
                     Button {
@@ -359,7 +390,7 @@ struct RootView: View {
                             .font(.body.weight(.medium))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 14)
-                            .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .background(Tide.track, in: RoundedRectangle(cornerRadius: Tide.controlRadius, style: .continuous))
                             .foregroundStyle(.primary)
                     }
                 }
@@ -367,7 +398,7 @@ struct RootView: View {
                 .padding(.top, 8)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(ReceiptPalette.desk)
+            .background(Tide.canvas)
         case .loaded(let report):
             if onboardingDecision.screen == .connected {
                 ConnectedView(

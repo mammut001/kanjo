@@ -31,10 +31,10 @@ struct ByModelView: View {
                 }
             }
             }
-            .listRowBackground(ReceiptPalette.paper)
+            .listRowBackground(Tide.card)
         }
         .scrollContentBackground(.hidden)
-        .background(ReceiptPalette.desk)
+        .background(Tide.canvas)
         .listStyle(.insetGrouped)
         .navigationTitle(L10n.tr("ios.all_models"))
         .navigationBarTitleDisplayMode(.inline)

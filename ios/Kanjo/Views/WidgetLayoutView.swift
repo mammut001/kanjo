@@ -66,10 +66,10 @@ struct WidgetLayoutView: View {
                 }
             }
             }
-            .listRowBackground(ReceiptPalette.paper)
+            .listRowBackground(Tide.card)
         }
         .scrollContentBackground(.hidden)
-        .background(ReceiptPalette.desk)
+        .background(Tide.canvas)
         .environment(\.editMode, .constant(.active))
         .navigationTitle(L10n.tr("ios.widget_layout.title"))
         .navigationBarTitleDisplayMode(.inline)

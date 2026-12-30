@@ -7,6 +7,8 @@ on:
     branches: [main]
     tags: ["v*"]
   pull_request:
+  # Started by hand from the Actions tab; the only way to run the iPhone job.
+  workflow_dispatch:
 
 # A newer push to the same pull request or to main replaces the run before it. Tags always finish.
 concurrency:
@@ -75,6 +77,8 @@ jobs:
 
   ios:
     name: iPhone app (build + test)
+    # Off for pushes and pull requests: the iPhone app is built and tested on a developer Mac.
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-26
     timeout-minutes: 45
     steps:

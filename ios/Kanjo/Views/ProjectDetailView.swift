@@ -36,22 +36,19 @@ struct ProjectDetailView: View {
             .padding(.top, 12)
             .padding(.bottom, 24)
         }
-        .background(ReceiptPalette.desk)
-        .navigationTitle("")
+        .background(Tide.canvas)
+        .navigationTitle(project.name)
         .navigationBarTitleDisplayMode(.inline)
     }
 
     private func header(_ result: FilteredProject, range: TimeRange, todayUnknown: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(project.name)
-                .font(.title2.weight(.semibold))
-                .lineLimit(2)
             RangeSegmentedPicker(selection: $range, report: report)
             HStack(alignment: .bottom, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Text(todayUnknown ? "—" : Fmt.money(result.cost, currency: currency))
-                            .font(.system(size: 46, weight: .semibold, design: .monospaced))
+                            .font(.system(size: 42, weight: .bold, design: .rounded))
                             .monospacedDigit()
                             .lineLimit(1)
                             .minimumScaleFactor(0.55)
@@ -65,12 +62,12 @@ struct ProjectDetailView: View {
                     if !todayUnknown {
                         Text(sessionSummary(result))
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Tide.secondary)
                             .monospacedDigit()
                         if result.credits > 0 {
                             Text(L10n.tr("overview.credits_count", Fmt.credits(result.credits)))
                                 .font(.footnote)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Tide.secondary)
                                 .monospacedDigit()
                         }
                     }
@@ -79,7 +76,7 @@ struct ProjectDetailView: View {
                 VStack(alignment: .trailing, spacing: 3) {
                     Text(L10n.tr("project.last_8_weeks"))
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Tide.secondary)
                     ProjectHeatStrip(weeks: project.heatWeeks(endingOn: report.heatEndDate, timezone: RangeEngine.timezone(of: report)))
                 }
                 .padding(.bottom, 4)
@@ -87,12 +84,13 @@ struct ProjectDetailView: View {
             if todayUnknown {
                 Text(TodayStatus.noUpdateMessage(for: report))
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Tide.secondary)
                     .monospacedDigit()
                     .fixedSize(horizontal: false, vertical: true)
             }
             RangeCaptionText(range: range, report: report)
         }
+        .tideHero(level: 0.42)
     }
 
     private func sessionSummary(_ result: FilteredProject) -> String {
@@ -138,7 +136,7 @@ struct ProjectDetailView: View {
                 } else {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(Fmt.tokens(result.tokens))
-                            .font(.system(size: 15, weight: .medium, design: .monospaced).monospacedDigit())
+                            .font(.system(size: 15, weight: .medium, design: .rounded).monospacedDigit())
                         Text(L10n.tr("project.breakdown_all_only"))
                             .font(.caption2)
                             .foregroundStyle(.secondary)
@@ -146,7 +144,7 @@ struct ProjectDetailView: View {
                     }
                 }
             }
-            .padding(14)
+            .padding(16)
             .kanjoCard()
         }
     }
@@ -175,7 +173,7 @@ struct ProjectDetailView: View {
             }
             .clipShape(Capsule())
         }
-        .frame(height: 4)
+        .frame(height: 12)
     }
 
     private func agentsSection(_ result: FilteredProject) -> some View {
@@ -192,7 +190,7 @@ struct ProjectDetailView: View {
                 ForEach(result.byAgent) { agent in
                     VStack(alignment: .leading, spacing: 5) {
                         ValueRow(spacing: 6) {
-                            BrandMarkView(id: agent.agent, size: 15)
+                            BrandTile(agent: agent.agent, size: 30)
                             Text(agent.label)
                                 .font(.subheadline)
                                 .lineLimit(1)
@@ -207,18 +205,7 @@ struct ProjectDetailView: View {
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
                             .fixedSize(horizontal: false, vertical: true)
-                        GeometryReader { geo in
-                            ZStack(alignment: .leading) {
-                                Capsule().fill(Color.primary.opacity(0.06))
-                                Capsule()
-                                    .fill(IOSPalette.agent(agent.agent))
-                                    .frame(width: LayoutMath.barWidth(
-                                        available: geo.size.width,
-                                        fraction: maxCost > 0 ? agent.cost / maxCost : 0
-                                    ))
-                            }
-                        }
-                        .frame(height: 8)
+                        TideBar(fraction: maxCost > 0 ? agent.cost / maxCost : 0, tint: IOSPalette.agent(agent.agent))
                     }
                 }
                 if !shares.isEmpty {
@@ -234,7 +221,7 @@ struct ProjectDetailView: View {
                     .padding(.top, 1)
                 }
             }
-            .padding(14)
+            .padding(16)
             .kanjoCard()
         }
     }
@@ -312,8 +299,8 @@ struct ProjectDetailView: View {
                             x: .value(L10n.tr("chart.day"), point.date, unit: .day),
                             y: .value(L10n.tr("chart.cost"), point.cost)
                         )
-                        .foregroundStyle(IOSPalette.agent(dominantKey(result)))
-                        .cornerRadius(2)
+                        .foregroundStyle(Tide.accent)
+                        .cornerRadius(4)
                     }
                     .chartXScale(domain: domain)
                     .chartXAxis {
@@ -341,7 +328,7 @@ struct ProjectDetailView: View {
                     .frame(height: 180)
                 }
             }
-            .padding(14)
+            .padding(16)
             .kanjoCard()
         }
     }
@@ -354,9 +341,6 @@ struct ProjectDetailView: View {
         }
     }
 
-    private func dominantKey(_ result: FilteredProject) -> String {
-        dominantAgent(result.byAgent)?.agent ?? result.byAgent.first?.agent ?? "unknown"
-    }
 }
 
 private struct DayPoint: Identifiable {

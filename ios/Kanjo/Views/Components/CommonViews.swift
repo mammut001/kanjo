@@ -7,8 +7,10 @@ struct SectionHeader: View {
 
     var body: some View {
         Text(title)
-            .font(.headline)
+            .font(.title3.bold())
             .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, 4)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -24,7 +26,7 @@ struct SampleBanner: View {
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: realDataAvailable ? "checkmark.circle.fill" : "sparkles")
-                .foregroundStyle(realDataAvailable ? Color.accentColor : IOSPalette.agent("claude"))
+                .foregroundStyle(realDataAvailable ? Tide.accent : IOSPalette.agent("claude"))
                 .accessibilityHidden(true)
             Text(L10n.tr(realDataAvailable ? "ios.sample.arrived" : "ios.sample.banner"))
                 .font(.caption)
@@ -38,10 +40,10 @@ struct SampleBanner: View {
             } label: {
                 Text(L10n.tr(realDataAvailable ? "ios.sample.show_real" : "ios.sample.exit"))
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(realDataAvailable ? Color.white : Color.primary)
+                    .foregroundStyle(realDataAvailable ? Tide.onInk : Tide.primary)
                     .padding(.horizontal, 12)
                     .frame(minHeight: 32)
-                    .background(realDataAvailable ? Color.accentColor : Color(uiColor: .tertiarySystemFill), in: Capsule())
+                    .background(realDataAvailable ? Tide.ink : Tide.track, in: Capsule())
             }
             .buttonStyle(.plain)
         }
@@ -51,119 +53,11 @@ struct SampleBanner: View {
     }
 }
 
-private struct KanjoCard: ViewModifier {
-    @Environment(\.receiptStyle) private var receipt
-
-    func body(content: Content) -> some View {
-        content
-            .background(
-                receipt ? ReceiptPalette.paper : Color(uiColor: .secondarySystemGroupedBackground),
-                in: RoundedRectangle(cornerRadius: receipt ? 6 : 16, style: .continuous)
-            )
-    }
-}
-
-/// 总览页的「小票」样式（勘定 = 结账）。只在设了 `receiptStyle` 的视图里生效。
-enum ReceiptPalette {
-    static let desk = dynamic(light: 0xE9E2D0, dark: 0x12100C)
-    static let paper = dynamic(light: 0xFFFDF7, dark: 0x25221B)
-    static let stamp = dynamic(light: 0xC0392B, dark: 0xE8685A)
-    static let rule = Color.primary.opacity(0.22)
-
-    private static func dynamic(light: UInt32, dark: UInt32) -> Color {
-        Color(uiColor: UIColor { traits in
-            let v = traits.userInterfaceStyle == .dark ? dark : light
-            return UIColor(red: CGFloat((v >> 16) & 0xFF) / 255, green: CGFloat((v >> 8) & 0xFF) / 255,
-                           blue: CGFloat(v & 0xFF) / 255, alpha: 1)
-        })
-    }
-}
-
-private struct ReceiptStyleKey: EnvironmentKey {
-    static let defaultValue = false
-}
-
-extension EnvironmentValues {
-    var receiptStyle: Bool {
-        get { self[ReceiptStyleKey.self] }
-        set { self[ReceiptStyleKey.self] = newValue }
-    }
-}
-
 extension View {
-    /// 整个 App 的小票样式：纸卡片 + 等宽字体。
-    func receiptSkin() -> some View {
-        environment(\.receiptStyle, true).fontDesign(.monospaced)
+    /// 没有内边距的卡片，行自己留边距。
+    func kanjoCard() -> some View {
+        background(Tide.card, in: RoundedRectangle(cornerRadius: Tide.cardRadius, style: .continuous))
     }
-}
-
-/// 上下撕口是锯齿的纸条。
-struct TornPaper: Shape {
-    var tooth: CGFloat = 6
-
-    func path(in rect: CGRect) -> Path {
-        let count = max(1, Int((rect.width / (tooth * 2)).rounded()))
-        let step = rect.width / CGFloat(count)
-        var path = Path()
-        path.move(to: CGPoint(x: rect.minX, y: rect.minY + tooth))
-        for i in 0..<count {
-            let x = rect.minX + CGFloat(i) * step
-            path.addLine(to: CGPoint(x: x + step / 2, y: rect.minY))
-            path.addLine(to: CGPoint(x: x + step, y: rect.minY + tooth))
-        }
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - tooth))
-        for i in 0..<count {
-            let x = rect.maxX - CGFloat(i) * step
-            path.addLine(to: CGPoint(x: x - step / 2, y: rect.maxY))
-            path.addLine(to: CGPoint(x: x - step, y: rect.maxY - tooth))
-        }
-        path.closeSubpath()
-        return path
-    }
-}
-
-/// 小票上的一行：名目……点线……金额。大字号放不下时金额另起一行，数字不截断。
-struct ReceiptLine: View {
-    let label: String
-    let value: String
-
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(label).layoutPriority(1)
-                Line()
-                    .stroke(ReceiptPalette.rule, style: StrokeStyle(lineWidth: 1.5, dash: [1.5, 4]))
-                    .frame(height: 1)
-                Text(value)
-                    .fontWeight(.bold)
-                    .layoutPriority(1)
-            }
-            VStack(alignment: .leading, spacing: 1) {
-                Text(label)
-                Text(value)
-                    .fontWeight(.bold)
-                    .minimumScaleFactor(0.5)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-            }
-        }
-        .font(.footnote)
-        .monospacedDigit()
-        .lineLimit(1)
-        .accessibilityElement(children: .combine)
-    }
-
-    private struct Line: Shape {
-        func path(in rect: CGRect) -> Path {
-            var path = Path()
-            path.move(to: CGPoint(x: rect.minX, y: rect.midY))
-            path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
-            return path
-        }
-    }
-}
-
-extension View {
-    func kanjoCard() -> some View { modifier(KanjoCard()) }
 }
 
 /// 报告里没有 quota_windows / subscriptions 时，Since reset / Billing cycle 没有可用起点。
@@ -242,9 +136,9 @@ struct RangeSegmentedPicker: View {
             }
             .foregroundStyle(.primary)
             .padding(.horizontal, 12)
-            .frame(minHeight: 36)
-            .background(Capsule().fill(Color.primary.opacity(0.07)))
-            .contentShape(Capsule())
+            .frame(minHeight: 40)
+            .background(Tide.card.opacity(0.85), in: RoundedRectangle(cornerRadius: Tide.controlRadius, style: .continuous))
+            .contentShape(Rectangle())
         }
         .tint(.primary)
         .accessibilityIdentifier("range.menu")
@@ -294,22 +188,8 @@ struct AgentDot: View {
     }
 }
 
-struct AgentDots: View {
-    let agents: [AgentCost]
-
-    var body: some View {
-        HStack(spacing: 3) {
-            ForEach(agents.prefix(3)) { agent in
-                AgentDot(agent: agent.agent, size: 7)
-            }
-        }
-        .accessibilityHidden(true)
-    }
-}
-
 struct QuotaBarRow: View {
     let row: QuotaRow
-    let agent: String
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
@@ -352,7 +232,7 @@ struct QuotaBarRow: View {
                     ZStack(alignment: .leading) {
                         Capsule().fill(Color.primary.opacity(0.08))
                         Capsule()
-                            .fill(tint(for: used))
+                            .fill(SubscriptionValue.level(used).tone.accent)
                             .frame(width: LayoutMath.barWidth(available: geo.size.width,
                                                               fraction: remaining / 100,
                                                               minWidth: 0))
@@ -377,14 +257,6 @@ struct QuotaBarRow: View {
                 .accessibilityElement(children: .combine)
         }
     }
-
-    private func tint(for usedPercent: Double) -> Color {
-        switch SubscriptionValue.level(usedPercent) {
-        case .normal: return IOSPalette.agent(agent)
-        case .warning: return IOSPalette.quotaWarn
-        case .critical: return IOSPalette.bad
-        }
-    }
 }
 
 struct ProjectRowView: View {
@@ -395,18 +267,18 @@ struct ProjectRowView: View {
 
     var body: some View {
         ValueRow(spacing: 10) {
+            BrandTile(agent: dominantAgent(project.byAgent)?.agent ?? project.byAgent.first?.agent ?? "unknown")
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     if isPinned {
                         Image(systemName: "pin.fill")
                             .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(Tide.accent)
                             .accessibilityLabel(L10n.tr("overview.badge.pinned"))
                     }
                     Text(project.name)
                         .font(.subheadline.weight(.medium))
                         .lineLimit(1)
-                    AgentDots(agents: project.byAgent)
                 }
                 Text(detail)
                     .font(.caption)
@@ -513,7 +385,7 @@ struct TokenMetric: View {
                     .lineLimit(1)
             }
             Text(Fmt.tokens(value))
-                .font(.system(size: valueSize, weight: .medium, design: .monospaced).monospacedDigit())
+                .font(.system(size: valueSize, weight: .medium, design: .rounded).monospacedDigit())
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
         }
@@ -524,12 +396,23 @@ struct TokenMetric: View {
 struct ModelRowView: View {
     let model: ModelCost
     let currency: String
+    /// 相对最贵那个模型的长度，0…1；nil 时不画条。
+    var share: Double?
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            details
+            if let share { TideBar(fraction: share, tint: IOSPalette.agent(model.agent)) }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 11)
+    }
+
+    private var details: some View {
         ValueRow(spacing: 8) {
             AgentDot(agent: model.agent, size: 7)
             Text(model.model)
-                .font(.system(.subheadline, design: .monospaced))
+                .font(.system(.subheadline, design: .rounded))
                 .lineLimit(1)
                 .truncationMode(.middle)
             if model.estimated {
@@ -553,8 +436,27 @@ struct ModelRowView: View {
                 .monospacedDigit()
                 .frame(minWidth: 64, alignment: .trailing)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
+    }
+}
+
+/// 细长的圆角进度条。
+struct TideBar: View {
+    let fraction: Double
+    let tint: Color
+    var height: CGFloat = 8
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Tide.track)
+                Capsule()
+                    .fill(tint)
+                    .frame(width: LayoutMath.barWidth(available: geo.size.width, fraction: min(1, max(0, fraction)),
+                                                      minWidth: fraction > 0 ? 4 : 0))
+            }
+        }
+        .frame(height: height)
+        .accessibilityHidden(true)
     }
 }
 
@@ -595,7 +497,7 @@ struct SessionRowView: View {
                 .fixedSize(horizontal: false, vertical: true)
             if !session.models.isEmpty {
                 Text(session.models.joined(separator: ", "))
-                    .font(.system(.caption2, design: .monospaced))
+                    .font(.system(.caption2, design: .rounded))
                     .foregroundStyle(.tertiary)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -686,7 +588,7 @@ struct SessionListView: View {
                              ? L10n.tr("overview.subscription_value.show_less")
                              : L10n.tr("overview.subscription_value.show_more", list.count - initialLimit))
                             .font(.footnote)
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(Tide.accent)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 11)

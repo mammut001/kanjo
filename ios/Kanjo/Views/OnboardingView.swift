@@ -68,7 +68,7 @@ struct OnboardingView: View {
             .padding(.bottom, 24)
             .frame(maxWidth: .infinity)
         }
-        .background(ReceiptPalette.desk)
+        .background(Tide.canvas)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !dynamicTypeSize.isAccessibilitySize {
                 pinnedActionBar
@@ -120,7 +120,7 @@ struct OnboardingView: View {
                 Text(L10n.tr("ios.onboarding.back"))
                     .font(.body)
             }
-            .foregroundStyle(Color.accentColor)
+            .foregroundStyle(Tide.accent)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
@@ -133,7 +133,7 @@ struct OnboardingView: View {
             ForEach(OnboardingStep.allCases) { item in
                 let isCurrent = item == step
                 Capsule()
-                    .fill(isCurrent ? Color.accentColor : Color.primary.opacity(0.18))
+                    .fill(isCurrent ? Tide.accent : Color.primary.opacity(0.18))
                     .frame(width: isCurrent ? 20 : 7, height: 7)
             }
         }
@@ -295,7 +295,7 @@ struct OnboardingView: View {
                 .padding(.bottom, 12)
                 .frame(maxWidth: .infinity)
         }
-        .background(ReceiptPalette.desk)
+        .background(Tide.canvas)
     }
 
     @ViewBuilder
@@ -322,8 +322,8 @@ struct OnboardingView: View {
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 8)
-                            .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            .foregroundStyle(.white)
+                            .background(Tide.ink, in: RoundedRectangle(cornerRadius: Tide.controlRadius, style: .continuous))
+                            .foregroundStyle(Tide.onInk)
                     }
                     checkNowButton(isPrimary: false)
                 } else {
@@ -342,8 +342,8 @@ struct OnboardingView: View {
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .foregroundStyle(.white)
+                .background(Tide.ink, in: RoundedRectangle(cornerRadius: Tide.controlRadius, style: .continuous))
+                .foregroundStyle(Tide.onInk)
         }
         .buttonStyle(.plain)
     }
@@ -356,7 +356,7 @@ struct OnboardingView: View {
                 if isCheckingNow {
                     ProgressView()
                         .controlSize(.small)
-                        .tint(isPrimary ? .white : .primary)
+                        .tint(isPrimary ? Tide.onInk : Tide.primary)
                 }
                 Text(L10n.tr(isCheckingNow ? "ios.onboarding.waiting.checking" : "ios.onboarding.waiting.check_now"))
                     .font(isPrimary ? .body.weight(.semibold) : .body.weight(.medium))
@@ -366,10 +366,10 @@ struct OnboardingView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .background(
-                isPrimary ? Color.accentColor : Color(uiColor: .tertiarySystemFill),
-                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                isPrimary ? Tide.ink : Tide.track,
+                in: RoundedRectangle(cornerRadius: Tide.controlRadius, style: .continuous)
             )
-            .foregroundStyle(isPrimary ? Color.white : Color.primary)
+            .foregroundStyle(isPrimary ? Tide.onInk : Tide.primary)
             .opacity(isCheckingNow ? 0.8 : 1)
         }
         .buttonStyle(.plain)
@@ -386,7 +386,7 @@ struct OnboardingView: View {
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(Tide.track, in: RoundedRectangle(cornerRadius: Tide.controlRadius, style: .continuous))
                 .foregroundStyle(.primary)
         }
         .buttonStyle(.plain)
@@ -402,10 +402,10 @@ struct OnboardingView: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
                 .background(
-                    isPrimary ? Color.accentColor : Color(uiColor: .tertiarySystemFill),
-                    in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    isPrimary ? Tide.ink : Tide.track,
+                    in: RoundedRectangle(cornerRadius: Tide.controlRadius, style: .continuous)
                 )
-                .foregroundStyle(isPrimary ? Color.white : Color.accentColor)
+                .foregroundStyle(isPrimary ? Tide.onInk : Tide.accent)
         }
         .buttonStyle(.plain)
     }
@@ -446,11 +446,11 @@ struct OnboardingView: View {
                 Text(L10n.tr(copiedLink ? "menu.copied" : "ios.empty.copy_link"))
             }
             .font(.caption.weight(.medium))
-            .foregroundStyle(copiedLink ? IOSPalette.good : Color.accentColor)
+            .foregroundStyle(copiedLink ? IOSPalette.good : Tide.accent)
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             .frame(minHeight: 44)
-            .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+            .background(Tide.track, in: Capsule())
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -461,9 +461,9 @@ struct OnboardingView: View {
         HStack(alignment: .top, spacing: 12) {
             Text(number)
                 .font(.caption.weight(.bold))
-                .foregroundStyle(.white)
+                .foregroundStyle(Tide.onInk)
                 .frame(width: stepCircleSize, height: stepCircleSize)
-                .background(Circle().fill(Color.accentColor))
+                .background(Circle().fill(Tide.ink))
                 .accessibilityHidden(true)
             Text(text)
                 .font(.subheadline)
@@ -565,7 +565,7 @@ struct ConnectedView: View {
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                         Text(Fmt.money(report.totals.cost, currency: report.currency))
-                            .font(.system(.largeTitle, design: .monospaced).weight(.bold))
+                            .font(.system(.largeTitle, design: .rounded).weight(.bold))
                             .monospacedDigit()
                             .lineLimit(1)
                             .minimumScaleFactor(0.6)
@@ -595,7 +595,7 @@ struct ConnectedView: View {
             .padding(.bottom, 24)
             .frame(maxWidth: .infinity)
         }
-        .background(ReceiptPalette.desk)
+        .background(Tide.canvas)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !dynamicTypeSize.isAccessibilitySize {
                 VStack(spacing: 0) {
@@ -607,7 +607,7 @@ struct ConnectedView: View {
                         .padding(.bottom, 12)
                         .frame(maxWidth: .infinity)
                 }
-                .background(ReceiptPalette.desk)
+                .background(Tide.canvas)
             }
         }
     }
@@ -620,8 +620,8 @@ struct ConnectedView: View {
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .foregroundStyle(.white)
+                .background(Tide.ink, in: RoundedRectangle(cornerRadius: Tide.controlRadius, style: .continuous))
+                .foregroundStyle(Tide.onInk)
         }
         .buttonStyle(.plain)
     }
@@ -659,11 +659,11 @@ private struct OnboardingTreemapPreview: View {
                     if rect.width > 1, rect.height > 1, let tile = Self.byID[cell.id] {
                         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
                         ZStack(alignment: .topLeading) {
-                            shape.fill(IOSPalette.agent(tile.agent))
+                            shape.fill(IOSPalette.agent(tile.agent).opacity(0.3))
                             if rect.width >= 58, rect.height >= 34 {
                                 Text(tile.name)
                                     .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(IOSPalette.ink(onAgent: tile.agent))
+                                    .foregroundStyle(Tide.primary)
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.75)
                                     .padding(.horizontal, 8)

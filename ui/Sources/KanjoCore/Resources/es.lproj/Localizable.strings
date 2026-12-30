@@ -809,6 +809,8 @@
 "ios.sample.device_name" = "Mac de ejemplo";
 "ios.sample.not_found" = "No se encontraron los datos de ejemplo";
 "ios.quota.remaining_percent" = "%@ restante";
+"ios.quota.water_note" = "Nivel del agua = lo que queda";
+"ios.quota.running_low" = "Casi agotado";
 "ios.today.no_update" = "Tu Mac aún no ha enviado datos hoy · última actualización %@";
 "ios.onboarding.back" = "Atrás";
 "ios.onboarding.progress" = "Paso %d de %d";
@@ -840,6 +842,7 @@
 
 // iOS year recap
 "ios.recap.title" = "Resumen anual";
+"ios.recap.entry_detail" = "Tu uso de este año";
 "ios.recap.card_title" = "Kanjo · Resumen %@";
 "ios.recap.card_title_custom" = "Kanjo · Resumen de uso";
 "ios.recap.total_tokens" = "Tokens en total";
@@ -862,6 +865,7 @@
 "ios.recap.sample" = "Datos de ejemplo";
 "ios.recap.empty" = "Sin uso en este periodo.";
 "ios.recap.style" = "Estilo";
+"ios.recap.style.sea" = "Mar";
 "ios.recap.style.dark" = "Oscuro";
 "ios.recap.style.light" = "Claro";
 "ios.recap.style.receipt" = "Ticket";
@@ -883,11 +887,9 @@
 "ios.subs.count" = "Suscripciones";
 "ios.subs.missing_price" = "%d sin precio, fuera del total";
 "ios.subs.missing_date" = "%d sin día de renovación";
-"ios.subs.per_year" = "%@/año";
 "ios.subs.excluded" = "Fuera del total";
 "ios.subs.no_date" = "Día de renovación sin definir";
 "ios.subs.local_note" = "Se guarda solo en este iPhone. Los ajustes de tu Mac no cambian.";
-"ios.subs.presets" = "Elegir un plan habitual";
 "ios.subs.name" = "Nombre";
 "ios.subs.price" = "Precio";
 "ios.subs.period" = "Facturación";
@@ -897,3 +899,33 @@
 "ios.subs.renewal_day" = "Día de renovación";
 "ios.subs.include" = "Incluir en el total";
 "ios.subs.restore" = "Usar los valores del Mac";
+"ios.subs.period.quarterly" = "Trimestral";
+"ios.subs.period.half_yearly" = "Semestral";
+"ios.subs.all" = "Todas";
+"ios.subs.category" = "Categoría";
+"ios.subs.category.ai" = "IA";
+"ios.subs.category.video" = "Vídeo";
+"ios.subs.category.music" = "Música";
+"ios.subs.category.cloud" = "Nube";
+"ios.subs.category.software" = "Software";
+"ios.subs.category.games" = "Juegos";
+"ios.subs.category.reading" = "Lectura";
+"ios.subs.category.fitness" = "Deporte";
+"ios.subs.category.other" = "Otros";
+"ios.subs.section.soon" = "Se renuevan en 7 días";
+"ios.subs.section.later" = "Más adelante";
+"ios.subs.from_mac" = "De tu Mac";
+"ios.subs.currencies_apart" = "Cada moneda se suma por separado, sin conversión.";
+"ios.subs.charge" = "Importe de cada pago";
+"ios.subs.currency" = "Moneda";
+"ios.subs.what" = "Qué suscripción";
+"ios.subs.services" = "Servicios habituales";
+"ios.subs.ai_plans" = "Planes de IA";
+"ios.subs.reminder" = "Aviso de renovación";
+"ios.subs.reminder_detail" = "Una notificación a las 9:00 del día anterior, a tiempo para cancelar.";
+"ios.subs.include_detail" = "Desactívalo si paga otra persona.";
+"ios.subs.notifications_off" = "Las notificaciones de Kanjo están desactivadas y los avisos no pueden llegar.";
+"ios.subs.notify.title" = "%@ se renueva mañana";
+"ios.subs.notify.body" = "Cancela hoy si ya no lo necesitas.";
+"ios.subs.empty_title" = "Mira cuánto cuestan todas tus suscripciones";
+"ios.subs.empty_detail" = "Añade vídeo, música, nube, software y todo lo que pagues con regularidad.";

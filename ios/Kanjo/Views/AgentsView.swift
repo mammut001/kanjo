@@ -35,20 +35,17 @@ struct AgentsView: View {
                             .padding(14)
                             .kanjoCard()
                     } else {
-                        VStack(spacing: 0) {
-                            ForEach(Array(result.rows.enumerated()), id: \.element.id) { index, row in
-                                if index > 0 {
-                                    Divider().padding(.horizontal, 14)
-                                }
+                        VStack(spacing: 12) {
+                            ForEach(result.rows) { row in
                                 NavigationLink {
                                     AgentDetailView(row: row, report: report, range: range)
                                 } label: {
                                     AgentRowView(row: row, currency: currency)
                                 }
                                 .buttonStyle(.plain)
+                                .kanjoCard()
                             }
                         }
-                        .kanjoCard()
                     }
                 }
             }
@@ -56,7 +53,7 @@ struct AgentsView: View {
             .padding(.top, 12)
             .padding(.bottom, 24)
         }
-        .background(ReceiptPalette.desk)
+        .background(Tide.canvas)
         .navigationTitle(L10n.tr("ios.agents"))
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -66,35 +63,36 @@ struct AgentsView: View {
             RangeSegmentedPicker(selection: $range, report: report)
             if todayUnknown {
                 Text("—")
-                    .font(.system(size: 30, weight: .semibold, design: .monospaced))
+                    .font(.system(size: 42, weight: .bold, design: .rounded))
                     .monospacedDigit()
                 Text(TodayStatus.noUpdateMessage(for: report))
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Tide.secondary)
                     .monospacedDigit()
                     .fixedSize(horizontal: false, vertical: true)
             } else {
                 AdaptiveStack(spacing: 6) {
                     Text(Fmt.money(result.totalCost, currency: currency))
-                        .font(.system(size: 30, weight: .semibold, design: .monospaced))
+                        .font(.system(size: 42, weight: .bold, design: .rounded))
                         .monospacedDigit()
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
                     Text(L10n.tr("overview.tokens_count", Fmt.tokens(result.totalTokens)))
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Tide.secondary)
                         .monospacedDigit()
                         .lineLimit(1)
                 }
                 if result.totalCredits > 0 {
                     Text(L10n.tr("overview.credits_count", Fmt.credits(result.totalCredits)))
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Tide.secondary)
                         .monospacedDigit()
                 }
             }
             RangeCaptionText(range: resolvedRange(range, in: report).range, report: report)
         }
+        .tideHero(level: 0.42)
     }
 }
 
@@ -104,9 +102,9 @@ private struct AgentRowView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            HStack(spacing: 7) {
-                BrandMarkView(id: row.agent, size: 16)
-                AdaptiveStack(spacing: 7, stackedSpacing: 0) {
+            HStack(spacing: 12) {
+                BrandTile(agent: row.agent)
+                VStack(alignment: .leading, spacing: 2) {
                     Text(row.label)
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
@@ -147,12 +145,12 @@ private struct AgentRowView: View {
             if !row.quotaRows.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(row.quotaRows) { item in
-                        QuotaBarRow(row: item, agent: row.agent)
+                        QuotaBarRow(row: item)
                     }
                 }
             }
         }
-        .padding(14)
+        .padding(16)
         .contentShape(Rectangle())
     }
 }
@@ -180,7 +178,7 @@ private struct AgentDetailView: View {
             .padding(.top, 12)
             .padding(.bottom, 24)
         }
-        .background(ReceiptPalette.desk)
+        .background(Tide.canvas)
         .navigationTitle(row.label)
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -230,7 +228,7 @@ private struct AgentDetailView: View {
     private func modelRow(_ model: AgentModelRow) -> some View {
         ValueRow(spacing: 8) {
             Text(model.model)
-                .font(.system(.subheadline, design: .monospaced))
+                .font(.system(.subheadline, design: .rounded))
                 .lineLimit(1)
                 .truncationMode(.middle)
             if model.estimated {
@@ -270,7 +268,7 @@ private struct AgentDetailView: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                     Text(speed)
-                        .font(.system(size: 15, weight: .medium, design: .monospaced).monospacedDigit())
+                        .font(.system(size: 15, weight: .medium, design: .rounded).monospacedDigit())
                         .foregroundStyle(perf?.tps == nil ? .tertiary : .primary)
                 }
                 VStack(alignment: .leading, spacing: 2) {
@@ -278,7 +276,7 @@ private struct AgentDetailView: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                     Text(ttft)
-                        .font(.system(size: 15, weight: .medium, design: .monospaced).monospacedDigit())
+                        .font(.system(size: 15, weight: .medium, design: .rounded).monospacedDigit())
                         .foregroundStyle(perf?.ttftMedian == nil ? .tertiary : .primary)
                 }
                 Spacer(minLength: 0)

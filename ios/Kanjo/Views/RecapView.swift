@@ -13,7 +13,7 @@ struct RecapView: View {
         case custom
     }
 
-    @AppStorage("ios.recap.style", store: AppDefaults.store) private var styleRaw = RecapStyle.receipt.rawValue
+    @AppStorage("ios.recap.style", store: AppDefaults.store) private var styleRaw = RecapStyle.sea.rawValue
     @AppStorage("ios.recap.mask", store: AppDefaults.store) private var maskNames = false
     /// nil = 还没改过勾选，默认沿用总览里隐藏的项目。
     @AppStorage("ios.recap.excluded", store: AppDefaults.store) private var excludedRaw: String?
@@ -25,7 +25,7 @@ struct RecapView: View {
     @State private var shareItem: ShareItem?
     @Environment(\.requestReview) private var requestReview
 
-    private var style: RecapStyle { RecapStyle(rawValue: styleRaw) ?? .receipt }
+    private var style: RecapStyle { RecapStyle(rawValue: styleRaw) ?? .sea }
 
     private var excluded: Set<String> { ProjectPrefs.parse(excludedRaw ?? hiddenRaw) }
 
@@ -65,7 +65,7 @@ struct RecapView: View {
             Section {
                 if recap.tokens > 0 || recap.cost > 0 {
                     card
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: Tide.heroRadius, style: .continuous))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
                         .listRowInsets(EdgeInsets())
@@ -121,10 +121,10 @@ struct RecapView: View {
                 RepositoryLink()
                     .frame(maxWidth: .infinity)
             }
-            .listRowBackground(ReceiptPalette.paper)
+            .listRowBackground(Tide.card)
         }
         .scrollContentBackground(.hidden)
-        .background(ReceiptPalette.desk)
+        .background(Tide.canvas)
         .navigationTitle(L10n.tr("ios.recap.title"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
