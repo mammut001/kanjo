@@ -428,6 +428,10 @@ struct HoverCardOverlayHost: View {
         .onChange(of: payload?.id) { _ in
             scrollRevision &+= 1
         }
+        // 面板高度变了，锚点也跟着移动，要重新定位（否则截图里马赛克的卡片会落在面板外）。
+        .onChange(of: containerSize) { _ in
+            DispatchQueue.main.async { scrollRevision &+= 1 }   // 等 AppKit 排完版再量
+        }
     }
 
     private func resolveAnchor(
