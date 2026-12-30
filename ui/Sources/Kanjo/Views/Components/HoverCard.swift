@@ -756,7 +756,7 @@ struct QuotaCard: View {
     @ViewBuilder
     private func antigravityAccountsSection(_ agy: AntigravityAccounts) -> some View {
         if !rows.isEmpty {
-            Divider().opacity(0.3).padding(.vertical, 2)
+            TideDivider().opacity(0.3).padding(.vertical, 2)
         }
         let formattedDate = Fmt.shortDateTime(agy.windowStart)
         let title = AntigravityAccountLogic.sectionTitle(windowKind: agy.windowKind, windowStartFormatted: formattedDate)
@@ -1283,7 +1283,7 @@ struct ReconciliationHoverCard: View {
                 }
             }
             if !contract.isEmpty {
-                Divider().opacity(0.3)
+                TideDivider().opacity(0.3)
                 Text(contract)
                     .font(.system(size: 10))
                     .foregroundStyle(.secondary)

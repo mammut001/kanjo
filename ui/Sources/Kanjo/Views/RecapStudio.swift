@@ -67,7 +67,7 @@ struct RecapStudio: View {
                 .padding(18)
                 .frame(width: 330)
                 .frame(maxHeight: .infinity, alignment: .top)
-            Divider()
+            TideDivider(axis: .vertical)
             preview
         }
         .task(id: request) { await refresh(report, request: request) }

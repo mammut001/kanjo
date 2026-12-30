@@ -87,7 +87,7 @@ struct RowDivider: View {
     var inset: CGFloat = Metrics.rowInset
     var trailing: CGFloat = 0
     var body: some View {
-        Divider().opacity(0.6).padding(.leading, inset).padding(.trailing, trailing)
+        TideDivider().opacity(0.6).padding(.leading, inset).padding(.trailing, trailing)
     }
 }
 

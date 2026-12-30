@@ -389,7 +389,7 @@ struct DiskView: View {
             ? L10n.tr("disk.checking")
             : L10n.tr(titleKey, n, Fmt.bytes(bytes))
         return VStack(spacing: 0) {
-            Divider().opacity(0.6)
+            TideDivider().opacity(0.6)
             Button(action: dryRun) {
                 Text(title)
                     .font(.system(size: 12, weight: .semibold))

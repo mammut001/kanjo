@@ -461,18 +461,18 @@ struct AgentDetailCard: View {
         let content = VStack(alignment: .leading, spacing: 9) {
             headerBlock
             tokensBlock
-            Divider().opacity(0.45)
+            TideDivider().opacity(0.45)
             perfBlock
             if !accountShares.isEmpty {
-                Divider().opacity(0.45)
+                TideDivider().opacity(0.45)
                 byAccountBlock(shares: accountShares)
             }
             if !row.models.isEmpty {
-                Divider().opacity(0.45)
+                TideDivider().opacity(0.45)
                 modelsBlock
             }
             if !row.projectShares.isEmpty {
-                Divider().opacity(0.45)
+                TideDivider().opacity(0.45)
                 whereMoneyWentBlock
             }
         }

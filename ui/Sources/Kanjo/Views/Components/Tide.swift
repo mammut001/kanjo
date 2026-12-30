@@ -11,6 +11,8 @@ enum Tide {
     static let primary = AgentPalette.dynamic(light: 0x082128, dark: 0xEAF5F3)
     static let secondary = AgentPalette.dynamic(light: 0x37545C, dark: 0xB0C8CB)
     static let tertiary = AgentPalette.dynamic(light: 0x4C6970, dark: 0x92ADB1)
+    /// 行间细线。
+    static let line = primary.opacity(0.14)
     /// 选中的胶囊和主按钮：深墨色底，深色模式反过来。
     static let ink = AgentPalette.dynamic(light: 0x082B34, dark: 0xDDF1EE)
     static let onInk = AgentPalette.dynamic(light: 0xFFFFFF, dark: 0x071317)
@@ -123,6 +125,17 @@ extension View {
     func tideInk() -> some View {
         foregroundStyle(Tide.primary, Tide.secondary, Tide.tertiary)
             .tint(Tide.accent)
+    }
+}
+
+/// 细线。系统的 `Divider` 会跟着 `tideInk()` 的文字色变成深色粗线，所以自己画。
+struct TideDivider: View {
+    var axis: Axis = .horizontal
+
+    var body: some View {
+        Rectangle().fill(Tide.line)
+            .frame(width: axis == .vertical ? 1 : nil, height: axis == .horizontal ? 1 : nil)
+            .accessibilityHidden(true)
     }
 }
 

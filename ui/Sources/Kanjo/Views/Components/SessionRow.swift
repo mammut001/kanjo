@@ -165,7 +165,7 @@ struct SessionList: View {
 
     private func rows(_ shown: [Session]) -> some View {
         ForEach(Array(shown.enumerated()), id: \.offset) { i, s in
-            if i > 0 { Divider().opacity(0.6) }
+            if i > 0 { TideDivider().opacity(0.6) }
             SessionRow(
                 session: s,
                 threshold: threshold,
