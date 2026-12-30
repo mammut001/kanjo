@@ -13,7 +13,8 @@ struct RecapView: View {
         case custom
     }
 
-    @AppStorage("ios.recap.style", store: AppDefaults.store) private var styleRaw = RecapStyle.sea.rawValue
+    // 新的键：以前选过的样式不带过来，换新外观后先看到海水样式。
+    @AppStorage("ios.recap.style.tide", store: AppDefaults.store) private var styleRaw = RecapStyle.sea.rawValue
     @AppStorage("ios.recap.mask", store: AppDefaults.store) private var maskNames = false
     /// nil = 还没改过勾选，默认沿用总览里隐藏的项目。
     @AppStorage("ios.recap.excluded", store: AppDefaults.store) private var excludedRaw: String?
@@ -77,10 +78,20 @@ struct RecapView: View {
                 }
             }
             Section {
-                Picker(L10n.tr("ios.recap.style"), selection: $styleRaw) {
-                    ForEach(RecapStyle.allCases) { Text($0.title).tag($0.rawValue) }
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(L10n.tr("ios.recap.style"))
+                        .fontWeight(.semibold)
+                        .accessibilityAddTraits(.isHeader)
+                    ChipRow {
+                        ForEach(RecapStyle.allCases) { option in
+                            Button { styleRaw = option.rawValue } label: {
+                                TideChip(title: option.title, isSelected: style == option, inCard: true)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
                 }
-                .pickerStyle(.segmented)
+                .padding(.vertical, 6)
                 Picker(L10n.tr("ios.recap.period"), selection: Binding(get: { selectedPeriod }, set: { period = $0 })) {
                     ForEach(years, id: \.self) { Text(String($0)).tag(Period.year($0)) }
                     Text(L10n.tr("ios.recap.custom")).tag(Period.custom)
@@ -102,6 +113,7 @@ struct RecapView: View {
                         Toggle(isOn: binding(for: entry)) {
                             ValueRow {
                                 Text(entry.isUnattributed ? L10n.tr("overview.unattributed") : entry.name)
+                                    .fontWeight(.medium)
                                     .lineLimit(1)
                                     .truncationMode(.middle)
                             } value: {
@@ -114,6 +126,9 @@ struct RecapView: View {
                     }
                 } header: {
                     Text(L10n.tr("ios.projects"))
+                        .font(.title3.bold())
+                        .foregroundStyle(Tide.primary)
+                        .textCase(nil)
                 } footer: {
                     Text(L10n.tr("ios.recap.projects_footer"))
                 }

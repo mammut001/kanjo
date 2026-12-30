@@ -362,7 +362,7 @@ private struct PriceHero: View {
 }
 
 /// 横向滚动的一排胶囊，滚到卡片边缘。
-private struct ChipRow<Content: View>: View {
+struct ChipRow<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
