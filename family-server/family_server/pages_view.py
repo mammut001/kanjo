@@ -13,6 +13,8 @@ import json
 import os
 from typing import Dict, Optional, Sequence
 
+from . import phone_view
+
 # Unified design-system tokens shared across dashboard, /login, and /settings.
 THEME_TOKENS_CSS = """
         :root {
@@ -202,7 +204,7 @@ def render_login_html(
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  {phone_view.head_tags()}
   <meta name="color-scheme" content="light dark">
   <title>Kanjo 家庭用量 - 登录</title>
   {icon_link}
@@ -411,10 +413,11 @@ def render_login_html(
       font-size: 0.75rem;
       color: var(--text-muted);
     }}
+{phone_view.LOGIN_PHONE_CSS}
   </style>
 </head>
 <body>
-  <main class="login-card">
+  <main class="login-card water-hero">
     {brand_svg}
     <h1>Kanjo 家庭用量</h1>
     <p class="subtitle">{subtitle}</p>
@@ -488,7 +491,7 @@ def render_settings_html(
         '<html lang="zh-CN">',
         "<head>",
         '  <meta charset="utf-8">',
-        '  <meta name="viewport" content="width=device-width, initial-scale=1.0">',
+        '  ' + phone_view.head_tags(),
         '  <meta name="color-scheme" content="light dark">',
         "  <title>计费周期与管理设置 · Kanjo</title>",
         f"  {icon_link}",
@@ -878,8 +881,9 @@ def render_settings_html(
           }
           .member-actions { grid-column: 1 / -1; justify-content: flex-start; margin-top: 0.2rem; }
         }
-        </style>
-        """,
+""",
+        phone_view.SETTINGS_PHONE_CSS,
+        "  </style>",
         "</head>",
         "<body>",
         '  <div class="container">',

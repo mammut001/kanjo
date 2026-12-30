@@ -20,6 +20,7 @@ from zoneinfo import ZoneInfo
 
 from . import auth
 from . import db
+from . import phone_view
 from . import ranges
 from .aggregate import merge_member_reports
 from .rate_limit import RateLimiter
@@ -1547,7 +1548,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     self._send_response_with_headers(
                         HTTPStatus.FORBIDDEN,
                         "text/html; charset=utf-8",
-                        b'<!DOCTYPE html><html><body><h1>403 Forbidden: Settings disabled in anonymous mode</h1></body></html>',
+                        phone_view.render_error_html("403 Forbidden: Settings disabled in anonymous mode", "当前为只读模式，网页设置已关闭"),
                     )
                 return False, None, False
             return True, None, False
@@ -1582,7 +1583,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     self._send_response_with_headers(
                         HTTPStatus.FORBIDDEN,
                         "text/html; charset=utf-8",
-                        b'<!DOCTYPE html><html><body><h1>403 Forbidden: Admin access required</h1></body></html>',
+                        phone_view.render_error_html("403 Forbidden: Admin access required", "只有家庭管理员可以打开设置"),
                         is_authenticated=True,
                     )
                 return False, None, True
@@ -1920,6 +1921,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
             if safe_target.startswith(static_dir) and os.path.isfile(safe_target):
                 if safe_target.endswith(".js"):
                     mime = "application/javascript; charset=utf-8"
+                elif safe_target.endswith(".webmanifest"):
+                    mime = "application/manifest+json"
                 else:
                     mime, _ = mimetypes.guess_type(safe_target)
                     if not mime:
@@ -2002,7 +2005,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                         self._send_response_with_headers(
                             HTTPStatus.FORBIDDEN,
                             "text/html; charset=utf-8",
-                            b'<!DOCTYPE html><html><body><h1>403 Forbidden: Settings disabled in anonymous mode</h1></body></html>',
+                            phone_view.render_error_html("403 Forbidden: Settings disabled in anonymous mode", "当前为只读模式，网页设置已关闭"),
                         )
                     return
                 self._handle_settings_get(user_email=None, is_authenticated=False)
@@ -2011,7 +2014,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send_response_with_headers(
                 HTTPStatus.NOT_FOUND,
                 "text/html; charset=utf-8",
-                b'<!DOCTYPE html><html><body><h1>404 Not Found</h1></body></html>',
+                phone_view.render_error_html("404 Not Found", "找不到这个页面"),
             )
             return
 
@@ -2062,7 +2065,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     self._send_response_with_headers(
                         HTTPStatus.FORBIDDEN,
                         "text/html; charset=utf-8",
-                        b'<!DOCTYPE html><html><body><h1>403 Forbidden: Admin access required</h1></body></html>',
+                        phone_view.render_error_html("403 Forbidden: Admin access required", "只有家庭管理员可以打开设置"),
                         is_authenticated=True,
                     )
                     return
@@ -2075,7 +2078,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self._send_response_with_headers(
             HTTPStatus.NOT_FOUND,
             "text/html; charset=utf-8",
-            b'<!DOCTYPE html><html><body><h1>404 Not Found</h1></body></html>',
+            phone_view.render_error_html("404 Not Found", "找不到这个页面"),
             is_authenticated=True,
         )
 
@@ -2237,7 +2240,13 @@ class DashboardHandler(BaseHTTPRequestHandler):
                         self._send_response_with_headers(
                             HTTPStatus.UNAUTHORIZED,
                             "text/html; charset=utf-8",
-                            b'<!DOCTYPE html><html><body><h1>401 Unauthorized: Invalid token</h1><p><a href="/login">Back to login</a></p></body></html>',
+                            phone_view.render_error_html(
+                                "401 Unauthorized: Invalid token",
+                                "访问令牌无效，请检查后重试",
+                                link="/login",
+                                link_text="返回登录",
+                                wide_html='<p><a href="/login">Back to login</a></p>',
+                            ),
                         )
                     return
 
