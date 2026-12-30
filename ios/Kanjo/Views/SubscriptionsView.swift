@@ -192,6 +192,7 @@ struct SubscriptionsView: View {
                 stat(L10n.tr("ios.subs.count"), ["\(totals.count)"])
             }
             .padding(.top, 10)
+            if totals.trials > 0 { note(L10n.tr("ios.subs.trial.not_counted", totals.trials)) }
             if totals.missingPrice > 0 { note(L10n.tr("ios.subs.missing_price", totals.missingPrice)) }
             if totals.missingDate > 0 { note(L10n.tr("ios.subs.missing_date", totals.missingDate)) }
         }
@@ -247,8 +248,10 @@ struct SubscriptionsView: View {
     // MARK: - 清单
 
     private func sections(_ lines: [SubscriptionLine]) -> [(title: String, lines: [SubscriptionLine])] {
-        let counted = lines.filter { !$0.isExcluded }
+        let active = lines.filter { !$0.isExcluded }
+        let counted = active.filter { $0.trialEnd == nil }
         return [
+            (L10n.tr("ios.subs.trial"), active.filter { $0.trialEnd != nil }),
             (L10n.tr("ios.subs.section.soon"), counted.filter { daysLeft($0).map { $0 <= 7 } ?? false }),
             (L10n.tr("ios.subs.section.later"), counted.filter { daysLeft($0).map { $0 > 7 } ?? false }),
             (L10n.tr("ios.subs.no_date"), counted.filter { $0.nextRenewal == nil }),
@@ -306,13 +309,18 @@ struct SubscriptionsView: View {
     private func caption(_ line: SubscriptionLine) -> some View {
         let days = daysLeft(line)
         var parts: [String] = []
+        let isTrial = line.trialEnd != nil
         switch days {
+        case .some(...1) where isTrial: parts.append(L10n.tr("ios.subs.trial.ends_tomorrow"))
+        case .some where isTrial: parts.append(L10n.tr("ios.subs.trial.days_left", days ?? 0))
         case .some(...0): parts.append(L10n.tr("fmt.renews_today"))
         case .some(1): parts.append(L10n.tr("fmt.renews_tomorrow"))
         case .some(2...7): parts.append(L10n.tr("fmt.renews_in_days", days ?? 0))
         default: break
         }
-        if let next = line.nextRenewal { parts.append(shortDate(next)) }
+        if let next = line.nextRenewal {
+            parts.append(isTrial ? L10n.tr("ios.subs.trial.first_charge", shortDate(next)) : shortDate(next))
+        }
         if line.period != .monthly { parts.append(line.period.title) }
         if case .mac = line.source { parts.append(L10n.tr("ios.subs.from_mac")) }
         let isSoon = !line.isExcluded && (days.map { $0 <= 7 } ?? false)

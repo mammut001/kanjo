@@ -927,5 +927,17 @@
 "ios.subs.notifications_off" = "Notifications for Kanjo are off, so renewal reminders cannot arrive.";
 "ios.subs.notify.title" = "%@ renews tomorrow";
 "ios.subs.notify.body" = "Cancel today if you no longer need it.";
+"ios.subs.trial" = "Free trial";
+"ios.subs.trial_detail" = "For any app or service that starts charging when the trial ends.";
+"ios.subs.trial.ends" = "Trial ends";
+"ios.subs.trial.charge" = "Price after the trial";
+"ios.subs.trial.reminder_detail" = "Notifications at 9:00 two days and one day before the trial ends, in time to cancel.";
+"ios.subs.trial.not_counted" = "%d on a free trial, not in the total yet";
+"ios.subs.trial.ends_tomorrow" = "Trial ends tomorrow";
+"ios.subs.trial.days_left" = "%d days of trial left";
+"ios.subs.trial.first_charge" = "first charge %@";
+"ios.subs.notify.trial_tomorrow" = "%@: free trial ends tomorrow";
+"ios.subs.notify.trial_in_2_days" = "%@: free trial ends in 2 days";
+"ios.subs.notify.trial_body" = "Cancel now if you don’t want to be charged.";
 "ios.subs.empty_title" = "See what all your subscriptions cost";
 "ios.subs.empty_detail" = "Add video, music, cloud storage, software and anything else you pay for regularly.";

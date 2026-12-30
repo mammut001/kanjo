@@ -927,5 +927,17 @@
 "ios.subs.notifications_off" = "Mitteilungen für Kanjo sind ausgeschaltet, Erinnerungen kommen daher nicht an.";
 "ios.subs.notify.title" = "%@ verlängert sich morgen";
 "ios.subs.notify.body" = "Kündige heute, wenn du es nicht mehr brauchst.";
+"ios.subs.trial" = "Kostenloser Testzeitraum";
+"ios.subs.trial_detail" = "Für jede App und jeden Dienst, der danach automatisch abbucht.";
+"ios.subs.trial.ends" = "Test endet";
+"ios.subs.trial.charge" = "Preis nach dem Test";
+"ios.subs.trial.reminder_detail" = "Mitteilungen um 9 Uhr zwei Tage und einen Tag vor dem Ende, rechtzeitig zum Kündigen.";
+"ios.subs.trial.not_counted" = "%d im kostenlosen Test, noch nicht in der Summe";
+"ios.subs.trial.ends_tomorrow" = "Test endet morgen";
+"ios.subs.trial.days_left" = "Noch %d Tage Test";
+"ios.subs.trial.first_charge" = "erste Abbuchung %@";
+"ios.subs.notify.trial_tomorrow" = "%@: Der kostenlose Test endet morgen";
+"ios.subs.notify.trial_in_2_days" = "%@: Der kostenlose Test endet in 2 Tagen";
+"ios.subs.notify.trial_body" = "Kündige jetzt, wenn nichts abgebucht werden soll.";
 "ios.subs.empty_title" = "Sieh, was alle deine Abos kosten";
 "ios.subs.empty_detail" = "Füge Video, Musik, Cloud-Speicher, Software und alles andere hinzu, was du regelmäßig bezahlst.";

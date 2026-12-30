@@ -1,7 +1,7 @@
 import KanjoCore
 import UserNotifications
 
-/// 续费前一天的本地通知。每次把自己的通知全部撤下再重排，清单就是唯一依据。
+/// 续费和免费试用到期前的本地通知。每次把自己的通知全部撤下再重排，清单就是唯一依据。
 @MainActor
 final class SubscriptionReminderScheduler {
     static let shared = SubscriptionReminderScheduler()
@@ -43,8 +43,15 @@ final class SubscriptionReminderScheduler {
 
     private static func request(_ reminder: SubscriptionReminder) -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
-        content.title = L10n.tr("ios.subs.notify.title", reminder.name)
-        let cancel = L10n.tr("ios.subs.notify.body")
+        let cancel: String
+        if let days = reminder.trialDaysLeft {
+            content.title = L10n.tr(days == 1 ? "ios.subs.notify.trial_tomorrow" : "ios.subs.notify.trial_in_2_days",
+                                    reminder.name)
+            cancel = L10n.tr("ios.subs.notify.trial_body")
+        } else {
+            content.title = L10n.tr("ios.subs.notify.title", reminder.name)
+            cancel = L10n.tr("ios.subs.notify.body")
+        }
         if let price = reminder.price {
             content.body = SubscriptionLedger.money(price, currency: reminder.currency) + " · " + cancel
         } else {
