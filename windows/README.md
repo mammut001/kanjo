@@ -172,18 +172,16 @@ Body 14 / Caption 12。Windows 上用 Segoe UI Variable（回退 Segoe UI）。
 | primary 文字 | `#082128` | `#EAF5F3` | ≥ 12:1 | 16.7 / 14.6（dark 14.9 / 16.9） |
 | secondary 文字 | `#37545C` | `#B0C8CB` | ≥ 4.5:1 | 8.1 / 7.1（dark 9.5 / 10.7） |
 | tertiary / caption | `#4C6970` | `#92ADB1` | ≥ 4.5:1 | 5.9 / 5.2（dark 7.0 / 7.9） |
-| disabled 文字与描边 | `#8A8A8A` | `#8A8A8A` | ≥ 3:1 | 3.4 / 3.1（dark 4.1 / 4.7） |
-| 卡片描边 / 分割线 | `#CFCFCF` | `#4C4C4C` | ≥ 1.5:1 | 1.56（dark 1.65） |
-| 强调色上的文字 | 白 | 近黑 | ≥ 4.5:1 | 6.3（dark 10.6） |
+| disabled 文字与描边 | `#7E8B8E` | `#7E8F93` | ≥ 3:1 | 3.5 / 3.1（dark 4.9 / 5.6） |
+| 卡片描边 / 分割线 | `#C4D3D3` | `#3A4C51` | ≥ 1.5:1 | 1.54（dark 1.85） |
+| 强调色上的文字 | 白 | 近黑 | ≥ 4.5:1 | 由 `AccentFillColor` 保证 |
 
-- 强调色取系统色（`PlatformSettings.GetColorValues().AccentColor1`），拿不到时用 `#005FB8` / `#60CDFF`。
-  系统色可能太浅（比如黄色）或刚好卡在 4.49:1，所以链接色与按钮底色会在保证 ≥ 4.5:1 的前提下
+- 强调色固定为紫色 `#8C5CED` / `#AD8BFF`，不跟随系统。链接色与强调填充色会在保证 ≥ 4.5:1 的前提下
   朝安全方向微调（`Palette.LinkColor` / `AccentFillColor`）。
 - **不用 alpha 叠在灰底上**：旧版用 `Foreground × 0.26` 叠出「次要色」，实际只有 1.9:1 —— 这就是
   用户报的「禁用按钮和占位符几乎看不见」。现在全部是实色，禁用控件也不再套 Fluent 模板的
   `#CCCCCC` 底（那配灰字只有 2.7:1），而是自绘一个 3:1 以上的静态禁用外观。
-- agent 色保持不变（它们要跨 Mac / iOS / Windows 识别）；马赛克色块用 agent 原色，上面的文字和 Mac
-  一样是带细阴影的白字（浅色 agent 上的对比度因此低于 4.5:1）。
+- agent 色保持不变（它们要跨 Mac / iOS / Windows 识别）；马赛克色块把 agent 色调淡，上面压深色正文字。
 
 ## 滚动与动效
 
