@@ -32,11 +32,11 @@ enum Tide {
 }
 
 extension View {
-    /// 盖掉外层的小票样式。外层的 `.fontDesign(.monospaced)` 会赢过里层的 `.fontDesign`，
-    /// 所以订阅页里的字体都直接写明圆体，默认字体也在这里写明。
+    /// 盖掉外层的小票样式。要盖住外层的 `.fontDesign(.monospaced)`，字体写明圆体和这里的 `.fontDesign` 两样都要有。
     func tideSkin() -> some View {
         environment(\.receiptStyle, false)
             .font(.system(.body, design: .rounded))
+            .fontDesign(.rounded)
             .foregroundStyle(Tide.primary)
             .tint(Tide.accent)
     }
