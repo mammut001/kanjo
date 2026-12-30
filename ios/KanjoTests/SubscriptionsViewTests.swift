@@ -23,6 +23,20 @@ final class SubscriptionsViewTests: XCTestCase {
         let cursor = CustomSubscription(name: "Cursor Pro", agent: "cursor", price: 192, period: .yearly,
                                         billingDay: "2026-03-10")
         book.save(cursor)
+        let calendar = RangeEngine.calendar(timezone: RangeEngine.timezone(of: report))
+        func day(_ offset: Int) throws -> String {
+            SubscriptionLedger.dayString(try XCTUnwrap(calendar.date(byAdding: .day, value: offset, to: Date())),
+                                         calendar: calendar)
+        }
+        let netflix = CustomSubscription(name: "Netflix", price: 17.99, period: .monthly, billingDay: try day(1),
+                                         category: .video, currency: "USD", reminder: true)
+        book.save(netflix)
+        book.save(CustomSubscription(name: "iCloud+ 200GB", price: 21, period: .monthly, billingDay: try day(3),
+                                     category: .cloud, currency: "CNY"))
+        book.save(CustomSubscription(name: "QQ 音乐", price: 45, period: .quarterly, billingDay: try day(20),
+                                     category: .music, currency: "CNY"))
+        book.save(CustomSubscription(name: "Disney+", price: 13.99, period: .monthly, billingDay: try day(12),
+                                     category: .video, currency: "USD", excluded: true))
         book.setOverride(SubscriptionOverride(renewalDay: 8), for: "codex")
         AppDefaults.store.set(book.serialized(), forKey: SubscriptionBookStorage.sampleKey)
         let claude = try XCTUnwrap(report.subscriptions?["claude"])
@@ -33,10 +47,12 @@ final class SubscriptionsViewTests: XCTestCase {
                      name: "subscriptions-\(suffix)", scheme: scheme)
             try snapshot(NavigationStack { OverviewView(report: report) }, name: "overview-\(suffix)", scheme: scheme)
         }
-        try snapshot(CustomSubscriptionEditor(item: nil, currency: "USD", timezone: .current, onSave: { _ in }),
-                 name: "add", scheme: .light)
+        for scheme in [ColorScheme.light, .dark] {
+            try snapshot(editor(netflix), name: "edit-\(scheme == .dark ? "dark" : "light")", scheme: scheme)
+        }
+        try snapshot(editor(nil), name: "add", scheme: .light)
         try snapshot(MacSubscriptionEditor(agent: "claude", sub: claude, current: nil, currency: "USD", onSave: { _ in }),
-                 name: "edit-mac", scheme: .light)
+                     name: "edit-mac", scheme: .light)
         try snapshot(NavigationStack { SubscriptionsView(report: report, isSample: true) }.receiptSkin()
             .environment(\.dynamicTypeSize, .accessibility5), name: "subscriptions-ax5", scheme: .light)
 
@@ -45,6 +61,11 @@ final class SubscriptionsViewTests: XCTestCase {
         AppDefaults.store.set(AppLanguage.zhHans.rawValue, forKey: SettingsKeys.appLanguage)
         try snapshot(NavigationStack { SubscriptionsView(report: report, isSample: true) }.receiptSkin(),
                      name: "subscriptions-zh", scheme: .light)
+        try snapshot(editor(nil), name: "add-zh", scheme: .light)
+    }
+
+    private func editor(_ item: CustomSubscription?) -> CustomSubscriptionEditor {
+        CustomSubscriptionEditor(item: item, reportCurrency: "USD", timezone: .current, onSave: { _ in })
     }
 
     func testRendersWithoutSyncedPlans() async throws {

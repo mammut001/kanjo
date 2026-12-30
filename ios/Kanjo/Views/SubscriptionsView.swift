@@ -1,20 +1,28 @@
 import KanjoCore
 import SwiftUI
+import UIKit
 
 /// 订阅本子存在手机本地；示例数据用单独的一份，免得试玩时改到自己的。
 enum SubscriptionBookStorage {
     static let key = "ios.subscriptionBook"
     static let sampleKey = "ios.subscriptionBook.sample"
+    /// 上次添加时选的币种。
+    static let currencyKey = "ios.subscriptionCurrency"
 
     static func key(isSample: Bool) -> String { isSample ? sampleKey : key }
 }
 
-/// 「订阅」页：每月一共付多少、什么时候续费，可以添加 Mac 认不出的订阅；下面接原来的「订阅价值」。
+/// 「订阅」页：所有个人订阅加上 Mac 同步来的套餐，每月一共付多少、什么时候续费。
 struct SubscriptionsView: View {
     let report: UsageReport
+    let isSample: Bool
     @AppStorage private var bookRaw: String
     @State private var editor: Editor?
+    @State private var filter: SubscriptionCategory?
+    @State private var notificationsDenied = false
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
 
     private enum Editor: Identifiable {
         case add
@@ -32,32 +40,54 @@ struct SubscriptionsView: View {
 
     init(report: UsageReport, isSample: Bool = false) {
         self.report = report
+        self.isSample = isSample
         _bookRaw = AppStorage(wrappedValue: "", SubscriptionBookStorage.key(isSample: isSample), store: AppDefaults.store)
     }
 
     private var book: SubscriptionBook { SubscriptionBook.parse(bookRaw) }
     private var timezone: TimeZone { RangeEngine.timezone(of: report) }
+    private var calendar: Calendar { RangeEngine.calendar(timezone: timezone) }
 
     var body: some View {
         let book = self.book
-        let lines = SubscriptionLedger.lines(report: report, book: book)
-        let totals = SubscriptionLedger.totals(lines, timezone: timezone)
+        let all = SubscriptionLedger.lines(report: report, book: book)
+        let categories = SubscriptionCategory.allCases.filter { category in all.contains { $0.category == category } }
+        // 筛选的分类被删空了就回到全部。
+        let selected = filter.flatMap { categories.count > 1 && categories.contains($0) ? $0 : nil }
+        let lines = selected.map { category in all.filter { $0.category == category } } ?? all
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                receipt(totals)
-                list(lines)
-                if !(report.subscriptions ?? [:]).isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        SectionHeader(title: L10n.tr("overview.section.subscription_value"))
-                        SubscriptionValueSection(report: book.applyingPrices(to: report))
+            VStack(alignment: .leading, spacing: 20) {
+                if all.isEmpty {
+                    emptyState
+                } else {
+                    hero(SubscriptionLedger.totals(lines, report: report), category: selected)
+                    if categories.count > 1 { filterBar(categories, selected: selected) }
+                    if notificationsDenied, all.contains(where: \.hasReminder) { deniedNote }
+                    ForEach(sections(lines), id: \.title) { section in
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(section.title)
+                                .font(.title3.bold())
+                                .padding(.leading, 4)
+                                .accessibilityAddTraits(.isHeader)
+                            ForEach(section.lines) { line in
+                                Button { open(line) } label: { row(line) }
+                                    .buttonStyle(.plain)
+                            }
+                        }
                     }
                 }
+                if !(report.subscriptions ?? [:]).isEmpty { valueLink }
+                Text(L10n.tr("ios.subs.local_note"))
+                    .font(.footnote)
+                    .foregroundStyle(Tide.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 4)
             }
             .padding(16)
         }
-        .background(ReceiptPalette.desk)
+        .background(Tide.canvas.ignoresSafeArea())
         .navigationTitle(L10n.tr("settings.section.subscriptions"))
-        .navigationBarTitleDisplayMode(.inline)
+        .tideNavigationBar()
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { editor = .add } label: { Image(systemName: "plus") }
@@ -65,162 +95,55 @@ struct SubscriptionsView: View {
                     .accessibilityIdentifier("subscriptions.add")
             }
         }
+        .tideSkin()
         .sheet(item: $editor) { editor in
             switch editor {
             case .add:
-                CustomSubscriptionEditor(item: nil, currency: report.currency, timezone: timezone,
-                                         onSave: { item in update { $0.save(item) } })
+                CustomSubscriptionEditor(item: nil, reportCurrency: report.currency, timezone: timezone, onSave: save)
             case .phone(let item):
-                CustomSubscriptionEditor(item: item, currency: report.currency, timezone: timezone,
-                                         onSave: { item in update { $0.save(item) } },
+                CustomSubscriptionEditor(item: item, reportCurrency: report.currency, timezone: timezone, onSave: save,
                                          onDelete: { update { $0.custom.removeAll { $0.id == item.id } } })
             case .mac(let agent, let sub):
                 MacSubscriptionEditor(agent: agent, sub: sub, current: book.overrides[agent], currency: report.currency,
-                                      onSave: { change in update { $0.setOverride(change, for: agent) } })
+                                      onSave: { change in
+                                          update { $0.setOverride(change, for: agent) }
+                                          if change.reminder == true { askForNotifications() }
+                                      })
             }
         }
+        .task(id: scenePhase) {
+            // 从系统设置改完权限回来时，提示跟着更新。
+            notificationsDenied = await SubscriptionReminderScheduler.shared.isDenied()
+        }
+    }
+
+    // MARK: - 修改
+
+    private func save(_ item: CustomSubscription) {
+        update { $0.save(item) }
+        if item.reminder == true { askForNotifications() }
     }
 
     private func update(_ change: (inout SubscriptionBook) -> Void) {
         var next = book
         change(&next)
         bookRaw = next.serialized()
+        syncReminders(next)
     }
 
-    private func receipt(_ totals: SubscriptionTotals) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(L10n.tr("ios.subs.monthly_total"))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Text(Fmt.money(totals.monthly, currency: report.currency))
-                .font(.system(size: 44, weight: .heavy, design: .monospaced))
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-            ReceiptLine(label: L10n.tr("ios.subs.yearly_total"),
-                        value: Fmt.money(totals.yearly, currency: report.currency))
-            ReceiptLine(label: L10n.tr("ios.subs.due_this_month"),
-                        value: Fmt.money(totals.dueThisMonth, currency: report.currency))
-            ReceiptLine(label: L10n.tr("ios.subs.count"), value: "\(totals.count)")
-            if totals.missingPrice > 0 {
-                note(L10n.tr("ios.subs.missing_price", totals.missingPrice))
-            }
-            if totals.missingDate > 0 {
-                note(L10n.tr("ios.subs.missing_date", totals.missingDate))
-            }
+    private func syncReminders(_ book: SubscriptionBook) {
+        guard !isSample else { return }
+        SubscriptionReminderScheduler.shared.sync(report: report, book: book)
+    }
+
+    private func askForNotifications() {
+        guard !isSample else { return }
+        Task {
+            await SubscriptionReminderScheduler.shared.requestPermission()
+            // 还没授权时加的通知系统不收，所以授权后再排一次。
+            syncReminders(book)
+            notificationsDenied = await SubscriptionReminderScheduler.shared.isDenied()
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(ReceiptPalette.paper, in: TornPaper())
-        .accessibilityIdentifier("subscriptions.total")
-    }
-
-    private func note(_ text: String) -> some View {
-        Text(text)
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func list(_ lines: [SubscriptionLine]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            VStack(spacing: 0) {
-                ForEach(lines) { line in
-                    Button { open(line) } label: { row(line) }
-                        .buttonStyle(.plain)
-                    Divider().padding(.leading, 14)
-                }
-                Button { editor = .add } label: {
-                    Label(L10n.tr("settings.add_subscription"), systemImage: "plus")
-                        .font(.subheadline)
-                        .foregroundStyle(Color.accentColor)
-                        .padding(.horizontal, 14)
-                        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-            .kanjoCard()
-            note(L10n.tr("ios.subs.local_note"))
-        }
-    }
-
-    private func row(_ line: SubscriptionLine) -> some View {
-        HStack(spacing: 10) {
-            icon(line)
-            // 辅助功能大字号下价格放到名称下面，否则名称会被挤断。
-            let layout = typeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3))
-                : AnyLayout(HStackLayout(spacing: 8))
-            layout {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(line.name)
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(2)
-                    Text(caption(line))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Text(price(line))
-                    .font(.subheadline.weight(.medium))
-                    .monospacedDigit()
-                    .strikethrough(line.isExcluded)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                    .layoutPriority(1)
-            }
-            Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.tertiary)
-                .accessibilityHidden(true)
-        }
-        .opacity(line.isExcluded ? 0.55 : 1)
-        .padding(14)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-    }
-
-    @ViewBuilder
-    private func icon(_ line: SubscriptionLine) -> some View {
-        if let agent = line.agent {
-            BrandMarkView(id: agent, size: 20)
-        } else {
-            Image(systemName: "creditcard")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .frame(width: 20, height: 20)
-                .accessibilityHidden(true)
-        }
-    }
-
-    private func price(_ line: SubscriptionLine) -> String {
-        guard let price = line.price else { return "—" }
-        switch line.period {
-        case .monthly: return Fmt.perMonth(price, currency: report.currency)
-        case .yearly: return L10n.tr("ios.subs.per_year", Fmt.money(price, currency: report.currency))
-        }
-    }
-
-    private func caption(_ line: SubscriptionLine) -> String {
-        if line.isExcluded { return L10n.tr("ios.subs.excluded") }
-        guard let next = line.nextRenewal else { return L10n.tr("ios.subs.no_date") }
-        let calendar = RangeEngine.calendar(timezone: timezone)
-        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: Date()), to: next).day ?? 0
-        let relative: String
-        switch days {
-        case ...0: relative = L10n.tr("fmt.renews_today")
-        case 1: relative = L10n.tr("fmt.renews_tomorrow")
-        default: relative = L10n.tr("fmt.renews_in_days", days)
-        }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: L10n.currentLanguage)
-        formatter.calendar = calendar
-        formatter.timeZone = timezone
-        formatter.setLocalizedDateFormatFromTemplate("MMMd")
-        return formatter.string(from: next) + " · " + relative
     }
 
     private func open(_ line: SubscriptionLine) {
@@ -233,236 +156,250 @@ struct SubscriptionsView: View {
             editor = .phone(item)
         }
     }
-}
 
-/// 手动添加 / 修改一个订阅。
-struct CustomSubscriptionEditor: View {
-    let item: CustomSubscription?
-    let currency: String
-    let onSave: (CustomSubscription) -> Void
-    let onDelete: (() -> Void)?
-    private let calendar: Calendar
+    // MARK: - 合计
 
-    @Environment(\.dismiss) private var dismiss
-    @State private var name: String
-    @State private var agent: String?
-    @State private var priceText: String
-    @State private var period: BillingPeriod
-    @State private var date: Date
-
-    init(item: CustomSubscription?, currency: String, timezone: TimeZone,
-         onSave: @escaping (CustomSubscription) -> Void, onDelete: (() -> Void)? = nil) {
-        self.item = item
-        self.currency = currency
-        self.onSave = onSave
-        self.onDelete = onDelete
-        let calendar = RangeEngine.calendar(timezone: timezone)
-        self.calendar = calendar
-        _name = State(initialValue: item?.name ?? "")
-        _agent = State(initialValue: item?.agent)
-        _priceText = State(initialValue: SubscriptionLedger.priceText(item?.price))
-        _period = State(initialValue: item?.period ?? .monthly)
-        let next = item.flatMap { SubscriptionLedger.nextRenewal(of: $0, now: Date(), calendar: calendar) }
-        _date = State(initialValue: next ?? Date())
-    }
-
-    /// 常见 AI 套餐，点一下填好名称和标价。别名和免费档不列。
-    private static let presets: [(agent: String, plans: [KnownPlan])] = KnownPlan.fallbackPlans
-        .map { agent, plans -> (agent: String, plans: [KnownPlan]) in
-            var seen = Set<String>()
-            return (agent, plans.filter { ($0.monthlyPriceUsd ?? 0) > 0 && seen.insert($0.label).inserted })
-        }
-        .filter { !$0.plans.isEmpty }
-        .sorted { AgentColors.label(for: $0.agent) < AgentColors.label(for: $1.agent) }
-
-    private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
-
-    private var result: CustomSubscription? {
-        guard !trimmedName.isEmpty, let price = SubscriptionLedger.parsePrice(priceText) else { return nil }
-        return CustomSubscription(id: item?.id ?? UUID().uuidString, name: trimmedName, agent: agent, price: price,
-                                  period: period, billingDay: billingDay)
-    }
-
-    /// 日期和周期都没动过就留着原来的扣费日：31 号的订阅在短月里不会被改成 28 号。
-    private var billingDay: String {
-        if let item, item.period == period, let next = SubscriptionLedger.nextRenewal(of: item, now: Date(), calendar: calendar),
-           calendar.isDate(next, inSameDayAs: date) {
-            return item.billingDay
-        }
-        return SubscriptionLedger.dayString(date, calendar: calendar)
-    }
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Group {
-                    Section {
-                        if item == nil {
-                            Menu {
-                                ForEach(Self.presets, id: \.agent) { group in
-                                    Menu(AgentColors.label(for: group.agent)) {
-                                        ForEach(group.plans) { plan in
-                                            Button("\(plan.label) · \(Fmt.perMonth(plan.monthlyPriceUsd))") {
-                                                name = plan.label
-                                                agent = group.agent
-                                                priceText = SubscriptionLedger.priceText(plan.monthlyPriceUsd)
-                                                period = .monthly
-                                            }
-                                        }
-                                    }
-                                }
-                            } label: {
-                                Label(L10n.tr("ios.subs.presets"), systemImage: "list.bullet")
-                            }
-                        }
-                        TextField(L10n.tr("ios.subs.name"), text: $name)
-                            .accessibilityIdentifier("subscriptions.name")
-                        PriceField(text: $priceText, currency: currency)
-                        Picker(L10n.tr("ios.subs.period"), selection: $period) {
-                            Text(L10n.tr("ios.subs.period.monthly")).tag(BillingPeriod.monthly)
-                            Text(L10n.tr("ios.subs.period.yearly")).tag(BillingPeriod.yearly)
-                        }
-                        DatePicker(L10n.tr("ios.subs.next_renewal"), selection: $date, displayedComponents: .date)
-                            .environment(\.timeZone, calendar.timeZone)
-                    } footer: {
-                        Text(L10n.tr("ios.subs.local_note"))
-                    }
-                    if let onDelete {
-                        Section {
-                            Button(L10n.tr("settings.remove_subscription"), role: .destructive) {
-                                onDelete()
-                                dismiss()
-                            }
-                        }
-                    }
-                }
-                .listRowBackground(ReceiptPalette.paper)
-            }
-            .editorChrome(title: L10n.tr(item == nil ? "settings.add_subscription" : "settings.edit"),
-                          canSave: result != nil,
-                          onCancel: { dismiss() },
-                          onSave: {
-                              if let result { onSave(result) }
-                              dismiss()
-                          })
-        }
-        .receiptSkin()
-    }
-}
-
-/// 修改 Mac 同步来的套餐：实际付的价格、续费日、算不算进合计。只改手机上的显示。
-struct MacSubscriptionEditor: View {
-    let agent: String
-    let sub: Subscription
-    let currency: String
-    let onSave: (SubscriptionOverride) -> Void
-    private let hasChanges: Bool
-
-    @Environment(\.dismiss) private var dismiss
-    @State private var priceText: String
-    /// 0 = 不知道。
-    @State private var day: Int
-    @State private var included: Bool
-
-    init(agent: String, sub: Subscription, current: SubscriptionOverride?, currency: String,
-         onSave: @escaping (SubscriptionOverride) -> Void) {
-        self.agent = agent
-        self.sub = sub
-        self.currency = currency
-        self.onSave = onSave
-        hasChanges = current != nil
-        _priceText = State(initialValue: SubscriptionLedger.priceText(current?.monthlyPrice ?? sub.monthlyPriceUsd))
-        _day = State(initialValue: current?.renewalDay ?? Self.macDay(sub))
-        _included = State(initialValue: !(current?.excluded ?? false))
-    }
-
-    private static func macDay(_ sub: Subscription) -> Int {
-        SubscriptionValue.needsRenewalDay(sub) ? 0 : (sub.anchorDay ?? 0)
-    }
-
-    private var isPriceEmpty: Bool { priceText.trimmingCharacters(in: .whitespaces).isEmpty }
-
-    private var result: SubscriptionOverride? {
-        let price = SubscriptionLedger.parsePrice(priceText)
-        guard price != nil || isPriceEmpty else { return nil }
-        let isMacPrice = SubscriptionLedger.priceText(price) == SubscriptionLedger.priceText(sub.monthlyPriceUsd)
-        return SubscriptionOverride(monthlyPrice: isMacPrice ? nil : price,
-                                    renewalDay: day == 0 || day == Self.macDay(sub) ? nil : day,
-                                    excluded: !included)
-    }
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Group {
-                    Section {
-                        PriceField(text: $priceText, currency: currency)
-                        Picker(L10n.tr("ios.subs.renewal_day"), selection: $day) {
-                            if Self.macDay(sub) == 0 {
-                                Text(L10n.tr("ios.subs.no_date")).tag(0)
-                            }
-                            ForEach(1...31, id: \.self) { Text(verbatim: "\($0)").tag($0) }
-                        }
-                        Toggle(L10n.tr("ios.subs.include"), isOn: $included)
-                    } footer: {
-                        Text(L10n.tr("ios.subs.local_note"))
-                    }
-                    Section {
-                        if let url = SubscriptionValue.billingPage(for: agent) {
-                            Link(L10n.tr("settings.open_billing_page"), destination: url)
-                        }
-                        if hasChanges {
-                            Button(L10n.tr("ios.subs.restore"), role: .destructive) {
-                                onSave(SubscriptionOverride())
-                                dismiss()
-                            }
-                        }
-                    }
-                }
-                .listRowBackground(ReceiptPalette.paper)
-            }
-            .editorChrome(title: sub.planLabel, canSave: result != nil,
-                          onCancel: { dismiss() },
-                          onSave: {
-                              if let result { onSave(result) }
-                              dismiss()
-                          })
-        }
-        .receiptSkin()
-    }
-}
-
-private struct PriceField: View {
-    @Binding var text: String
-    let currency: String
-
-    var body: some View {
-        LabeledContent("\(L10n.tr("ios.subs.price")) (\(currency))") {
-            TextField("0", text: $text)
-                .keyboardType(.decimalPad)
-                .multilineTextAlignment(.trailing)
+    /// 水位是主要币种本月已经扣掉的比例。
+    private func hero(_ totals: SubscriptionTotals, category: SubscriptionCategory?) -> some View {
+        let main = totals.currencies.first ?? CurrencyTotal(currency: report.currency)
+        let others = totals.currencies.dropFirst()
+        let shown = [main] + others
+        let label = L10n.tr("ios.subs.monthly_total")
+        return VStack(alignment: .leading, spacing: 6) {
+            Text(category.map { $0.title + " · " + label } ?? label)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Tide.secondary)
+            Text(money(main.monthly, main.currency))
+                .font(.system(size: 46, weight: .bold, design: .rounded))
                 .monospacedDigit()
-                .accessibilityIdentifier("subscriptions.price")
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+            if !others.isEmpty {
+                Text(others.map { "+ " + money($0.monthly, $0.currency) }.joined(separator: "  "))
+                    .font(.title3.weight(.semibold))
+                    .monospacedDigit()
+                note(L10n.tr("ios.subs.currencies_apart"))
+            }
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+                : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+            layout {
+                stat(L10n.tr("ios.subs.yearly_total"), shown.map { money($0.yearly, $0.currency) })
+                stat(L10n.tr("ios.subs.due_this_month"), shown.map { money($0.dueThisMonth, $0.currency) })
+                stat(L10n.tr("ios.subs.count"), ["\(totals.count)"])
+            }
+            .padding(.top, 10)
+            if totals.missingPrice > 0 { note(L10n.tr("ios.subs.missing_price", totals.missingPrice)) }
+            if totals.missingDate > 0 { note(L10n.tr("ios.subs.missing_date", totals.missingDate)) }
         }
+        .tideHero(level: main.paidShare ?? 0)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("subscriptions.total")
+    }
+
+    private func stat(_ label: String, _ values: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(Tide.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            ForEach(values, id: \.self) { value in
+                Text(value)
+                    .font(.subheadline.weight(.semibold))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text)
+            .font(.caption)
+            .foregroundStyle(Tide.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func money(_ value: Double, _ currency: String) -> String {
+        SubscriptionLedger.money(value, currency: currency)
+    }
+
+    private func filterBar(_ categories: [SubscriptionCategory], selected: SubscriptionCategory?) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                Button { filter = nil } label: { TideChip(title: L10n.tr("ios.subs.all"), isSelected: selected == nil) }
+                ForEach(categories) { category in
+                    Button { filter = category } label: {
+                        TideChip(title: category.title, isSelected: selected == category)
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 16)
+        }
+        .padding(.horizontal, -16)
+    }
+
+    // MARK: - 清单
+
+    private func sections(_ lines: [SubscriptionLine]) -> [(title: String, lines: [SubscriptionLine])] {
+        let counted = lines.filter { !$0.isExcluded }
+        return [
+            (L10n.tr("ios.subs.section.soon"), counted.filter { daysLeft($0).map { $0 <= 7 } ?? false }),
+            (L10n.tr("ios.subs.section.later"), counted.filter { daysLeft($0).map { $0 > 7 } ?? false }),
+            (L10n.tr("ios.subs.no_date"), counted.filter { $0.nextRenewal == nil }),
+            (L10n.tr("ios.subs.excluded"), lines.filter(\.isExcluded)),
+        ].filter { !$0.lines.isEmpty }
+    }
+
+    private func daysLeft(_ line: SubscriptionLine) -> Int? {
+        line.nextRenewal.flatMap {
+            calendar.dateComponents([.day], from: calendar.startOfDay(for: Date()), to: $0).day
+        }
+    }
+
+    private func row(_ line: SubscriptionLine) -> some View {
+        HStack(spacing: 12) {
+            SubscriptionTile(category: line.category, agent: line.agent)
+            // 辅助功能大字号下价格放到名称下面，否则名称会被挤断。
+            let stacked = typeSize.isAccessibilitySize
+            let layout = stacked
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                : AnyLayout(HStackLayout(spacing: 8))
+            layout {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(line.name)
+                        .font(.body.weight(.semibold))
+                        .lineLimit(2)
+                    caption(line)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: stacked ? .leading : .trailing, spacing: 3) {
+                    Text(line.price.map { money($0, line.currency) } ?? "—")
+                        .font(.body.weight(.semibold))
+                        .monospacedDigit()
+                    Text(perMonth(line))
+                        .font(.caption)
+                        .foregroundStyle(Tide.tertiary)
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .layoutPriority(1)
+            }
+        }
+        .opacity(line.isExcluded ? 0.6 : 1)
+        .tideCard()
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    /// 按月付的写「每月」，其余写折算到每月多少。
+    private func perMonth(_ line: SubscriptionLine) -> String {
+        guard line.period != .monthly, let monthly = line.monthlyCost else { return line.period.title }
+        return "≈ " + money(monthly, line.currency) + L10n.tr("fmt.per_month_suffix")
+    }
+
+    private func caption(_ line: SubscriptionLine) -> some View {
+        let days = daysLeft(line)
+        var parts: [String] = []
+        switch days {
+        case .some(...0): parts.append(L10n.tr("fmt.renews_today"))
+        case .some(1): parts.append(L10n.tr("fmt.renews_tomorrow"))
+        case .some(2...7): parts.append(L10n.tr("fmt.renews_in_days", days ?? 0))
+        default: break
+        }
+        if let next = line.nextRenewal { parts.append(shortDate(next)) }
+        if line.period != .monthly { parts.append(line.period.title) }
+        if case .mac = line.source { parts.append(L10n.tr("ios.subs.from_mac")) }
+        let isSoon = !line.isExcluded && (days.map { $0 <= 7 } ?? false)
+        return HStack(alignment: .firstTextBaseline, spacing: 4) {
+            if line.hasReminder {
+                Image(systemName: "bell.fill")
+                    .imageScale(.small)
+                    .accessibilityLabel(L10n.tr("ios.subs.reminder"))
+            }
+            Text(parts.joined(separator: " · "))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.caption)
+        .foregroundStyle(isSoon ? Tide.warning : Tide.tertiary)
+    }
+
+    private func shortDate(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: L10n.currentLanguage)
+        formatter.calendar = calendar
+        formatter.timeZone = timezone
+        formatter.setLocalizedDateFormatFromTemplate("MMMd")
+        return formatter.string(from: date)
+    }
+
+    // MARK: - 其他卡片
+
+    private var emptyState: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SubscriptionTile(category: .other, size: 52)
+            Text(L10n.tr("ios.subs.empty_title"))
+                .font(.title3.bold())
+            Text(L10n.tr("ios.subs.empty_detail"))
+                .font(.subheadline)
+                .foregroundStyle(Tide.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button { editor = .add } label: {
+                TideChip(title: L10n.tr("settings.add_subscription"), isSelected: true)
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 4)
+        }
+        .tideHero(level: 0.3)
+    }
+
+    private var deniedNote: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(L10n.tr("ios.subs.notifications_off"))
+                .font(.subheadline)
+                .fixedSize(horizontal: false, vertical: true)
+            Button(L10n.tr("ios.empty.signed_out.open_settings")) {
+                if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
+            }
+            .font(.subheadline.weight(.semibold))
+        }
+        .tideCard()
+    }
+
+    private var valueLink: some View {
+        NavigationLink {
+            SubscriptionValuePage(report: book.applyingPrices(to: report))
+        } label: {
+            HStack(spacing: 12) {
+                Text(L10n.tr("overview.section.subscription_value"))
+                    .font(.body.weight(.semibold))
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Tide.tertiary)
+                    .accessibilityHidden(true)
+            }
+            .tideCard()
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("subscriptions.value")
     }
 }
 
-private extension View {
-    func editorChrome(title: String, canSave: Bool, onCancel: @escaping () -> Void,
-                      onSave: @escaping () -> Void) -> some View {
-        scrollContentBackground(.hidden)
-            .background(ReceiptPalette.desk)
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.tr("common.cancel"), action: onCancel)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(L10n.tr("common.done"), action: onSave)
-                        .disabled(!canSave)
-                        .accessibilityIdentifier("subscriptions.save")
-                }
-            }
+/// 「订阅价值」：套餐月费和按量价格的比较，沿用小票样式。
+private struct SubscriptionValuePage: View {
+    let report: UsageReport
+
+    var body: some View {
+        ScrollView {
+            SubscriptionValueSection(report: report).padding(16)
+        }
+        .background(ReceiptPalette.desk)
+        .navigationTitle(L10n.tr("overview.section.subscription_value"))
+        .navigationBarTitleDisplayMode(.inline)
+        .receiptSkin()
     }
 }

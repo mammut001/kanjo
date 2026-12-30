@@ -80,6 +80,11 @@ struct OverviewView: View {
         .sheet(item: $shareItem) { item in
             SharePreviewView(image: item.image)
         }
+        .task(id: subscriptionBookRaw + report.generatedAt + L10n.currentLanguage) {
+            // 每次打开都重新安排续费通知：日期往后滚，Mac 上的套餐也可能变了。
+            guard store?.isSampleMode != true else { return }
+            SubscriptionReminderScheduler.shared.sync(report: report, book: SubscriptionBook.parse(subscriptionBookRaw))
+        }
         #if DEBUG
         .navigationDestination(isPresented: $showsRecap) {
             RecapView(report: report, isSample: store?.isSampleMode == true)
@@ -155,11 +160,14 @@ struct OverviewView: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
+    /// 几种币种就写几笔，不换算。
     private func subscriptionsPerMonth(isSample: Bool) -> String? {
         let book = SubscriptionBook.parse(isSample ? sampleSubscriptionBookRaw : subscriptionBookRaw)
         let lines = SubscriptionLedger.lines(report: report, book: book)
-        let totals = SubscriptionLedger.totals(lines, timezone: RangeEngine.timezone(of: report))
-        return totals.count == 0 ? nil : Fmt.perMonth(totals.monthly, currency: currency)
+        let totals = SubscriptionLedger.totals(lines, report: report)
+        guard !totals.currencies.isEmpty else { return nil }
+        return totals.currencies.map { SubscriptionLedger.money($0.monthly, currency: $0.currency) }
+            .joined(separator: " + ") + L10n.tr("fmt.per_month_suffix")
     }
 
     private func ticket(symbol: String, title: String, detail: String? = nil, filled: Bool) -> some View {

@@ -6,6 +6,14 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- iPhone: the Subscriptions page now covers **all your subscriptions**, not only AI plans. Video, music, cloud storage, software and other common services are filled in with one tap, and the list can be filtered by category. Each subscription has its own currency; totals are kept per currency and never converted. Billing every 3 or 6 months is supported next to monthly and yearly. A reminder can arrive at 9:00 the day before a renewal; it is on for subscriptions you add, and can be turned on for plans synced from the Mac.
+
+### Changed
+
+- iPhone: the Subscriptions page has a new look, with the next renewals first. The subscription value list moved to its own page, linked at the bottom.
+
 ## [0.6.27] - 2026-12-28
 
 ### Added

@@ -4,11 +4,32 @@ import Foundation
 // 纯函数加一个可序列化的小本子（SubscriptionBook）；改动只存在手机上，不写回 Mac。
 
 public enum BillingPeriod: String, Codable, CaseIterable, Identifiable, Sendable {
-    case monthly, yearly
+    case monthly, quarterly, halfYearly, yearly
     public var id: String { rawValue }
+
+    /// 两次扣费隔几个月。都能整除 12，所以每年扣费的月份固定。
+    public var months: Int {
+        switch self {
+        case .monthly: return 1
+        case .quarterly: return 3
+        case .halfYearly: return 6
+        case .yearly: return 12
+        }
+    }
 }
 
-/// 手机上手动添加的订阅。
+public enum SubscriptionCategory: String, Codable, CaseIterable, Identifiable, Sendable {
+    case ai, video, music, cloud, software, games, reading, fitness, other
+    public var id: String { rawValue }
+
+    /// 不认识的分类（以后版本写入的）当作「其他」，不让整本读不出来。
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = SubscriptionCategory(rawValue: raw) ?? .other
+    }
+}
+
+/// 手机上手动添加的订阅。分类、币种、提醒是后来加的，旧数据里没有。
 public struct CustomSubscription: Codable, Equatable, Identifiable, Sendable {
     public var id: String
     public var name: String
@@ -19,15 +40,72 @@ public struct CustomSubscription: Codable, Equatable, Identifiable, Sendable {
     public var period: BillingPeriod
     /// 任意一次扣费的日期，`yyyy-MM-dd`。后续续费日从它推出。
     public var billingDay: String
+    public var category: SubscriptionCategory?
+    /// ISO 4217；nil 表示和报告同一币种。
+    public var currency: String?
+    public var reminder: Bool?
+    /// 不计入合计，比如别人付钱的。
+    public var excluded: Bool?
 
     public init(id: String = UUID().uuidString, name: String, agent: String? = nil, price: Double,
-                period: BillingPeriod, billingDay: String) {
+                period: BillingPeriod, billingDay: String, category: SubscriptionCategory? = nil,
+                currency: String? = nil, reminder: Bool? = nil, excluded: Bool? = nil) {
         self.id = id
         self.name = name
         self.agent = agent
         self.price = price
         self.period = period
         self.billingDay = billingDay
+        self.category = category
+        self.currency = currency
+        self.reminder = reminder
+        self.excluded = excluded
+    }
+
+    /// 旧数据没有分类：从 AI 套餐选的带 agent，其余算「其他」。
+    public var resolvedCategory: SubscriptionCategory { category ?? (agent == nil ? .other : .ai) }
+
+    /// 每次扣费的规律；日期读不懂时为 nil。
+    public var schedule: RenewalSchedule? {
+        let parts = billingDay.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return nil }
+        return RenewalSchedule(day: parts[2], month: parts[1], every: period.months)
+    }
+}
+
+/// 每隔几个月的某一天扣费。短月落到当月最后一天，和 CLI 的账期同一规则。
+public struct RenewalSchedule: Equatable, Sendable {
+    /// 1…31
+    public let day: Int
+    /// 其中一个扣费月份，1…12。
+    public let month: Int
+    public let every: Int
+
+    public init?(day: Int, month: Int = 1, every: Int = 1) {
+        guard (1...31).contains(day), (1...12).contains(month), every > 0, 12 % every == 0 else { return nil }
+        self.day = day
+        self.month = month
+        self.every = every
+    }
+
+    public func isDue(inMonth number: Int) -> Bool { (number - month) % every == 0 }
+
+    /// `date` 当天或之后的第一个续费日（零点）。
+    public func next(onOrAfter date: Date, calendar: Calendar) -> Date? {
+        let start = calendar.startOfDay(for: date)
+        let current = calendar.dateComponents([.year, .month], from: start)
+        guard let year = current.year, let month = current.month else { return nil }
+        for offset in 0...12 {
+            let index = month - 1 + offset
+            let y = year + index / 12, m = index % 12 + 1
+            guard isDue(inMonth: m),
+                  let first = calendar.date(from: DateComponents(year: y, month: m, day: 1)),
+                  let length = calendar.range(of: .day, in: .month, for: first)?.count,
+                  let due = calendar.date(from: DateComponents(year: y, month: m, day: min(day, length))),
+                  due >= start else { continue }
+            return due
+        }
+        return nil
     }
 }
 
@@ -38,14 +116,16 @@ public struct SubscriptionOverride: Codable, Equatable, Sendable {
     public var renewalDay: Int?
     /// 不计入合计，比如公司付钱的套餐。
     public var excluded: Bool
+    public var reminder: Bool?
 
-    public init(monthlyPrice: Double? = nil, renewalDay: Int? = nil, excluded: Bool = false) {
+    public init(monthlyPrice: Double? = nil, renewalDay: Int? = nil, excluded: Bool = false, reminder: Bool? = nil) {
         self.monthlyPrice = monthlyPrice
         self.renewalDay = renewalDay
         self.excluded = excluded
+        self.reminder = reminder
     }
 
-    public var isEmpty: Bool { monthlyPrice == nil && renewalDay == nil && !excluded }
+    public var isEmpty: Bool { monthlyPrice == nil && renewalDay == nil && !excluded && reminder != true }
 }
 
 public struct SubscriptionBook: Codable, Equatable, Sendable {
@@ -104,11 +184,16 @@ public struct SubscriptionLine: Equatable, Identifiable, Sendable {
     public var source: Source
     public var name: String
     public var agent: String?
+    public var category: SubscriptionCategory
     /// 每个扣费周期的价格；未知时为 nil。
     public var price: Double?
+    public var currency: String
     public var period: BillingPeriod
-    /// 下次续费日的零点；不知道续费日时为 nil。
+    /// 不知道续费日时为 nil。
+    public var schedule: RenewalSchedule?
+    /// 下次续费日的零点。
     public var nextRenewal: Date?
+    public var hasReminder: Bool
     public var isExcluded: Bool
 
     public var id: String {
@@ -120,20 +205,45 @@ public struct SubscriptionLine: Equatable, Identifiable, Sendable {
 
     /// 折算到每月。
     public var monthlyCost: Double? {
-        price.map { period == .yearly ? $0 / 12 : $0 }
+        price.map { $0 / Double(period.months) }
+    }
+}
+
+/// 一种币种的合计。不同币种不换算、不相加。
+public struct CurrencyTotal: Equatable, Identifiable, Sendable {
+    public var currency: String
+    public var monthly = 0.0
+    /// 本月所有扣费（只算知道续费日的）。
+    public var chargesThisMonth = 0.0
+    /// 其中从今天到月底还没扣的。
+    public var dueThisMonth = 0.0
+
+    public var id: String { currency }
+    public var yearly: Double { monthly * 12 }
+
+    /// 本月已经扣掉的比例；本月没有扣费时为 nil。
+    public var paidShare: Double? {
+        chargesThisMonth > 0 ? min(1, max(0, 1 - dueThisMonth / chargesThisMonth)) : nil
     }
 }
 
 public struct SubscriptionTotals: Equatable, Sendable {
     /// 计入合计的条数。
     public var count = 0
-    public var monthly = 0.0
-    /// 从今天到本月底还会扣的钱（只算知道续费日的）。
-    public var dueThisMonth = 0.0
+    /// 报告币种在前，其余按月费从高到低。
+    public var currencies: [CurrencyTotal] = []
     public var missingPrice = 0
     public var missingDate = 0
+}
 
-    public var yearly: Double { monthly * 12 }
+/// 一条要安排的续费通知。
+public struct SubscriptionReminder: Equatable, Identifiable, Sendable {
+    public var id: String
+    public var name: String
+    public var price: Double?
+    public var currency: String
+    /// 续费前一天，本地时间 9 点。只有年月日时分，按手机当时的时区触发。
+    public var fireAt: DateComponents
 }
 
 public enum SubscriptionLedger {
@@ -143,18 +253,20 @@ public enum SubscriptionLedger {
         var out: [SubscriptionLine] = (report.subscriptions ?? [:]).map { agent, sub in
             let change = book.overrides[agent]
             let day = change?.renewalDay ?? (SubscriptionValue.needsRenewalDay(sub) ? nil : sub.anchorDay)
+            let schedule = day.flatMap { RenewalSchedule(day: $0) }
             return SubscriptionLine(
-                source: .mac(agent: agent), name: sub.planLabel, agent: agent,
-                price: change?.monthlyPrice ?? sub.monthlyPriceUsd, period: .monthly,
-                nextRenewal: day.flatMap { nextRenewal(day: $0, month: nil, now: now, calendar: calendar) },
-                isExcluded: change?.excluded ?? false)
+                source: .mac(agent: agent), name: sub.planLabel, agent: agent, category: .ai,
+                price: change?.monthlyPrice ?? sub.monthlyPriceUsd, currency: report.currency, period: .monthly,
+                schedule: schedule, nextRenewal: schedule?.next(onOrAfter: now, calendar: calendar),
+                hasReminder: change?.reminder ?? false, isExcluded: change?.excluded ?? false)
         }
         out += book.custom.map { item in
-            SubscriptionLine(
-                source: .phone(id: item.id), name: item.name, agent: item.agent,
-                price: item.price, period: item.period,
-                nextRenewal: nextRenewal(of: item, now: now, calendar: calendar),
-                isExcluded: false)
+            let schedule = item.schedule
+            return SubscriptionLine(
+                source: .phone(id: item.id), name: item.name, agent: item.agent, category: item.resolvedCategory,
+                price: item.price, currency: item.currency ?? report.currency, period: item.period,
+                schedule: schedule, nextRenewal: schedule?.next(onOrAfter: now, calendar: calendar),
+                hasReminder: item.reminder ?? false, isExcluded: item.excluded ?? false)
         }
         return out.sorted { a, b in
             switch (a.nextRenewal, b.nextRenewal) {
@@ -168,9 +280,11 @@ public enum SubscriptionLedger {
         }
     }
 
-    public static func totals(_ lines: [SubscriptionLine], timezone: TimeZone, now: Date = Date()) -> SubscriptionTotals {
-        let calendar = RangeEngine.calendar(timezone: timezone)
+    public static func totals(_ lines: [SubscriptionLine], report: UsageReport, now: Date = Date()) -> SubscriptionTotals {
+        let calendar = RangeEngine.calendar(timezone: RangeEngine.timezone(of: report))
+        let month = calendar.component(.month, from: now)
         var out = SubscriptionTotals()
+        var byCurrency: [String: CurrencyTotal] = [:]
         for line in lines where !line.isExcluded {
             out.count += 1
             if line.nextRenewal == nil { out.missingDate += 1 }
@@ -178,46 +292,83 @@ public enum SubscriptionLedger {
                 out.missingPrice += 1
                 continue
             }
-            out.monthly += monthly
-            if let next = line.nextRenewal, calendar.isDate(next, equalTo: now, toGranularity: .month) {
-                out.dueThisMonth += price
+            var total = byCurrency[line.currency] ?? CurrencyTotal(currency: line.currency)
+            total.monthly += monthly
+            if line.schedule?.isDue(inMonth: month) == true {
+                total.chargesThisMonth += price
+                if let next = line.nextRenewal, calendar.isDate(next, equalTo: now, toGranularity: .month) {
+                    total.dueThisMonth += price
+                }
             }
+            byCurrency[line.currency] = total
+        }
+        out.currencies = byCurrency.values.sorted { a, b in
+            if (a.currency == report.currency) != (b.currency == report.currency) { return a.currency == report.currency }
+            return a.monthly != b.monthly ? a.monthly > b.monthly : a.currency < b.currency
         }
         return out
     }
 
-    public static func nextRenewal(of item: CustomSubscription, now: Date, calendar: Calendar) -> Date? {
-        guard let (_, month, day) = dayParts(item.billingDay) else { return nil }
-        return nextRenewal(day: day, month: item.period == .yearly ? month : nil, now: now, calendar: calendar)
+    /// 接下来一年内要发的通知，最近的在前。系统最多留 64 条，这里只用一部分；打开 App 时会重新安排。
+    public static func reminders(_ lines: [SubscriptionLine], timezone: TimeZone, now: Date = Date(),
+                                 limit: Int = 48) -> [SubscriptionReminder] {
+        let calendar = RangeEngine.calendar(timezone: timezone)
+        guard let horizon = calendar.date(byAdding: .year, value: 1, to: now) else { return [] }
+        var out: [(date: Date, reminder: SubscriptionReminder)] = []
+        for line in lines where line.hasReminder {
+            var cursor = now
+            while let due = line.schedule?.next(onOrAfter: cursor, calendar: calendar), due <= horizon,
+                  let after = calendar.date(byAdding: .day, value: 1, to: due),
+                  let dayBefore = calendar.date(byAdding: .day, value: -1, to: due),
+                  let fire = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: dayBefore) {
+                if fire > now {
+                    out.append((fire, SubscriptionReminder(
+                        id: line.id + ":" + dayString(due, calendar: calendar), name: line.name,
+                        price: line.price, currency: line.currency,
+                        fireAt: calendar.dateComponents([.year, .month, .day, .hour, .minute], from: fire))))
+                }
+                cursor = after
+            }
+        }
+        return out.sorted { $0.date != $1.date ? $0.date < $1.date : $0.reminder.id < $1.reminder.id }
+            .prefix(limit).map(\.reminder)
     }
 
-    /// 今天或之后的第一个续费日。month 为 nil 时按月，否则按年。短月落到当月最后一天，和 CLI 的账期同一规则。
-    public static func nextRenewal(day: Int, month: Int?, now: Date, calendar: Calendar) -> Date? {
-        guard (1...31).contains(day) else { return nil }
-        let today = calendar.startOfDay(for: now)
-        let current = calendar.dateComponents([.year, .month], from: today)
-        guard let year = current.year, let thisMonth = current.month else { return nil }
-        let candidates = month.map { [(year, $0), (year + 1, $0)] }
-            ?? [(year, thisMonth), (thisMonth == 12 ? year + 1 : year, thisMonth % 12 + 1)]
-        for (y, m) in candidates {
-            guard let first = calendar.date(from: DateComponents(year: y, month: m, day: 1)),
-                  let length = calendar.range(of: .day, in: .month, for: first)?.count,
-                  let date = calendar.date(from: DateComponents(year: y, month: m, day: min(day, length)))
-            else { continue }
-            if date >= today { return date }
+    /// 带币种的金额。几种「¥」和「$」在清单里会并排出现，所以写成分得清的样子；日元、韩元没有小数。
+    public static func money(_ value: Double, currency: String, language: String = L10n.currentLanguage) -> String {
+        guard value.isFinite else { return "—" }
+        let code = currency.uppercased()
+        let symbol: String
+        switch code {
+        case "USD": symbol = "$"
+        case "CNY": symbol = language == "ja" ? "CN¥" : "¥"
+        case "JPY": symbol = language == "ja" ? "¥" : "JP¥"
+        case "EUR": symbol = "€"
+        case "GBP": symbol = "£"
+        case "INR": symbol = "₹"
+        case "KRW": symbol = "₩"
+        case "CAD": symbol = "CA$"
+        case "AUD": symbol = "A$"
+        case "HKD": symbol = "HK$"
+        case "TWD": symbol = "NT$"
+        default: symbol = code + " "
         }
-        return nil
+        let formatter = NumberFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.numberStyle = .decimal
+        formatter.usesGroupingSeparator = true
+        formatter.groupingSeparator = ","
+        formatter.groupingSize = 3
+        let digits = code == "JPY" || code == "KRW" ? 0 : 2
+        formatter.minimumFractionDigits = digits
+        formatter.maximumFractionDigits = digits
+        formatter.roundingMode = .halfUp
+        return symbol + (formatter.string(from: NSNumber(value: value)) ?? String(format: "%.2f", value))
     }
 
     public static func dayString(_ date: Date, calendar: Calendar) -> String {
         let c = calendar.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
-    }
-
-    private static func dayParts(_ raw: String) -> (year: Int, month: Int, day: Int)? {
-        let parts = raw.split(separator: "-").compactMap { Int($0) }
-        guard parts.count == 3, (1...12).contains(parts[1]), (1...31).contains(parts[2]) else { return nil }
-        return (parts[0], parts[1], parts[2])
     }
 
     /// 输入框里的价格。小数点和小数逗号都接受；空、负数或读不懂时为 nil。

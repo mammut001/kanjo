@@ -17,7 +17,7 @@ Mac app is unaffected and stays free and open source.
 | Overview with **All time** and **Today** | Home Screen and Lock Screen **widgets** (all of them) |
 | Quotas tab | **Widget order** sheet (opening it while locked shows the paywall) |
 | Project / agent / model drill-downs | **Usage share card** (share button on Overview) |
-| Subscriptions page (totals, renewals, manual entries, subscription value) | Every other **time range**: 7d, 30d, Last week, Since reset, Billing cycle |
+| Subscriptions page (totals, renewals, manual entries, renewal reminders, subscription value) | Every other **time range**: 7d, 30d, Last week, Since reset, Billing cycle |
 
 Locked time ranges stay visible in the range menu with a lock symbol; choosing one opens
 the paywall and leaves the current range alone. The range menu is one shared component,
