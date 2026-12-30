@@ -28,7 +28,7 @@ iPhone 读出来展示。这份文档收集提交 App Store 需要填写的内�
 | 副标题（≤30 字符） | AI coding cost per repo |
 | 主类别 / 次类别 | Developer Tools / Productivity |
 | 年龄分级 | 4+（问卷全部选「无」） |
-| 价格 | 免费下载；内购 Kanjo Pro（非消耗型，Tier 1，约 0.99 美元，`com.lanshuagent.kanjo.ios.pro`），创建步骤见 `docs/ios-pro.md` |
+| 价格 | 免费下载；内购 Kanjo Pro（非消耗型，7.99 美元，`com.lanshuagent.kanjo.ios.pro`），创建步骤见 `docs/ios-pro.md` |
 | 隐私政策网址 | https://cv.paytonpei.top/kanjo/privacy |
 | 技术支持网址 | https://github.com/mammut001/kanjo/issues |
 | 营销网址（可选） | https://github.com/mammut001/kanjo |
