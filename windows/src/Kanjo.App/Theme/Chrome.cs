@@ -120,8 +120,7 @@ public sealed class Spinner : Viewbox
 }
 
 /// <summary>
-/// 分组的骨架（Mac 的 <c>PanelSection</c>）：小号全大写标题在上，内容直接放在页面上（扁平列表）
-/// 或放在一层淡底分组里（没有描边）。带描边的 <see cref="Card"/> 只给浮层（悬停卡、弹出层）用。
+/// 分组的骨架（Mac 的 <c>PanelSection</c>）：标题在上，内容放在一张没有描边的卡片里。带描边的 <see cref="Card"/> 只给浮层（悬停卡、弹出层）用。
 /// </summary>
 public static class Chrome
 {
@@ -157,7 +156,7 @@ public static class Chrome
         return stack;
     }
 
-    /// <summary>分组底：一层很淡的填充、圆角 10、没有描边（Mac <c>groupedBackground</c>）。</summary>
+    /// <summary>分组底：卡片色、没有描边（Mac <c>groupedBackground</c>）。</summary>
     public static Border Group(Control content, double paddingH = Metrics.RowInset,
         double paddingV = Metrics.CardPaddingV) => new()
     {
@@ -174,7 +173,7 @@ public static class Chrome
     public static Grid SectionHeader(string title, double inset, Control? trailing = null)
     {
         var titleRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        var label = Ui.SectionTitle(title);
+        var label = Ui.Text(title, 14, FontWeight.Bold, maxLines: 1, family: Type.Display);
         label.VerticalAlignment = VerticalAlignment.Bottom;
         label.TextTrimming = TextTrimming.CharacterEllipsis;
         Grid.SetColumn(label, 0);
@@ -199,14 +198,24 @@ public static class Chrome
         return box;
     }
 
-    /// <summary>扁平节（Mac <c>PanelSection(flat: true)</c>）：没有分组底色，行直接放在页面上。</summary>
+    /// <summary>扁平节（Mac <c>PanelSection(flat: true)</c>）：标题 + 一张列表卡片。</summary>
     public static Control FlatSection(string title, Control content, Control? trailing = null)
     {
-        var box = new StackPanel { Orientation = Orientation.Vertical, Spacing = 2 };
+        var box = new StackPanel { Orientation = Orientation.Vertical, Spacing = 4 };
         var header = SectionHeader(title, Metrics.ListInset, trailing);
         header.Margin = new Thickness(Metrics.ListInset, 0, Metrics.ListInset, 2);
         box.Children.Add(header);
-        box.Children.Add(content);
+        box.Children.Add(ListCard(content));
         return box;
     }
+
+    /// <summary>列表卡片：行自带左右缩进，悬停高亮由圆角裁切。</summary>
+    public static Border ListCard(Control content) => new()
+    {
+        Child = content,
+        Background = Palette.GroupFill,
+        CornerRadius = new CornerRadius(Metrics.GroupRadius),
+        ClipToBounds = true,
+        Padding = new Thickness(0, 3),
+    };
 }

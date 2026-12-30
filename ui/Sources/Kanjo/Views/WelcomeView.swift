@@ -30,6 +30,7 @@ struct WelcomeView: View {
         }
         .padding(18)
         .frame(width: Self.width, alignment: .leading)
+        .panelBackground()
         .preferredColorScheme(AppearanceController.colorScheme(for: resolvedAppearance))
         .background(WindowAppearanceBridge(appearance: resolvedAppearance).frame(width: 0, height: 0))
         .background(
@@ -172,7 +173,7 @@ struct WelcomeView: View {
             Spacer()
             Button(L10n.tr("common.done"), action: onDone)
                 .keyboardShortcut(.defaultAction)
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(InkButtonStyle())
         }
         .padding(.top, 2)
     }

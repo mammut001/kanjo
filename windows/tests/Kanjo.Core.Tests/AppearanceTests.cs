@@ -215,8 +215,8 @@ public sealed class AppearanceTests : KanjoTestCase
                     Assert.True(rebuilds > 0, "PanelView must rebuild when the appearance changes");
                     Assert.True(Palette.IsDark);
                     Assert.Equal(Palette.BackgroundColor, ((ISolidColorBrush)panel.Background!).Color);
-                    // 卡片底换成了深色 #2B2B2B，且树里不再有浅色那套的白卡片 / 黑字。
-                    Assert.Equal(Palette.CardColor, Avalonia.Media.Color.FromRgb(0x2B, 0x2B, 0x2B));
+                    // 卡片底换成了深色 #0E2126，且树里不再有浅色那套的白卡片 / 黑字。
+                    Assert.Equal(Palette.CardColor, Avalonia.Media.Color.FromRgb(0x0E, 0x21, 0x26));
                     Assert.Contains(CardColors(panel), c => c == Palette.GroupFillColor);
                     Assert.DoesNotContain(CardColors(panel), c => c == Avalonia.Media.Colors.White);
                     Assert.Contains(TextColors(panel), c => c == Palette.SecondaryColor);

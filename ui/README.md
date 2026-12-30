@@ -61,20 +61,19 @@ Pinned hover-card routes for screenshots:
 
 The overview reads top to bottom as text → graphic → list: the total (with one summary line —
 date range · projects · sessions · tokens — and the API-equivalent cost note in an ⓘ tooltip next to Total cost), the mosaic, then the project list.
-The panel is 360 pt wide; its background is Liquid Glass on macOS 26+ and `.regularMaterial` on 13–25.
+The panel is 360 pt wide; its background and cards are solid colors (`Views/Components/Tide.swift`, the same set as the iPhone app).
 
 - **Colors** — one color per agent, light / dark (`Views/Components/AgentPalette.swift`): Claude clay
   `#D97757` / `#E8926F`, Codex blue `#3E79D6` / `#6FA0F0`, Antigravity violet `#7A6AD8` / `#9B8DF0`;
   "+N more" and unknown agents neutral grey `#9A9A9A` / `#6E6E73`. Mosaic tiles, heat strips,
   the project page chart and agent dots all use this set.
 - **Mosaic** — under the total, a squarified treemap (`KanjoCore/Treemap.swift`): one tile per project,
-  area = cost, color = the project's dominant agent at full saturation (corner radius 4, 2 pt gaps, no stroke).
+  area = cost, color = the project's dominant agent, lightened so dark text reads on it (corner radius 10, 4 pt gaps, no stroke).
   Projects under 1.5% of the area merge into a grey "+N more" tile. Click a tile to open the project.
   Labels are never truncated: name + amount only on tiles at least 72 × 40 pt, name alone when the tile is
   at least 72 pt wide but shorter, nothing on smaller tiles or when the name does not fit; every tile has a
   tooltip with the full name and amount.
-  On macOS 26+ the tiles are tinted Liquid Glass (`Views/Components/Glass.swift`); older systems get solid fills.
-- **Project list** — rows sit directly on the panel (hairline separators, hover highlight). First line: name,
+- **Project list** — rows sit in one white card (hairline separators, hover highlight). First line: name,
   1–3 agent dots (agents the project used, by cost), `local` / `path missing`, amount. Second line:
   sessions · tokens (`tokens.total`, k / M / B) · last active, and the heat strip.
 - **Heat strip** — the last 8 weeks (Mon–Sun) of spend (`KanjoCore/HeatStrip.swift`), summed per agent from

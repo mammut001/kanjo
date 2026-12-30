@@ -230,7 +230,7 @@ struct AgySwitchFeedbackBlock: View {
                     Text(L10n.tr("overview.agy.quit_confirm_quit"))
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(InkButtonStyle())
                 .controlSize(.small)
 
                 Button {

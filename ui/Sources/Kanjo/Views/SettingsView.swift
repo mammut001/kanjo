@@ -24,7 +24,7 @@ struct SettingsView: View {
     var body: some View {
         VStack(spacing: 0) {
             pinnedHeader
-            Divider().opacity(0.45)
+            TideDivider().opacity(0.45)
 
             ScrollViewReader { proxy in
                 OptionalScrollView {

@@ -264,7 +264,7 @@ public sealed class DiskPage : Grid, ISnapshotPage
         var back = Back();
         back.Margin = new Thickness(Metrics.BackInset, 0, 0, 0);
         root.Children.Add(back);
-        root.Children.Add(Hero(report).WithMargin(Metrics.RowInset, 0, Metrics.RowInset, 0));
+        root.Children.Add(Hero(report));
         if (report.AllEntries.Any(e => e.Kind == DiskKind.Worktrees) || AutoCleanMerged ||
             _services.Disk.AutoCleanRecord is not null)
         {
@@ -302,23 +302,22 @@ public sealed class DiskPage : Grid, ISnapshotPage
     private Control Hero(DiskReport report)
     {
         var box = Ui.V(6);
-        var top = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        var top = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 8 };
         var left = Ui.V(1);
         left.Children.Add(Ui.Text(L10n.Tr("disk.total"), 11, null, Palette.Secondary));
-        left.Children.Add(Widgets.HeroAmount(Fmt.Bytes(report.TotalBytes), 28));
-        Grid.SetColumn(left, 0);
-        top.Children.Add(left);
+        left.Children.Add(Widgets.HeroAmount(Fmt.Bytes(report.TotalBytes), 24));
+        var share = report.TotalBytes > 0 ? report.ReclaimableBytes / (double)report.TotalBytes : 0;
+        top.Children.Add(Tide.Card(TideTone.Quota, 0.5, left));
 
         var right = Ui.V(1);
-        right.HorizontalAlignment = HorizontalAlignment.Right;
         var reclaimLabel = Ui.Text(L10n.Tr("disk.reclaimable"), 11, null, Palette.Secondary);
-        reclaimLabel.TextAlignment = TextAlignment.Right;
         right.Children.Add(reclaimLabel);
-        var reclaim = Widgets.HeroAmount(Fmt.Bytes(report.ReclaimableBytes), 28, Palette.Accent);
-        reclaim.TextAlignment = TextAlignment.Right;
+        var reclaim = Widgets.HeroAmount(Fmt.Bytes(report.ReclaimableBytes), 24);
         right.Children.Add(reclaim);
-        Grid.SetColumn(right, 1);
-        top.Children.Add(right);
+        // 水位 = 可清理的占总占用的比例。
+        var reclaimCard = Tide.Card(TideTone.Plan, share, right);
+        Grid.SetColumn(reclaimCard, 1);
+        top.Children.Add(reclaimCard);
         box.Children.Add(top);
 
         var captionRow = Ui.H(4);
@@ -333,10 +332,15 @@ public sealed class DiskPage : Grid, ISnapshotPage
             captionRow.Children.Add(Ui.Text(L10n.Tr("disk.rescanning"), 10.5, null, Palette.Secondary));
             captionRow.Children.Add(new Spinner(9));
         }
+        captionRow.Margin = new Thickness(Metrics.RowInset, 0);
         box.Children.Add(captionRow);
 
         // Grid 而不是横向 StackPanel：说明要能换行。
-        var note = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
+        var note = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,*"),
+            Margin = new Thickness(Metrics.RowInset, 0),
+        };
         var info = Icons.InfoCircle(10, Palette.Tertiary);
         info.VerticalAlignment = VerticalAlignment.Top;
         info.Margin = new Thickness(0, 3, 4, 0);
@@ -439,7 +443,7 @@ public sealed class DiskPage : Grid, ISnapshotPage
             if (_checking || _applying || _pending is not null) return;
             _age = DiskAges.All[index];
             Rebuild();
-        })
+        }, onCanvas: true)
         {
             HorizontalAlignment = HorizontalAlignment.Stretch,
             IsEnabled = !locked,
@@ -458,10 +462,7 @@ public sealed class DiskPage : Grid, ISnapshotPage
         var header = Ui.V(5);
         var line = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto") };
         var left = Ui.H(6);
-        left.Children.Add(new Avalonia.Controls.Shapes.Ellipse
-        {
-            Width = 6, Height = 6, Fill = Palette.Agent(agent.Agent), VerticalAlignment = VerticalAlignment.Center,
-        });
+        left.Children.Add(BrandTile.Create(agent.Agent, 24));
         // 名称、分隔点、大小放进同一个 TextBlock：共用一条基线（Mac 的 .firstTextBaseline）。
         var title = Ui.Text("", 12);
         title.Text = null;

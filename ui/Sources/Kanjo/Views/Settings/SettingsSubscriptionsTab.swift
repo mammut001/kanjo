@@ -571,7 +571,7 @@ private struct SubscriptionSettingsRow: View {
             HStack(spacing: 6) {
                 Spacer()
                 Button(L10n.tr("common.apply")) { applyManual() }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(InkButtonStyle())
                     .controlSize(.small)
                 Button(L10n.tr("common.cancel")) {
                     isEditingOverride = false

@@ -332,7 +332,7 @@ public static class HoverCards
             var box = Ui.V(4);
             var line = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
             line.Children.Add(Ui.Text(row.Title, 11, FontWeight.Medium));
-            var pct = Ui.Text(row.Percent is { } p ? ((int)Math.Round(p, MidpointRounding.AwayFromZero)) + "%" : "—", 11.5, FontWeight.SemiBold, row.Percent is null ? Palette.Tertiary : Palette.Foreground,
+            var pct = Ui.Text(Tide.RemainingText(row.Percent), 11.5, FontWeight.SemiBold, row.Percent is null ? Palette.Tertiary : Palette.Foreground,
                 family: Type.Rounded);
             pct.TextAlignment = TextAlignment.Right;
             pct.Margin = new Thickness(8, 0, 0, 0);
@@ -348,7 +348,7 @@ public static class HoverCards
                     QuotaLevel.Warning => Palette.QuotaWarn,
                     _ => Palette.Agent(agent),
                 };
-            box.Children.Add(new QuotaBar((row.Percent ?? 0) / 100, color, 4));
+            box.Children.Add(new QuotaBar((Tide.Remaining(row.Percent) ?? 0) / 100, color, 4));
             var detail = Ui.Text(row.Detail, 10, null, Palette.Secondary);
             detail.TextWrapping = TextWrapping.NoWrap;
             detail.TextTrimming = TextTrimming.CharacterEllipsis;

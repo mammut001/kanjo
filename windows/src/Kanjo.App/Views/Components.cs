@@ -95,7 +95,7 @@ public sealed class TrailingFitRow : Panel
 
 /// <summary>
 /// 范围选择器（Mac <c>RangePicker</c>）：All · Today · 7d · 30d · Last week · Since reset · Cycle。
-/// 紧凑的小胶囊：9.5pt，外圈前景色 6%，选中项一层 13% + 半粗正文色，没有描边和强调色；
+/// 紧凑的小胶囊：9.5pt，半透明卡片色外圈，选中项是深墨色底；
 /// 不可用的范围是禁用色文字、不可点。
 ///
 /// 和 Mac 的 <c>fixedSize</c> 一样按内容收窄、整条靠右。某种语言放不下时横向滚动
@@ -104,7 +104,6 @@ public sealed class TrailingFitRow : Panel
 public sealed class RangePicker : Border
 {
     private const double ChipFontSize = 9.5;
-    private const double TrackAlpha = 0.06;
 
     private readonly ScrollViewer _scroller;
     private Border? _selected;
@@ -115,7 +114,7 @@ public sealed class RangePicker : Border
     {
         Padding = new Thickness(1.5);
         CornerRadius = new CornerRadius(11);
-        Background = Palette.Tint(TrackAlpha);
+        Background = Palette.TidePill;
         HorizontalAlignment = HorizontalAlignment.Right;
         VerticalAlignment = VerticalAlignment.Center;
 
@@ -125,14 +124,14 @@ public sealed class RangePicker : Border
             var selected = range == effective;
             var label = Ui.Text(range.ShortLabel(), ChipFontSize,
                 selected ? FontWeight.SemiBold : FontWeight.Normal,
-                selected ? Palette.Foreground : Palette.Secondary, maxLines: 1);
+                selected ? Palette.OnInk : Palette.Secondary, maxLines: 1);
             label.TextWrapping = TextWrapping.NoWrap;
             var chip = new Pressable
             {
                 Selected = selected,
                 CornerRadius = new CornerRadius(9),
                 Padding = new Thickness(4, 2.5),
-                Background = selected ? Palette.Tint(0.13) : Brushes.Transparent,
+                Background = selected ? Palette.Ink : Brushes.Transparent,
                 Child = label,
                 VerticalAlignment = VerticalAlignment.Center,
             };
@@ -183,8 +182,8 @@ public sealed class RangePicker : Border
         };
 
         // 视口右缘的淡出：内容还有没滚出来的部分时，最后一个胶囊是「渐隐」而不是
-        // 「被切掉半个词」。起止色取胶囊底混在页面底色上的颜色，深色模式也不会露出一条浅色。
-        var fill = Palette.Blend(Palette.ForegroundColor, Palette.BackgroundColor, TrackAlpha);
+        // 「被切掉半个词」。起止色取胶囊底混在花费卡底色上的颜色，深色模式也不会露出一条浅色。
+        var fill = Palette.Blend(Palette.CardColor, Palette.ToneWash(TideTone.Spend), 0.72);
         var fade = new Border
         {
             Width = 18,
@@ -284,14 +283,14 @@ public static class CustomRangeControls
     {
         var selected = effective == TimeRange.Custom;
         var tip = L10n.Tr("timerange.custom");
-        var glyph = Icons.Calendar(11, selected ? Palette.Foreground : Palette.Secondary);
+        var glyph = Icons.Calendar(11, selected ? Palette.OnInk : Palette.Secondary);
         glyph.HorizontalAlignment = HorizontalAlignment.Center;
         glyph.VerticalAlignment = VerticalAlignment.Center;
         var face = new Border
         {
             CornerRadius = new CornerRadius(11),
             Padding = new Thickness(7, 4),
-            Background = Palette.Tint(selected ? 0.16 : 0.05),
+            Background = selected ? Palette.Ink : Palette.TidePill,
             Child = glyph,
         };
         var button = new Clickable(face, () =>
@@ -478,9 +477,9 @@ public sealed class HeatStripCell : Control
         }
 
         // 份额换算成累计高度（第 i 段到顶部的距离），再从下往上把每段的可见区域填满。
-        // 颜色提前和面板底色混合（等价于 Swift 的 compositingGroup + opacity）：
+        // 颜色提前和卡片底色混合（等价于 Swift 的 compositingGroup + opacity）：
         // 自绘时逐块 PushOpacity 会和下面的色带叠加，颜色会明显变暗变脏。
-        var background = ((ISolidColorBrush)Palette.PanelBackground).Color;
+        var background = Palette.CardColor;
         var cumulative = 0.0;
         var heights = new double[bands.Count];
         for (var i = 0; i < bands.Count; i++)
@@ -763,7 +762,7 @@ public static class RowScale
 }
 
 /// <summary>
-/// 总览的马赛克：每个项目一块，面积 = 花费，颜色 = 主力 agent（全饱和）。
+/// 总览的马赛克：每个项目一块，面积 = 花费，颜色 = 主力 agent（淡化）。
 /// 布局与合并逻辑在 <see cref="MosaicLayout"/>（Core），这里只负责画。
 /// </summary>
 public sealed class MosaicView : Panel
@@ -790,10 +789,11 @@ public sealed class MosaicView : Panel
 
     private static Control TileView(MosaicLayout.Tile tile, string currency, int rank, Action<Project>? onSelect)
     {
-        // 色块用 agent 的全饱和色；合并块是中性灰。
         var color = tile.AgentKey is { } agent
             ? Palette.AgentColor(agent)
             : ((ISolidColorBrush)Palette.Neutral).Color;
+        // 方块用淡化的 agent 色（和 iPhone 版一样），上面写深色字；悬停卡里的色点仍是原色。
+        var fill = Palette.Blend(color, Palette.CardColor, 0.42);
 
         var layers = new Panel();
         Border? wash = null;
@@ -819,7 +819,7 @@ public sealed class MosaicView : Panel
         var shape = new Border
         {
             CornerRadius = new CornerRadius((double)MosaicLayout.CornerRadius),
-            Background = new SolidColorBrush(color),
+            Background = new SolidColorBrush(fill),
             ClipToBounds = true,
             Child = layers,
         };
@@ -851,7 +851,7 @@ public sealed class MosaicView : Panel
     /// <summary>
     /// 方块左上角的名字和金额。规则（绝不截断、不出现省略号）：
     /// 宽 ≥ 72 且高 ≥ 40：名字 + 金额；宽 ≥ 72 但高 &lt; 40：只画名字；更小：什么都不画。
-    /// 和 Mac 一样：11 号半粗名字、10 号金额、92% 白字加一层淡黑阴影。
+    /// 和 Mac 一样：11 号半粗名字、10 号金额。
     /// </summary>
     private static Control? Label(MosaicLayout.Tile tile, string currency)
     {
@@ -862,25 +862,19 @@ public sealed class MosaicView : Panel
             s => Type.MeasureWidth(s, 10, FontWeight.Normal));
         if (fit.Name is null) return null;
 
-        var ink = new SolidColorBrush(Colors.White, 0.92);
-
         var box = new StackPanel
         {
             Orientation = Orientation.Vertical,
             Spacing = 1,
-            Margin = new Thickness(6, 5, 0, 0),
+            Margin = new Thickness(8, 6, 0, 0),
             HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Top,
             IsHitTestVisible = false,
-            Effect = new DropShadowEffect
-            {
-                Color = Colors.Black, Opacity = 0.25, BlurRadius = 1, OffsetX = 0, OffsetY = 0.5,
-            },
         };
-        box.Children.Add(Ui.Text(fit.Name, 11, FontWeight.SemiBold, ink));
+        box.Children.Add(Ui.Text(fit.Name, 11, FontWeight.SemiBold));
         if (fit.ShowAmount)
         {
-            box.Children.Add(Ui.Text(amount, 10, FontWeight.Normal, ink));
+            box.Children.Add(Ui.Text(amount, 10, FontWeight.Normal, Palette.Secondary));
         }
         return box;
     }

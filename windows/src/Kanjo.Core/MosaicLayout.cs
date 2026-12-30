@@ -10,9 +10,9 @@ namespace Kanjo.Core;
 public static class MosaicLayout
 {
     public const double DefaultHeight = 160;
-    public const double Gap = 2;
+    public const double Gap = 4;
     public const double MergeThreshold = 0.015;
-    public const uint CornerRadius = 4;
+    public const uint CornerRadius = 9;
 
     /// <summary>「+N more」合并块的 id（不会和真实项目 id 冲突）。</summary>
     public const string MoreId = "\u0000more";

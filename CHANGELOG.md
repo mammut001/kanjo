@@ -14,6 +14,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - iPhone: **the whole app and the Home Screen widgets have a new look**, the same as the Subscriptions page. Spend is purple, quotas are blue and subscriptions are green. On the Quotas tab each window is a tank whose water level is what is left; it turns yellow, then red, as it runs out. Overview and Quotas are now in a tab bar at the bottom. The yearly recap has a new "Sea" style; the three earlier styles are still there. The small Quota widget shows the tightest window in large type, and the medium and large widgets show their quota windows as tanks too.
+- Mac and Windows: **the panel, Settings and the other windows have a new look**, the same as the iPhone app. White cards sit on a light sea-green background (dark green in dark mode), agents show their logo, and spend is purple, quotas blue and what you can clean up green. Colours no longer follow the desktop picture or the system accent colour.
+- Mac and Windows: quotas now show **what is left** instead of what is used, as on the iPhone. Each window is a tank whose water level is what is left; it turns yellow, then red, as it runs out.
 - iPhone: the Subscriptions page has a new look, with the next renewals first. The subscription value list moved to its own page, linked at the bottom.
 
 ## [0.6.27] - 2026-12-28

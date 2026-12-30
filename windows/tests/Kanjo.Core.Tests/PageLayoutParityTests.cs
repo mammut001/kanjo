@@ -147,7 +147,7 @@ public sealed class PageLayoutParityTests : KanjoTestCase
 
             var back = BackButton(page, L10n.Tr("disk.navigation.overview"));
 
-            Assert.InRange(In(back, window).Top, 25.5, 26.5);
+            Assert.InRange(In(back, window).Top, 23.5, 24.5);
             Assert.InRange(ChevronLeft(back, window), 20, 21);
         });
     }

@@ -3,19 +3,20 @@ import KanjoCore
 
 // 版式常量：整个面板只用这几档字号，层级靠字号 / 字重 / 次要色，不靠边框。
 enum Metrics {
-    static let pagePadding: CGFloat = 14
-    static let sectionSpacing: CGFloat = 18
-    static let rowInset: CGFloat = 10
-    static let groupRadius: CGFloat = 10
-    // 总览：列表行直接放在面板上（没有分组底色）。页边距更窄，行内缩进更大，
-    // 这样悬停高亮能铺满行宽，文字仍与 hero 对齐，hairline 从文字起点开始。
-    static let flatPagePadding: CGFloat = 8
-    static let listInset: CGFloat = 16
-    static let rowRadius: CGFloat = 6
+    static let pagePadding: CGFloat = 12
+    static let sectionSpacing: CGFloat = 16
+    static let rowInset: CGFloat = 12
+    static let groupRadius: CGFloat = 18
+    // 总览和 Agent 页：行自己带内边距，悬停高亮能铺满卡片宽度，文字和 hero 里的对齐。
+    static let flatPagePadding: CGFloat = 12
+    static let listInset: CGFloat = 12
+    static let rowRadius: CGFloat = 10
+    static let heroRadius: CGFloat = 22
+    static let tankRadius: CGFloat = 13
 }
 
-/// 一节：小号全大写标题 + 内容。默认内容放在一层淡底的分组里；`inset` 为 true 时内容自带内边距（图表、数字），
-/// 为 false 时由行自己负责内边距（列表）。`flat` 为 true 时没有分组底色，行直接放在面板上（总览列表）。
+/// 一节：标题 + 一张白卡片。`inset` 为 true 时内容自带内边距（图表、数字），为 false 时由行自己负责内边距（列表）。
+/// `flat` 为 true 时卡片上下多留一点，给行的悬停高亮（总览列表）。
 struct PanelSection<Content: View, Trailing: View>: View {
     let title: String
     var inset: Bool
@@ -34,27 +35,26 @@ struct PanelSection<Content: View, Trailing: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: flat ? 2 : 6) {
+        VStack(alignment: .leading, spacing: 7) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                SectionTitle(title)
+                Text(title)
+                    .font(.system(size: 14, weight: .bold, design: .rounded))
+                    .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
                 trailing()
             }
-            .padding(.horizontal, flat ? Metrics.listInset : Metrics.rowInset)
-            .padding(.bottom, flat ? 2 : 0)
-            let inner = VStack(alignment: .leading, spacing: inset ? 8 : 0) {
+            .padding(.horizontal, Metrics.rowInset)
+            VStack(alignment: .leading, spacing: inset ? 8 : 0) {
                 content()
             }
             .padding(inset ? Metrics.rowInset : 0)
-            if flat {
-                inner.frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                inner.groupedBackground()
-            }
+            .padding(.vertical, flat ? 5 : 0)
+            .groupedBackground()
         }
     }
 }
 
+/// 浮层卡片里的小标题：小号全大写。
 struct SectionTitle: View {
     let text: String
     init(_ text: String) { self.text = text }
@@ -67,7 +67,7 @@ struct SectionTitle: View {
 }
 
 extension View {
-    /// 分组的唯一视觉手段：一层很淡的底色，没有描边。
+    /// 白卡片，没有描边。
     func groupedBackground() -> some View {
         frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: Metrics.groupRadius, style: .continuous)
@@ -87,7 +87,7 @@ struct RowDivider: View {
     var inset: CGFloat = Metrics.rowInset
     var trailing: CGFloat = 0
     var body: some View {
-        Divider().opacity(0.6).padding(.leading, inset).padding(.trailing, trailing)
+        TideDivider().opacity(0.6).padding(.leading, inset).padding(.trailing, trailing)
     }
 }
 
@@ -175,7 +175,7 @@ struct Badge: View {
     }
     private var bg: Color {
         switch style {
-        case .neutral: return Color.primary.opacity(0.07)
+        case .neutral: return Tide.primary.opacity(0.07)
         case .good: return AgentPalette.goodFill
         case .warn: return AgentPalette.warnFill
         case .bad: return AgentPalette.badFill
@@ -434,7 +434,7 @@ struct BackButton: View {
                 Text(title)
             }
             .font(.system(size: 12))
-            .foregroundStyle(Color.accentColor)
+            .foregroundStyle(Tide.accent)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -452,7 +452,7 @@ struct ShowAllButton: View {
         } label: {
             Text(expanded ? L10n.tr("common.show_fewer") : L10n.tr("common.show_all", total, noun))
                 .font(.system(size: 11))
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(Tide.accent)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

@@ -245,9 +245,7 @@ public sealed class ProjectDetailPage : ScrollPage, IRefreshablePage
         };
         box.Children.Add(remote);
 
-        // Mac：头部不套卡片，只缩进 rowInset。
-        box.Margin = new Thickness(Metrics.RowInset, 0, Metrics.RowInset, 0);
-        return box;
+        return Tide.Card(TideTone.Spend, Tide.SpendLevel, box, padding: new Thickness(Metrics.RowInset));
     }
 
     private static DateTimeOffset HeatEndDate(UsageReport report)
@@ -780,7 +778,6 @@ public sealed class ProjectDetailPage : ScrollPage, IRefreshablePage
         var temporary = split.Temporary;
 
         var box = Ui.V(6);
-        box.Children.Add(Ui.SectionTitle(L10n.Tr("project.section.locations")));
         var captionRow = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto") };
         var caption = Ui.Text(LocationsCaption(primary.Count, temporary.Count), 10.5, null, Palette.Secondary);
         caption.VerticalAlignment = VerticalAlignment.Center;
@@ -819,9 +816,7 @@ public sealed class ProjectDetailPage : ScrollPage, IRefreshablePage
             box.Children.Add(paths);
         }
         _revealLocations = false;
-        // Mac：这一节不套卡片，只缩进 rowInset。
-        box.Margin = new Thickness(Metrics.RowInset, 0, Metrics.RowInset, 0);
-        return box;
+        return Section(L10n.Tr("project.section.locations"), box);
     }
 
     private Control PathsView(IReadOnlyList<string> primary, IReadOnlyList<string> temporary)

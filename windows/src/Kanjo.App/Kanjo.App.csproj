@@ -59,6 +59,8 @@
     <AvaloniaResource Include="Assets\Kanjo-icon.png" Link="Assets\Kanjo-icon.png" />
     <AvaloniaResource Include="Assets\Tray.ico" Link="Assets\Tray.ico" />
     <AvaloniaResource Include="Assets\TrayError.ico" Link="Assets\TrayError.ico" />
+    <!-- agent 品牌标：直接链接 iPhone 版那一份，不复制文件。 -->
+    <AvaloniaResource Include="..\..\..\ios\Shared\BrandIcons.xcassets\**\*.png" Link="Assets\Brands\%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

@@ -51,11 +51,7 @@ struct SettingsDataTab: View {
             }
 
             PanelSection(L10n.tr("settings.section.data_source"), inset: true) {
-                Picker("Source", selection: $sourceKind) {
-                    ForEach(SourceKind.allCases) { Text($0.label).tag($0.rawValue) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
+                InkSegments(options: SourceKind.allCases.map { ($0.rawValue, $0.label) }, selection: $sourceKind)
                 .onChange(of: sourceKind) { _ in
                     store.applySettings()
                 }
@@ -115,7 +111,7 @@ struct SettingsDataTab: View {
                     Spacer()
                     Button(L10n.tr("settings.apply_refresh")) { store.applySettings() }
                         .keyboardShortcut(.defaultAction)
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(InkButtonStyle())
                         .controlSize(.small)
                 }
             }

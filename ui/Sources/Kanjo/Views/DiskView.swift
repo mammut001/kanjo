@@ -129,7 +129,7 @@ struct DiskView: View {
             OptionalScrollView {
                 VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
                     back
-                    hero(report).padding(.horizontal, Metrics.rowInset)
+                    hero(report)
                     if report.allEntries.contains(where: { $0.kind == .worktrees })
                         || autoCleanMerged || disk.autoCleanRecord != nil {
                         mergedSection(report)
@@ -167,32 +167,28 @@ struct DiskView: View {
 
     private func hero(_ report: DiskReport) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(L10n.tr("disk.total")).font(.system(size: 11)).foregroundStyle(.secondary)
-                    HeroAmount(value: Fmt.bytes(report.totalBytes), size: 28)
-                }
-                .accessibilityElement(children: .combine)
-                Spacer(minLength: 8)
-                VStack(alignment: .trailing, spacing: 1) {
-                    Text(L10n.tr("disk.reclaimable")).font(.system(size: 11)).foregroundStyle(.secondary)
-                    HeroAmount(value: Fmt.bytes(report.reclaimableBytes), size: 28, color: .accentColor)
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel(L10n.tr("disk.reclaimable") + " " + Fmt.bytes(report.reclaimableBytes))
+            HStack(spacing: 8) {
+                TideStat(title: L10n.tr("disk.total"), value: Fmt.bytes(report.totalBytes),
+                         tone: .quota, level: Tide.spendLevel)
+                TideStat(title: L10n.tr("disk.reclaimable"), value: Fmt.bytes(report.reclaimableBytes),
+                         tone: .plan,
+                         level: report.totalBytes > 0 ? Double(report.reclaimableBytes) / Double(report.totalBytes) : 0)
             }
-            TimelineView(.periodic(from: .now, by: 60)) { context in
-                HStack(spacing: 4) {
-                    Text(DiskScanCaption.text(for: report, now: context.date))
-                    if disk.isRescanning {
-                        Text(L10n.tr("disk.rescanning"))
-                        ProgressView().controlSize(.mini)
+            Group {
+                TimelineView(.periodic(from: .now, by: 60)) { context in
+                    HStack(spacing: 4) {
+                        Text(DiskScanCaption.text(for: report, now: context.date))
+                        if disk.isRescanning {
+                            Text(L10n.tr("disk.rescanning"))
+                            ProgressView().controlSize(.mini)
+                        }
                     }
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
                 }
-                .font(.system(size: 10.5))
-                .foregroundStyle(.secondary)
+                CostNote(text: L10n.tr("disk.ledger_note"))
             }
-            CostNote(text: L10n.tr("disk.ledger_note"))
+            .padding(.horizontal, Metrics.rowInset)
         }
     }
 
@@ -267,12 +263,9 @@ struct DiskView: View {
     private var agePicker: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(L10n.tr("disk.older_than")).font(.system(size: 11)).foregroundStyle(.secondary)
-            Picker(L10n.tr("disk.older_than"), selection: $age) {
-                ForEach(DiskAge.allCases) { Text($0.label).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .controlSize(.small)
+            InkSegments(options: DiskAge.allCases.map { ($0, $0.label) }, selection: $age, onCanvas: true)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(L10n.tr("disk.older_than"))
             .disabled(checking || applying || pending != nil)
             .hoverTip(L10n.tr("disk.age_help"))
         }
@@ -286,10 +279,8 @@ struct DiskView: View {
                 if open { expanded.remove(agent.agent) } else { expanded.insert(agent.agent) }
             } label: {
                 VStack(alignment: .leading, spacing: 5) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Circle().fill(AgentPalette.color(for: agent.agent))
-                            .frame(width: 6, height: 6)
-                            .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
+                    HStack(spacing: 6) {
+                        BrandTile(agent: agent.agent)
                         Text(agent.label).font(.system(size: 12))
                         Text("·").font(.system(size: 12)).foregroundStyle(.tertiary)
                         Text(Fmt.bytes(agent.bytes))
@@ -398,7 +389,7 @@ struct DiskView: View {
             ? L10n.tr("disk.checking")
             : L10n.tr(titleKey, n, Fmt.bytes(bytes))
         return VStack(spacing: 0) {
-            Divider().opacity(0.6)
+            TideDivider().opacity(0.6)
             Button(action: dryRun) {
                 Text(title)
                     .font(.system(size: 12, weight: .semibold))
@@ -406,7 +397,7 @@ struct DiskView: View {
                     .minimumScaleFactor(0.8)
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(InkButtonStyle())
             .disabled(checking || applying)
             .hoverTip(L10n.tr("disk.clean_help"))
             .padding(.horizontal, 12)
@@ -422,13 +413,13 @@ struct DiskView: View {
                 Text(L10n.tr("disk.card.freed", Fmt.bytes(result.freedBytes)))
                     .font(.system(size: 20, weight: .semibold, design: .rounded))
                     .monospacedDigit()
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(Tide.accent)
                 // 部分成功也列 moved；skipped 单独渲染（合并模式会滤掉 not_merged）。
                 CleanPlanList(report: disk.report ?? .empty, result: result, mergedMode: finishedMerged)
                     .equatable()
                     .frame(maxHeight: 320)
                 Button(L10n.tr("common.done")) { finished = nil; actionError = nil; finishedMerged = false }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(InkButtonStyle())
                     .keyboardShortcut(.defaultAction)
             } else if let preview = pending {
                 let result = preview.result
@@ -466,15 +457,14 @@ struct DiskView: View {
                             Text(preview.merged ? L10n.tr("disk.merged.remove_button") : L10n.tr("disk.card.move_button"))
                         }
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(AgentPalette.bad)
+                    .buttonStyle(InkButtonStyle(fill: AgentPalette.bad))
                     .disabled(!DiskCleanFlow.canBeginMove(applying: applying, movedCount: result.moved.count))
                 }
             }
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(CardSurfaceBackground(shape: RoundedRectangle(cornerRadius: 12, style: .continuous)))
+        .cardSurface(cornerRadius: Metrics.groupRadius)
     }
 
     private func failure(_ message: String) -> some View {
@@ -497,7 +487,7 @@ struct DiskView: View {
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack {
-                    Button(L10n.tr("common.retry")) { disk.refresh(rescan: true) }.buttonStyle(.borderedProminent)
+                    Button(L10n.tr("common.retry")) { disk.refresh(rescan: true) }.buttonStyle(InkButtonStyle())
                     Button(L10n.tr("menu.open_settings"), action: onSettings).buttonStyle(.bordered)
                 }
                 Text(L10n.tr("disk.expected_json"))

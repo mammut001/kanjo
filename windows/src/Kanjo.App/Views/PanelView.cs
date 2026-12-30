@@ -393,7 +393,7 @@ public sealed class PanelView : Grid
                 mode.Label(),
                 10,
                 active ? FontWeight.SemiBold : FontWeight.Normal,
-                active ? Palette.Foreground : Palette.Secondary,
+                active ? Palette.OnInk : Palette.Secondary,
                 maxLines: 1);
             label.TextAlignment = TextAlignment.Center;
             label.VerticalAlignment = VerticalAlignment.Center;
@@ -403,7 +403,7 @@ public sealed class PanelView : Grid
                 Child = label,
                 CornerRadius = new CornerRadius(10),
                 Padding = new Thickness(8, 3, 8, 3),
-                Background = active ? Palette.Tint(0.13) : Brushes.Transparent,
+                Background = active ? Palette.Ink : Brushes.Transparent,
             };
             var button = new Clickable(chip, () => SelectPanelViewMode(captured), radius: 10, hoverFill: false)
             {
@@ -418,7 +418,7 @@ public sealed class PanelView : Grid
             Child = row,
             Padding = new Thickness(2),
             CornerRadius = new CornerRadius(12),
-            Background = Palette.Tint(0.06),
+            Background = Palette.CardBackground,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
         };

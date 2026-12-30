@@ -370,18 +370,18 @@ struct MenuPanelView: View {
                         }
                     } label: {
                         Text(mode.label)
-                            .font(.system(size: 10, weight: active ? .semibold : .regular))
-                            .foregroundStyle(active ? .primary : .secondary)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(Capsule().fill(active ? Color.primary.opacity(0.13) : Color.clear))
+                            .font(.system(size: 11, weight: active ? .semibold : .regular))
+                            .foregroundStyle(active ? AnyShapeStyle(Tide.onInk) : AnyShapeStyle(.secondary))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 3.5)
+                            .background(Capsule().fill(active ? Tide.ink : Color.clear))
                             .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
                 }
             }
             .padding(2)
-            .background(Capsule().fill(Color.primary.opacity(0.06)))
+            .background(Capsule().fill(Tide.card))
             .hoverTip(L10n.tr("view_mode.toggle_help"))
             Spacer(minLength: 0)
         }
@@ -397,7 +397,7 @@ struct MenuPanelView: View {
         }
     }
 
-    // 底栏：一条玻璃条，里面是无底的图标按钮。
+    // 底栏：一条白卡片，里面是无底的图标按钮。
     private var footer: some View {
         HStack(spacing: 2) {
             Button {
@@ -509,8 +509,8 @@ struct MenuPanelView: View {
             .hoverTip(L10n.tr("menu.quit"))
         }
         .padding(.horizontal, 5).padding(.vertical, 3)
-        .glassSurface(cornerRadius: 12)
-        .padding(.horizontal, 8).padding(.bottom, 8).padding(.top, 4)
+        .cardSurface(cornerRadius: 14)
+        .padding(.horizontal, Metrics.flatPagePadding).padding(.bottom, 10).padding(.top, 4)
     }
 }
 
@@ -539,7 +539,7 @@ struct ErrorStateView: View {
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack {
-                    Button(L10n.tr("common.retry"), action: onRetry).buttonStyle(.borderedProminent)
+                    Button(L10n.tr("common.retry"), action: onRetry).buttonStyle(InkButtonStyle())
                     Button(L10n.tr("menu.open_settings"), action: onSettings).buttonStyle(.bordered)
                 }
                 .controlSize(.regular)

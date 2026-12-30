@@ -42,7 +42,7 @@ struct SettingsGeneralTab: View {
                 }
                 .font(.system(size: 12))
 
-                Divider().opacity(0.5)
+                TideDivider().opacity(0.5)
 
                 Picker(L10n.tr("settings.menu_bar_shows"), selection: $menuBarMode) {
                     ForEach(MenuBarMode.allCases) { mode in
@@ -60,11 +60,11 @@ struct SettingsGeneralTab: View {
                 }
 
                 if loginItem.isAvailable {
-                    Divider().opacity(0.5)
+                    TideDivider().opacity(0.5)
                     LoginItemToggleRow()
                 }
 
-                Divider().opacity(0.5)
+                TideDivider().opacity(0.5)
                 Button(L10n.tr("welcome.show_button")) {
                     WelcomeWindowController.shared.show()
                 }

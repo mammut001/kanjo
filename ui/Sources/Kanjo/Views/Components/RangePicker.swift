@@ -87,7 +87,7 @@ struct RangePicker: View {
             }
         }
         .padding(1.5)
-        .background(Capsule().fill(Color.primary.opacity(0.06)))
+        .background(Capsule().fill(Tide.card.opacity(0.72)))
         .fixedSize()
     }
 
@@ -104,7 +104,7 @@ struct RangePicker: View {
             .font(.system(size: 9.5, weight: selected ? .semibold : .regular))
             .lineLimit(1)
             .padding(.horizontal, 4).padding(.vertical, 2.5)
-            .background(Capsule().fill(selected ? Color.primary.opacity(0.13) : Color.clear))
+            .background(Capsule().fill(selected ? Tide.ink : Color.clear))
             .contentShape(Capsule())
         if let reason = unavailable(r) {
             // 不用 .disabled：禁用的按钮在 macOS 上不显示 tooltip。
@@ -113,7 +113,7 @@ struct RangePicker: View {
             Button {
                 withAnimation(.easeOut(duration: 0.15)) { raw = r.rawValue }
             } label: {
-                label.foregroundStyle(selected ? .primary : .secondary)
+                label.foregroundStyle(selected ? AnyShapeStyle(Tide.onInk) : AnyShapeStyle(.secondary))
             }
             .buttonStyle(.plain)
             .hoverTip(r.longLabel)
@@ -138,9 +138,9 @@ struct CustomRangeButton: View {
             Image(systemName: "calendar")
                 .font(.system(size: 11, weight: selected ? .semibold : .regular))
                 .padding(.horizontal, 7).padding(.vertical, 4)
-                .background(Capsule().fill(Color.primary.opacity(selected ? 0.16 : 0.05)))
+                .background(Capsule().fill(selected ? Tide.ink : Tide.card.opacity(0.72)))
                 .contentShape(Capsule())
-                .foregroundStyle(selected ? .primary : .secondary)
+                .foregroundStyle(selected ? AnyShapeStyle(Tide.onInk) : AnyShapeStyle(.secondary))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(L10n.tr("timerange.custom"))

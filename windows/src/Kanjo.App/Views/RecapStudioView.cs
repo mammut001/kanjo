@@ -316,7 +316,7 @@ public sealed class RecapStudioView : Grid
             {
                 _services.Settings.Set(SettingsKeys.RecapStyle, RecapStyles.All[index].RawValue());
                 Later(Refresh);
-            })));
+            }, onCanvas: true)));
         top.Children.Add(PeriodSection());
         Grid.SetRow(top, 0);
         root.Children.Add(top);

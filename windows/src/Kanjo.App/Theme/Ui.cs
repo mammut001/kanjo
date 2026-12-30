@@ -206,11 +206,11 @@ public static class Ui
             VerticalAlignment = VerticalAlignment.Center,
             // WinUI 的强调按钮：背景 / 前景 / 边框都由主题的 accent 资源决定，
             // 这里显式绑定我们的强调色，保证系统强调色 / 深色主题下都对。
-            Background = Palette.Accent,
-            Foreground = Palette.OnAccent,
-            BorderBrush = Palette.Accent,
+            Background = Palette.Ink,
+            Foreground = Palette.OnInk,
+            BorderBrush = Palette.Ink,
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(4),
+            CornerRadius = new CornerRadius(8),
             Padding = new Thickness(16, 6, 16, 6),
             MinHeight = 32,
         };
@@ -238,7 +238,7 @@ public static class Ui
             Foreground = Palette.Foreground,
             BorderBrush = new SolidColorBrush(Palette.CardStrokeColor),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(4),
+            CornerRadius = new CornerRadius(8),
             // compact 用于「一行里塞三个按钮」的场景（订阅行的 Apply / Reset / Edit）。
             Padding = compact ? new Thickness(10, 6, 10, 6) : new Thickness(14, 6, 14, 6),
             MinHeight = 32,
@@ -259,7 +259,7 @@ public static class Ui
             Background = Palette.DisabledFill,
             BorderBrush = Palette.DisabledStroke,
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(4),
+            CornerRadius = new CornerRadius(8),
             Padding = compact ? new Thickness(10, 6, 10, 6) : new Thickness(14, 6, 14, 6),
             MinHeight = 32,
             HorizontalAlignment = HorizontalAlignment.Left,
@@ -344,7 +344,7 @@ public static class Ui
             MinHeight = 32,
             Padding = new Thickness(10, 5, 10, 5),
             FontFamily = mono ? Type.Mono : Type.Font,
-            CornerRadius = new CornerRadius(4),
+            CornerRadius = new CornerRadius(8),
             Background = Palette.ControlFill,
             BorderBrush = new SolidColorBrush(Palette.CardStrokeColor),
             BorderThickness = new Thickness(1),

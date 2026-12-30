@@ -17,7 +17,7 @@ enum AgentsRoute {
     }
 }
 
-/// 终端风 Agent 视图：顶部范围选择 + 总计与 token 占比条 + 每个活跃 agent 一行（含分段刻度额度条）。
+/// Agent 视图：顶部花费卡（范围选择 + 总计与 token 占比条）+ 每个活跃 agent 一张白卡片（额度画成水格）。
 /// 悬停在行上方/下方浮出详情卡，点击固定，再次点击行/空白处或按 Esc 收起。
 struct AgentsView: View {
     let report: UsageReport
@@ -59,7 +59,7 @@ struct AgentsView: View {
 
         ScrollViewReader { proxy in
             OptionalScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 10) {
                     header(ctx: ctx, summary: summary)
 
                     if summary.rows.isEmpty {
@@ -69,19 +69,14 @@ struct AgentsView: View {
                             .padding(.horizontal, Metrics.listInset)
                             .padding(.vertical, 12)
                     } else {
-                        let quotaLabelWidth = sharedQuotaLabelWidth(for: summary.rows)
-                        VStack(alignment: .leading, spacing: 0) {
-                            ForEach(Array(summary.rows.enumerated()), id: \.element.id) { index, row in
-                                if index > 0 {
-                                    RowDivider(inset: Metrics.listInset, trailing: Metrics.listInset)
-                                }
+                        VStack(alignment: .leading, spacing: 8) {
+                            ForEach(summary.rows) { row in
                                 let isPinned = pinnedAgent == row.agent
                                 AgentDetailRow(
                                     row: row,
                                     report: report,
                                     rangeRaw: rangeRaw,
                                     currency: cur,
-                                    quotaLabelWidth: quotaLabelWidth,
                                     isPinned: isPinned,
                                     onTogglePin: {
                                         withAnimation(.easeOut(duration: 0.16)) {
@@ -127,16 +122,6 @@ struct AgentsView: View {
 
     private var effectiveQuotaNow: Date {
         AgentSummary.quotaReference(report: report, now: Date(), isSnapshot: isSnapshotMode)
-    }
-
-    private func sharedQuotaLabelWidth(for rows: [AgentSummaryRow]) -> CGFloat {
-        let titles = rows.flatMap { $0.quotaRows.map(\.title) }
-        guard !titles.isEmpty else { return 46 }
-        let font = NSFont.systemFont(ofSize: 9.5)
-        let maxW = titles.map {
-            ceil(($0 as NSString).size(withAttributes: [.font: font]).width)
-        }.max() ?? 46
-        return max(44, min(102, maxW + 2))
     }
 
     private func rowAnchor(_ agent: String) -> String {
@@ -229,7 +214,7 @@ struct AgentsView: View {
                 }
             }
         }
-        .padding(.horizontal, Metrics.listInset)
+        .tideCard(.spend, level: Tide.spendLevel)
     }
 
     private func proportionBar(rows: [AgentSummaryRow]) -> some View {
@@ -317,7 +302,6 @@ private struct AgentDetailRow: View {
     let report: UsageReport
     let rangeRaw: String
     let currency: String
-    let quotaLabelWidth: CGFloat
     let isPinned: Bool
     let onTogglePin: () -> Void
     let onDismiss: () -> Void
@@ -337,10 +321,11 @@ private struct AgentDetailRow: View {
         Button(action: onTogglePin) {
             rowHeader
                 .padding(.horizontal, Metrics.listInset)
-                .padding(.vertical, 8)
+                .padding(.vertical, 10)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(RowButtonStyle(highlighted: isPinned, cornerRadius: Metrics.rowRadius))
+        .buttonStyle(RowButtonStyle(highlighted: isPinned, cornerRadius: Metrics.groupRadius))
+        .cardSurface(cornerRadius: Metrics.groupRadius)
         .hoverCard(
             id: AgentsRoute.cardId(for: row.agent),
             isPinned: isPinned,
@@ -360,61 +345,49 @@ private struct AgentDetailRow: View {
         }
     }
 
-    // MARK: Line 1 + Quota tick bars
+    // MARK: 第一行 + 额度水格
 
     private var rowHeader: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 8) {
             ViewThatFits(in: .horizontal) {
-                // 优先单行展示：色点 + agent 名 + (订阅与月费) ... token + 花费 + 倍数
-                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                // 优先单行展示：品牌标 + agent 名 + (订阅与月费) ... token + 花费 + 倍数
+                HStack(spacing: 5) {
                     agentIdentity(inlinePlan: true)
                     Spacer(minLength: 6)
                     metricsCluster
                 }
                 // 放不下时把订阅名与月费折到第二行小字，保证 token 数、花费、倍数始终完整可见
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    HStack(spacing: 5) {
                         agentIdentity(inlinePlan: false)
                         Spacer(minLength: 6)
                         metricsCluster
                     }
                     if let sub = row.subscription {
                         planCaption(sub)
-                            .padding(.leading, 13)
+                            .padding(.leading, 31)
                     }
                 }
             }
 
-            if !row.quotaRows.isEmpty {
-                VStack(alignment: .leading, spacing: 3.5) {
-                    ForEach(row.quotaRows) { q in
-                        QuotaTickRow(
-                            agent: row.agent,
-                            row: q,
-                            labelWidth: quotaLabelWidth
-                        )
-                    }
-                }
-                .padding(.leading, 12)
-            }
+            if !row.quotaRows.isEmpty { QuotaTanks(rows: row.quotaRows) }
         }
         .monospacedDigit()
     }
 
     @ViewBuilder
     private func agentIdentity(inlinePlan: Bool) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Circle()
-                .fill(accentColor)
-                .frame(width: 7, height: 7)
-                .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
-            Text(row.label)
-                .font(.system(size: 12.5, weight: .semibold))
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-            if inlinePlan, let sub = row.subscription {
-                planCaption(sub)
+        HStack(spacing: 7) {
+            BrandTile(agent: row.agent)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(row.label)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
+                if inlinePlan, let sub = row.subscription {
+                    planCaption(sub)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
             }
         }
     }
@@ -488,18 +461,18 @@ struct AgentDetailCard: View {
         let content = VStack(alignment: .leading, spacing: 9) {
             headerBlock
             tokensBlock
-            Divider().opacity(0.45)
+            TideDivider().opacity(0.45)
             perfBlock
             if !accountShares.isEmpty {
-                Divider().opacity(0.45)
+                TideDivider().opacity(0.45)
                 byAccountBlock(shares: accountShares)
             }
             if !row.models.isEmpty {
-                Divider().opacity(0.45)
+                TideDivider().opacity(0.45)
                 modelsBlock
             }
             if !row.projectShares.isEmpty {
-                Divider().opacity(0.45)
+                TideDivider().opacity(0.45)
                 whereMoneyWentBlock
             }
         }
@@ -915,76 +888,5 @@ struct AgentDetailCard: View {
             .buttonStyle(.plain)
             .hoverTip("\(seg.projectName) · \(Fmt.money(seg.cost, currency: currency)) (\(Fmt.percent(seg.share)))"))
         }
-    }
-}
-
-// MARK: - 分段刻度进度条（终端风）
-
-/// 20 根圆角竖条组成的额度刻度条：已用部分用 agent 色（≥80% 警示色，≥95% 红色），空刻度淡色。
-struct QuotaTickBar: View {
-    let percent: Double?
-    let color: Color
-    var segments: Int = 20
-
-    var body: some View {
-        let filled: Int = {
-            guard let p = percent else { return 0 }
-            let clamped = min(100, max(0, p))
-            return Int((clamped / 100.0 * Double(segments)).rounded())
-        }()
-
-        HStack(spacing: 1) {
-            ForEach(0..<segments, id: \.self) { i in
-                RoundedRectangle(cornerRadius: 0.75, style: .continuous)
-                    .fill(i < filled ? color : Color.primary.opacity(0.14))
-                    .frame(width: 1.5, height: 9)
-            }
-        }
-        .fixedSize()
-    }
-}
-
-private struct QuotaTickRow: View {
-    private static let percentWidth: CGFloat = 34
-
-    let agent: String
-    let row: QuotaRow
-    let labelWidth: CGFloat
-
-    private var barColor: Color {
-        switch SubscriptionValue.level(row.percent) {
-        case .normal: return AgentPalette.color(for: agent)
-        case .warning: return AgentPalette.quotaWarn
-        case .critical: return AgentPalette.bad
-        }
-    }
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 4) {
-            Text(row.title)
-                .font(.system(size: 9.5))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .frame(width: labelWidth, alignment: .leading)
-
-            QuotaTickBar(percent: row.percent, color: barColor)
-
-            Text(row.percent.map { "\(Int($0.rounded()))%" } ?? "—")
-                .font(.system(size: 9.5, weight: .semibold, design: .rounded))
-                .foregroundStyle(row.percent == nil ? AnyShapeStyle(.tertiary) : AnyShapeStyle(barColor))
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .frame(width: Self.percentWidth, alignment: .trailing)
-
-            Spacer(minLength: 2)
-
-            Text(row.compactDetail)
-                .font(.system(size: 9.5))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
-                .hoverTip(row.detail)
-        }
-        .monospacedDigit()
     }
 }

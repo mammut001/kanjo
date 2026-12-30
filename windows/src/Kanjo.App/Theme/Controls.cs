@@ -94,11 +94,11 @@ public sealed class InfoBar : Border
 public sealed class SegmentedControl : Border
 {
     public SegmentedControl(IReadOnlyList<string> options, int selected, Action<int> onSelect,
-        double fontSize = 11, bool stretch = true)
+        double fontSize = 11, bool stretch = true, bool onCanvas = false)
     {
         Padding = new Thickness(2);
         CornerRadius = new CornerRadius(14);
-        Background = Palette.Tint(0.06);
+        Background = onCanvas ? Palette.CardBackground : Palette.ControlFill;
         HorizontalAlignment = stretch ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
         VerticalAlignment = VerticalAlignment.Center;
 
@@ -113,7 +113,7 @@ public sealed class SegmentedControl : Border
             var index = i;
             var isSelected = i == selected;
             var label = Ui.Text(options[i], fontSize, isSelected ? FontWeight.SemiBold : FontWeight.Normal,
-                isSelected ? Palette.Foreground : Palette.Secondary);
+                isSelected ? Palette.OnInk : Palette.Secondary);
             label.TextAlignment = TextAlignment.Center;
             label.VerticalAlignment = VerticalAlignment.Center;
 
@@ -125,7 +125,7 @@ public sealed class SegmentedControl : Border
                 Press = isSelected ? () => { } : () => onSelect(index),
                 CornerRadius = new CornerRadius(12),
                 Padding = new Thickness(8, 2, 8, 2),
-                Background = isSelected ? Palette.Tint(0.13) : Brushes.Transparent,
+                Background = isSelected ? Palette.Ink : Brushes.Transparent,
                 MinHeight = 20,
             };
             if (!Motion.Snapshot)

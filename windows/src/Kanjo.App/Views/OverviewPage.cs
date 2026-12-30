@@ -148,10 +148,10 @@ public sealed class OverviewPage : ScrollPage, IRefreshablePage
     {
         var report = Report;
         _tracked.Clear();
-        // Mac：三段节奏（文字 hero → 图形马赛克 → 列表），列表行直接放在面板上，没有卡片。
+        // Mac：三段节奏（花费卡 → 图形马赛克 → 列表卡片）。
         var root = Ui.V(Metrics.SectionSpacing);
 
-        var head = Ui.V(14);
+        var head = Ui.V(10);
         head.Children.Add(Hero(report, ctx, filtered, arranged.Visible, arranged.Hidden.Count));
         if (arranged.Visible.Any(p => p.Cost > 0))
         {
@@ -176,7 +176,7 @@ public sealed class OverviewPage : ScrollPage, IRefreshablePage
         footer.Margin = new Thickness(Inset, 0, Inset, 0);
         Add(footer, "section:footer");
 
-        root.Margin = new Thickness(Metrics.FlatPagePadding, 16, Metrics.FlatPagePadding, 10);
+        root.Margin = new Thickness(Metrics.FlatPagePadding, 8, Metrics.FlatPagePadding, 10);
         return root;
     }
 
@@ -247,7 +247,6 @@ public sealed class OverviewPage : ScrollPage, IRefreshablePage
         IReadOnlyList<Project> visible, int hiddenCount)
     {
         var box = Ui.V(3);
-        box.Margin = new Thickness(Inset, 0, Inset, 0);
 
         var title = Ui.H(4);
         title.VerticalAlignment = VerticalAlignment.Center;
@@ -319,7 +318,7 @@ public sealed class OverviewPage : ScrollPage, IRefreshablePage
             line.Margin = new Thickness(0, 1, 0, 0);
             box.Children.Add(line);
         }
-        return box;
+        return Tide.Card(TideTone.Spend, Tide.SpendLevel, box);
     }
 
     /// <summary>
@@ -422,15 +421,13 @@ public sealed class OverviewPage : ScrollPage, IRefreshablePage
         return block;
     }
 
-    /// <summary>马赛克：直接放在面板上，左右和列表内容对齐（离面板边缘 16，和 Mac 一样）。</summary>
+    /// <summary>马赛克：直接放在面板上，左右和卡片边缘对齐。</summary>
     private Control Mosaic(UsageReport report, IReadOnlyList<Project> visible)
     {
-        var width = Metrics.PanelWidth - Metrics.ListInset * 2;
+        var width = Metrics.PanelWidth - Metrics.FlatPagePadding * 2;
         var mosaic = new MosaicView(visible, width, report.Currency, report.AgentLabels(),
             project => _services.RequestNavigate(AppRoute.Project(project.Id,
                 Math.Max(visible.TakeWhile(p => p.Id != project.Id).Count(), 0))));
-        mosaic.Margin = new Thickness(Metrics.ListInset - Metrics.FlatPagePadding, 0,
-            Metrics.ListInset - Metrics.FlatPagePadding, 0);
         return mosaic;
     }
 
@@ -782,9 +779,9 @@ public sealed class OverviewPage : ScrollPage, IRefreshablePage
         var legend = LegendAgents(filtered);
         if (legend.Count > 0)
         {
-            // 图例每项自带右 10 / 下 4 的外边距，这里扣掉（Mac：上 2 下 6，左右 16）。
+            // 图例每项自带右 10 / 下 4 的外边距，这里扣掉（上 8 下 6，左右和行对齐）。
             body.Children.Add(Widgets.Legend(legend, report.Currency)
-                .WithMargin(Inset, 2, Inset - 10, 2));
+                .WithMargin(Inset, 8, Inset - 10, 2));
         }
 
         if (lists.Visible.Count == 0 && lists.Temporary.Count == 0)

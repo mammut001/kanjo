@@ -59,25 +59,25 @@ struct SettingsTabBar: View {
                 } label: {
                     Text(tab.title)
                         .font(.system(size: 11, weight: active ? .semibold : .regular))
-                        .foregroundStyle(active ? .primary : .secondary)
+                        .foregroundStyle(active ? AnyShapeStyle(Tide.onInk) : AnyShapeStyle(.secondary))
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 5)
                         .padding(.horizontal, 4)
                         .background(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(active ? Color.primary.opacity(0.14) : Color.clear)
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .fill(active ? Tide.ink : Color.clear)
                         )
-                        .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                 }
                 .buttonStyle(.plain)
             }
         }
         .padding(3)
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.primary.opacity(0.06))
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Tide.card)
         )
     }
 }

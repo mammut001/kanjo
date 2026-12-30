@@ -130,13 +130,10 @@ struct SessionList: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                Picker(L10n.tr("session.sort"), selection: $sortKey) {
-                    ForEach(SortKey.allCases) { Text($0.label).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .controlSize(.small)
-                .frame(width: 130)
+                InkSegments(options: SortKey.allCases.map { ($0, $0.label) }, selection: $sortKey)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel(L10n.tr("session.sort"))
+                    .frame(width: 140)
                 Button {
                     descending.toggle()
                 } label: {
@@ -168,7 +165,7 @@ struct SessionList: View {
 
     private func rows(_ shown: [Session]) -> some View {
         ForEach(Array(shown.enumerated()), id: \.offset) { i, s in
-            if i > 0 { Divider().opacity(0.6) }
+            if i > 0 { TideDivider().opacity(0.6) }
             SessionRow(
                 session: s,
                 threshold: threshold,
