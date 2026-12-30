@@ -9,11 +9,11 @@ enum ProjectTint {
     }
 }
 
-/// 总览的马赛克：每个项目一块，面积 = 花费，颜色 = 主力 agent（全饱和）。
-/// 小于总面积 1.5% 的项目合并成一块灰色「+N more」。圆角 4、间距 2、不描边。
+/// 总览的马赛克：每个项目一块，面积 = 花费，颜色 = 主力 agent（调淡，压深色字）。
+/// 小于总面积 1.5% 的项目合并成一块灰色「+N more」。圆角 10、间距 4、不描边。
 struct MosaicView: View {
     static let height: CGFloat = 160
-    static let gap: CGFloat = 2
+    static let gap: CGFloat = 4
     static let mergeThreshold = 0.015
 
     let projects: [Project]
@@ -181,8 +181,7 @@ private struct MosaicCanvas: View {
                 }
             }
             .frame(width: size.width, height: size.height, alignment: .topLeading)
-            // 颜色层和文字单独叠在玻璃上面：放进玻璃内容里会被系统按 vibrancy 处理，
-            // 文字在浅色模式下看不清，窗口失焦时颜色也会被洗掉。
+            // 颜色和文字单独一层，不接收鼠标：悬停时只重画这一层。
             Group {
                 ForEach(preparedTiles) { item in
                     let t = item.tile
@@ -203,7 +202,7 @@ private struct MosaicCanvas: View {
     }
 }
 
-/// 一块方块的底（玻璃 / 实色）+ 点击 + tooltip。颜色层、悬停提亮和文字在上面单独画。
+/// 一块方块的点击区域 + tooltip。颜色和文字在上面单独画。
 private struct MosaicTileView: View {
     let tile: MosaicView.Tile
     let currency: String
@@ -211,7 +210,7 @@ private struct MosaicTileView: View {
     let onHover: (Bool) -> Void
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: MosaicTile.cornerRadius, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: MosaicWash.cornerRadius, style: .continuous)
         let base = Color.clear
             .frame(width: tile.rect.width, height: tile.rect.height)
             .contentShape(shape)
@@ -223,7 +222,6 @@ private struct MosaicTileView: View {
                 base
             }
         }
-        .mosaicTile(color: tile.color)
         .onHover(perform: onHover)
         .accessibilityLabel(tile.help(currency: currency))
     }
@@ -243,8 +241,7 @@ private struct MosaicLabel: View {
     static let minWidth: CGFloat = 72, fullHeight: CGFloat = 40
     private static let nameFont = NSFont.systemFont(ofSize: 11, weight: .semibold)
     private static let amountFont = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .regular)
-    private static let padX: CGFloat = 6, padTop: CGFloat = 5
-    private static let ink = Color.white.opacity(0.92)
+    private static let padX: CGFloat = 8, padTop: CGFloat = 7
 
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
@@ -259,8 +256,7 @@ private struct MosaicLabel: View {
                     .lineLimit(1).fixedSize()
             }
         }
-        .foregroundColor(Self.ink)
-        .shadow(color: .black.opacity(0.25), radius: 1, x: 0, y: 0.5)
+        .foregroundStyle(.primary)
         .padding(.horizontal, Self.padX).padding(.top, Self.padTop)
         .frame(width: size.width, height: size.height, alignment: .topLeading)
         .clipped()

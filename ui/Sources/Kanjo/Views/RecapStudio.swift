@@ -54,6 +54,7 @@ struct RecapStudio: View {
             }
         }
         .frame(width: Self.size.width, height: Self.size.height)
+        .panelBackground()
         .preferredColorScheme(AppearanceController.colorScheme(for: AppAppearance.resolve(appAppearance)))
     }
 
@@ -99,10 +100,7 @@ struct RecapStudio: View {
     private func controls(_ report: UsageReport, options: RecapOptions) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             section(L10n.tr("recap.style")) {
-                Picker("", selection: $styleRaw) {
-                    ForEach(RecapStyle.allCases) { Text($0.label).tag($0.rawValue) }
-                }
-                .pickerStyle(.segmented).labelsHidden()
+                InkSegments(options: RecapStyle.allCases.map { ($0.rawValue, $0.label) }, selection: $styleRaw, onCanvas: true)
             }
             section(L10n.tr("recap.period")) {
                 Picker("", selection: periodBinding(report)) {
@@ -131,7 +129,7 @@ struct RecapStudio: View {
                     ShareImageExporter.copyToPasteboard(image: image)
                     copied = true
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(InkButtonStyle())
                 Button(L10n.tr("recap.save")) { save(options) }
             }
             .disabled(result.image == nil)
@@ -162,7 +160,7 @@ struct RecapStudio: View {
             .padding(.vertical, 4)
         }
         .frame(maxHeight: .infinity)
-        .background(RoundedRectangle(cornerRadius: 8).fill(AgentPalette.groupFill))
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(AgentPalette.groupFill))
     }
 
     private func row(_ name: String, tokens: Int, isOn: Binding<Bool>) -> some View {

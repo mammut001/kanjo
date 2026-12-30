@@ -236,14 +236,13 @@ struct ProjectDetailView: View {
             .textSelection(.enabled)
             .padding(.top, 8)
         }
-        .padding(.horizontal, Metrics.rowInset)
+        .tideCard(.spend, level: Tide.spendLevel)
     }
 
     /// 最底部的本地路径：默认折叠成一行「7 paths · 16 temporary」+ Show；展开后是主路径和折叠的临时路径。
     private var locationsSection: some View {
         let split = splitPaths(project.paths)
-        return VStack(alignment: .leading, spacing: 6) {
-            SectionTitle(L10n.tr("project.section.locations"))
+        return PanelSection(L10n.tr("project.section.locations"), inset: true) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(locationsCaption(primary: split.primary.count, temporary: split.temporary.count))
                     .font(.system(size: 10.5)).foregroundStyle(.secondary).monospacedDigit()
@@ -261,7 +260,7 @@ struct ProjectDetailView: View {
                                 .font(.system(size: 8, weight: .semibold))
                         }
                         .font(.system(size: 11))
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(Tide.accent)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -272,7 +271,6 @@ struct ProjectDetailView: View {
                     .padding(.top, 2)
             }
         }
-        .padding(.horizontal, Metrics.rowInset)
     }
 
     private func locationsCaption(primary: Int, temporary: Int) -> String {
@@ -660,7 +658,7 @@ struct BucketDetailView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 8)
             }
-            .padding(.horizontal, Metrics.rowInset)
+            .tideCard(.spend, level: Tide.spendLevel)
             PanelSection(L10n.tr("project.section.sessions", b.sessionsDetail.count), inset: true) {
                 SessionList(sessions: b.sessionsDetail, threshold: report.config.dominantThreshold,
                             currency: report.currency)

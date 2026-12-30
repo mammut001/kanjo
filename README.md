@@ -141,7 +141,7 @@ Kanjo for Windows is a native tray app with the same pages, hover cards, share i
   <img src="docs/screenshots/quota-hover-antigravity.png" width="46%" alt="Quota card on hover: Google AI Ultra with Gemini and Claude/GPT windows">
 </p>
 
-- **One row per agent** (toggle *Projects / Agents* at the top of the panel): tokens, cost, value multiplier and quota tick bars for each window with its reset countdown.
+- **One row per agent** (toggle *Projects / Agents* at the top of the panel): tokens, cost, value multiplier and a tank for each quota window, showing what is left and when it resets.
 - **Hover or click an agent** for its token breakdown, output speed, time to first token, models and where the money went. Antigravity also shows each Google account's share.
 
 </details>

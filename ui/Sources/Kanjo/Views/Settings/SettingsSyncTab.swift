@@ -127,12 +127,9 @@ struct SettingsSyncTab: View {
                 }
 
             if familyReportEnabled {
-                Picker("", selection: $familyReportMode) {
-                    Text(L10n.tr("settings.family.mode.join")).tag("join")
-                    Text(L10n.tr("settings.family.mode.manager")).tag("manager")
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
+                InkSegments(options: [("join", L10n.tr("settings.family.mode.join")),
+                                      ("manager", L10n.tr("settings.family.mode.manager"))],
+                            selection: $familyReportMode)
 
                 if familyReportMode == "manager" {
                     VStack(alignment: .leading, spacing: 8) {
@@ -412,7 +409,7 @@ struct SettingsSyncTab: View {
                                     : L10n.tr("settings.family.scope.show_all_agents", allSelectableAgents.count))
                                     .font(.system(size: 11))
                             }
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(Tide.accent)
                         }
                         .buttonStyle(.plain)
                     }

@@ -13,6 +13,7 @@ struct HoverCardChrome: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         let padded = content
+            .tideInk()
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
             .background(
@@ -32,10 +33,7 @@ struct HoverCardChrome: ViewModifier {
             }
         }
         .background(
-            CardSurfaceBackground(
-                shape: shape,
-                lightBaseColor: Color(nsColor: .windowBackgroundColor)
-            )
+            shape.fill(Tide.card)
         )
         .clipShape(shape)
         .overlay(shape.strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5))
@@ -97,7 +95,7 @@ struct QuotaBar: View {
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.primary.opacity(0.08))
+                Capsule().fill(Tide.primary.opacity(0.10))
                 let w = LayoutMath.barWidth(available: geo.size.width, fraction: fraction, minWidth: height)
                 if w > 0 {
                     Capsule().fill(color).frame(width: w)
@@ -695,7 +693,7 @@ struct PlainHoverCard: View {
 
 // MARK: - 彩色富文本悬停卡组件
 
-/// 额度卡：agent 色点 + 档位名做标题；每个窗口一行：细进度条、右对齐百分比、重置时间。
+/// 额度卡：agent 色点 + 档位名做标题；每个窗口一行：剩余量的细进度条、右对齐的剩余百分比、重置时间。
 /// 对于 Antigravity，卡片下方追加本额度周各账号用量明细与一键切换按钮。
 struct QuotaCard: View {
     let agent: String
@@ -732,12 +730,12 @@ struct QuotaCard: View {
                     HStack(alignment: .firstTextBaseline) {
                         Text(r.title).font(.system(size: 11, weight: .medium))
                         Spacer(minLength: 8)
-                        Text(r.percent.map { "\(Int($0.rounded()))%" } ?? "—")
+                        Text(Tide.remainingText(r.percent))
                             .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                             .monospacedDigit()
                             .foregroundStyle(r.percent == nil ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.primary))
                     }
-                    QuotaBar(fraction: (r.percent ?? 0) / 100, color: barColor(r.percent))
+                    QuotaBar(fraction: (Tide.remaining(r.percent) ?? 0) / 100, color: TideTone(SubscriptionValue.level(r.percent)).accent)
                     Text(r.detail)
                         .font(.system(size: 10))
                         .monospacedDigit()
@@ -853,13 +851,6 @@ struct QuotaCard: View {
         }
     }
 
-    private func barColor(_ pct: Double?) -> Color {
-        switch SubscriptionValue.level(pct) {
-        case .normal: return AgentPalette.color(for: agent)
-        case .warning: return AgentPalette.quotaWarn
-        case .critical: return AgentPalette.bad
-        }
-    }
 }
 
 /// 马赛克方块的悬停卡：标题行（色点 + 名字 + 金额），下面一行总 token；

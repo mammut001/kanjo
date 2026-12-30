@@ -127,17 +127,17 @@ public static class Palette
 
     // MARK: - 文字
 
-    /// <summary>正文 / 标题（primary）：卡片上 17.4:1，背景上 15.7:1（dark 反向 14.2 / 16.3）。</summary>
+    /// <summary>正文 / 标题（primary）：卡片 16.7:1，背景 14.6:1（dark 14.9 / 16.9）。</summary>
     public static Color ForegroundColor => Hex(0x082128, 0xEAF5F3);
 
     public static IBrush Foreground => new SolidColorBrush(ForegroundColor);
 
-    /// <summary>次要文字：卡片 6.6:1，背景 5.9:1（dark 8.5 / 9.7）。</summary>
+    /// <summary>次要文字：卡片 8.1:1，背景 7.1:1（dark 9.5 / 10.7）。</summary>
     public static Color SecondaryColor => Hex(0x37545C, 0xB0C8CB);
 
     public static IBrush Secondary => new SolidColorBrush(SecondaryColor);
 
-    /// <summary>说明 / 脚注（caption）：卡片 6.2:1，背景 5.6:1（dark 7.7 / 8.9）。</summary>
+    /// <summary>说明 / 脚注（caption）：卡片 5.9:1，背景 5.2:1（dark 7.0 / 7.9）。</summary>
     public static Color TertiaryColor => Hex(0x4C6970, 0x92ADB1);
 
     public static IBrush Tertiary => new SolidColorBrush(TertiaryColor);

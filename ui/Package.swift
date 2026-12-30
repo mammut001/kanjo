@@ -27,7 +27,8 @@ let package = Package(
                 "KanjoCore",
                 .product(name: "Sparkle", package: "Sparkle", condition: .when(platforms: [.macOS])),
             ],
-            path: "Sources/Kanjo"
+            path: "Sources/Kanjo",
+            resources: [.copy("Brands")]
         ),
         .testTarget(
             name: "KanjoTests",

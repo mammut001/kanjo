@@ -87,7 +87,7 @@ struct OverviewView: View {
                      temporary: temporary.map(\.projected), idle: listed.count - shown.count)
     }
 
-    // 三段节奏：文字（hero）→ 图形（马赛克）→ 列表。列表行直接放在面板上，没有分组底色。
+    // 三段节奏：花费卡（hero）→ 图形（马赛克）→ 列表卡片。
     var body: some View {
         let ctx = RangeContext(report: report, raw: rangeRaw)
         let f: FilteredReport = {
@@ -101,12 +101,11 @@ struct OverviewView: View {
         ScrollViewReader { proxy in
             OptionalScrollView {
                 VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
-                    VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 10) {
                         hero(ctx, f, visible: lists.visible, hiddenCount: lists.hidden.count)
                         if lists.visible.contains(where: { $0.cost > 0 }) {
                             MosaicView(projects: lists.visible, currency: cur,
                                        pinnedTile: MosaicCardRoute.index(in: scrollAnchor)) { onSelect(.project($0)) }
-                                .padding(.horizontal, Metrics.listInset - Metrics.flatPagePadding)
                                 .zIndex(lists.visible.isEmpty ? 0 : 0.5)
                         }
                     }
@@ -130,7 +129,7 @@ struct OverviewView: View {
                     .id(Self.bottomAnchor)
                 }
                 .padding(.horizontal, Metrics.flatPagePadding)
-                .padding(.top, 16).padding(.bottom, 10)
+                .padding(.top, 10).padding(.bottom, 10)
             }
             .task(id: scrollAnchor) {
                 guard let a = scrollAnchor else { return }
@@ -240,7 +239,7 @@ struct OverviewView: View {
                 RangeCaption(text: caption, help: ctx.captionHelp).padding(.top, 1)
             }
         }
-        .padding(.horizontal, Metrics.listInset)
+        .tideCard(.spend, level: Tide.spendLevel)
     }
 
     private var totalCostTitle: some View {
@@ -332,7 +331,7 @@ struct OverviewView: View {
                 withAnimation(.easeOut(duration: 0.15)) { showHidden.toggle() }
             }
             .buttonStyle(.plain)
-            .foregroundStyle(Color.accentColor)
+            .foregroundStyle(Tide.accent)
             Spacer(minLength: 0)
         }
         .font(.system(size: 10.5))
@@ -362,7 +361,7 @@ struct OverviewView: View {
                 withAnimation(.easeOut(duration: 0.15)) { showTemporary.toggle() }
             }
             .buttonStyle(.plain)
-            .foregroundStyle(Color.accentColor)
+            .foregroundStyle(Tide.accent)
             Spacer(minLength: 0)
         }
         .font(.system(size: 10.5))
@@ -402,7 +401,7 @@ struct OverviewView: View {
                         HStack(spacing: 4) {
                             Text(showAllModels ? L10n.tr("common.show_fewer") : L10n.tr("overview.models.more", models.count - 8))
                                 .font(.system(size: 10.5))
-                                .foregroundStyle(Color.accentColor)
+                                .foregroundStyle(Tide.accent)
                             Spacer()
                         }
                         .padding(.horizontal, Metrics.listInset)
@@ -483,7 +482,7 @@ struct OverviewView: View {
 /// 第二行 sessions · tokens · 最近活跃，右侧 8 周热力条（每格按那周各 agent 份额分色带）。
 /// 悬停时第二行热力条左边出现置顶 / 隐藏两个小按钮；右键菜单有更多动作。
 /// 订阅价值：每个有订阅的 agent 一行。左边是月费，右边是本账期 API 等价用量和倍数。
-/// 没有新的卡片描边，和总览其他节一样直接放在面板上。底部那句说明固定显示。
+/// 底部那句说明固定显示。
 /// 默认展示前 3 行；超过 3 行可折叠展开；支持拖拽行自定义排序。
 private struct SubscriptionValueCard: View {
     let report: UsageReport
@@ -526,7 +525,7 @@ private struct SubscriptionValueCard: View {
                     quotaHover(line(row), row: row)
                         .background(
                             RoundedRectangle(cornerRadius: 4)
-                                .fill(targetedAgent == row.agent ? Color.accentColor.opacity(0.12) : Color.clear)
+                                .fill(targetedAgent == row.agent ? Tide.accent.opacity(0.12) : Color.clear)
                         )
                         .contentShape(Rectangle())
                         .draggable(row.agent)
@@ -563,7 +562,7 @@ private struct SubscriptionValueCard: View {
                                 ? L10n.tr("overview.subscription_value.show_less")
                                 : L10n.tr("overview.subscription_value.show_more", orderedRows.count - 3))
                                 .font(.system(size: 10.5))
-                                .foregroundStyle(Color.accentColor)
+                                .foregroundStyle(Tide.accent)
                             Spacer()
                         }
                         .padding(.horizontal, Metrics.listInset)
@@ -596,7 +595,7 @@ private struct SubscriptionValueCard: View {
                 Button { onSetRenewalDay(agent) } label: {
                     (Text(L10n.tr("overview.renewal_not_set", pending.map { subs[$0]?.planLabel ?? $0 }.joined(separator: ", ")))
                         .foregroundColor(.secondary)
-                     + Text(L10n.tr("overview.set_now")).foregroundColor(.accentColor))
+                     + Text(L10n.tr("overview.set_now")).foregroundColor(Tide.accent))
                         .fixedSize(horizontal: false, vertical: true)
                         .multilineTextAlignment(.leading)
                         .contentShape(Rectangle())
