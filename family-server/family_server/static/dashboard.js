@@ -72,6 +72,92 @@
   var activeTarget = null;
   var tooltipPinned = false;
 
+  // ------------------------------------------------------------ phone layout
+  // Same limit as phone_view.py. On a phone the page is one column in a different order.
+  var PHONE = window.matchMedia("(max-width: 720px)");
+  var STILL = window.matchMedia("(prefers-reduced-motion: reduce)");
+  var tabBar = document.querySelector(".tab-bar");
+  var container = document.querySelector(".container");
+  var viewMain = document.getElementById("view-main");
+  var heatmap = document.querySelector(".heatmap-card");  // kept: a redraw empties #view-main around it
+
+  // Drawn 1:1 so the axis text keeps its size; 2rem is the padding inside the chart card.
+  function phoneChartWidth() {
+    var rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+    return Math.max(120, Math.floor(viewMain.parentNode.clientWidth - 2 * rem));
+  }
+
+  // The style sheet already shows this order. Moving the nodes too keeps Tab and screen readers in step.
+  function arrange() {
+    var rangeWrap = document.querySelector(".range-tabs-wrap");
+    var overview = document.getElementById("view-overview");
+    var quota = ["#quota", ".pool", ".member-quotas"].map(function (sel) {
+      return container.querySelector(":scope > " + sel);
+    }).filter(Boolean);
+    var parts = PHONE.matches ? [rangeWrap, overview].concat(quota) : quota.concat([rangeWrap, overview]);
+    parts.forEach(function (el) { container.insertBefore(el, viewMain); });
+
+    var phoneOrder = ["#ranking", "#trend", ".heatmap-card", "#analysis", '[data-breakdown="agents"]', '[data-breakdown="providers"]', ".filter-bar"];
+    var wideOrder = ['[data-breakdown="agents"]', '[data-breakdown="providers"]', ".filter-bar", "#trend", "#ranking", "#analysis"];
+    if (PHONE.matches) viewMain.appendChild(heatmap);
+    else container.insertBefore(heatmap, viewMain.nextSibling);
+    (PHONE.matches ? phoneOrder : wideOrder).forEach(function (sel) {
+      var el = viewMain.querySelector(":scope > " + sel);
+      if (el) viewMain.appendChild(el);
+    });
+    syncTabs();
+  }
+
+  function tabLinks() {
+    return tabBar ? Array.prototype.slice.call(tabBar.querySelectorAll("[data-tab]")) : [];
+  }
+  function markTab(id) {
+    tabLinks().forEach(function (a) {
+      if (a.getAttribute("data-tab") === id) a.setAttribute("aria-current", "true");
+      else a.removeAttribute("aria-current");
+    });
+  }
+  function currentTab() {
+    var active = tabBar && tabBar.querySelector("[aria-current]");
+    return active ? active.getAttribute("data-tab") : "view-overview";
+  }
+  // A tab disappears with its section, e.g. when a range has nothing to show.
+  function syncTabs() {
+    tabLinks().forEach(function (a) { a.hidden = !document.getElementById(a.getAttribute("data-tab")); });
+    spyTabs();
+  }
+  var jumpingUntil = 0;
+  function spyTabs() {
+    if (!PHONE.matches || Date.now() < jumpingUntil) return;
+    var line = window.innerHeight * 0.4;
+    var atEnd = window.scrollY > 0 && window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
+    var current = "view-overview";
+    tabLinks().forEach(function (a) {
+      var id = a.getAttribute("data-tab");
+      var el = document.getElementById(id);
+      if (el && (atEnd || el.getBoundingClientRect().top <= line)) current = id;
+    });
+    markTab(current);
+  }
+  function jumpTo(id) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    markTab(id);
+    jumpingUntil = Date.now() + (STILL.matches ? 80 : 900);
+    var behavior = STILL.matches ? "auto" : "smooth";
+    if (id === "view-overview") window.scrollTo({ top: 0, behavior: behavior });
+    else el.scrollIntoView({ block: "start", behavior: behavior });
+  }
+  // Redrawing changes heights above the reader's thumb; put what they were looking at back in place.
+  function keepInPlace(find, change) {
+    var before = PHONE.matches && window.scrollY > 0 ? find() : null;
+    var top = before ? before.getBoundingClientRect().top : 0;
+    change();
+    var after = before ? find() : null;
+    if (after) window.scrollBy({ top: after.getBoundingClientRect().top - top, behavior: "instant" });
+    spyTabs();
+  }
+
   // ------------------------------------------------------------ formatting
   function fmtTokens(n) {
     if (n >= 1e9) return (n / 1e9).toFixed(2) + "B";
@@ -156,7 +242,7 @@
       emptySec.appendChild(h("div", "empty-state", emptyMsg));
       return emptySec;
     }
-    var sec = h("section", "overview-card");
+    var sec = h("section", "overview-card water-hero");
     var head = h("div", "section-head");
     sec.appendChild(head);
     head.appendChild(h("h2", "section-title", rangeTitle(r)));
@@ -745,18 +831,25 @@
   function trendSvg(chart, series, mode, rangeKey) {
     var buckets = chart.buckets;
     var n = Math.max(1, buckets.length);
-    var width = Math.max(720, 70 + n * 24), height = 220;
-    var ml = 56, mr = 12, mt = 14, mb = 28;
+    var phoneWidth = PHONE.matches ? phoneChartWidth() : 0;
+    var width = phoneWidth ? Math.max(phoneWidth, 52 + n * 7) : Math.max(720, 70 + n * 24);
+    var height = phoneWidth ? 200 : 220;
+    var ml = phoneWidth ? 48 : 56, mr = 12, mt = 14, mb = 28;
     var pw = width - ml - mr, ph = height - mt - mb;
     var slot = pw / n, bw = Math.min(slot * 0.7, 48);
     var yMax = niceMax(Math.max.apply(null, chart.totals.concat([0])));
     var root = svg("svg", { "class": "chart-svg", viewBox: "0 0 " + width + " " + height, role: "group", "aria-label": "用量趋势图" });
-    root.style.minWidth = Math.max(520, n * 18 + 70) + "px";
+    if (phoneWidth) {
+      root.style.width = width + "px";
+      if (width <= phoneWidth) root.classList.add("fits");
+    } else {
+      root.style.minWidth = Math.max(520, n * 18 + 70) + "px";
+    }
 
     var defs = svg("defs", {});
     var barNodes = [];
     var labelNodes = [];
-    var step = Math.max(1, Math.ceil(n / 12));
+    var step = Math.max(1, Math.ceil(n / (phoneWidth ? Math.max(2, Math.floor(pw / 44)) : 12)));
     var botY = mt + ph;
 
     buckets.forEach(function (b, i) {
@@ -795,7 +888,8 @@
         }));
       }
 
-      if (i % step === 0 || i === n - 1) {
+      // A phone drops the label before the last one instead of printing both on top of each other.
+      if (phoneWidth ? (n - 1 - i) % step === 0 : (i % step === 0 || i === n - 1)) {
         var attrs = { x: (x + bw / 2).toFixed(1), y: height - 9, "text-anchor": "middle", fill: "var(--text-muted)", "font-size": "10" };
         if (isFuture) attrs["fill-opacity"] = "0.42";
         var t = svg("text", attrs);
@@ -843,6 +937,7 @@
 
   function renderTrend(r, mode, filterCtx) {
     var sec = h("section", "card trend");
+    sec.id = "trend";
     if (filterCtx) {
       var buckets = (r.chart && r.chart.buckets) || [];
       var totals = buckets.map(function () { return 0; });
@@ -873,7 +968,8 @@
       personSeries.forEach(function (s) {
         add(fLegend, add(h("span", "legend-item"), dot(s.color), document.createTextNode(s.label)));
       });
-      add(sec, fLegend, add(h("div", "chart-scroll"), trendSvg(filteredChart, personSeries, "filtered", r.key)));
+      add(sec, add(h("div", "trend-filtered"), fLegend,
+        add(h("div", "chart-scroll"), trendSvg(filteredChart, personSeries, "filtered", r.key))));
       return sec;
     }
 
@@ -1112,6 +1208,7 @@
 
   function renderRanking(r, filterCtx) {
     var sec = h("section", "card ranking");
+    sec.id = "ranking";
     var titleEl = h("h2", "section-title", "成员排行");
     if (filterCtx) titleEl.appendChild(filterBadgePill(filterCtx));
     add(sec, add(h("div", "section-head"), titleEl,
@@ -1307,6 +1404,7 @@
 
   function renderAnalysis(r, filterCtx) {
     var sec = h("section", "card analysis");
+    sec.id = "analysis";
     add(sec, add(h("div", "section-head"), h("h2", "section-title", "分析")));
     var insights = (r.insights || []).filter(function (ins) {
       return AGY_ENABLED || ins.key !== "projection";
@@ -1385,6 +1483,7 @@
       activeTrendFilteredSeries = null;
       main.replaceChildren();
     }
+    arrange();
     scrollChartsToEnd();
     state.range = key;
     state.sortKey = "tokens";
@@ -1406,14 +1505,19 @@
     } else {
       state.filter = { kind: kind, key: key };
     }
-    render(state.range);
+    keepInPlace(function () {
+      return Array.prototype.filter.call(document.querySelectorAll(".bd-row"), function (el) {
+        return el.getAttribute("data-filter-kind") === kind && el.getAttribute("data-filter-key") === key;
+      })[0];
+    }, function () { render(state.range); });
     syncUrl(false);
   }
 
   function clearFilter() {
     if (!state.filter) return;
     state.filter = null;
-    render(state.range);
+    var section = currentTab();
+    keepInPlace(function () { return document.getElementById(section); }, function () { render(state.range); });
     syncUrl(false);
   }
 
@@ -1506,6 +1610,11 @@
         top = anchorY - height - gap;
         if (top < edge) top = anchorY + gap;
       }
+    }
+    // On a phone the finger covers the bars, so the readout sits above the chart when it fits.
+    if (PHONE.matches && plot.top - height - gap > edge) {
+      left = center - width / 2;
+      top = plot.top - height - gap;
     }
     tooltip.style.left = Math.max(edge, Math.min(viewportWidth - width - edge, left)) + "px";
     tooltip.style.top = Math.max(edge, Math.min(viewportHeight - height - edge, top)) + "px";
@@ -1600,10 +1709,18 @@
       if (LABELS[key] !== undefined) {
         ev.preventDefault();
         if (key !== state.range) {
-          render(key);
+          var section = currentTab();
+          keepInPlace(function () { return document.getElementById(section); }, function () { render(key); });
           syncUrl(true);
         }
       }
+      return;
+    }
+    var pageTab = ev.target.closest(".tab-bar [data-tab]");
+    if (pageTab) {
+      ev.preventDefault();
+      hideTooltip();
+      jumpTo(pageTab.getAttribute("data-tab"));
       return;
     }
     var clearBtn = ev.target.closest('[data-action="clear-filter"]');
@@ -1688,6 +1805,47 @@
     render(state.range);
   }
   history.replaceState({ range: state.range, filter: state.filter }, "", window.location.href);
+
+  // Redraw only the chart: the rows above may be open, and rebuilding them would close them.
+  function redrawTrend() {
+    var old = document.getElementById("trend");
+    var r = DATA.ranges[state.range];
+    if (!old || !r) return;
+    hideTooltip();
+    old.replaceWith(renderTrend(r, currentMode(), resolveFilterContext(r, state.filter)));
+    scrollChartsToEnd();
+  }
+  var drawnWidth = 0;
+  function fitPhone() {
+    var width = PHONE.matches ? phoneChartWidth() : 0;
+    if (width === drawnWidth) return;
+    var crossed = !width || !drawnWidth;
+    drawnWidth = width;
+    redrawTrend();
+    if (crossed) arrange();
+  }
+  fitPhone();
+  window.addEventListener("resize", fitPhone);
+  // A range opened by its address may start past the edge of the chip row.
+  var chip = document.querySelector('.range-tab[aria-current="page"]');
+  if (PHONE.matches && chip) chip.parentNode.scrollLeft = chip.offsetLeft - (chip.parentNode.clientWidth - chip.offsetWidth) / 2;
+  var spyQueued = false;
+  window.addEventListener("scroll", function () {
+    if (spyQueued) return;
+    spyQueued = true;
+    requestAnimationFrame(function () { spyQueued = false; spyTabs(); });
+  }, { passive: true });
+
+  // Slide a finger along the chart to read day by day; the bars are too thin to tap one exactly.
+  document.addEventListener("pointermove", function (ev) {
+    if (ev.pointerType !== "touch" || !ev.target.closest || !ev.target.closest(".chart-svg.fits")) return;
+    var box = ev.target.closest(".chart-svg").getBoundingClientRect();
+    var hit = document.elementFromPoint(ev.clientX, box.top + box.height / 2);
+    if (hit && hit.matches(".hit")) {
+      showTooltip(hit, ev.clientY);
+      tooltipPinned = activeTarget !== null;
+    }
+  });
   scrollChartsToEnd();
   document.addEventListener("change", function (ev) {
     if (!ev.target) return;

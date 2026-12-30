@@ -2,7 +2,8 @@
 
 The range-dependent sections are rendered here for the requested range and again in the
 browser by ``static/dashboard.js`` from the same range dicts (embedded as JSON), so the
-two must produce the same markup. Every client-supplied string goes through
+two must produce the same markup; only the trend chart differs on a phone, where the script
+redraws it to the screen width. The phone layout itself is CSS, in ``phone_view.py``. Every client-supplied string goes through
 ``html.escape`` here and ``textContent`` in the script.
 """
 
@@ -15,7 +16,7 @@ import math
 import os
 from typing import List, Optional
 
-from . import ranges
+from . import phone_view, ranges
 from .dashboard import COST_NOTE, fixed, format_cost, format_dt, format_os, format_tokens, parse_iso
 from .pages_view import THEME_TOKENS_CSS, favicon_link_tag, kanjo_mark_svg
 
@@ -762,7 +763,7 @@ CSS = THEME_TOKENS_CSS + """
           .mr-provider { grid-area: provider; }
           .mr-users { grid-area: users; }
         }
-"""
+""" + phone_view.DASHBOARD_PHONE_CSS
 
 
 def _e(value) -> str:
@@ -841,7 +842,7 @@ def render_overview(rng: Optional[dict], key: str, antigravity_enabled: bool = T
                 f'<div class="empty-state">{empty_msg}</div></section>')
     tot = rng["total"]
     tokens = tot["tokens"]["total"]
-    out = ['<section class="overview-card">', '<div class="section-head">',
+    out = ['<section class="overview-card water-hero">', '<div class="section-head">',
            f'<h2 class="section-title">{_e(range_title(rng))}</h2>']
     if rng.get("note"):
         out.append(f'<span class="range-note">{_e(rng["note"])}</span>')
@@ -1185,7 +1186,7 @@ def render_trend_svg(
 
 def render_trend(rng: dict, mode: str = "person", today_iso: Optional[str] = None) -> str:
     chart = rng["chart"]
-    out = ['<section class="card trend">']
+    out = ['<section class="card trend" id="trend">']
     for m, _ in TREND_MODES:
         checked = " checked" if m == mode else ""
         out.append(f'<input type="radio" class="mode-radio" name="trend-mode" id="tm-{m}" value="{m}"{checked}>')
@@ -1382,7 +1383,7 @@ MOBILE_SORT_OPTIONS = (
 
 
 def render_ranking(rng: dict, member_meta: dict, *, settings_enabled: bool = True) -> str:
-    out = ['<section class="card ranking"><div class="section-head"><h2 class="section-title">成员排行</h2>'
+    out = ['<section class="card ranking" id="ranking"><div class="section-head"><h2 class="section-title">成员排行</h2>'
            '<span class="section-sub">点一行展开模型、电脑和每日用量</span></div>']
     rows = rng["members"]
     if not rows:
@@ -1511,7 +1512,7 @@ def _insight_value_cls(ins: dict) -> str:
 
 
 def render_analysis(rng: dict, antigravity_enabled: bool = True) -> str:
-    out = ['<section class="card analysis"><div class="section-head"><h2 class="section-title">分析</h2></div>']
+    out = ['<section class="card analysis" id="analysis"><div class="section-head"><h2 class="section-title">分析</h2></div>']
     insights = [ins for ins in rng["insights"] if antigravity_enabled or ins.get("key") != "projection"]
     if insights:
         grid_cls = "insight-grid insight-grid-3" if (len(insights) >= 6 and len(insights) % 3 == 0) else "insight-grid"
@@ -1618,7 +1619,8 @@ def _render_quota_window(window: dict, period: str, tz, now: datetime, show_sour
         source_html = f'<div class="pool-source">{_e(_quota_source_text(window["source"], tz))}</div>'
     return (
         f'<article class="pool-window{expired}" aria-label="{_e(window["label"])}">'
-        f'<h4 class="quota-user">{_e(period)}</h4>'
+        + phone_view.tank_water(used)
+        + f'<h4 class="quota-user">{_e(period)}</h4>'
         '<div class="quota-fresh">'
         f'<div class="quota-value"><strong>{remaining:.1f}%</strong><span>剩余</span></div>'
         '<div class="progress-bar" aria-hidden="true">'
@@ -1759,7 +1761,8 @@ def render_member_quotas(ctx: dict) -> str:
                 )
             out.append(
                 f'<div class="mq-window{expired}">'
-                '<div class="mq-win-top">'
+                + phone_view.tank_water(used)
+                + '<div class="mq-win-top">'
                 f'<span class="mq-win-label">{_e(w["label"])}</span>'
                 f'<span class="mq-win-rem quota-fresh"><strong>{remaining:.1f}%</strong> 剩余</span>'
                 '<span class="mq-win-rem quota-stale"><strong>待更新</strong></span>'
@@ -1938,7 +1941,7 @@ def render_page(ctx: dict) -> str:
         '<html lang="zh-CN">',
         "<head>",
         '  <meta charset="utf-8">',
-        '  <meta name="viewport" content="width=device-width, initial-scale=1.0">',
+        '  ' + phone_view.head_tags(),
         '  <meta name="color-scheme" content="light dark">',
         "  <title>家庭用量面板 · Kanjo</title>",
         f"  {favicon_link_tag(favicon_href)}",
@@ -1986,9 +1989,12 @@ def render_page(ctx: dict) -> str:
         doc.append('      <a href="/settings" class="settings-prompt-link">设置周期起始日 →</a>')
         doc.append('    </div>')
 
+    member_quotas_html = render_member_quotas(ctx)
+    has_quota = antigravity_enabled or bool(member_quotas_html)
+    if has_quota:
+        doc.append(phone_view.quota_heading())
     if antigravity_enabled:
         doc.append(render_pool(ctx))
-    member_quotas_html = render_member_quotas(ctx)
     if member_quotas_html:
         doc.append(member_quotas_html)
 
@@ -2016,6 +2022,7 @@ def render_page(ctx: dict) -> str:
     }
     doc.append(f'    <script type="application/json" id="dash-data">{embed_json(payload)}</script>')
     doc.append('  </div>')
+    doc.append(phone_view.render_tab_bar(has_quota, rng is not None))
     doc.append(f'  <script src="/static/dashboard.js?v={dashboard_js_version()}" defer></script>')
     doc.append('</body>')
     doc.append('</html>')
