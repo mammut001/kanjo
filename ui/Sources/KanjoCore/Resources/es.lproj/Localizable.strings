@@ -809,6 +809,8 @@
 "ios.sample.device_name" = "Mac de ejemplo";
 "ios.sample.not_found" = "No se encontraron los datos de ejemplo";
 "ios.quota.remaining_percent" = "%@ restante";
+"ios.quota.water_note" = "Nivel del agua = lo que queda";
+"ios.quota.running_low" = "Casi agotado";
 "ios.today.no_update" = "Tu Mac aún no ha enviado datos hoy · última actualización %@";
 "ios.onboarding.back" = "Atrás";
 "ios.onboarding.progress" = "Paso %d de %d";
@@ -840,6 +842,7 @@
 
 // iOS year recap
 "ios.recap.title" = "Resumen anual";
+"ios.recap.entry_detail" = "Tu uso de este año";
 "ios.recap.card_title" = "Kanjo · Resumen %@";
 "ios.recap.card_title_custom" = "Kanjo · Resumen de uso";
 "ios.recap.total_tokens" = "Tokens en total";
@@ -862,6 +865,7 @@
 "ios.recap.sample" = "Datos de ejemplo";
 "ios.recap.empty" = "Sin uso en este periodo.";
 "ios.recap.style" = "Estilo";
+"ios.recap.style.sea" = "Mar";
 "ios.recap.style.dark" = "Oscuro";
 "ios.recap.style.light" = "Claro";
 "ios.recap.style.receipt" = "Ticket";

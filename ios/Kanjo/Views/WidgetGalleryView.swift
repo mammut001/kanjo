@@ -34,7 +34,7 @@ struct WidgetGalleryView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
             }
-            .background(ReceiptPalette.desk)
+            .background(Tide.canvas)
             .navigationTitle("Widget Gallery")
             .navigationBarTitleDisplayMode(.inline)
         }
@@ -49,7 +49,13 @@ struct WidgetGalleryView: View {
                 .foregroundStyle(.secondary)
             framed(kind: kind, entry: entry)
                 .frame(width: kind.canvas.width, height: kind.canvas.height)
-                .background(kind.accessory ? Color.black : IOSPalette.widgetPaper)
+                .background {
+                    if kind.accessory {
+                        Color.black
+                    } else {
+                        KanjoWidgetBackground(kind: kind.background, family: kind.family, entry: entry)
+                    }
+                }
                 .clipShape(shape)
                 .overlay(shape.stroke(Color.primary.opacity(0.15), lineWidth: 1))
         }
@@ -283,6 +289,14 @@ private enum WidgetGalleryKind: String, CaseIterable, Identifiable {
         case .ring: return .accessoryCircular
         case .rectangular: return .accessoryRectangular
         case .inline: return .accessoryInline
+        }
+    }
+
+    var background: KanjoWidgetBackground.Kind {
+        switch self {
+        case .todaySmall, .todayMedium: return .today
+        case .quotaSmall, .quotaMedium: return .quota
+        default: return .board
         }
     }
 

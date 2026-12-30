@@ -2,25 +2,53 @@ import KanjoCore
 import SwiftUI
 
 enum RecapStyle: String, CaseIterable, Identifiable {
-    case dark, light, receipt
+    case sea, dark, light, receipt
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
+        case .sea: return L10n.tr("ios.recap.style.sea")
         case .dark: return L10n.tr("ios.recap.style.dark")
         case .light: return L10n.tr("ios.recap.style.light")
         case .receipt: return L10n.tr("ios.recap.style.receipt")
         }
     }
 
-    var background: Color { Self.rgb(self == .dark ? 0x1D1D1D : self == .light ? 0xFAFAF8 : 0xF6F2E7) }
-    var ink: Color { Self.rgb(self == .dark ? 0xF2F2F2 : 0x1D1D1D) }
-    var muted: Color { Self.rgb(self == .dark ? 0xB4B4B4 : self == .light ? 0x66665F : 0x5E584C) }
-    var panel: Color { self == .receipt ? .clear : Self.rgb(self == .dark ? 0x2A2A2A : 0xEEEDE8) }
-    var accent: Color { self == .receipt ? ink : Self.rgb(self == .dark ? 0xE99270 : 0xC4603E) }
-    var bar: Color { self == .receipt ? ink.opacity(0.35) : Self.rgb(self == .dark ? 0x6E6E6E : 0xC9C7BF) }
-    var fontDesign: Font.Design { self == .receipt ? .monospaced : .default }
+    var background: Color { pick(sea: 0xD8EAFC, dark: 0x1D1D1D, light: 0xFAFAF8, receipt: 0xF6F2E7) }
+    var ink: Color { pick(sea: 0x082128, dark: 0xF2F2F2, light: 0x1D1D1D, receipt: 0x1D1D1D) }
+    var muted: Color { pick(sea: 0x37545C, dark: 0xB4B4B4, light: 0x66665F, receipt: 0x5E584C) }
+    var panel: Color {
+        switch self {
+        case .sea: return .white.opacity(0.6)
+        case .receipt: return .clear
+        case .dark, .light: return Self.rgb(self == .dark ? 0x2A2A2A : 0xEEEDE8)
+        }
+    }
+    var accent: Color { self == .receipt ? ink : pick(sea: 0x007AFF, dark: 0xE99270, light: 0xC4603E, receipt: 0) }
+    var bar: Color {
+        switch self {
+        case .sea: return accent.opacity(0.4)
+        case .receipt: return ink.opacity(0.35)
+        case .dark, .light: return Self.rgb(self == .dark ? 0x6E6E6E : 0xC9C7BF)
+        }
+    }
+    var fontDesign: Font.Design {
+        switch self {
+        case .sea: return .rounded
+        case .receipt: return .monospaced
+        case .dark, .light: return .default
+        }
+    }
+
+    private func pick(sea: UInt32, dark: UInt32, light: UInt32, receipt: UInt32) -> Color {
+        switch self {
+        case .sea: return Self.rgb(sea)
+        case .dark: return Self.rgb(dark)
+        case .light: return Self.rgb(light)
+        case .receipt: return Self.rgb(receipt)
+        }
+    }
 
     private static func rgb(_ hex: UInt32) -> Color {
         Color(red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255,
@@ -59,7 +87,13 @@ struct RecapCardView: View {
         .frame(minHeight: 450, alignment: .top)
         .foregroundStyle(style.ink)
         .fontDesign(style.fontDesign)
-        .background(style.background)
+        .background {
+            if style == .sea {
+                TideWash(tone: .quota, level: 0.62)
+            } else {
+                style.background
+            }
+        }
         .environment(\.colorScheme, style == .dark ? .dark : .light)
         .environment(\.dynamicTypeSize, .large)
     }
@@ -288,6 +322,6 @@ private struct RecapPanel: ViewModifier {
             .padding(.horizontal, style == .receipt ? 0 : 9)
             .padding(.vertical, style == .receipt ? 0 : 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(style.panel, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .background(style.panel, in: RoundedRectangle(cornerRadius: style == .sea ? 14 : 10, style: .continuous))
     }
 }

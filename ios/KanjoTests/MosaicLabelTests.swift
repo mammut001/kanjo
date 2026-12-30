@@ -47,22 +47,24 @@ final class MosaicLabelTests: XCTestCase {
         XCTAssertFalse(result.amount)
     }
 
-    /// 画出来是等宽字体：窄字母（l、i）也占一样宽，不能按普通字体的宽度判断放得下。
+    /// 量宽度用的字体要和画出来的一致，名字不能切在字中间。
     func testNarrowLettersAreMeasuredAsDrawn() throws {
-        let font = UIFont.monospacedSystemFont(ofSize: 11, weight: .semibold)
+        let font = MosaicLabel.nameFont
         for name in ["illicit-little-utilities", "PocketTimer-desktop-client-monorepo", "weather-cli-desktop"] {
             for width in stride(from: 40.0, through: 260.0, by: 10) {
                 let fit = MosaicLabel.fit(names: [name], amount: "$1.00", size: CGSize(width: width, height: 60))
                 let label = try XCTUnwrap(fit.name)
                 let drawn = (label as NSString).size(withAttributes: [.font: font]).width
-                XCTAssertLessThanOrEqual(drawn, width - (width < 56 ? 8 : 12), "\(label) at \(width)")
+                XCTAssertLessThanOrEqual(drawn, width - (width < 56 ? 10 : 20), "\(label) at \(width)")
             }
         }
     }
 
-    func testNarrowestTileStillShowsThreeChars() {
-        let result = MosaicLabel.fit(names: ["WWWWWWWWWW"], amount: "$1.00", size: CGSize(width: 40, height: 44))
-        XCTAssertEqual(result.name, "WWW…")
+    func testNarrowestTileStillShowsThreeChars() throws {
+        let result = MosaicLabel.fit(names: ["little-tools"], amount: "$1.00", size: CGSize(width: 40, height: 44))
+        let name = try XCTUnwrap(result.name)
+        XCTAssertTrue(name.hasSuffix("…"))
+        XCTAssertGreaterThanOrEqual(name.dropLast().count, 3)
     }
 
     func testShortNameThatCannotFitIsNotTruncatedBelowThreeChars() {

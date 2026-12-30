@@ -78,6 +78,126 @@ struct KanjoWidgetEntry: TimelineEntry {
     }
 }
 
+// MARK: - 背景和水格
+
+/// 主屏小组件的背景，扩展和 DEBUG 画廊共用。小尺寸整块是一格水，中、大尺寸是白卡片。
+struct KanjoWidgetBackground: View {
+    enum Kind { case today, quota, board }
+
+    let kind: Kind
+    let family: WidgetFamily
+    let entry: KanjoWidgetEntry
+
+    var body: some View {
+        if !entry.isPro {
+            TideWash(tone: .spend, level: 0.35)
+        } else if family != .systemSmall || kind == .board {
+            Tide.card
+        } else if entry.snapshot == nil {
+            TideWash(tone: kind == .today ? .spend : .quota, level: 0.35)
+        } else if kind == .today {
+            TideWash(tone: .spend, level: 0.42)
+        } else if let bar = entry.tightestQuotaBar, let level = bar.remainingFraction {
+            TideWash(tone: SubscriptionValue.level(bar.usedPercent).tone, level: level)
+        } else {
+            TideWash(tone: .quota, level: nil)
+        }
+    }
+}
+
+extension KanjoWidgetEntry {
+    /// 小尺寸额度小组件放大显示的窗口：还没重置的窗口里剩得最少的。都重置了就取第一个。
+    var tightestQuotaBar: WidgetQuotaBar? {
+        guard let agent = resolvedAgent, let bars = snapshot?.quotaBars(for: agent, now: date) else { return nil }
+        return bars.filter { $0.remainingFraction != nil }
+            .min { ($0.remainingFraction ?? 1) < ($1.remainingFraction ?? 1) } ?? bars.first
+    }
+}
+
+extension WidgetQuotaBar {
+    /// 剩余比例 0…1；窗口已重置或没有数据时是 nil。
+    var remainingFraction: Double? {
+        guard !isReset, let usedPercent, usedPercent.isFinite else { return nil }
+        return max(0, min(100, (100 - usedPercent).rounded())) / 100
+    }
+
+    var remainingText: String {
+        remainingFraction.map { String(format: "%.0f%%", $0 * 100) } ?? L10n.tr("ios.widget.quota_reset")
+    }
+
+    var shortTitle: String {
+        id == "five_hour" ? L10n.tr("ios.widget.five_hour_short") : L10n.tr("ios.widget.weekly_short")
+    }
+}
+
+/// 中尺寸里的一格水：一个 agent 的一个窗口，水位是剩余量。
+struct WidgetQuotaTank: View {
+    let agent: String
+    let bar: WidgetQuotaBar?
+    let now: Date
+    let isStale: Bool
+
+    @Environment(\.widgetRenderingMode) private var renderingMode
+
+    private var rendersInFullColor: Bool {
+        if case .fullColor = renderingMode { return true }
+        return false
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 4) {
+                BrandMarkView(id: agent, size: 12)
+                Text(bar?.shortTitle ?? WidgetSnapshot.shortAgentLabel(for: agent))
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .minimumScaleFactor(0.7)
+            }
+            Text(bar?.remainingText ?? "—")
+                .font(.system(size: 19, weight: .bold))
+                .monospacedDigit()
+                .minimumScaleFactor(0.5)
+                .opacity(isStale ? 0.6 : 1)
+            Text(countdown ?? " ")
+                .font(.system(size: 10))
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+                .minimumScaleFactor(0.7)
+        }
+        .lineLimit(1)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background { water }
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(WidgetSnapshot.shortAgentLabel(for: agent))
+        .accessibilityValue([bar?.shortTitle, bar?.remainingText, countdown].compactMap { $0 }.joined(separator: ", "))
+    }
+
+    private var countdown: String? {
+        guard let bar, !bar.isReset, let resetsAt = bar.resetsAt, resetsAt > now else { return nil }
+        return SubscriptionValue.relative(from: now, to: resetsAt, language: nil)
+    }
+
+    /// 着色模式下系统只留透明度，所以改用透明度画。
+    @ViewBuilder
+    private var water: some View {
+        if rendersInFullColor {
+            TideWash(tone: SubscriptionValue.level(bar?.usedPercent).tone, level: bar?.remainingFraction)
+        } else {
+            ZStack {
+                Color.primary.opacity(0.1)
+                if let level = bar?.remainingFraction {
+                    TideWater(level: level, shift: 0.42)
+                        .fill(Color.primary.opacity(0.22))
+                        .widgetAccentable()
+                }
+            }
+        }
+    }
+}
+
 // MARK: - Kanjo Pro 闸门
 
 /// 未解锁 Kanjo Pro 时，所有小组件统一显示这个平静的锁定状态；点击用 `kanjo://pro` 打开 App 的付费墙。
@@ -89,12 +209,13 @@ struct KanjoProGate<Content: View>: View {
         if entry.isPro {
             content()
         } else {
-            KanjoLockedWidgetView()
+            KanjoLockedWidgetView(entry: entry)
         }
     }
 }
 
 struct KanjoLockedWidgetView: View {
+    let entry: KanjoWidgetEntry
     @Environment(\.widgetFamily) private var systemFamily
     @Environment(\.kanjoWidgetFamilyOverride) private var familyOverride
 
@@ -103,14 +224,14 @@ struct KanjoLockedWidgetView: View {
     var body: some View {
         content
             .widgetURL(ProEntitlement.proDeepLink)
-            .fontDesign(.monospaced)
+            .fontDesign(.rounded)
             .widgetTextSizeLimit()
             .containerBackground(for: .widget) {
                 switch family {
                 case .accessoryCircular, .accessoryRectangular, .accessoryInline:
                     Color.clear
                 default:
-                    IOSPalette.widgetPaper
+                    KanjoWidgetBackground(kind: .board, family: family, entry: entry)
                 }
             }
             .accessibilityElement(children: .combine)
@@ -139,7 +260,7 @@ struct KanjoLockedWidgetView: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
                     Circle()
-                        .fill(IOSPalette.agent("claude"))
+                        .fill(Tide.accent)
                         .frame(width: 8, height: 8)
                     Text("Kanjo")
                         .font(.caption.weight(.semibold))
@@ -148,7 +269,7 @@ struct KanjoLockedWidgetView: View {
                 Spacer(minLength: 4)
                 Image(systemName: "lock.fill")
                     .font(.title3.weight(.semibold))
-                    .foregroundStyle(IOSPalette.agent("claude"))
+                    .foregroundStyle(Tide.accent)
                 Text(L10n.tr("ios.pro.widget.locked"))
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(.secondary)
@@ -246,14 +367,6 @@ enum WidgetFormatting {
         return (deltaText, arrow)
     }
 
-    static func quotaTint(for usedPercent: Double, agent: String) -> Color {
-        switch SubscriptionValue.level(usedPercent) {
-        case .normal: return IOSPalette.agent(agent)
-        case .warning: return IOSPalette.quotaWarn
-        case .critical: return IOSPalette.bad
-        }
-    }
-
     /// 重置时刻，不倒计时。5 小时窗口只显示本地时刻（“Resets 02:12” / “02:12 重置” / “Réinit. 02:12”），
     /// 周窗口再加应用语言的缩写星期（“Resets Tue 08:40” / “周二 08:40 重置” / “Réinit. mar. 08:40”）。
     /// 时刻用 `Text(date, style: .time)`，跟随系统 12/24 小时制和本地时区，文本不变，不用为它刷新时间线。
@@ -298,7 +411,7 @@ struct WidgetEmptySyncView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Circle()
-                    .fill(IOSPalette.agent("claude"))
+                    .fill(Tide.accent)
                     .frame(width: 8, height: 8)
                 Text("Kanjo")
                     .font(.caption.weight(.semibold))
@@ -315,7 +428,7 @@ struct WidgetEmptySyncView: View {
     }
 }
 
-// MARK: - 按天热力条（色相沿用 App HeatStrip / AgentColors，按天按 agent 份额分段）
+// MARK: - 按天热力条（和 App 里的热力条同一套颜色）
 
 struct WidgetDailyHeatStrip: View {
     let days: [WidgetDayCost]
@@ -349,45 +462,13 @@ struct WidgetDailyHeatStrip: View {
     @ViewBuilder
     private func dayCell(_ day: WidgetDayCost, level: Int) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        if level == 0 {
-            shape.fill(rendersInFullColor ? IOSPalette.heatZero : Color.primary.opacity(Self.accentOpacities[0]))
-        } else if !rendersInFullColor {
-            let opacityIndex = min(max(level, 1), Self.accentOpacities.count - 1)
-            shape
-                .fill(Color.primary.opacity(Self.accentOpacities[opacityIndex]))
-                .widgetAccentable()
+        if rendersInFullColor {
+            shape.fill(Tide.heat(level))
         } else {
-            let segments = agentSegments(for: day)
-            if segments.isEmpty {
-                shape.fill(IOSPalette.heatLevelColor(agent: "claude", level: level))
-            } else {
-                let cumulative = segments.indices.map { idx in
-                    segments[0...idx].reduce(0.0) { $0 + $1.share }
-                }
-                GeometryReader { geo in
-                    ZStack(alignment: .top) {
-                        ForEach(segments.indices.reversed(), id: \.self) { index in
-                            Rectangle()
-                                .fill(IOSPalette.heatLevelColor(agent: segments[index].agent, level: level))
-                                .frame(
-                                    height: index == segments.count - 1
-                                        ? geo.size.height
-                                        : LayoutMath.segmentHeight(available: geo.size.height, share: cumulative[index])
-                                )
-                        }
-                    }
-                    .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
-                    .clipShape(shape)
-                }
-            }
+            shape
+                .fill(Color.primary.opacity(Self.accentOpacities[min(max(level, 0), Self.accentOpacities.count - 1)]))
+                .widgetAccentable(level > 0)
         }
-    }
-
-    /// 和 App 热力条一样按 agent 份额纵向分段。没有 `by_agent` 时整格落到 Claude 的色相上，避免空拆分被画成灰。
-    private func agentSegments(for day: WidgetDayCost) -> [(agent: String, share: Double)] {
-        let byAgent = (day.byAgent?.isEmpty == false) ? day.byAgent! : ["claude": day.cost]
-        let weekLike = WeekCost(start: .distantPast, cost: day.cost, byAgent: byAgent)
-        return HeatStrip.segments(weekLike)
     }
 }
 
@@ -415,10 +496,10 @@ struct TodayWidgetView: View {
             }
         }
         .widgetURL(WidgetSnapshotCache.usageDeepLink)
-        .fontDesign(.monospaced)
+        .fontDesign(.rounded)
         .widgetTextSizeLimit()
         .containerBackground(for: .widget) {
-            IOSPalette.widgetPaper
+            KanjoWidgetBackground(kind: .today, family: family, entry: entry)
         }
     }
 
@@ -479,7 +560,7 @@ struct TodayWidgetView: View {
                 days: heatDays,
                 isStale: stale,
                 barHeight: isMedium ? 22 : 18,
-                cornerRadius: 3,
+                cornerRadius: 5,
                 spacing: isMedium ? 3.5 : 3
             )
         }
@@ -495,7 +576,7 @@ struct TodayWidgetView: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(amountText)
-                .font(.system(size: isMedium ? 32 : 28, weight: .bold, design: .monospaced))
+                .font(.system(size: isMedium ? 32 : 28, weight: .bold, design: .rounded))
                 .monospacedDigit()
                 .foregroundStyle(stale && rendersInFullColor ? Color.secondary : Color.primary)
                 .opacity(stale && !rendersInFullColor ? 0.65 : 1)
@@ -613,10 +694,10 @@ struct QuotaWidgetView: View {
             }
         }
         .widgetURL(WidgetSnapshotCache.usageDeepLink)
-        .fontDesign(.monospaced)
+        .fontDesign(.rounded)
         .widgetTextSizeLimit()
         .containerBackground(for: .widget) {
-            IOSPalette.widgetPaper
+            KanjoWidgetBackground(kind: .quota, family: family, entry: entry)
         }
     }
 
@@ -646,20 +727,40 @@ struct QuotaWidgetView: View {
                     .lineLimit(1)
             }
 
-            if let agent,
-               let bars = nonEmptyBars(snapshot: snapshot, agent: agent, now: now) {
-                Spacer(minLength: 0)
-                VStack(alignment: .leading, spacing: 9) {
-                    ForEach(bars) { bar in
-                        WidgetQuotaBarItemView(
-                            bar: bar,
-                            agent: agent,
-                            isStale: stale,
-                            compact: false
-                        )
+            if let agent, let bar = entry.tightestQuotaBar {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(SubscriptionValue.windowName(hours: bar.windowHours))
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.secondary)
+                    Text(bar.remainingText)
+                        .font(.system(size: bar.isReset ? 26 : 38, weight: .bold))
+                        .monospacedDigit()
+                        .foregroundStyle(stale && rendersInFullColor ? Color.secondary : Color.primary)
+                        .opacity(stale && !rendersInFullColor ? 0.65 : 1)
+                        .minimumScaleFactor(0.5)
+                        .widgetAccentable(!rendersInFullColor)
+                    if !bar.isReset, let resetsAt = bar.resetsAt {
+                        WidgetFormatting.resetsAtText(resetsAt, weekly: bar.windowHours > 24)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                            .minimumScaleFactor(0.7)
                     }
                 }
+                .lineLimit(1)
                 Spacer(minLength: 0)
+                ForEach(snapshot.quotaBars(for: agent, now: now).filter { $0.id != bar.id }) { other in
+                    HStack(spacing: 4) {
+                        Text(SubscriptionValue.windowName(hours: other.windowHours))
+                            .foregroundStyle(.secondary)
+                        Spacer(minLength: 4)
+                        Text(other.remainingText)
+                            .fontWeight(.semibold)
+                            .monospacedDigit()
+                    }
+                    .font(.caption2)
+                    .lineLimit(1)
+                }
             } else {
                 Spacer(minLength: 0)
                 Text(L10n.tr("ios.widget.no_quota"))
@@ -693,7 +794,7 @@ struct QuotaWidgetView: View {
                 Spacer(minLength: 0)
 
                 Text(amountText)
-                    .font(.system(size: 28, weight: .bold, design: .monospaced))
+                    .font(.system(size: 28, weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(stale && rendersInFullColor ? Color.secondary : Color.primary)
                     .opacity(stale && !rendersInFullColor ? 0.65 : 1)
@@ -749,10 +850,6 @@ struct QuotaWidgetView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 
-    private func nonEmptyBars(snapshot: WidgetSnapshot, agent: String, now: Date) -> [WidgetQuotaBar]? {
-        let bars = snapshot.quotaBars(for: agent, now: now)
-        return bars.isEmpty ? nil : bars
-    }
 }
 
 private struct MediumAgentQuotaSummaryView: View {
@@ -779,11 +876,11 @@ private struct MediumAgentQuotaSummaryView: View {
                     .foregroundStyle(.secondary)
             } else if singleAgentMode {
                 ForEach(bars) { bar in
-                    WidgetQuotaBarItemView(bar: bar, agent: agent, isStale: isStale, compact: false)
+                    WidgetQuotaBarItemView(bar: bar, isStale: isStale, compact: false)
                 }
             } else {
                 ForEach(bars) { bar in
-                    WidgetQuotaBarItemView(bar: bar, agent: agent, isStale: isStale, compact: true)
+                    WidgetQuotaBarItemView(bar: bar, isStale: isStale, compact: true)
                 }
             }
         }
@@ -792,11 +889,8 @@ private struct MediumAgentQuotaSummaryView: View {
 
 struct WidgetQuotaBarItemView: View {
     let bar: WidgetQuotaBar
-    let agent: String
     let isStale: Bool
     let compact: Bool
-    /// 紧凑行默认在进度条下面补一行「重置时刻」；调用方自己在别处显示时传 false。
-    var showsReset: Bool = true
 
     @Environment(\.widgetRenderingMode) private var renderingMode
 
@@ -807,9 +901,7 @@ struct WidgetQuotaBarItemView: View {
 
     private var windowTitle: String {
         if compact {
-            return bar.id == "five_hour"
-                ? L10n.tr("ios.widget.five_hour_short")
-                : L10n.tr("ios.widget.weekly_short")
+            return bar.shortTitle
         }
         return SubscriptionValue.windowName(hours: bar.windowHours)
     }
@@ -859,12 +951,8 @@ struct WidgetQuotaBarItemView: View {
         }
     }
 
-    private var compactRow: some View {
-        showsReset ? AnyView(stackedCompactRow) : AnyView(inlineCompactRow)
-    }
-
     /// 两行：「窗口名  重置时刻 …… 剩余%」，下面一条进度条。重置时刻和名称同一行，不再是进度条下面 9pt 的小字。
-    private var stackedCompactRow: some View {
+    private var compactRow: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Text(windowTitle)
@@ -883,19 +971,6 @@ struct WidgetQuotaBarItemView: View {
                 percentText(size: 11)
             }
             progressBar(height: 4)
-        }
-    }
-
-    /// 一行：「窗口名 ▬▬▬ 剩余%」，重置时刻由调用方放在别处（用量小组件放在 agent 名称那一行）。
-    private var inlineCompactRow: some View {
-        HStack(spacing: 6) {
-            Text(windowTitle)
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(.secondary)
-                .frame(width: 24, alignment: .leading)
-            progressBar(height: 4)
-            percentText(size: 10)
-                .frame(width: 30, alignment: .trailing)
         }
     }
 
@@ -921,7 +996,7 @@ struct WidgetQuotaBarItemView: View {
         let usedPct = bar.isReset ? 100 : (bar.usedPercent ?? 100)
         let remainingFraction = bar.isReset ? 0 : max(0, min(100, 100 - usedPct)) / 100.0
         let tint: Color = rendersInFullColor
-            ? WidgetFormatting.quotaTint(for: usedPct, agent: agent)
+            ? SubscriptionValue.level(usedPct).tone.accent
             : .primary
         return GeometryReader { geo in
             ZStack(alignment: .leading) {
@@ -957,7 +1032,7 @@ struct QuotaRingWidgetView: View {
     var body: some View {
         content
             .widgetURL(WidgetSnapshotCache.usageDeepLink)
-            .fontDesign(.monospaced)
+            .fontDesign(.rounded)
             .widgetTextSizeLimit()
             .containerBackground(.fill.tertiary, for: .widget)
     }
@@ -982,7 +1057,7 @@ struct QuotaRingWidgetView: View {
                     Text(WidgetSnapshot.shortAgentLabel(for: agent))
                 } currentValueLabel: {
                     Text("\(Int(remaining))%")
-                        .font(.system(.body, design: .monospaced).weight(.semibold))
+                        .font(.system(.body, design: .rounded).weight(.semibold))
                         .monospacedDigit()
                         .opacity(stale ? 0.6 : 1.0)
                 }
@@ -993,7 +1068,7 @@ struct QuotaRingWidgetView: View {
                     Text(WidgetSnapshot.shortAgentLabel(for: agent))
                 } currentValueLabel: {
                     Text(L10n.tr("ios.widget.quota_reset"))
-                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .font(.system(size: 10, weight: .semibold, design: .rounded))
                         .minimumScaleFactor(0.6)
                         .lineLimit(1)
                 }
@@ -1039,7 +1114,7 @@ struct TodayQuotaRectangularWidgetView: View {
             }
         }
         .widgetURL(WidgetSnapshotCache.overviewDeepLink)
-        .fontDesign(.monospaced)
+        .fontDesign(.rounded)
         .widgetTextSizeLimit()
         .containerBackground(.fill.tertiary, for: .widget)
     }
@@ -1056,7 +1131,7 @@ struct TodayQuotaRectangularWidgetView: View {
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
                 Text(amountText)
-                    .font(.system(.headline, design: .monospaced).weight(.bold))
+                    .font(.system(.headline, design: .rounded).weight(.bold))
                     .monospacedDigit()
                     .opacity(stale ? 0.65 : 1.0)
                     .widgetAccentable(!rendersInFullColor)
@@ -1135,7 +1210,7 @@ struct TodayInlineWidgetView: View {
             }
         }
         .widgetURL(WidgetSnapshotCache.overviewDeepLink)
-        .fontDesign(.monospaced)
+        .fontDesign(.rounded)
         .widgetTextSizeLimit()
         .containerBackground(.fill.tertiary, for: .widget)
     }

@@ -809,6 +809,8 @@
 "ios.sample.device_name" = "サンプルMac";
 "ios.sample.not_found" = "サンプルデータが見つかりません";
 "ios.quota.remaining_percent" = "残り%@";
+"ios.quota.water_note" = "水位 = 残りの量";
+"ios.quota.running_low" = "残りわずか";
 "ios.today.no_update" = "今日はまだMacからの更新がありません · 最終更新 %@";
 "ios.onboarding.back" = "戻る";
 "ios.onboarding.progress" = "ステップ %d / %d";
@@ -840,6 +842,7 @@
 
 // iOS year recap
 "ios.recap.title" = "年間まとめ";
+"ios.recap.entry_detail" = "今年の使用量を見る";
 "ios.recap.card_title" = "Kanjo · %@年のまとめ";
 "ios.recap.card_title_custom" = "Kanjo · 利用まとめ";
 "ios.recap.total_tokens" = "合計トークン";
@@ -862,6 +865,7 @@
 "ios.recap.sample" = "サンプルデータ";
 "ios.recap.empty" = "この期間の利用はありません。";
 "ios.recap.style" = "スタイル";
+"ios.recap.style.sea" = "海";
 "ios.recap.style.dark" = "ダーク";
 "ios.recap.style.light" = "ライト";
 "ios.recap.style.receipt" = "レシート";

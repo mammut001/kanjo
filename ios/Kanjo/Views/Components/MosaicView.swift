@@ -11,7 +11,7 @@ struct ProjectMosaic: View {
     let currency: String
 
     static let height: CGFloat = 200
-    static let gap: CGFloat = 2
+    static let gap: CGFloat = 5
     static let mergeThreshold = 0.015
     private static let moreID = "\u{0}more"
 
@@ -32,16 +32,6 @@ struct ProjectMosaic: View {
                 return dominantAgent(item.byAgent).map { IOSPalette.agent($0.agent) } ?? IOSPalette.neutral
             case .more:
                 return IOSPalette.neutral
-            }
-        }
-
-        var inkColor: Color {
-            switch kind {
-            case .project(let item):
-                return dominantAgent(item.byAgent).map { IOSPalette.ink(onAgent: $0.agent) }
-                    ?? IOSPalette.ink(on: AgentColors.neutral)
-            case .more:
-                return IOSPalette.ink(on: AgentColors.neutral)
             }
         }
 
@@ -102,9 +92,11 @@ struct ProjectMosaic: View {
     }
 
     private func tileBody(_ tile: Tile) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 4, style: .continuous)
+        // 小块的圆角跟着变小，不会缩成药丸。
+        let radius = min(16, min(tile.rect.width, tile.rect.height) * 0.3)
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         return ZStack(alignment: .topLeading) {
-            shape.fill(tile.color)
+            shape.fill(tile.color.opacity(0.3))
             MosaicLabel(tile: tile, currency: currency)
         }
         .frame(width: tile.rect.width, height: tile.rect.height)
@@ -143,13 +135,18 @@ struct MosaicLabel: View {
     static let minHeight: CGFloat = 18
     static let minVisibleChars = 3
     private static let fullHeight: CGFloat = 40
-    private static let padTop: CGFloat = 5
-    // 总览用等宽字体，量宽度也要用等宽字体：普通字体更窄，会把放不下的名字当成放得下，切在字中间。
-    private static let nameFont = UIFont.monospacedSystemFont(ofSize: 11, weight: .semibold)
-    private static let amountFont = UIFont.monospacedSystemFont(ofSize: 10, weight: .regular)
+    private static let padTop: CGFloat = 8
+    // 量宽度要用和画出来一样的圆体字，不然会把放不下的名字当成放得下，切在字中间。
+    static let nameFont = roundedFont(size: 12, weight: .semibold)
+    private static let amountFont = roundedFont(size: 11, weight: .regular)
+
+    private static func roundedFont(size: CGFloat, weight: UIFont.Weight) -> UIFont {
+        let base = UIFont.systemFont(ofSize: size, weight: weight)
+        return base.fontDescriptor.withDesign(.rounded).map { UIFont(descriptor: $0, size: size) } ?? base
+    }
 
     private static func horizontalPadding(forWidth width: CGFloat) -> CGFloat {
-        width < 56 ? 4 : 6
+        width < 56 ? 5 : 10
     }
 
     var body: some View {
@@ -159,18 +156,18 @@ struct MosaicLabel: View {
         VStack(alignment: .leading, spacing: 1) {
             if let name = fit.name {
                 Text(name)
-                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    .font(.system(size: 12, weight: .semibold, design: .rounded))
                     .lineLimit(1)
                     .fixedSize()
             }
             if fit.amount {
                 Text(amount)
-                    .font(.system(size: 10, design: .monospaced))
+                    .font(.system(size: 11, design: .rounded))
                     .lineLimit(1)
                     .fixedSize()
             }
         }
-        .foregroundStyle(tile.inkColor)
+        .foregroundStyle(Tide.primary)
         .padding(.horizontal, padX)
         .padding(.top, Self.padTop)
         .frame(width: tile.rect.width, height: tile.rect.height, alignment: .topLeading)

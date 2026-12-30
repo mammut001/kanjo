@@ -50,10 +50,10 @@ struct SettingsView: View {
                 projectsSection
                 aboutSection
                 }
-                .listRowBackground(ReceiptPalette.paper)
+                .listRowBackground(Tide.card)
             }
             .scrollContentBackground(.hidden)
-            .background(ReceiptPalette.desk)
+            .background(Tide.canvas)
             .listStyle(.insetGrouped)
             .navigationTitle(L10n.tr("settings.title"))
             .navigationBarTitleDisplayMode(.inline)
@@ -85,42 +85,60 @@ struct SettingsView: View {
     // MARK: - Sections
 
     private var proSection: some View {
-        Section(L10n.tr("ios.pro.title")) {
-            if pro.isPro {
-                Label {
-                    Text(L10n.tr("ios.pro.menu.unlocked"))
-                        .foregroundStyle(.primary)
-                } icon: {
-                    Image(systemName: "checkmark.seal.fill")
-                        .foregroundStyle(IOSPalette.good)
+        Section {
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L10n.tr("ios.pro.title"))
+                        .font(.title2.weight(.bold))
+                    Text(L10n.tr("ios.pro.subtitle"))
+                        .font(.subheadline)
+                        .foregroundStyle(Tide.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .accessibilityIdentifier("settings.pro")
-            } else {
-                Button {
-                    pro.showsPaywall = true
-                } label: {
-                    HStack {
-                        Label(L10n.tr("ios.pro.menu.unlock"), systemImage: "lock")
-                        Spacer(minLength: 8)
-                        Image(systemName: "chevron.right")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.tertiary)
-                            .accessibilityHidden(true)
+                if pro.isPro {
+                    Label(L10n.tr("ios.pro.menu.unlocked"), systemImage: "checkmark.seal.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .accessibilityIdentifier("settings.pro")
+                } else {
+                    Button {
+                        pro.showsPaywall = true
+                    } label: {
+                        Text(L10n.tr("ios.pro.menu.unlock"))
+                            .font(.subheadline.weight(.semibold))
+                            .tideButton()
                     }
-                    .foregroundStyle(.primary)
+                    .accessibilityIdentifier("settings.pro")
                 }
-                .accessibilityIdentifier("settings.pro")
+                Button {
+                    // 打开付费墙再恢复，结果（包括「没找到购买」）显示在付费墙里。
+                    pro.showsPaywall = true
+                    Task { await pro.restore() }
+                } label: {
+                    Text(L10n.tr("ios.pro.restore"))
+                        .font(.subheadline.weight(.semibold))
+                        .tideButton(isPrimary: false)
+                }
+                .accessibilityIdentifier("settings.restore")
             }
+            // 一行里有两个按钮：不用默认样式，否则点哪里都会同时触发。
+            .buttonStyle(.plain)
+            .tideHero(level: 0.5)
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+        }
+    }
 
-            Button {
-                // 打开付费墙再恢复，结果（包括「没找到购买」）显示在付费墙里。
-                pro.showsPaywall = true
-                Task { await pro.restore() }
-            } label: {
-                Label(L10n.tr("ios.pro.restore"), systemImage: "arrow.clockwise")
-                    .foregroundStyle(.primary)
-            }
-            .accessibilityIdentifier("settings.restore")
+    private func rowLabel(_ title: String, symbol: String, tint: Color) -> some View {
+        HStack(spacing: 12) {
+            SymbolTile(symbol: symbol, tint: tint, size: 34)
+            Text(title)
+                .foregroundStyle(Tide.primary)
+        }
+    }
+
+    private func linkRow(_ title: String, symbol: String, tint: Color, destination: URL) -> some View {
+        Link(destination: destination) {
+            rowLabel(title, symbol: symbol, tint: tint)
         }
     }
 
@@ -133,7 +151,7 @@ struct SettingsView: View {
                 }
             } label: {
                 HStack {
-                    Label(L10n.tr("ios.widget_layout.menu"), systemImage: "widget.small")
+                    rowLabel(L10n.tr("ios.widget_layout.menu"), symbol: "widget.small", tint: TideTone.spend.accent)
                     Spacer(minLength: 8)
                     if pro.isLocked(.widgetOrder) {
                         Image(systemName: "lock.fill")
@@ -155,11 +173,19 @@ struct SettingsView: View {
     private var macSection: some View {
         Section(L10n.tr("ios.settings.section.mac")) {
             if let deviceName = store.deviceName, !deviceName.isEmpty {
-                LabeledContent(L10n.tr("ios.settings.device"), value: deviceName)
+                LabeledContent {
+                    Text(deviceName)
+                } label: {
+                    rowLabel(L10n.tr("ios.settings.device"), symbol: "laptopcomputer", tint: TideTone.quota.accent)
+                }
             }
             if let report = loadedReport {
-                LabeledContent(L10n.tr("ios.settings.last_updated"), value: Fmt.timestamp(report.generatedAt))
-                    .monospacedDigit()
+                LabeledContent {
+                    Text(Fmt.timestamp(report.generatedAt))
+                        .monospacedDigit()
+                } label: {
+                    rowLabel(L10n.tr("ios.settings.last_updated"), symbol: "clock.fill", tint: TideTone.quota.accent)
+                }
             }
             if !store.isSampleMode, let code = store.accountCode, !code.isEmpty {
                 LabeledContent {
@@ -167,18 +193,19 @@ struct SettingsView: View {
                         .font(.body.monospaced())
                         .foregroundStyle(.secondary)
                 } label: {
-                    Text(L10n.tr("ios.settings.icloud_account"))
+                    rowLabel(L10n.tr("ios.settings.icloud_account"), symbol: "icloud.fill", tint: TideTone.quota.accent)
                 }
             }
             SendToMacShareLink {
-                Label(L10n.tr("ios.empty.send_to_mac"), systemImage: "square.and.arrow.up")
+                rowLabel(L10n.tr("ios.empty.send_to_mac"), symbol: "square.and.arrow.up", tint: TideTone.quota.accent)
             }
             if store.isSampleMode {
                 Button(role: .destructive) {
                     dismiss()
                     Task { await store.exitSampleMode() }
                 } label: {
-                    Label(L10n.tr("ios.settings.exit_sample"), systemImage: "arrow.uturn.backward")
+                    rowLabel(L10n.tr("ios.settings.exit_sample"), symbol: "arrow.uturn.backward",
+                             tint: TideTone.critical.accent)
                 }
             }
         }
@@ -186,10 +213,12 @@ struct SettingsView: View {
 
     private var languageSection: some View {
         Section(L10n.tr("settings.section.language")) {
-            Picker(L10n.tr("settings.language"), selection: $language) {
+            Picker(selection: $language) {
                 ForEach(AppLanguage.allCases) { item in
                     Text(item.displayName).tag(item.rawValue)
                 }
+            } label: {
+                rowLabel(L10n.tr("settings.language"), symbol: "globe", tint: TideTone.plan.accent)
             }
             .pickerStyle(.navigationLink)
             .accessibilityIdentifier("settings.language")
@@ -198,9 +227,9 @@ struct SettingsView: View {
 
     private var projectsSection: some View {
         Section(L10n.tr("settings.section.projects")) {
-            Text(L10n.tr("settings.hidden_projects_count", hiddenCount))
+            rowLabel(L10n.tr("settings.hidden_projects_count", hiddenCount), symbol: "eye.slash.fill",
+                     tint: TideTone.warning.accent)
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
             Button(L10n.tr("settings.unhide_all")) {
                 hiddenRaw = ""
             }
@@ -212,12 +241,18 @@ struct SettingsView: View {
         Section(L10n.tr("ios.settings.section.about")) {
             LabeledContent(L10n.tr("ios.settings.version"), value: versionText)
                 .monospacedDigit()
-            Link(L10n.tr("ios.pro.privacy"), destination: ProEntitlement.privacyPolicyURL)
-            Link(L10n.tr("ios.pro.terms"), destination: ProEntitlement.termsURL)
-            Link(L10n.tr("ios.support.review"), destination: SupportLinks.review)
-            Link(L10n.tr("ios.support.star"), destination: KanjoLinks.sourceCode)
-            Link(L10n.tr("ios.settings.support"), destination: KanjoLinks.support)
-            Link(L10n.tr("ios.settings.source_code"), destination: KanjoLinks.sourceCode)
+            linkRow(L10n.tr("ios.pro.privacy"), symbol: "lock.fill", tint: TideTone.plan.accent,
+                    destination: ProEntitlement.privacyPolicyURL)
+            linkRow(L10n.tr("ios.pro.terms"), symbol: "doc.text.fill", tint: TideTone.plan.accent,
+                    destination: ProEntitlement.termsURL)
+            linkRow(L10n.tr("ios.support.review"), symbol: "heart.fill", tint: TideTone.critical.accent,
+                    destination: SupportLinks.review)
+            linkRow(L10n.tr("ios.support.star"), symbol: "star.fill", tint: TideTone.warning.accent,
+                    destination: KanjoLinks.sourceCode)
+            linkRow(L10n.tr("ios.settings.support"), symbol: "bubble.left.fill", tint: TideTone.quota.accent,
+                    destination: KanjoLinks.support)
+            linkRow(L10n.tr("ios.settings.source_code"), symbol: "shippingbox.fill", tint: TideTone.spend.accent,
+                    destination: KanjoLinks.sourceCode)
         }
     }
 }

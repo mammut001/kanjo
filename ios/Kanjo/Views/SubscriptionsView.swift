@@ -392,7 +392,7 @@ struct SubscriptionsView: View {
     }
 }
 
-/// 「订阅价值」：套餐月费和按量价格的比较，沿用小票样式。
+/// 「订阅价值」：套餐月费和按量价格的比较，和总览同一套外观。
 private struct SubscriptionValuePage: View {
     let report: UsageReport
 
@@ -400,9 +400,9 @@ private struct SubscriptionValuePage: View {
         ScrollView {
             SubscriptionValueSection(report: report).padding(16)
         }
-        .background(ReceiptPalette.desk)
+        .background(Tide.canvas)
         .navigationTitle(L10n.tr("overview.section.subscription_value"))
         .navigationBarTitleDisplayMode(.inline)
-        .receiptSkin()
+        .tideSkin()
     }
 }

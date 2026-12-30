@@ -35,10 +35,10 @@ struct QuotasBoardWidgetView: View {
             }
         }
         .widgetURL(WidgetSnapshotCache.usageDeepLink)
-        .fontDesign(.monospaced)
+        .fontDesign(.rounded)
         .widgetTextSizeLimit()
         .containerBackground(for: .widget) {
-            IOSPalette.widgetPaper
+            KanjoWidgetBackground(kind: .board, family: family, entry: entry)
         }
     }
 
@@ -115,7 +115,7 @@ struct QuotasBoardWidgetView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
                 .frame(width: titleWidth, alignment: .leading)
-            remainingBar(agent: agent, row: row, height: 6, stale: stale)
+            remainingBar(row: row, height: 6, stale: stale)
             Text(row.remainingPercent.map { String(format: "%.0f%%", $0) } ?? "—")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(percentColor(row: row, stale: stale))
@@ -204,16 +204,9 @@ struct QuotasBoardWidgetView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 
-    private func remainingBar(agent: String, row: UsageQuotaBarRow, height: CGFloat, stale: Bool) -> some View {
+    private func remainingBar(row: UsageQuotaBarRow, height: CGFloat, stale: Bool) -> some View {
         let fraction = (row.remainingPercent ?? 0) / 100.0
-        let tint: Color = {
-            guard rendersInFullColor else { return .primary }
-            switch row.level {
-            case .normal: return IOSPalette.agent(agent)
-            case .warning: return IOSPalette.quotaWarn
-            case .critical: return IOSPalette.bad
-            }
-        }()
+        let tint: Color = rendersInFullColor ? row.level.tone.accent : .primary
         return GeometryReader { geo in
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.primary.opacity(0.12))

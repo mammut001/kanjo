@@ -809,6 +809,8 @@
 "ios.sample.device_name" = "सैंपल Mac";
 "ios.sample.not_found" = "सैंपल डेटा नहीं मिला";
 "ios.quota.remaining_percent" = "%@ बाकी";
+"ios.quota.water_note" = "पानी का स्तर = कितना बाकी है";
+"ios.quota.running_low" = "लगभग खत्म";
 "ios.today.no_update" = "आज अभी तक Mac से अपडेट नहीं मिला · पिछला अपडेट %@";
 "ios.onboarding.back" = "पीछे";
 "ios.onboarding.progress" = "चरण %d / %d";
@@ -840,6 +842,7 @@
 
 // iOS year recap
 "ios.recap.title" = "साल का लेखा-जोखा";
+"ios.recap.entry_detail" = "इस साल का इस्तेमाल देखें";
 "ios.recap.card_title" = "Kanjo · %@ का लेखा-जोखा";
 "ios.recap.card_title_custom" = "Kanjo · उपयोग का सार";
 "ios.recap.total_tokens" = "कुल टोकन";
@@ -862,6 +865,7 @@
 "ios.recap.sample" = "नमूना डेटा";
 "ios.recap.empty" = "इस अवधि में कोई उपयोग नहीं।";
 "ios.recap.style" = "शैली";
+"ios.recap.style.sea" = "समुद्र";
 "ios.recap.style.dark" = "गहरा";
 "ios.recap.style.light" = "हल्का";
 "ios.recap.style.receipt" = "रसीद";

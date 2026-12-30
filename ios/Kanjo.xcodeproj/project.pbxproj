@@ -38,6 +38,7 @@
 		75B2FBB799AB138897BF6972 /* SnapshotSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B9EE86B3C69D02ACDC209C1 /* SnapshotSource.swift */; };
 		7A627EEA02C14EBF1B6C5256 /* ProPaywallView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F33610F210A6DD91700918C /* ProPaywallView.swift */; };
 		801223F6FB7ADED3C37C5212 /* BrandMarkView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C00D2E6F19DDB8C02DDE9D6 /* BrandMarkView.swift */; };
+		5AB50C1E7D2F4A6B8C9D0E62 /* Tide.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AB50C1E7D2F4A6B8C9D0E61 /* Tide.swift */; };
 		80E5AF037B7F4BD4326C7DED /* QuotaAgentIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBA42EB2A06C7D6D79D48EB0 /* QuotaAgentIntent.swift */; };
 		8925AEFABB3A32F3E97B9E9F /* WidgetAgentLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12C675E21CA323C2AF177790 /* WidgetAgentLayout.swift */; };
 		8949C4091F4FD1B41DFC685A /* IOSPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81E829F6655E532133018832 /* IOSPalette.swift */; };
@@ -56,6 +57,7 @@
 		9D86521CBDFCA2D15B9C4F99 /* WidgetLayoutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34FC914197F99C537CCA50C8 /* WidgetLayoutView.swift */; };
 		A2CBF778CE45748A794082F9 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 2D3BCBEFE7170B43A61B18A4 /* Assets.xcassets */; };
 		A3B57302EBC26314B2A81893 /* BrandMarkView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C00D2E6F19DDB8C02DDE9D6 /* BrandMarkView.swift */; };
+		5AB50C1E7D2F4A6B8C9D0E63 /* Tide.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AB50C1E7D2F4A6B8C9D0E61 /* Tide.swift */; };
 		A65A9F861313047D2BF30E17 /* UsageQuotaSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11D8368B3215818121ED727D /* UsageQuotaSheetView.swift */; };
 		AF6702553CDDF50D6AB150D2 /* AgentsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F349259DB66F6F2BD5CED89 /* AgentsView.swift */; };
 		BE8F206916111521EDF4530A /* SnapshotStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6234BE9DD1F6402C9969216B /* SnapshotStoreTests.swift */; };
@@ -136,6 +138,7 @@
 		39D4773DEC1DD1A811985E85 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		3B9EE86B3C69D02ACDC209C1 /* SnapshotSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnapshotSource.swift; sourceTree = "<group>"; };
 		3C00D2E6F19DDB8C02DDE9D6 /* BrandMarkView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrandMarkView.swift; sourceTree = "<group>"; };
+		5AB50C1E7D2F4A6B8C9D0E61 /* Tide.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tide.swift; sourceTree = "<group>"; };
 		47E0C3E130E17986703692A5 /* hi */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = hi; path = hi.lproj/Localizable.strings; sourceTree = "<group>"; };
 		4E4C917DEC7EA914B04DE6C0 /* KanjoAvatarIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KanjoAvatarIcon.swift; sourceTree = "<group>"; };
 		5000DAE2EF2048650CBDEB90 /* es */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = es; path = es.lproj/Localizable.strings; sourceTree = "<group>"; };
@@ -308,6 +311,7 @@
 			children = (
 				09B43875F7229CDF9786A0B8 /* BrandIcons.xcassets */,
 				3C00D2E6F19DDB8C02DDE9D6 /* BrandMarkView.swift */,
+				5AB50C1E7D2F4A6B8C9D0E61 /* Tide.swift */,
 				06CEDA058F5A9C3F605001A0 /* ProEntitlement.swift */,
 				F0D9858F736B356D96CDD296 /* SampleSnapshotShifter.swift */,
 				3B9EE86B3C69D02ACDC209C1 /* SnapshotSource.swift */,
@@ -532,6 +536,7 @@
 			files = (
 				AF6702553CDDF50D6AB150D2 /* AgentsView.swift in Sources */,
 				A3B57302EBC26314B2A81893 /* BrandMarkView.swift in Sources */,
+				5AB50C1E7D2F4A6B8C9D0E63 /* Tide.swift in Sources */,
 				4B1C06207740050EBA332631 /* ByModelView.swift in Sources */,
 				9BE13390CEC83B19C773AA19 /* CommonViews.swift in Sources */,
 				0978145B5A388F9DD6BA518E /* HeatStripView.swift in Sources */,
@@ -574,6 +579,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				801223F6FB7ADED3C37C5212 /* BrandMarkView.swift in Sources */,
+				5AB50C1E7D2F4A6B8C9D0E62 /* Tide.swift in Sources */,
 				8949C4091F4FD1B41DFC685A /* IOSPalette.swift in Sources */,
 				F0CF749DD2F2A30FABF632F7 /* KanjoTimelineProvider.swift in Sources */,
 				F091662BF0F2C749337BB615 /* KanjoWidgetBundle.swift in Sources */,

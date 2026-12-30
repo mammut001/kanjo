@@ -85,9 +85,8 @@ final class CaptureTests: XCTestCase {
 
     // MARK: scenes
 
-    var tabs: XCUIElementQuery { app.segmentedControls.firstMatch.buttons }
-    func openQuotasTab() { tabs.element(boundBy: 0).tap() }
-    func openOverviewTab() { tabs.element(boundBy: 1).tap() }
+    func openQuotasTab() { app.buttons["tab.quotas"].tap() }
+    func openOverviewTab() { app.buttons["tab.overview"].tap() }
     func tapDone() { at(0.87, 171.0 / 1568).tap() }
     func openWidgetOrder() {
         let settings = app.buttons["toolbar.settings"]

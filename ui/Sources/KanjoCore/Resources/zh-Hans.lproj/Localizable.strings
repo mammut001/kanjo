@@ -809,6 +809,8 @@
 "ios.sample.device_name" = "示例 Mac";
 "ios.sample.not_found" = "找不到示例数据";
 "ios.quota.remaining_percent" = "剩余 %@";
+"ios.quota.water_note" = "水位 = 还剩多少";
+"ios.quota.running_low" = "快用完";
 "ios.today.no_update" = "今天还没收到 Mac 的更新 · 上次更新 %@";
 "ios.onboarding.back" = "返回";
 "ios.onboarding.progress" = "第 %d 步，共 %d 步";
@@ -840,6 +842,7 @@
 
 // iOS year recap
 "ios.recap.title" = "年度账单";
+"ios.recap.entry_detail" = "看看今年用了多少";
 "ios.recap.card_title" = "Kanjo · %@ 年度账单";
 "ios.recap.card_title_custom" = "Kanjo · 用量账单";
 "ios.recap.total_tokens" = "总 token";
@@ -862,6 +865,7 @@
 "ios.recap.sample" = "示例数据";
 "ios.recap.empty" = "这段时间没有用量。";
 "ios.recap.style" = "样式";
+"ios.recap.style.sea" = "海水";
 "ios.recap.style.dark" = "深色";
 "ios.recap.style.light" = "浅色";
 "ios.recap.style.receipt" = "小票";
