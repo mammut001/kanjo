@@ -1,32 +1,38 @@
 {
-  "_comment": "Store copy per language. 'menuName' must equal the label of the language in the app's globe menu (capture taps it); 'locale' is set as the simulator's system locale during capture (Home Screen labels, dates). Texts: [line1 (white), line2 (accent), subtitle]. Review non-English copy with a native speaker before publishing. 'proNote' is printed on shots marked 'pro' and on the captions listed in 'proCaptions' (features that need the in-app purchase).",
+  "_comment": "Store copy per language. 'menuName' must equal the label of the language in the app's globe menu (capture taps it); 'locale' is set as the simulator's system locale during capture (Home Screen labels, dates). Texts: [line1 (ink), line2 (tone colour), subtitle]. Review non-English copy with a native speaker before publishing. 'proNote' is printed on shots marked 'pro' and on the captions listed in 'proCaptions' (features that need the in-app purchase). 'tone' picks the background: spend (purple), quota (blue) or plan (green), as in the app; 'accent' colours the video captions.",
   "accent": "#D97757",
   "shots": [
     {
       "id": "overview",
-      "raw": "01-overview"
-    },
-    {
-      "id": "recap",
-      "raw": "06-recap"
+      "raw": "01-overview",
+      "tone": "spend"
     },
     {
       "id": "quotas",
-      "raw": "02-quotas"
+      "raw": "02-quotas",
+      "tone": "quota"
     },
     {
       "id": "widgets",
       "raw": "03-home",
+      "tone": "spend",
       "pro": true
     },
     {
-      "id": "order",
-      "raw": "04-order",
+      "id": "subscriptions",
+      "raw": "04-subscriptions",
+      "tone": "plan"
+    },
+    {
+      "id": "recap",
+      "raw": "06-recap",
+      "tone": "quota",
       "pro": true
     },
     {
       "id": "agents",
-      "raw": "05-agents"
+      "raw": "05-agents",
+      "tone": "spend"
     }
   ],
   "languages": {
@@ -40,11 +46,6 @@
           "See cost per git repo, synced from your Mac"
         ],
         [
-          "Your year,",
-          "on a receipt",
-          "Share a year recap with the projects you pick"
-        ],
-        [
           "What's left in",
           "every plan?",
           "5-hour and weekly limits, side by side"
@@ -55,9 +56,14 @@
           "Today's cost and plan quotas at a glance"
         ],
         [
-          "Choose what",
-          "goes where",
-          "Drag subscriptions into widget slots"
+          "Every subscription,",
+          "added up",
+          "Monthly and yearly totals, and the next renewal"
+        ],
+        [
+          "Your year,",
+          "on one card",
+          "Share a year recap with the projects you pick"
         ],
         [
           "All your agents,",
@@ -71,7 +77,7 @@
         "quotas": "What's left in every plan",
         "order": "Drag a plan into slot 1",
         "widgets": "Widgets follow your order",
-        "recap": "Your year on one receipt"
+        "recap": "Your year on one card"
       },
       "proNote": "Requires Kanjo Pro (in-app purchase)"
     },
@@ -85,11 +91,6 @@
           "按 Git 仓库看花费，数据同步自你的 Mac"
         ],
         [
-          "这一年的账，",
-          "打成一张小票",
-          "挑好项目，分享你的年度账单"
-        ],
-        [
           "每个订阅",
           "还剩多少额度？",
           "5 小时与每周额度，并排一目了然"
@@ -100,9 +101,14 @@
           "今日花费和订阅额度，抬眼就看"
         ],
         [
-          "你来决定",
-          "谁放哪个位置",
-          "拖动订阅，安排小组件的显示位置"
+          "所有订阅",
+          "一共多少钱？",
+          "每月和全年合计，下次续费日期都在这里"
+        ],
+        [
+          "这一年的账，",
+          "一张卡片看完",
+          "挑好项目，分享你的年度账单"
         ],
         [
           "所有 agent",
@@ -116,7 +122,7 @@
         "quotas": "每个订阅还剩多少额度",
         "order": "把订阅拖到第 1 位",
         "widgets": "小组件随之更新",
-        "recap": "这一年打成一张小票"
+        "recap": "这一年，一张卡片看完"
       },
       "proNote": "需要 Kanjo Pro（App 内购买）"
     },
@@ -130,11 +136,6 @@
           "Le coût par dépôt Git, synchronisé depuis votre Mac"
         ],
         [
-          "Votre année,",
-          "sur un ticket",
-          "Partagez le bilan des projets choisis"
-        ],
-        [
           "Que reste-t-il dans",
           "chaque forfait ?",
           "Limites de 5 heures et hebdomadaires, côte à côte"
@@ -145,9 +146,14 @@
           "Coût du jour et quotas d'un coup d'œil"
         ],
         [
-          "Choisissez ce qui",
-          "va où",
-          "Glissez les abonnements dans les emplacements"
+          "Tous vos abonnements,",
+          "additionnés",
+          "Totaux par mois et par an, et prochain renouvellement"
+        ],
+        [
+          "Votre année,",
+          "sur une carte",
+          "Partagez le bilan des projets choisis"
         ],
         [
           "Tous vos agents,",
@@ -161,7 +167,7 @@
         "quotas": "Ce qu'il reste dans chaque forfait",
         "order": "Glissez un forfait en position 1",
         "widgets": "Les widgets suivent l'ordre",
-        "recap": "Votre année sur un ticket"
+        "recap": "Votre année sur une carte"
       },
       "proNote": "Nécessite Kanjo Pro (achat intégré)"
     },
@@ -175,11 +181,6 @@
           "Kosten pro Git-Repo, von deinem Mac synchronisiert"
         ],
         [
-          "Dein Jahr,",
-          "auf einem Bon",
-          "Teile den Rückblick mit deinen Projekten"
-        ],
-        [
           "Was ist in jedem",
           "Tarif noch übrig?",
           "5-Stunden- und Wochenlimits im Überblick"
@@ -190,9 +191,14 @@
           "Tageskosten und Limits auf einen Blick"
         ],
         [
-          "Du bestimmst,",
-          "was wohin kommt",
-          "Abos in die Widget-Plätze ziehen"
+          "Alle Abos,",
+          "zusammengerechnet",
+          "Summe pro Monat und Jahr, dazu die nächste Verlängerung"
+        ],
+        [
+          "Dein Jahr,",
+          "auf einer Karte",
+          "Teile den Rückblick mit deinen Projekten"
         ],
         [
           "Alle Agenten",
@@ -206,7 +212,7 @@
         "quotas": "Was in jedem Tarif übrig ist",
         "order": "Tarif auf Platz 1 ziehen",
         "widgets": "Widgets folgen der Reihenfolge",
-        "recap": "Dein Jahr auf einem Bon"
+        "recap": "Dein Jahr auf einer Karte"
       },
       "proNote": "Erfordert Kanjo Pro (In-App-Kauf)"
     },
@@ -220,11 +226,6 @@
           "Costo por repositorio Git, sincronizado desde tu Mac"
         ],
         [
-          "Tu año,",
-          "en un recibo",
-          "Comparte el resumen de los proyectos que elijas"
-        ],
-        [
           "¿Qué queda en",
           "cada plan?",
           "Límites de 5 horas y semanales, lado a lado"
@@ -235,9 +236,14 @@
           "Costo de hoy y cuotas de un vistazo"
         ],
         [
-          "Tú eliges qué",
-          "va dónde",
-          "Arrastra las suscripciones a los huecos de widgets"
+          "Todas tus suscripciones,",
+          "sumadas",
+          "Total al mes y al año, y la próxima renovación"
+        ],
+        [
+          "Tu año,",
+          "en una tarjeta",
+          "Comparte el resumen de los proyectos que elijas"
         ],
         [
           "Todos tus agentes",
@@ -251,7 +257,7 @@
         "quotas": "Lo que queda en cada plan",
         "order": "Arrastra un plan al puesto 1",
         "widgets": "Los widgets siguen el orden",
-        "recap": "Tu año en un recibo"
+        "recap": "Tu año en una tarjeta"
       },
       "proNote": "Requiere Kanjo Pro (compra dentro de la app)"
     },
@@ -265,11 +271,6 @@
           "Gitリポジトリごとのコストを、Macから同期"
         ],
         [
-          "この一年を、",
-          "一枚のレシートに",
-          "選んだプロジェクトで年間まとめを共有"
-        ],
-        [
           "各プランの",
           "残りは？",
           "5時間枠と週間枠を並べて確認"
@@ -280,9 +281,14 @@
           "今日のコストとプランの残量をひと目で"
         ],
         [
-          "表示する場所を",
-          "自分で決める",
-          "サブスクをドラッグしてウィジェットの枠へ"
+          "サブスクの合計、",
+          "いくら？",
+          "毎月と年間の合計、次の更新日をまとめて確認"
+        ],
+        [
+          "この一年を、",
+          "一枚のカードに",
+          "選んだプロジェクトで年間まとめを共有"
         ],
         [
           "すべてのエージェントを",
@@ -296,7 +302,7 @@
         "quotas": "各プランの残りがひと目で",
         "order": "プランを1番目にドラッグ",
         "widgets": "ウィジェットも並び順に連動",
-        "recap": "一年をレシート一枚に"
+        "recap": "一年をカード一枚に"
       },
       "proNote": "Kanjo Pro（アプリ内課金）が必要です"
     },
@@ -310,11 +316,6 @@
           "हर Git रिपो की लागत, आपके Mac से सिंक"
         ],
         [
-          "आपका साल,",
-          "एक रसीद पर",
-          "चुने हुए प्रोजेक्ट का सालाना सार साझा करें"
-        ],
-        [
           "हर प्लान में",
           "कितना बचा है?",
           "5 घंटे और साप्ताहिक सीमाएँ एक साथ"
@@ -325,9 +326,14 @@
           "आज का खर्च और प्लान कोटा एक नज़र में"
         ],
         [
-          "तय करें",
-          "क्या कहाँ रहे",
-          "सब्सक्रिप्शन को विजेट स्लॉट में खींचें"
+          "सारे सब्सक्रिप्शन,",
+          "एक ही जोड़ में",
+          "महीने और साल का कुल खर्च, और अगला रिन्यूअल"
+        ],
+        [
+          "आपका साल,",
+          "एक कार्ड पर",
+          "चुने हुए प्रोजेक्ट का सालाना सार साझा करें"
         ],
         [
           "आपके सारे एजेंट,",
@@ -341,7 +347,7 @@
         "quotas": "हर प्लान में कितना बचा है",
         "order": "किसी प्लान को स्लॉट 1 पर खींचें",
         "widgets": "विजेट उसी क्रम में बदलते हैं",
-        "recap": "एक रसीद पर पूरा साल"
+        "recap": "एक कार्ड पर पूरा साल"
       },
       "proNote": "Kanjo Pro ज़रूरी है (इन-ऐप ख़रीदारी)"
     }

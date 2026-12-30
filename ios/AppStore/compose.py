@@ -72,7 +72,8 @@ def make_screenshots(lang, out):
             sys.exit(f"missing raw screenshot {src} (run capture.sh --lang {lang})")
         name = f"{i:02d}-{shot['id']}.png"
         files.append(name)
-        job = {"type": "shot", "out": str(primary / name), "raw": str(src), "line1": t[0], "line2": t[1], "sub": t[2]}
+        job = {"type": "shot", "out": str(primary / name), "raw": str(src), "line1": t[0], "line2": t[1], "sub": t[2],
+               "tone": shot["tone"]}
         if shot.get("pro"):
             job["note"] = COPY["languages"][lang]["proNote"]
         jobs.append(job)
@@ -240,13 +241,15 @@ def make_preview(lang, out, max_mb=None):
 
 
 def export(lang, out, dest):
-    """Copies the upload set (5 primary screenshots + preview.mp4) into <dest>/<lang>/."""
+    """Copies the upload set (primary screenshots, plus preview.mp4 when it was rendered) into <dest>/<lang>/."""
     d = Path(dest).expanduser() / lang
     d.mkdir(parents=True, exist_ok=True)
     for i, shot in enumerate(COPY["shots"], start=1):
         name = f"{i:02d}-{shot['id']}.png"
         shutil.copy2(out / "screenshots" / "6.9-inch_1320x2868" / name, d / name)
-    shutil.copy2(out / "preview" / "6.9-inch_886x1920" / f"kanjo-preview-{lang}.mp4", d / "preview.mp4")
+    preview = out / "preview" / "6.9-inch_886x1920" / f"kanjo-preview-{lang}.mp4"
+    if preview.exists():
+        shutil.copy2(preview, d / "preview.mp4")
     print(f"exported to {d}")
 
 
