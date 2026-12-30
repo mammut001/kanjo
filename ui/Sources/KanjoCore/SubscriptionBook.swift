@@ -218,6 +218,10 @@ public struct CurrencyTotal: Equatable, Identifiable, Sendable {
     /// 其中从今天到月底还没扣的。
     public var dueThisMonth = 0.0
 
+    public init(currency: String) {
+        self.currency = currency
+    }
+
     public var id: String { currency }
     public var yearly: Double { monthly * 12 }
 
