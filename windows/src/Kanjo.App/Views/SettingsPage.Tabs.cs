@@ -51,9 +51,6 @@ public sealed partial class SettingsPage
 
     private Control TabBar()
     {
-        // 透明度写进颜色本身：和别处的卡片底一样，读画笔颜色就是看到的颜色。
-        var ink = Palette.ForegroundColor;
-        Color Tint(double opacity) => Color.FromArgb((byte)Math.Round(opacity * 255), ink.R, ink.G, ink.B);
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*,*") };
         for (var i = 0; i < SettingsTabs.All.Count; i++)
         {
@@ -61,7 +58,7 @@ public sealed partial class SettingsPage
             var active = tab == Tab;
             var name = L10n.Tr(tab.TitleKey());
             var label = Ui.Text(name, Type.CaptionSize, active ? FontWeight.SemiBold : FontWeight.Normal,
-                active ? Palette.Foreground : Palette.Secondary, maxLines: 1);
+                active ? Palette.OnInk : Palette.Secondary, maxLines: 1);
             var chip = new Border
             {
                 // 长语言放不下时缩小字号（Mac 的 minimumScaleFactor）。
@@ -71,11 +68,11 @@ public sealed partial class SettingsPage
                     StretchDirection = StretchDirection.DownOnly,
                     HorizontalAlignment = HorizontalAlignment.Center,
                 },
-                CornerRadius = new CornerRadius(6),
+                CornerRadius = new CornerRadius(9),
                 Padding = new Thickness(4, 5),
-                Background = active ? new SolidColorBrush(Tint(0.14)) : Brushes.Transparent,
+                Background = active ? Palette.Ink : Brushes.Transparent,
             };
-            var item = new Clickable(chip, () => SelectTab(tab), radius: 6, hoverFill: !active)
+            var item = new Clickable(chip, () => SelectTab(tab), radius: 9, hoverFill: !active)
             {
                 Tag = new Ui.FieldTag($"tab:{tab.Anchor()}", ""),
                 Selected = active,
@@ -90,8 +87,8 @@ public sealed partial class SettingsPage
         {
             Child = grid,
             Padding = new Thickness(3),
-            CornerRadius = new CornerRadius(8),
-            Background = new SolidColorBrush(Tint(0.06)),
+            CornerRadius = new CornerRadius(12),
+            Background = Palette.CardBackground,
         };
     }
 

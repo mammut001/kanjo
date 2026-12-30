@@ -214,7 +214,7 @@ public sealed class UpdateBannerTests : KanjoTestCase
                 try
                 {
                     var texts = page.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
-                    Assert.Contains(Ui.SectionTitleText("Updates"), texts);
+                    Assert.Contains("Updates", texts);
                     Assert.Contains("Kanjo 0.5.2 (502)", texts);
                     Assert.Contains("Automatically check for updates", texts);
                     Assert.Contains("Check for Updates…", texts);
@@ -242,8 +242,8 @@ public sealed class UpdateBannerTests : KanjoTestCase
             try
             {
                 var texts = page.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
-                Assert.Contains(Ui.SectionTitleText("General"), texts);
-                Assert.DoesNotContain(Ui.SectionTitleText("Updates"), texts);
+                Assert.Contains("General", texts);
+                Assert.DoesNotContain("Updates", texts);
                 Assert.DoesNotContain("Check for Updates…", texts);
             }
             finally
@@ -254,7 +254,7 @@ public sealed class UpdateBannerTests : KanjoTestCase
     }
 
     [Fact]
-    public void TestSettingsReadyButtonIsAccent()
+    public void TestSettingsReadyButtonIsProminent()
     {
         OnUi(() =>
         {
@@ -267,7 +267,7 @@ public sealed class UpdateBannerTests : KanjoTestCase
                 var button = page.GetVisualDescendants().OfType<Button>()
                     .First(b => (b.Content as string) == "Restart to update");
                 var fill = Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(button.Background);
-                Assert.Equal(Palette.AccentFillColor, fill.Color);
+                Assert.Equal(Palette.InkColor, fill.Color);
             }
             finally
             {

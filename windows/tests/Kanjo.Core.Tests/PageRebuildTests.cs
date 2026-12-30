@@ -857,7 +857,7 @@ public sealed class PageRebuildTests : KanjoTestCase
             var bannerTitle = L10n.Tr("menu.refresh_failed_banner");
 
             var initialTexts = page.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
-            Assert.Contains(L10n.Tr("disk.by_agent").ToUpperInvariant(), initialTexts);
+            Assert.Contains(L10n.Tr("disk.by_agent"), initialTexts);
             Assert.DoesNotContain(bannerTitle, initialTexts);
 
             diskSource.LoadFunc = () => throw new InvalidOperationException("disk scan timed out");
@@ -869,7 +869,7 @@ public sealed class PageRebuildTests : KanjoTestCase
             Assert.NotNull(services.Disk.Report);
             Assert.Equal("disk scan timed out", services.Disk.Error);
             var failedTexts = page.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
-            Assert.Contains(L10n.Tr("disk.by_agent").ToUpperInvariant(), failedTexts);
+            Assert.Contains(L10n.Tr("disk.by_agent"), failedTexts);
             Assert.Contains(bannerTitle, failedTexts);
             Assert.Contains("disk scan timed out", failedTexts);
 
@@ -881,7 +881,7 @@ public sealed class PageRebuildTests : KanjoTestCase
             Assert.Same(page, panel.CurrentPage);
             Assert.Null(services.Disk.Error);
             var recoveredTexts = page.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
-            Assert.Contains(L10n.Tr("disk.by_agent").ToUpperInvariant(), recoveredTexts);
+            Assert.Contains(L10n.Tr("disk.by_agent"), recoveredTexts);
             Assert.DoesNotContain(bannerTitle, recoveredTexts);
             Assert.DoesNotContain("disk scan timed out", recoveredTexts);
         });

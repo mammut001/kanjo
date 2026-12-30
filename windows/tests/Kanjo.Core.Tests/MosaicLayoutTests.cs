@@ -44,7 +44,7 @@ public sealed class MosaicLayoutTests : KanjoTestCase
     }
 
     /// <summary>
-    /// 固定矩形（360×160，gap 2）。Mac 的列结构：PocketTimer 占左列；中列上 meterkit 下 HabitGarden；
+    /// 固定矩形（360×160，gap 4）。Mac 的列结构：PocketTimer 占左列；中列上 meterkit 下 HabitGarden；
     /// 右列上 weather-cli、中 infra-scripts、下 rust-playground + 「+2 more」。
     /// </summary>
     [Fact]
@@ -53,13 +53,13 @@ public sealed class MosaicLayoutTests : KanjoTestCase
         var t = ByName();
 
         // 左列：整高的 PocketTimer。
-        AssertRect(t["PocketTimer"].Rect, 0, 0, 190.62, 160);
+        AssertRect(t["PocketTimer"].Rect, 0, 0, 189.68, 160);
 
         // 中列：meterkit 在上，HabitGarden 正下方（同一 x、同一宽）。
         var meter = t["meterkit"].Rect;
         var habit = t["HabitGarden"].Rect;
-        AssertRect(meter, 192.62, 0, 108.37, 97.02);
-        AssertRect(habit, 192.62, 99.02, 108.37, 60.98);
+        AssertRect(meter, 193.68, 0, 106.98, 96.24);
+        AssertRect(habit, 193.68, 100.24, 106.98, 59.76);
         Assert.Equal(meter.X, habit.X, 6);
         Assert.Equal(meter.MaxX, habit.MaxX, 6);
         Assert.Equal(meter.MaxY + MosaicLayout.Gap, habit.Y, 6);
@@ -69,10 +69,10 @@ public sealed class MosaicLayoutTests : KanjoTestCase
         var infra = t["infra-scripts"].Rect;
         var rust = t["rust-playground"].Rect;
         var more = t["+more"].Rect;
-        AssertRect(weather, 302.98, 0, 57.02, 92.96);
-        AssertRect(infra, 302.98, 94.96, 57.02, 39.34);
-        AssertRect(rust, 302.98, 136.3, 39.81, 23.7);
-        AssertRect(more, 344.79, 136.3, 15.21, 23.7);
+        AssertRect(weather, 304.66, 0, 55.34, 92.13);
+        AssertRect(infra, 304.66, 96.13, 55.34, 37.85);
+        AssertRect(rust, 304.66, 137.98, 38.04, 22.02);
+        AssertRect(more, 346.7, 137.98, 13.3, 22.02);
         Assert.Equal(weather.X, infra.X, 6);
         Assert.Equal(weather.X, rust.X, 6);
         Assert.Equal(weather.MaxY + MosaicLayout.Gap, infra.Y, 6);
@@ -110,13 +110,13 @@ public sealed class MosaicLayoutTests : KanjoTestCase
         Assert.True(covered > full * 0.9, $"covered {covered} of {full}");
         Assert.True(covered < full);
 
-        // 面积与价值大致成正比（内缩 gap/2 会让小块偏小，误差放宽到 20%）。
+        // 把内缩的 gap 加回来，面积与价值成正比。
         var total = tiles.Sum(t => t.Cost);
         foreach (var t in tiles)
         {
             var expected = t.Cost / total * (width + MosaicLayout.Gap) * (MosaicLayout.DefaultHeight + MosaicLayout.Gap);
-            Assert.True(Math.Abs(t.Rect.Width * t.Rect.Height - expected) < expected * 0.22,
-                $"{t.Id}: {t.Rect.Width * t.Rect.Height} vs {expected}");
+            var area = (t.Rect.Width + MosaicLayout.Gap) * (t.Rect.Height + MosaicLayout.Gap);
+            Assert.True(Math.Abs(area - expected) < expected * 0.001, $"{t.Id}: {area} vs {expected}");
         }
     }
 

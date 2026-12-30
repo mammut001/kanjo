@@ -12,7 +12,7 @@ namespace Kanjo.App.Views;
 
 /// <summary>
 /// Agent 视图页（对应 Mac 版 <c>AgentsView.swift</c>）：
-/// 顶部范围选择 + 总计与横向分段占比条 + 图例 + 每个活跃 agent 一行（含分段刻度额度条）。
+/// 顶部范围选择 + 总计与横向分段占比条 + 图例 + 每个活跃 agent 一行（额度窗口画成水格，水位是剩余量）。
 /// 悬停在面板旁边浮出详情卡，点击固定，再点一次或按 Esc 收起（Token 构成、缓存命中率、Antigravity 账号分布、
 /// Top 8 模型、花费去向）。
 /// </summary>
@@ -76,8 +76,8 @@ public sealed class AgentsPage : ScrollPage, ISnapshotPage, IRefreshablePage
         var summary = AgentSummary.Build(report, filtered, now: now, quotaNow: quotaNow);
         var currency = report.Currency;
 
-        // Mac：没有卡片，扁平排版（VStack 14，页边距 8，内容缩进 16）。
-        var root = Ui.V(14);
+        // 花费卡在上，下面每个 agent 一张白卡片。
+        var root = Ui.V(10);
         root.Children.Add(Header(report, ctx, summary, currency));
 
         if (summary.Rows.Count == 0)
@@ -88,12 +88,10 @@ public sealed class AgentsPage : ScrollPage, ISnapshotPage, IRefreshablePage
         }
         else
         {
-            var quotaLabelWidth = SharedQuotaLabelWidth(summary.Rows);
-            var list = Ui.V(0);
+            var list = Ui.V(8);
             for (var i = 0; i < summary.Rows.Count; i++)
             {
-                if (i > 0) list.Children.Add(Widgets.RowDivider(Metrics.ListInset, Metrics.ListInset));
-                list.Children.Add(AgentRow(report, summary.Rows[i], currency, quotaLabelWidth));
+                list.Children.Add(AgentRow(report, summary.Rows[i], currency));
             }
             root.Children.Add(list);
         }
@@ -169,8 +167,7 @@ public sealed class AgentsPage : ScrollPage, ISnapshotPage, IRefreshablePage
             box.Children.Add(shareBlock);
         }
 
-        box.Margin = new Thickness(Metrics.ListInset, 0, Metrics.ListInset, 0);
-        return box;
+        return Tide.Card(TideTone.Spend, Tide.SpendLevel, box);
     }
 
     /// <summary>
@@ -297,13 +294,13 @@ public sealed class AgentsPage : ScrollPage, ISnapshotPage, IRefreshablePage
 
     // MARK: - 单个 Agent 行 + 旁边的详情卡
 
-    private Control AgentRow(UsageReport report, AgentSummaryRow row, string currency, double quotaLabelWidth)
+    private Control AgentRow(UsageReport report, AgentSummaryRow row, string currency)
     {
         var agent = row.Agent;
         var isPinned = _expandedAgent == agent;
         var accent = Palette.Agent(agent);
 
-        var headerBox = Ui.V(5);
+        var headerBox = Ui.V(8);
 
         // 第一行：色点 + agent 名（+ 套餐·月费）…… token + 花费 + (credits) + (倍数)
         var identity = new Grid
@@ -312,10 +309,11 @@ public sealed class AgentsPage : ScrollPage, ISnapshotPage, IRefreshablePage
             ColumnSpacing = 6,
             VerticalAlignment = VerticalAlignment.Top,
         };
-        var dot = Ui.Dot(agent, 7);
+        var dot = BrandTile.Create(agent, 24);
         var label = Ui.Text(row.Label, NameSize, FontWeight.SemiBold, Palette.Foreground, maxLines: 1);
         label.TextTrimming = TextTrimming.CharacterEllipsis;
         Grid.SetColumn(label, 1);
+        label.VerticalAlignment = VerticalAlignment.Center;
         identity.Children.Add(dot);
         identity.Children.Add(label);
 
@@ -346,22 +344,16 @@ public sealed class AgentsPage : ScrollPage, ISnapshotPage, IRefreshablePage
         }
         headerBox.Children.Add(new AgentHeadLine(identity, plan, metrics, BaselineShift(10)));
 
-        // 分段刻度额度条
+        // 额度窗口：一格一个水格
         if (row.QuotaRows.Count > 0)
         {
-            var quotaList = Ui.V(3.5);
-            quotaList.Margin = new Thickness(12, 0, 0, 0);
-            foreach (var q in row.QuotaRows)
-            {
-                quotaList.Children.Add(QuotaTickRow(agent, q, quotaLabelWidth));
-            }
-            headerBox.Children.Add(quotaList);
+            headerBox.Children.Add(QuotaTanks(row.QuotaRows));
         }
 
         // 外层的 1px 描边占掉一圈，内边距各减 1。
         var headerInner = new Border
         {
-            Padding = new Thickness(Metrics.ListInset - 1, 7),
+            Padding = new Thickness(Metrics.ListInset - 1, 9),
             Child = headerBox,
         };
 
@@ -372,16 +364,16 @@ public sealed class AgentsPage : ScrollPage, ISnapshotPage, IRefreshablePage
                 _expandedAgent = _expandedAgent == agent ? null : agent;
                 Rebuild();
             },
-            radius: Metrics.RowRadius,
+            radius: Metrics.GroupRadius,
             hoverFill: false);
 
-        // Mac 的 RowButtonStyle：悬停 / 钉住时高亮 + 浅描边 + 淡阴影 + 放大，按下更深并缩小。
+        // Mac 的 RowButtonStyle：悬停 / 钉住时紫色细描边 + 淡阴影 + 放大，按下更深并缩小。
         rowClickable.BorderThickness = new Thickness(1);
         void Paint(bool hovered, bool pressed)
         {
             var lit = hovered || isPinned;
-            rowClickable.Background = pressed ? Palette.RowPressed : lit ? Palette.RowHover : Brushes.Transparent;
-            rowClickable.BorderBrush = lit ? new SolidColorBrush(Colors.White, 0.15) : Brushes.Transparent;
+            rowClickable.Background = pressed ? Palette.ControlFill : Palette.CardBackground;
+            rowClickable.BorderBrush = lit ? new SolidColorBrush(Palette.AccentColor, 0.45) : Brushes.Transparent;
             // 截图走的是 RenderTargetBitmap 的即时渲染器，带阴影的 Border 会把子控件画丢（真机的合成器没这问题），
             // 所以截图里不挂阴影。
             rowClickable.BoxShadow = lit && !Motion.Snapshot ? BoxShadows.Parse("0 1 3 0 #1A000000") : default;
@@ -430,7 +422,7 @@ public sealed class AgentsPage : ScrollPage, ISnapshotPage, IRefreshablePage
         private const double PlanGap = 6;
         /// <summary>单行时名字那组和数字之间至少留这么宽（Mac：间距 5 + Spacer 6 + 间距 5）。</summary>
         private const double MetricsGap = 16;
-        private const double PlanIndent = 13;
+        private const double PlanIndent = 30;
         private const double LineGap = 2;
 
         private readonly Control _identity;
@@ -483,10 +475,13 @@ public sealed class AgentsPage : ScrollPage, ISnapshotPage, IRefreshablePage
             var identityWidth = Math.Min(_identity.DesiredSize.Width,
                 Math.Max(finalSize.Width - metricsWidth - PlanGap, 0));
             _identity.Arrange(new Rect(0, 0, identityWidth, first));
-            _metrics.Arrange(new Rect(Math.Max(finalSize.Width - metricsWidth, 0), 0, metricsWidth, first));
+            // 图标比文字高：数字和套餐跟着名字居中，不贴顶。
+            var top = Math.Max((first - _metrics.DesiredSize.Height) / 2, 0);
+            _metrics.Arrange(new Rect(Math.Max(finalSize.Width - metricsWidth, 0), top, metricsWidth,
+                _metrics.DesiredSize.Height));
             if (_plan is null) return finalSize;
             _plan.Arrange(_inline
-                ? new Rect(identityWidth + PlanGap, _planShift, _plan.DesiredSize.Width, _plan.DesiredSize.Height)
+                ? new Rect(identityWidth + PlanGap, top + _planShift, _plan.DesiredSize.Width, _plan.DesiredSize.Height)
                 : new Rect(PlanIndent, first + LineGap, Math.Max(finalSize.Width - PlanIndent, 0),
                     _plan.DesiredSize.Height));
             return finalSize;
@@ -1063,122 +1058,60 @@ public sealed class AgentsPage : ScrollPage, ISnapshotPage, IRefreshablePage
         return Palette.Agent(key);
     }
 
-    // MARK: - 分段刻度额度条（终端风）
+    // MARK: - 额度水格
 
-    private static double SharedQuotaLabelWidth(IReadOnlyList<AgentSummaryRow> rows)
+    private const double TankGap = 6;
+
+    /// <summary>两个一排；单数时最后一格占满整行。</summary>
+    private static Control QuotaTanks(IReadOnlyList<QuotaRow> rows)
     {
-        double maxWidth = 0;
-        foreach (var r in rows)
+        var list = Ui.V(TankGap);
+        for (var i = 0; i < rows.Count; i += 2)
         {
-            foreach (var q in r.QuotaRows)
+            if (i + 1 == rows.Count)
             {
-                var w = Type.MeasureWidth(q.Title, 9.5);
-                if (w > maxWidth) maxWidth = w;
+                list.Children.Add(QuotaTank(rows[i], Metrics.FlatContentWidth));
+                continue;
             }
+            const double half = (Metrics.FlatContentWidth - TankGap) / 2;
+            var pair = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = TankGap };
+            var second = QuotaTank(rows[i + 1], half);
+            Grid.SetColumn(second, 1);
+            pair.Children.Add(QuotaTank(rows[i], half));
+            pair.Children.Add(second);
+            list.Children.Add(pair);
         }
-        if (maxWidth <= 0) return 46;
-        return Math.Clamp(Math.Ceiling(maxWidth) + 2, 44, 102);
+        return list;
     }
 
-    private static Control QuotaTickRow(string agent, QuotaRow row, double labelWidth)
+    /// <summary>一个额度窗口：名目、剩余百分比、多久后重置。水位就是剩余量，快用完时变黄、变红。</summary>
+    internal static Control QuotaTank(QuotaRow row, double width)
     {
-        var barBrush = SubscriptionValue.Level(row.Percent) switch
+        const double paddingH = 10;
+        var room = width - paddingH * 2;
+
+        // 放不下时缩小字号（最小 0.85×），再放不下才省略。
+        TextBlock Line(string text, IBrush brush)
         {
-            QuotaLevel.Warning => Palette.QuotaWarn,
-            QuotaLevel.Critical => Palette.Bad,
-            _ => Palette.Agent(agent),
-        };
-
-        var grid = new Grid
-        {
-            ColumnSpacing = 4,
-            ColumnDefinitions =
-            {
-                new ColumnDefinition(new GridLength(labelWidth)),
-                new ColumnDefinition(GridLength.Auto),
-                new ColumnDefinition(new GridLength(34)),
-                new ColumnDefinition(new GridLength(1, GridUnitType.Star)) { MinWidth = 0 },
-            },
-        };
-
-        var title = Ui.Text(row.Title, 9.5, null, Palette.Secondary, maxLines: 1);
-        title.TextTrimming = TextTrimming.CharacterEllipsis;
-        title.VerticalAlignment = VerticalAlignment.Center;
-        Grid.SetColumn(title, 0);
-        grid.Children.Add(title);
-
-        var ticks = new QuotaTickBar(row.Percent, barBrush);
-        ticks.VerticalAlignment = VerticalAlignment.Center;
-        Grid.SetColumn(ticks, 1);
-        grid.Children.Add(ticks);
-
-        var pctText = row.Percent is { } p
-            ? $"{(int)Math.Round(p, MidpointRounding.AwayFromZero)}%"
-            : "—";
-        var pct = Ui.Text(pctText, 9.5, FontWeight.SemiBold,
-            row.Percent is null ? Palette.Tertiary : barBrush, maxLines: 1, family: Type.Rounded);
-        pct.TextAlignment = TextAlignment.Right;
-        pct.VerticalAlignment = VerticalAlignment.Center;
-        Grid.SetColumn(pct, 2);
-        grid.Children.Add(pct);
-
-        // 单行放不下时按比例缩小字号（最小 0.85×，和 Swift 版 minimumScaleFactor(0.85) 一致），避免截断。
-        const double detailFontSize = 9.5;
-        const double minDetailScale = 0.85;
-        const double tickBarWidth = 49; // 20 segments × (1.5 + 1) − 1 gap
-        var detailText = row.CompactDetailText;
-        var detailSize = detailFontSize;
-        // 行内容宽（已经扣掉左右内边距）− 缩进 12 − 三列定宽 − 三个列间距。
-        var available = Metrics.FlatContentWidth - 12 - labelWidth - tickBarWidth - 34 - 12;
-        var measured = Type.MeasureWidth(detailText, detailFontSize);
-        if (available > 0 && measured > available)
-        {
-            detailSize = Math.Max(detailFontSize * minDetailScale, detailFontSize * available / measured);
+            const double size = 9.5;
+            var measured = Type.MeasureWidth(text, size);
+            var fitted = measured > room ? Math.Max(size * 0.85, size * room / measured) : size;
+            var block = Ui.Text(text, fitted, null, brush, maxLines: 1);
+            block.TextTrimming = TextTrimming.CharacterEllipsis;
+            return block;
         }
-        var detail = Ui.Text(detailText, detailSize, null, Palette.Secondary, maxLines: 1);
-        detail.TextTrimming = TextTrimming.CharacterEllipsis;
-        detail.TextAlignment = TextAlignment.Right;
-        detail.VerticalAlignment = VerticalAlignment.Center;
+
+        var box = Ui.V(0);
+        box.Children.Add(Line(row.Title, Palette.Secondary));
+        box.Children.Add(Ui.Text(Tide.RemainingText(row.Percent), 15, FontWeight.Bold,
+            row.Percent is null ? Palette.Tertiary : Palette.Foreground, maxLines: 1, family: Type.Rounded));
+        var detail = Line(row.CompactDetailText, Palette.Secondary);
         ToolTip.SetTip(detail, row.Detail);
-        Grid.SetColumn(detail, 3);
-        grid.Children.Add(detail);
+        box.Children.Add(detail);
 
-        return grid;
-    }
-
-    private sealed class QuotaTickBar : Control
-    {
-        private const int Segments = 20;
-        private const double TickWidth = 1.5;
-        private const double TickHeight = 9;
-        private const double TickGap = 1;
-        private const double TickRadius = 0.75;
-
-        private readonly int _filled;
-        private readonly IBrush _activeBrush;
-
-        public QuotaTickBar(double? percent, IBrush activeBrush)
-        {
-            _activeBrush = activeBrush;
-            if (percent is { } p)
-            {
-                var clamped = Math.Clamp(p, 0, 100);
-                _filled = (int)Math.Round(clamped / 100.0 * Segments, MidpointRounding.AwayFromZero);
-            }
-            Width = Segments * TickWidth + (Segments - 1) * TickGap;
-            Height = TickHeight;
-        }
-
-        public override void Render(DrawingContext context)
-        {
-            var inactive = new SolidColorBrush(Palette.ForegroundColor, 0.14);
-            for (var i = 0; i < Segments; i++)
-            {
-                var x = i * (TickWidth + TickGap);
-                var brush = i < _filled ? _activeBrush : inactive;
-                context.DrawRectangle(brush, null, new RoundedRect(new Rect(x, 0, TickWidth, TickHeight), TickRadius));
-            }
-        }
+        var level = Tide.Remaining(row.Percent) / 100;
+        return Tide.Card(Tide.Tone(SubscriptionValue.Level(row.Percent)), level, box, radius: 10,
+            padding: new Thickness(paddingH, 6));
     }
 
     /// <summary>横向分段比例条（按 <see cref="AgentSummary.FittedSegmentWidths"/> 布局）。</summary>

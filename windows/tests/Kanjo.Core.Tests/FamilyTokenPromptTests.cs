@@ -295,9 +295,9 @@ public sealed class FamilyTokenPromptTests : KanjoTestCase
     /// <summary>
     /// 切换启用态的按钮：禁用外观和 <see cref="Ui.DisabledButton"/> 完全一致，启用后是真 Button。
     ///
-    /// 断言用的是**建按钮那一刻**的强调色，而不是断言时再取一次 <see cref="Palette.AccentFillColor"/>：
+    /// 断言用的是**建按钮那一刻**的强调色，而不是断言时再取一次 <see cref="Palette.InkColor"/>：
     /// 色板是全局状态（别的用例 / 外观切换会改它），取两次就可能不一样，那样这条用例会因为
-    /// 跟它无关的原因红。这里只关心「启用态用的是强调色填充」。
+    /// 跟它无关的原因红。这里只关心「启用态用的是主按钮的墨色填充」。
     /// </summary>
     [Fact]
     public void TestStateButtonSwitchesBetweenDisabledAndAccentLooks()
@@ -305,7 +305,7 @@ public sealed class FamilyTokenPromptTests : KanjoTestCase
         OnUi(() =>
         {
             var clicked = 0;
-            var accent = Palette.AccentFillColor;
+            var accent = Palette.InkColor;
             var button = new StateButton("Save", () => clicked++, enabled: false);
             Assert.IsType<Border>(button.Child);
 

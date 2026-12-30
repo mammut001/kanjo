@@ -47,11 +47,11 @@ public sealed class LayoutTests : KanjoTestCase
     [Fact]
     public void TestGlobalInsetsMatchTheMacMetrics()
     {
-        Assert.Equal(14, Metrics.PagePadding);
-        Assert.Equal(10, Metrics.RowInset);
-        Assert.Equal(16, Metrics.ListInset);
-        Assert.Equal(8, Metrics.FlatPagePadding);
-        Assert.Equal(18, Metrics.SectionSpacing);
+        Assert.Equal(12, Metrics.PagePadding);
+        Assert.Equal(12, Metrics.RowInset);
+        Assert.Equal(14, Metrics.ListInset);
+        Assert.Equal(12, Metrics.FlatPagePadding);
+        Assert.Equal(16, Metrics.SectionSpacing);
         Assert.True(Metrics.RowContentWidth >= 300, $"row content width = {Metrics.RowContentWidth}");
     }
 
@@ -284,9 +284,9 @@ public sealed class LayoutTests : KanjoTestCase
         });
     }
 
-    /// <summary>马赛克和行内容左右对齐：离面板边缘各 16（Mac listInset）。</summary>
+    /// <summary>马赛克和卡片左右对齐：离面板边缘各 12。</summary>
     [Fact]
-    public void TestTreemapAlignsWithTheListInset()
+    public void TestTreemapAlignsWithTheCards()
     {
         OnUi(() =>
         {
@@ -297,8 +297,8 @@ public sealed class LayoutTests : KanjoTestCase
             var mosaic = page.GetVisualDescendants().OfType<MosaicView>().FirstOrDefault();
             Assert.NotNull(mosaic);
             var left = mosaic!.TranslatePoint(new Point(0, 0), page)!.Value.X;
-            Assert.Equal(Metrics.ListInset, left, 0.5);
-            Assert.Equal(Metrics.PanelWidth - Metrics.ListInset, left + mosaic.Bounds.Width, 0.5);
+            Assert.Equal(Metrics.FlatPagePadding, left, 0.5);
+            Assert.Equal(Metrics.PanelWidth - Metrics.FlatPagePadding, left + mosaic.Bounds.Width, 0.5);
 
             window.Close();
         });
@@ -315,9 +315,9 @@ public sealed class LayoutTests : KanjoTestCase
 
             var mosaic = page.GetVisualDescendants().OfType<MosaicView>().First();
             var projects = page.GetVisualDescendants().OfType<TextBlock>()
-                .First(t => t.Text == Ui.SectionTitleText(L10n.Tr("settings.section.projects")));
+                .First(t => t.Text == L10n.Tr("settings.section.projects"));
             var subscription = page.GetVisualDescendants().OfType<TextBlock>()
-                .First(t => t.Text == Ui.SectionTitleText(L10n.Tr("overview.section.subscription_value")));
+                .First(t => t.Text == L10n.Tr("overview.section.subscription_value"));
 
             var mosaicY = mosaic.TranslatePoint(new Point(0, 0), page)!.Value.Y;
             var projectsY = projects.TranslatePoint(new Point(0, 0), page)!.Value.Y;

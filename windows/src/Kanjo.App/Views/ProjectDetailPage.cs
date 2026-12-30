@@ -245,9 +245,7 @@ public sealed class ProjectDetailPage : ScrollPage, IRefreshablePage
         };
         box.Children.Add(remote);
 
-        // Mac：头部不套卡片，只缩进 rowInset。
-        box.Margin = new Thickness(Metrics.RowInset, 0, Metrics.RowInset, 0);
-        return box;
+        return Tide.Card(TideTone.Spend, Tide.SpendLevel, box, padding: new Thickness(Metrics.RowInset));
     }
 
     private static DateTimeOffset HeatEndDate(UsageReport report)

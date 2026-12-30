@@ -47,7 +47,7 @@ public static class AppStyles
         {
             Setters =
             {
-                new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(4)),
+                new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(8)),
                 new Setter(TemplatedControl.FontSizeProperty, Type.BodySize),
             },
         });
@@ -109,10 +109,22 @@ public static class AppStyles
         // 真正的禁用按钮（Apply / Reset）走 <see cref="Ui.DisabledButton"/>，仍是明确的灰。
         var values = new Dictionary<object, object?>
         {
-            ["ComboBoxBackgroundDisabled"] = new SolidColorBrush(Palette.ControlSurfaceColor),
+            // 开关、勾选框、滑块、输入框焦点线用我们的紫色，不跟随 Windows 的个性化颜色。
+            ["SystemAccentColor"] = Palette.AccentFillColor,
+            ["SystemAccentColorLight1"] = Palette.Blend(Colors.White, Palette.AccentFillColor, 0.15),
+            ["SystemAccentColorLight2"] = Palette.Blend(Colors.White, Palette.AccentFillColor, 0.30),
+            ["SystemAccentColorLight3"] = Palette.Blend(Colors.White, Palette.AccentFillColor, 0.45),
+            ["SystemAccentColorDark1"] = Palette.Blend(Colors.Black, Palette.AccentFillColor, 0.12),
+            ["SystemAccentColorDark2"] = Palette.Blend(Colors.Black, Palette.AccentFillColor, 0.24),
+            ["SystemAccentColorDark3"] = Palette.Blend(Colors.Black, Palette.AccentFillColor, 0.36),
+            ["ComboBoxBackground"] = Palette.ControlFill,
+            ["ComboBoxBorderBrush"] = Palette.CardBorder,
+            ["TextControlBackground"] = Palette.ControlFill,
+            ["TextControlBorderBrush"] = Palette.CardBorder,
+            ["ComboBoxBackgroundDisabled"] = Palette.ControlFill,
             ["ComboBoxBorderBrushDisabled"] = Palette.CardBorder,
             ["ComboBoxForegroundDisabled"] = Palette.Secondary,
-            ["TextControlBackgroundDisabled"] = new SolidColorBrush(Palette.ControlSurfaceColor),
+            ["TextControlBackgroundDisabled"] = Palette.ControlFill,
             ["TextControlBorderBrushDisabled"] = Palette.CardBorder,
             ["TextControlForegroundDisabled"] = Palette.Secondary,
         };
@@ -137,7 +149,7 @@ public static class AppStyles
     {
         Setters =
         {
-            new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(4)),
+            new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(8)),
             new Setter(TemplatedControl.FontSizeProperty, Type.CaptionSize),
             new Setter(TemplatedControl.MinHeightProperty, 32.0),
         },
