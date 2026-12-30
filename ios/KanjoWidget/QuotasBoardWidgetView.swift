@@ -2,20 +2,13 @@ import KanjoCore
 import SwiftUI
 import WidgetKit
 
-/// W7 额度与余额看板（主屏中号 / 大号）：直接展示多工具剩余额度与服务商余额。
+/// W7 额度与余额看板（主屏中号 / 大号）：每个窗口一格水，水位是剩余额度；大号下面还有服务商余额。
 struct QuotasBoardWidgetView: View {
     let entry: KanjoWidgetEntry
 
     @Environment(\.widgetFamily) private var systemFamily
     @Environment(\.kanjoWidgetFamilyOverride) private var familyOverride
-    @Environment(\.widgetRenderingMode) private var renderingMode
-
     private var family: WidgetFamily { familyOverride ?? systemFamily }
-
-    private var rendersInFullColor: Bool {
-        if case .fullColor = renderingMode { return true }
-        return false
-    }
 
     var body: some View {
         Group {
@@ -55,27 +48,20 @@ struct QuotasBoardWidgetView: View {
         now: Date,
         stale: Bool
     ) -> some View {
-        let cards = Array(board.cards.prefix(4))
-        return VStack(alignment: .leading, spacing: 0) {
+        // 两列水格，每个 agent 一格，只放最要紧的窗口。
+        let cards = Array(board.cards.filter { $0.primaryRow != nil }.prefix(4))
+        return VStack(alignment: .leading, spacing: 7) {
             header(title: L10n.tr("ios.tab.quotas"),
                    status: WidgetFormatting.compactStatusText(snapshot: snapshot, now: now))
-            Spacer(minLength: 10)
-            VStack(spacing: 0) {
-                ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
-                    if index > 0 { Spacer(minLength: 4) }
-                    if let primary = card.primaryRow {
-                        quotaLine(
-                            agent: card.agent,
-                            title: card.title,
-                            titleWidth: 78,
-                            titleFont: .caption.weight(.medium),
-                            row: primary,
-                            stale: stale
-                        )
+            ForEach(Array(stride(from: 0, to: cards.count, by: 2)), id: \.self) { start in
+                HStack(spacing: 7) {
+                    ForEach(cards[start..<min(start + 2, cards.count)]) { card in
+                        if let row = card.primaryRow {
+                            WidgetQuotaTank(agent: card.agent, title: card.title, row: row, isStale: stale, showsIcon: true)
+                        }
                     }
                 }
             }
-            .frame(maxHeight: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
@@ -94,43 +80,27 @@ struct QuotasBoardWidgetView: View {
         }
     }
 
-    /// 一行：品牌图标 · 名称 · 自适应宽度的进度条 · 剩余% · 重置倒计时。
-    /// 倒计时放在百分比后面，列宽固定，几行之间上下对齐；进度条吃掉剩下的宽度。
-    private func quotaLine(
-        agent: String,
-        title: String,
-        titleWidth: CGFloat,
-        titleFont: Font,
-        row: UsageQuotaBarRow,
-        stale: Bool,
-        showsIcon: Bool = true
-    ) -> some View {
-        HStack(spacing: 7) {
-            if showsIcon {
-                BrandMarkView(id: agent, size: 14)
-            }
-            Text(title)
-                .font(titleFont)
-                .foregroundStyle(showsIcon ? Color.primary : Color.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
-                .frame(width: titleWidth, alignment: .leading)
-            remainingBar(row: row, height: 6, stale: stale)
-            Text(row.remainingPercent.map { String(format: "%.0f%%", $0) } ?? "—")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(percentColor(row: row, stale: stale))
-                .monospacedDigit()
-                .lineLimit(1)
-                .frame(width: 34, alignment: .trailing)
-            Text(row.countdownText ?? "")
-                .font(.system(size: 10))
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                // 德语 "2 h 15 Min."、日语 "2時間15分" 比英文 "2h 15m" 长，列宽留够，进度条让出空间。
-                .frame(width: 52, alignment: .trailing)
+    /// 大号一格水的行高、agent 名称行高和间距，用来算放得下几个 agent。
+    private static let tankRowHeight: CGFloat = 42
+    private static let titleHeight: CGFloat = 19
+    private static let gap: CGFloat = 7
+
+    /// 一个 agent 最多两格，Antigravity 有两个池，最多四格。
+    private static func rows(_ card: UsageQuotaCard) -> [UsageQuotaBarRow] {
+        Array(card.rows.prefix(card.agent == "antigravity" ? 4 : 2))
+    }
+
+    /// 从前往后取放得下的卡片，至少一张。
+    private static func fitting(_ cards: [UsageQuotaCard], height: CGFloat) -> [UsageQuotaCard] {
+        var used: CGFloat = 0
+        var result: [UsageQuotaCard] = []
+        for card in cards {
+            let lines = CGFloat((rows(card).count + 1) / 2)
+            used += titleHeight + lines * tankRowHeight + max(0, lines - 1) * 5 + (result.isEmpty ? 0 : gap)
+            if used > height, !result.isEmpty { break }
+            result.append(card)
         }
+        return result
     }
 
     private func largeContent(
@@ -139,97 +109,62 @@ struct QuotasBoardWidgetView: View {
         now: Date,
         stale: Bool
     ) -> some View {
-        let maxCards = board.balances.isEmpty ? 4 : 3
-        let cards = Array(board.cards.prefix(maxCards))
-
-        // 印地语等语言的系统行高更大，间距收紧一点才放得下 4 个 Antigravity 行 + 余额。
-        return VStack(alignment: .leading, spacing: 6) {
-            header(title: L10n.tr("ios.usage_sheet.overview_link"),
-                   status: WidgetFormatting.statusText(snapshot: snapshot, now: now))
-
-            VStack(alignment: .leading, spacing: 7) {
-                ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
-                    if index > 0 {
-                        Divider()
-                    }
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 6) {
-                            BrandMarkView(id: card.agent, size: 15)
-                            Text(card.title)
-                                .font(.caption.weight(.semibold))
-                                .lineLimit(1)
-                            if let badge = card.planBadge {
-                                Text(badge)
-                                    .font(.system(size: 10))
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
+        GeometryReader { geo in
+            let balances = Array(board.balances.prefix(2))
+            let reserved = 22 + (balances.isEmpty ? 0 : CGFloat(balances.count) * 21 + 12)
+            let cards = Self.fitting(board.cards, height: geo.size.height - reserved)
+            VStack(alignment: .leading, spacing: Self.gap) {
+                header(title: L10n.tr("ios.usage_sheet.overview_link"),
+                       status: WidgetFormatting.statusText(snapshot: snapshot, now: now))
+                ForEach(cards) { card in
+                    agentTanks(card, stale: stale)
+                }
+                if !balances.isEmpty {
+                    Divider()
+                    VStack(alignment: .leading, spacing: 5) {
+                        ForEach(balances) { bal in
+                            HStack(spacing: 6) {
+                                BrandMarkView(id: bal.provider, size: 13)
+                                Text(bal.label)
+                                    .font(.caption2.weight(.medium))
+                                Spacer(minLength: 4)
+                                Text(Fmt.balance(bal.balance, currency: bal.currency))
+                                    .font(.caption.weight(.semibold))
+                                    .monospacedDigit()
                             }
-                            Spacer(minLength: 0)
-                        }
-
-                        ForEach(Array(card.rows.prefix(card.agent == "antigravity" ? 4 : 2))) { row in
-                            quotaLine(
-                                agent: card.agent,
-                                title: row.label,
-                                titleWidth: 76,
-                                titleFont: .caption2,
-                                row: row,
-                                stale: stale,
-                                showsIcon: false
-                            )
                         }
                     }
                 }
             }
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+        }
+    }
 
-            Spacer(minLength: 0)
-
-            if !board.balances.isEmpty {
-                Divider()
-                VStack(alignment: .leading, spacing: 5) {
-                    ForEach(Array(board.balances.prefix(2))) { bal in
-                        HStack(spacing: 6) {
-                            BrandMarkView(id: bal.provider, size: 13)
-                            Text(bal.label)
-                                .font(.caption2.weight(.medium))
-                            Spacer(minLength: 4)
-                            Text(Fmt.balance(bal.balance, currency: bal.currency))
-                                .font(.caption.weight(.semibold))
-                                .monospacedDigit()
+    private func agentTanks(_ card: UsageQuotaCard, stale: Bool) -> some View {
+        let rows = Self.rows(card)
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                BrandMarkView(id: card.agent, size: 14)
+                Text(card.title)
+                    .font(.caption.weight(.semibold))
+                if let badge = card.planBadge {
+                    Text(badge)
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .lineLimit(1)
+            VStack(spacing: 5) {
+                ForEach(Array(stride(from: 0, to: rows.count, by: 2)), id: \.self) { start in
+                    HStack(spacing: 6) {
+                        ForEach(rows[start..<min(start + 2, rows.count)]) { row in
+                            WidgetQuotaTank(agent: card.agent, title: row.label, row: row, isStale: stale, showsIcon: false)
                         }
                     }
                 }
             }
+            // 卡片少的时候格子可以高一点，但不拉成整屏。
+            .frame(maxHeight: CGFloat((rows.count + 1) / 2) * 62)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-    }
-
-    private func remainingBar(row: UsageQuotaBarRow, height: CGFloat, stale: Bool) -> some View {
-        let fraction = (row.remainingPercent ?? 0) / 100.0
-        let tint: Color = rendersInFullColor ? row.level.tone.accent : .primary
-        return GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Color.primary.opacity(0.12))
-                if let pct = row.remainingPercent, pct > 0 {
-                    Capsule()
-                        .fill(tint)
-                        .frame(width: LayoutMath.barWidth(
-                            available: geo.size.width,
-                            fraction: fraction,
-                            minWidth: 3
-                        ))
-                        .opacity(stale ? 0.55 : 1.0)
-                        .widgetAccentable(!rendersInFullColor)
-                }
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: height)
-    }
-
-    private func percentColor(row: UsageQuotaBarRow, stale: Bool) -> Color {
-        if stale { return .secondary }
-        if row.level == .critical && rendersInFullColor { return IOSPalette.bad }
-        return .primary
     }
 }
