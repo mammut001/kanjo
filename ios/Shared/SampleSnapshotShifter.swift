@@ -27,6 +27,24 @@ enum SampleSnapshotShifter {
     private static let defaultWeeklyOffset: TimeInterval = 3 * 86400
     private static let defaultFiveHourOffset: TimeInterval = 3 * 3600
 
+    /// Days until each sample plan renews. Spread out, so the Subscriptions page shows a real list of dates.
+    private static let renewalDays: [String: Int] = [
+        "codex": 1,
+        "grok": 5,
+        "antigravity": 9,
+        "claude": 12,
+        "copilot": 17,
+    ]
+
+    /// Shared with the widgets, so a sample quota resets at the same time there and in the app.
+    static func weeklyReset(for agent: String, now: Date) -> Date {
+        now.addingTimeInterval(weeklyOffsets[agent] ?? defaultWeeklyOffset)
+    }
+
+    static func fiveHourReset(for agent: String, now: Date) -> Date {
+        now.addingTimeInterval(fiveHourOffsets[agent] ?? defaultFiveHourOffset)
+    }
+
     private static let extraIDAliases: [String: String] = [
         "antigravity-3p-weekly": "3p-weekly",
         "antigravity-3p-5h": "3p-5h",
@@ -88,8 +106,8 @@ enum SampleSnapshotShifter {
         if var windows = shifted["quota_windows"] as? [String: Any] {
             for (agent, rawWindow) in windows {
                 guard var window = rawWindow as? [String: Any] else { continue }
-                let weekReset = formatStamp(truncatedNow.addingTimeInterval(weeklyOffsets[agent] ?? defaultWeeklyOffset))
-                let fiveReset = formatStamp(truncatedNow.addingTimeInterval(fiveHourOffsets[agent] ?? defaultFiveHourOffset))
+                let weekReset = formatStamp(weeklyReset(for: agent, now: truncatedNow))
+                let fiveReset = formatStamp(fiveHourReset(for: agent, now: truncatedNow))
                 window["weekly_resets_at"] = weekReset
                 if isNonZeroNumber(window["five_hour_window_hours"]) {
                     window["five_hour_resets_at"] = fiveReset
@@ -110,12 +128,13 @@ enum SampleSnapshotShifter {
         }
 
         if var subscriptions = shifted["subscriptions"] as? [String: Any] {
-            let cycleStart = formatStamp(truncatedNow.addingTimeInterval(-18 * 86400))
-            let cycleEnd = formatStamp(truncatedNow.addingTimeInterval(12 * 86400))
             for (agent, rawSub) in subscriptions {
                 guard var sub = rawSub as? [String: Any] else { continue }
-                sub["cycle_start"] = cycleStart
-                sub["cycle_end"] = cycleEnd
+                let cycleEnd = truncatedNow.addingTimeInterval(TimeInterval(renewalDays[agent] ?? 12) * 86400)
+                sub["cycle_start"] = formatStamp(cycleEnd.addingTimeInterval(-30 * 86400))
+                sub["cycle_end"] = formatStamp(cycleEnd)
+                sub["anchor_day"] = targetCalendar.component(.day, from: cycleEnd)
+                sub["cycle_source"] = "subscription_date"
                 subscriptions[agent] = sub
             }
             shifted["subscriptions"] = subscriptions
