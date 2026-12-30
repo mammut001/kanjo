@@ -44,14 +44,15 @@ final class SubscriptionsViewTests: XCTestCase {
         for scheme in [ColorScheme.light, .dark] {
             let suffix = scheme == .dark ? "dark" : "light"
             try snapshot(NavigationStack { SubscriptionsView(report: report, isSample: true) }.receiptSkin(),
-                     name: "subscriptions-\(suffix)", scheme: scheme)
+                     name: "subscriptions-\(suffix)", scheme: scheme, height: 1700)
             try snapshot(NavigationStack { OverviewView(report: report) }, name: "overview-\(suffix)", scheme: scheme)
         }
         for scheme in [ColorScheme.light, .dark] {
-            try snapshot(editor(netflix), name: "edit-\(scheme == .dark ? "dark" : "light")", scheme: scheme)
+            try snapshot(editor(netflix).receiptSkin(), name: "edit-\(scheme == .dark ? "dark" : "light")", scheme: scheme)
         }
-        try snapshot(editor(nil), name: "add", scheme: .light)
-        try snapshot(MacSubscriptionEditor(agent: "claude", sub: claude, current: nil, currency: "USD", onSave: { _ in }),
+        try snapshot(editor(nil).receiptSkin(), name: "add", scheme: .light)
+        try snapshot(MacSubscriptionEditor(agent: "claude", sub: claude, current: nil, currency: "USD", onSave: { _ in })
+            .receiptSkin(),
                      name: "edit-mac", scheme: .light)
         try snapshot(NavigationStack { SubscriptionsView(report: report, isSample: true) }.receiptSkin()
             .environment(\.dynamicTypeSize, .accessibility5), name: "subscriptions-ax5", scheme: .light)
@@ -61,7 +62,7 @@ final class SubscriptionsViewTests: XCTestCase {
         AppDefaults.store.set(AppLanguage.zhHans.rawValue, forKey: SettingsKeys.appLanguage)
         try snapshot(NavigationStack { SubscriptionsView(report: report, isSample: true) }.receiptSkin(),
                      name: "subscriptions-zh", scheme: .light)
-        try snapshot(editor(nil), name: "add-zh", scheme: .light)
+        try snapshot(editor(nil).receiptSkin(), name: "add-zh", scheme: .light)
     }
 
     private func editor(_ item: CustomSubscription?) -> CustomSubscriptionEditor {
@@ -75,8 +76,8 @@ final class SubscriptionsViewTests: XCTestCase {
                      name: "subscriptions-empty", scheme: .light)
     }
 
-    private func snapshot<V: View>(_ view: V, name: String, scheme: ColorScheme) throws {
-        let size = CGSize(width: 390, height: 1100)
+    private func snapshot<V: View>(_ view: V, name: String, scheme: ColorScheme, height: CGFloat = 1100) throws {
+        let size = CGSize(width: 390, height: height)
         // 不挂到 scene 上的窗口画出来是空白的。
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)

@@ -38,6 +38,9 @@ struct SubscriptionsView: View {
         }
     }
 
+    /// 主金额跟着系统字号放大，不会比下面的小字还小。
+    @ScaledMetric(relativeTo: .largeTitle) private var amountSize: CGFloat = 46
+
     init(report: UsageReport, isSample: Bool = false) {
         self.report = report
         self.isSample = isSample
@@ -66,7 +69,7 @@ struct SubscriptionsView: View {
                     ForEach(sections(lines), id: \.title) { section in
                         VStack(alignment: .leading, spacing: 10) {
                             Text(section.title)
-                                .font(.title3.bold())
+                                .font(.system(.title3, design: .rounded).bold())
                                 .padding(.leading, 4)
                                 .accessibilityAddTraits(.isHeader)
                             ForEach(section.lines) { line in
@@ -78,7 +81,7 @@ struct SubscriptionsView: View {
                 }
                 if !(report.subscriptions ?? [:]).isEmpty { valueLink }
                 Text(L10n.tr("ios.subs.local_note"))
-                    .font(.footnote)
+                    .font(.system(.footnote, design: .rounded))
                     .foregroundStyle(Tide.tertiary)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 4)
@@ -167,16 +170,16 @@ struct SubscriptionsView: View {
         let label = L10n.tr("ios.subs.monthly_total")
         return VStack(alignment: .leading, spacing: 6) {
             Text(category.map { $0.title + " · " + label } ?? label)
-                .font(.subheadline.weight(.medium))
+                .font(.system(.subheadline, design: .rounded).weight(.medium))
                 .foregroundStyle(Tide.secondary)
             Text(money(main.monthly, main.currency))
-                .font(.system(size: 46, weight: .bold, design: .rounded))
+                .font(.system(size: amountSize, weight: .bold, design: .rounded))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
             if !others.isEmpty {
                 Text(others.map { "+ " + money($0.monthly, $0.currency) }.joined(separator: "  "))
-                    .font(.title3.weight(.semibold))
+                    .font(.system(.title3, design: .rounded).weight(.semibold))
                     .monospacedDigit()
                 note(L10n.tr("ios.subs.currencies_apart"))
             }
@@ -200,12 +203,12 @@ struct SubscriptionsView: View {
     private func stat(_ label: String, _ values: [String]) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label)
-                .font(.caption)
+                .font(.system(.caption, design: .rounded))
                 .foregroundStyle(Tide.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             ForEach(values, id: \.self) { value in
                 Text(value)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.system(.subheadline, design: .rounded).weight(.semibold))
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
@@ -216,7 +219,7 @@ struct SubscriptionsView: View {
 
     private func note(_ text: String) -> some View {
         Text(text)
-            .font(.caption)
+            .font(.system(.caption, design: .rounded))
             .foregroundStyle(Tide.secondary)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -270,17 +273,17 @@ struct SubscriptionsView: View {
             layout {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(line.name)
-                        .font(.body.weight(.semibold))
+                        .font(.system(.body, design: .rounded).weight(.semibold))
                         .lineLimit(2)
                     caption(line)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 VStack(alignment: stacked ? .leading : .trailing, spacing: 3) {
                     Text(line.price.map { money($0, line.currency) } ?? "—")
-                        .font(.body.weight(.semibold))
+                        .font(.system(.body, design: .rounded).weight(.semibold))
                         .monospacedDigit()
                     Text(perMonth(line))
-                        .font(.caption)
+                        .font(.system(.caption, design: .rounded))
                         .foregroundStyle(Tide.tertiary)
                 }
                 .lineLimit(1)
@@ -322,7 +325,7 @@ struct SubscriptionsView: View {
             Text(parts.joined(separator: " · "))
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .font(.caption)
+        .font(.system(.caption, design: .rounded))
         .foregroundStyle(isSoon ? Tide.warning : Tide.tertiary)
     }
 
@@ -341,9 +344,9 @@ struct SubscriptionsView: View {
         VStack(alignment: .leading, spacing: 12) {
             SubscriptionTile(category: .other, size: 52)
             Text(L10n.tr("ios.subs.empty_title"))
-                .font(.title3.bold())
+                .font(.system(.title3, design: .rounded).bold())
             Text(L10n.tr("ios.subs.empty_detail"))
-                .font(.subheadline)
+                .font(.system(.subheadline, design: .rounded))
                 .foregroundStyle(Tide.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Button { editor = .add } label: {
@@ -358,12 +361,12 @@ struct SubscriptionsView: View {
     private var deniedNote: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(L10n.tr("ios.subs.notifications_off"))
-                .font(.subheadline)
+                .font(.system(.subheadline, design: .rounded))
                 .fixedSize(horizontal: false, vertical: true)
             Button(L10n.tr("ios.empty.signed_out.open_settings")) {
                 if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
             }
-            .font(.subheadline.weight(.semibold))
+            .font(.system(.subheadline, design: .rounded).weight(.semibold))
         }
         .tideCard()
     }
@@ -374,10 +377,10 @@ struct SubscriptionsView: View {
         } label: {
             HStack(spacing: 12) {
                 Text(L10n.tr("overview.section.subscription_value"))
-                    .font(.body.weight(.semibold))
+                    .font(.system(.body, design: .rounded).weight(.semibold))
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
+                    .font(.system(.footnote, design: .rounded).weight(.semibold))
                     .foregroundStyle(Tide.tertiary)
                     .accessibilityHidden(true)
             }

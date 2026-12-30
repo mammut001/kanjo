@@ -96,14 +96,14 @@ struct CustomSubscriptionEditor: View {
 
     private var serviceCard: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(L10n.tr("ios.subs.what")).font(.title3.bold())
+            Text(L10n.tr("ios.subs.what")).font(.system(.title3, design: .rounded).bold())
             TextField(L10n.tr("ios.subs.name"), text: $name)
                 .padding(14)
                 .background(Tide.well, in: RoundedRectangle(cornerRadius: Tide.controlRadius, style: .continuous))
                 .accessibilityIdentifier("subscriptions.name")
             if item == nil {
                 Text(L10n.tr("ios.subs.services"))
-                    .font(.subheadline)
+                    .font(.system(.subheadline, design: .rounded))
                     .foregroundStyle(Tide.secondary)
                 ChipRow {
                     planMenu
@@ -129,15 +129,15 @@ struct CustomSubscriptionEditor: View {
                     SubscriptionTile(category: category, agent: agent)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(L10n.tr("ios.subs.category"))
-                            .font(.caption)
+                            .font(.system(.caption, design: .rounded))
                             .foregroundStyle(Tide.secondary)
                         Text(category.title)
-                            .font(.body.weight(.semibold))
+                            .font(.system(.body, design: .rounded).weight(.semibold))
                             .foregroundStyle(Tide.primary)
                     }
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.down")
-                        .font(.footnote.weight(.bold))
+                        .font(.system(.footnote, design: .rounded).weight(.bold))
                         .foregroundStyle(Tide.primary)
                         .accessibilityHidden(true)
                 }
@@ -171,7 +171,7 @@ struct CustomSubscriptionEditor: View {
 
     private var billingCard: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(L10n.tr("ios.subs.period")).font(.title3.bold())
+            Text(L10n.tr("ios.subs.period")).font(.system(.title3, design: .rounded).bold())
             ChipRow {
                 ForEach(BillingPeriod.allCases) { option in
                     Button { period = option } label: {
@@ -183,6 +183,7 @@ struct CustomSubscriptionEditor: View {
             Rectangle().fill(Tide.divider).frame(height: 1)
             DatePicker(L10n.tr("ios.subs.next_renewal"), selection: $date, displayedComponents: .date)
                 .environment(\.timeZone, calendar.timeZone)
+                .environment(\.locale, L10n.dateFieldLocale)
         }
         .tideCard()
     }
@@ -256,7 +257,7 @@ struct MacSubscriptionEditor: View {
             if let url = SubscriptionValue.billingPage(for: agent) {
                 Link(destination: url) {
                     Text(L10n.tr("settings.open_billing_page"))
-                        .font(.body.weight(.semibold))
+                        .font(.system(.body, design: .rounded).weight(.semibold))
                         .tideCard()
                 }
             }
@@ -285,7 +286,7 @@ private struct EditorPage<Content: View>: View {
                 VStack(alignment: .leading, spacing: 14) {
                     content
                     Text(L10n.tr("ios.subs.local_note"))
-                        .font(.footnote)
+                        .font(.system(.footnote, design: .rounded))
                         .foregroundStyle(Tide.tertiary)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 4)
@@ -325,7 +326,7 @@ private struct PriceHero: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(L10n.tr("ios.subs.charge"))
-                .font(.subheadline.weight(.medium))
+                .font(.system(.subheadline, design: .rounded).weight(.medium))
                 .foregroundStyle(Tide.secondary)
             let layout = typeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
@@ -352,7 +353,7 @@ private struct PriceHero: View {
                     .accessibilityLabel(L10n.tr("ios.subs.price"))
                     .accessibilityIdentifier("subscriptions.price")
                 Text(period)
-                    .font(.subheadline.weight(.medium))
+                    .font(.system(.subheadline, design: .rounded).weight(.medium))
                     .foregroundStyle(Tide.secondary)
             }
         }
@@ -381,9 +382,9 @@ private struct ToggleCard: View {
     var body: some View {
         Toggle(isOn: $isOn) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.body.weight(.semibold))
+                Text(title).font(.system(.body, design: .rounded).weight(.semibold))
                 Text(detail)
-                    .font(.caption)
+                    .font(.system(.caption, design: .rounded))
                     .foregroundStyle(Tide.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -400,7 +401,7 @@ private struct CardButton: View {
     var body: some View {
         Button(role: role, action: action) {
             Text(title)
-                .font(.body.weight(.semibold))
+                .font(.system(.body, design: .rounded).weight(.semibold))
                 .foregroundStyle(.red)
                 .tideCard()
         }
