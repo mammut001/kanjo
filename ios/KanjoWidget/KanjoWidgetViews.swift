@@ -80,7 +80,7 @@ struct KanjoWidgetEntry: TimelineEntry {
 
 // MARK: - 背景和水格
 
-/// 主屏小组件的背景，扩展和 DEBUG 画廊共用。小尺寸整块是一格水，中、大尺寸是白卡片。
+/// 主屏小组件的背景，扩展和 DEBUG 画廊共用。“今天”和小号“额度”整块是一格水，其余是白卡片，里面放水格。
 struct KanjoWidgetBackground: View {
     enum Kind { case today, quota, board }
 
@@ -91,7 +91,7 @@ struct KanjoWidgetBackground: View {
     var body: some View {
         if !entry.isPro {
             TideWash(tone: .spend, level: 0.35)
-        } else if family != .systemSmall || kind == .board {
+        } else if kind == .board || (kind == .quota && family != .systemSmall) {
             Tide.card
         } else if entry.snapshot == nil {
             TideWash(tone: kind == .today ? .spend : .quota, level: 0.35)
@@ -130,71 +130,116 @@ extension WidgetQuotaBar {
     }
 }
 
-/// 中尺寸里的一格水：一个 agent 的一个窗口，水位是剩余量。
-struct WidgetQuotaTank: View {
-    let agent: String
-    let bar: WidgetQuotaBar?
-    let now: Date
-    let isStale: Bool
+/// 小组件里的水。着色模式下系统只留透明度，所以改用透明度画。
+struct WidgetWater: View {
+    let tone: TideTone
+    let level: Double?
 
     @Environment(\.widgetRenderingMode) private var renderingMode
 
-    private var rendersInFullColor: Bool {
-        if case .fullColor = renderingMode { return true }
-        return false
-    }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            HStack(spacing: 4) {
-                BrandMarkView(id: agent, size: 12)
-                Text(bar?.shortTitle ?? WidgetSnapshot.shortAgentLabel(for: agent))
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .minimumScaleFactor(0.7)
-            }
-            Text(bar?.remainingText ?? "—")
-                .font(.system(size: 19, weight: .bold))
-                .monospacedDigit()
-                .minimumScaleFactor(0.5)
-                .opacity(isStale ? 0.6 : 1)
-            Text(countdown ?? " ")
-                .font(.system(size: 10))
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
-                .minimumScaleFactor(0.7)
-        }
-        .lineLimit(1)
-        .padding(.horizontal, 9)
-        .padding(.vertical, 7)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background { water }
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(WidgetSnapshot.shortAgentLabel(for: agent))
-        .accessibilityValue([bar?.shortTitle, bar?.remainingText, countdown].compactMap { $0 }.joined(separator: ", "))
-    }
-
-    private var countdown: String? {
-        guard let bar, !bar.isReset, let resetsAt = bar.resetsAt, resetsAt > now else { return nil }
-        return SubscriptionValue.relative(from: now, to: resetsAt, language: nil)
-    }
-
-    /// 着色模式下系统只留透明度，所以改用透明度画。
-    @ViewBuilder
-    private var water: some View {
-        if rendersInFullColor {
-            TideWash(tone: SubscriptionValue.level(bar?.usedPercent).tone, level: bar?.remainingFraction)
+        if case .fullColor = renderingMode {
+            TideWash(tone: tone, level: level)
         } else {
             ZStack {
                 Color.primary.opacity(0.1)
-                if let level = bar?.remainingFraction {
+                if let level {
                     TideWater(level: level, shift: 0.42)
                         .fill(Color.primary.opacity(0.22))
                         .widgetAccentable()
                 }
             }
         }
+    }
+}
+
+/// 一格水：一个 agent 的一个窗口，水位是剩余量。
+struct WidgetQuotaTank: View {
+    let agent: String
+    let title: String
+    let percentText: String
+    let level: Double?
+    let tone: TideTone
+    let countdown: String?
+    let isStale: Bool
+    var showsIcon = true
+    /// 矮的格子：百分比和倒计时放在同一行。
+    var compact = false
+
+    init(agent: String, bar: WidgetQuotaBar?, now: Date, isStale: Bool, showsIcon: Bool = true, compact: Bool = false) {
+        self.agent = agent
+        title = bar?.shortTitle ?? WidgetSnapshot.shortAgentLabel(for: agent)
+        percentText = bar?.remainingText ?? "—"
+        level = bar?.remainingFraction
+        tone = level == nil ? .quota : SubscriptionValue.level(bar?.usedPercent).tone
+        if let bar, !bar.isReset, let resetsAt = bar.resetsAt, resetsAt > now {
+            countdown = SubscriptionValue.relative(from: now, to: resetsAt, language: nil)
+        } else {
+            countdown = nil
+        }
+        self.isStale = isStale
+        self.showsIcon = showsIcon
+        self.compact = compact
+    }
+
+    init(agent: String, title: String, row: UsageQuotaBarRow, isStale: Bool, showsIcon: Bool) {
+        self.agent = agent
+        self.title = title
+        percentText = row.remainingPercent.map { String(format: "%.0f%%", $0) } ?? "—"
+        level = row.remainingPercent.map { $0 / 100 }
+        tone = row.level.tone
+        countdown = row.countdownText
+        self.isStale = isStale
+        self.showsIcon = showsIcon
+        compact = true
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: compact ? 0 : 1) {
+            HStack(spacing: 4) {
+                if showsIcon { BrandMarkView(id: agent, size: 12) }
+                Text(title)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .minimumScaleFactor(0.7)
+            }
+            if compact {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    percent(size: 17)
+                    Spacer(minLength: 2)
+                    if let countdown { reset(countdown) }
+                }
+            } else {
+                percent(size: 19)
+                reset(countdown ?? " ")
+            }
+        }
+        .lineLimit(1)
+        .padding(.horizontal, 9)
+        .padding(.vertical, compact ? 4 : 7)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: compact ? .leading : .topLeading)
+        .background { WidgetWater(tone: tone, level: level) }
+        .clipShape(RoundedRectangle(cornerRadius: compact ? 12 : 14, style: .continuous))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(WidgetSnapshot.shortAgentLabel(for: agent))
+        .accessibilityValue([title, percentText, countdown].compactMap { $0 }.joined(separator: ", "))
+    }
+
+    private func percent(size: CGFloat) -> some View {
+        Text(percentText)
+            .font(.system(size: size, weight: .bold))
+            .monospacedDigit()
+            .minimumScaleFactor(0.5)
+            .opacity(isStale ? 0.6 : 1)
+            .layoutPriority(1)
+    }
+
+    private func reset(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 10))
+            .foregroundStyle(.secondary)
+            .monospacedDigit()
+            .minimumScaleFactor(0.7)
     }
 }
 
@@ -784,237 +829,89 @@ struct QuotaWidgetView: View {
         )
         let agents = entry.resolvedMediumQuotaAgents
 
-        HStack(spacing: 14) {
+        HStack(spacing: 10) {
             // 左侧：今天花费
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(L10n.tr("ios.widget.today_title"))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
-
-                Spacer(minLength: 0)
-
                 Text(amountText)
-                    .font(.system(size: 28, weight: .bold, design: .rounded))
-                    .monospacedDigit()
+                    .font(.system(size: 24, weight: .bold))
                     .foregroundStyle(stale && rendersInFullColor ? Color.secondary : Color.primary)
                     .opacity(stale && !rendersInFullColor ? 0.65 : 1)
-                    .lineLimit(1)
                     .minimumScaleFactor(0.5)
                     .widgetAccentable(!rendersInFullColor)
-
                 if let comparison {
                     Text(comparison.text)
                         .font(.caption2.weight(.medium))
                         .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                 }
-
                 Spacer(minLength: 0)
-
                 Text(WidgetFormatting.statusText(snapshot: snapshot, now: now))
                     .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                    .monospacedDigit()
-                    .lineLimit(1)
+                    .foregroundStyle(.secondary)
+                    .minimumScaleFactor(0.7)
             }
-            .frame(width: 108, alignment: .leading)
+            .monospacedDigit()
+            .lineLimit(1)
+            .padding(10)
+            .frame(width: 112, alignment: .leading)
+            .frame(maxHeight: .infinity, alignment: .topLeading)
+            .background { WidgetWater(tone: .spend, level: 0.42) }
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
 
-            Divider()
-
-            // 右侧：最多两个 agent 的额度
-            VStack(alignment: .leading, spacing: 8) {
-                if agents.isEmpty {
-                    Spacer(minLength: 0)
-                    Text(L10n.tr("ios.widget.no_quota"))
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                    Spacer(minLength: 0)
-                } else {
-                    ForEach(Array(agents.prefix(2).enumerated()), id: \.element) { index, agent in
-                        if index > 0 {
-                            Divider()
-                        }
-                        MediumAgentQuotaSummaryView(
-                            snapshot: snapshot,
+            // 右侧：最多两个 agent，每个一行，一个窗口一格水
+            if agents.isEmpty {
+                Text(L10n.tr("ios.widget.no_quota"))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(agents.prefix(2), id: \.self) { agent in
+                        MediumAgentQuotaView(
                             agent: agent,
+                            bars: snapshot.quotaBars(for: agent, now: now),
                             now: now,
-                            isStale: stale,
-                            singleAgentMode: agents.count == 1
+                            isStale: stale
                         )
                     }
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
-
 }
 
-private struct MediumAgentQuotaSummaryView: View {
-    let snapshot: WidgetSnapshot
+private struct MediumAgentQuotaView: View {
     let agent: String
+    let bars: [WidgetQuotaBar]
     let now: Date
     let isStale: Bool
-    let singleAgentMode: Bool
 
     var body: some View {
-        let bars = snapshot.quotaBars(for: agent, now: now)
-        VStack(alignment: .leading, spacing: singleAgentMode ? 8 : 4) {
+        VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 5) {
-                BrandMarkView(id: agent, size: 13)
+                BrandMarkView(id: agent, size: 12)
                 Text(WidgetSnapshot.shortAgentLabel(for: agent))
-                    .font(.caption.weight(.semibold))
+                    .font(.system(size: 11, weight: .semibold))
                     .lineLimit(1)
-                Spacer(minLength: 0)
             }
-
             if bars.isEmpty {
                 Text(L10n.tr("ios.widget.no_quota"))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
-            } else if singleAgentMode {
-                ForEach(bars) { bar in
-                    WidgetQuotaBarItemView(bar: bar, isStale: isStale, compact: false)
-                }
+                    .frame(maxHeight: .infinity, alignment: .top)
             } else {
-                ForEach(bars) { bar in
-                    WidgetQuotaBarItemView(bar: bar, isStale: isStale, compact: true)
+                HStack(spacing: 6) {
+                    ForEach(bars) { bar in
+                        WidgetQuotaTank(agent: agent, bar: bar, now: now, isStale: isStale, showsIcon: false, compact: true)
+                    }
                 }
             }
         }
-    }
-}
-
-struct WidgetQuotaBarItemView: View {
-    let bar: WidgetQuotaBar
-    let isStale: Bool
-    let compact: Bool
-
-    @Environment(\.widgetRenderingMode) private var renderingMode
-
-    private var rendersInFullColor: Bool {
-        if case .fullColor = renderingMode { return true }
-        return false
-    }
-
-    private var windowTitle: String {
-        if compact {
-            return bar.shortTitle
-        }
-        return SubscriptionValue.windowName(hours: bar.windowHours)
-    }
-
-    /// 5 小时窗口只写时刻；超过一天的周窗口加上星期。
-    private var showsWeekday: Bool { bar.windowHours > 24 }
-
-    var body: some View {
-        if compact {
-            compactRow
-        } else {
-            fullRow
-        }
-    }
-
-    private var fullRow: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(windowTitle)
-                    .font(.caption2.weight(.medium))
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 4)
-                if bar.isReset {
-                    Text(L10n.tr("ios.widget.quota_reset"))
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(.secondary)
-                } else if let pct = bar.usedPercent {
-                    let remaining = max(0, min(100, (100 - pct).rounded()))
-                    let critical = SubscriptionValue.level(pct) == .critical
-                    Text(String(format: "%.0f%%", remaining))
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(isStale ? .secondary : (critical ? IOSPalette.bad : .primary))
-                        .monospacedDigit()
-                }
-            }
-
-            progressBar(height: 5)
-
-            if !bar.isReset, let resetsAt = bar.resetsAt {
-                WidgetFormatting.resetsAtText(resetsAt, weekly: showsWeekday)
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-            }
-        }
-    }
-
-    /// 两行：「窗口名  重置时刻 …… 剩余%」，下面一条进度条。重置时刻和名称同一行，不再是进度条下面 9pt 的小字。
-    private var compactRow: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Text(windowTitle)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .layoutPriority(1)
-                if !bar.isReset, let resetsAt = bar.resetsAt {
-                    WidgetFormatting.resetClockText(resetsAt, weekly: showsWeekday)
-                        .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                }
-                Spacer(minLength: 4)
-                percentText(size: 11)
-            }
-            progressBar(height: 4)
-        }
-    }
-
-    @ViewBuilder
-    private func percentText(size: CGFloat) -> some View {
-        if bar.isReset {
-            Text(L10n.tr("ios.widget.quota_reset"))
-                .font(.system(size: size, weight: .medium))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-        } else if let pct = bar.usedPercent {
-            let remaining = max(0, min(100, (100 - pct).rounded()))
-            let critical = SubscriptionValue.level(pct) == .critical
-            Text(String(format: "%.0f%%", remaining))
-                .font(.system(size: size, weight: .semibold))
-                .foregroundStyle(isStale ? .secondary : (critical ? IOSPalette.bad : .primary))
-                .monospacedDigit()
-                .lineLimit(1)
-        }
-    }
-
-    private func progressBar(height: CGFloat) -> some View {
-        let usedPct = bar.isReset ? 100 : (bar.usedPercent ?? 100)
-        let remainingFraction = bar.isReset ? 0 : max(0, min(100, 100 - usedPct)) / 100.0
-        let tint: Color = rendersInFullColor
-            ? SubscriptionValue.level(usedPct).tone.accent
-            : .primary
-        return GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Color.primary.opacity(0.12))
-                Capsule()
-                    .fill(tint)
-                    .frame(
-                        width: LayoutMath.barWidth(
-                            available: geo.size.width,
-                            fraction: remainingFraction,
-                            minWidth: 0
-                        )
-                    )
-                    .opacity(isStale ? 0.55 : 1.0)
-                    .widgetAccentable(!rendersInFullColor)
-            }
-        }
-        .frame(height: height)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

@@ -17,6 +17,7 @@ struct CustomSubscriptionEditor: View {
     @State private var currency: String
     @State private var period: BillingPeriod
     @State private var date: Date
+    @State private var isTrial: Bool
     @State private var reminds: Bool
     @State private var included: Bool
 
@@ -39,7 +40,9 @@ struct CustomSubscriptionEditor: View {
         _priceText = State(initialValue: SubscriptionLedger.priceText(item?.price))
         _currency = State(initialValue: initial)
         _period = State(initialValue: item?.period ?? .monthly)
-        _date = State(initialValue: item?.schedule?.next(onOrAfter: Date(), calendar: calendar) ?? Date())
+        let trialEnd = item?.activeTrialEnd(now: Date(), calendar: calendar)
+        _date = State(initialValue: trialEnd ?? item?.schedule?.next(onOrAfter: Date(), calendar: calendar) ?? Date())
+        _isTrial = State(initialValue: trialEnd != nil)
         _reminds = State(initialValue: item.map { $0.reminder ?? false } ?? true)
         _included = State(initialValue: !(item?.excluded ?? false))
     }
@@ -61,12 +64,27 @@ struct CustomSubscriptionEditor: View {
         guard !trimmedName.isEmpty, let price = SubscriptionLedger.parsePrice(priceText) else { return nil }
         return CustomSubscription(id: item?.id ?? UUID().uuidString, name: trimmedName, agent: agent, price: price,
                                   period: period, billingDay: billingDay, category: category, currency: currency,
-                                  reminder: reminds, excluded: included ? nil : true)
+                                  reminder: reminds, excluded: included ? nil : true,
+                                  trialEnds: isTrial ? SubscriptionLedger.dayString(date, calendar: calendar) : nil)
+    }
+
+    private var tomorrow: Date {
+        calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: Date())) ?? Date()
+    }
+
+    /// 打开试用时，今天或更早的日期换成一周后，并打开提醒。
+    private var trialBinding: Binding<Bool> {
+        Binding(get: { isTrial }, set: { on in
+            isTrial = on
+            guard on else { return }
+            reminds = true
+            if date < tomorrow { date = calendar.date(byAdding: .day, value: 6, to: tomorrow) ?? tomorrow }
+        })
     }
 
     /// 日期和周期都没动过就留着原来的扣费日：31 号的订阅在短月里不会被改成 28 号。
     private var billingDay: String {
-        if let item, item.period == period, let next = item.schedule?.next(onOrAfter: Date(), calendar: calendar),
+        if !isTrial, let item, item.period == period, let next = item.schedule?.next(onOrAfter: Date(), calendar: calendar),
            calendar.isDate(next, inSameDayAs: date) {
             return item.billingDay
         }
@@ -80,10 +98,15 @@ struct CustomSubscriptionEditor: View {
                 onSave(result)
             }
         } content: {
-            PriceHero(text: $priceText, currency: $currency, currencies: currencies, period: period.title)
+            PriceHero(title: L10n.tr(isTrial ? "ios.subs.trial.charge" : "ios.subs.charge"), text: $priceText,
+                      currency: $currency, currencies: currencies, period: period.title)
             serviceCard
+            ToggleCard(title: L10n.tr("ios.subs.trial"), detail: L10n.tr("ios.subs.trial_detail"), isOn: trialBinding)
+                .accessibilityIdentifier("subscriptions.trial")
             billingCard
-            ToggleCard(title: L10n.tr("ios.subs.reminder"), detail: L10n.tr("ios.subs.reminder_detail"), isOn: $reminds)
+            ToggleCard(title: L10n.tr("ios.subs.reminder"),
+                       detail: L10n.tr(isTrial ? "ios.subs.trial.reminder_detail" : "ios.subs.reminder_detail"),
+                       isOn: $reminds)
             ToggleCard(title: L10n.tr("ios.subs.include"), detail: L10n.tr("ios.subs.include_detail"), isOn: $included)
             if let onDelete {
                 CardButton(title: L10n.tr("settings.remove_subscription"), role: .destructive) {
@@ -181,7 +204,8 @@ struct CustomSubscriptionEditor: View {
                 }
             }
             Rectangle().fill(Tide.divider).frame(height: 1)
-            DatePicker(L10n.tr("ios.subs.next_renewal"), selection: $date, displayedComponents: .date)
+            DatePicker(L10n.tr(isTrial ? "ios.subs.trial.ends" : "ios.subs.next_renewal"), selection: $date,
+                       in: (isTrial ? tomorrow : .distantPast)..., displayedComponents: .date)
                 .environment(\.timeZone, calendar.timeZone)
                 .environment(\.locale, L10n.dateFieldLocale)
         }
@@ -236,7 +260,7 @@ struct MacSubscriptionEditor: View {
         EditorPage(title: sub.planLabel, canSave: result != nil) {
             if let result { onSave(result) }
         } content: {
-            PriceHero(text: $priceText, currency: $currency, currencies: [currency],
+            PriceHero(title: L10n.tr("ios.subs.charge"), text: $priceText, currency: $currency, currencies: [currency],
                       period: BillingPeriod.monthly.title)
             HStack {
                 Text(L10n.tr("ios.subs.renewal_day"))
@@ -317,6 +341,7 @@ private struct EditorPage<Content: View>: View {
 
 /// 每次扣多少钱：币种、大号输入框、周期。
 private struct PriceHero: View {
+    let title: String
     @Binding var text: String
     @Binding var currency: String
     let currencies: [String]
@@ -325,7 +350,7 @@ private struct PriceHero: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(L10n.tr("ios.subs.charge"))
+            Text(title)
                 .font(.system(.subheadline, design: .rounded).weight(.medium))
                 .foregroundStyle(Tide.secondary)
             let layout = typeSize.isAccessibilitySize
@@ -362,7 +387,7 @@ private struct PriceHero: View {
 }
 
 /// 横向滚动的一排胶囊，滚到卡片边缘。
-private struct ChipRow<Content: View>: View {
+struct ChipRow<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
