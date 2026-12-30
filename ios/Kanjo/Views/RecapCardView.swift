@@ -102,13 +102,13 @@ struct RecapCardView: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline) {
                 Text(title)
-                    .font(.system(size: 16, weight: .bold))
+                    .font(.system(size: 16, weight: .bold, design: style.fontDesign))
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                 Spacer(minLength: 8)
                 if isSample {
                     Text(L10n.tr("ios.recap.sample"))
-                        .font(.system(size: 9))
+                        .font(.system(size: 9, design: style.fontDesign))
                         .foregroundStyle(style.muted)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
@@ -125,13 +125,13 @@ struct RecapCardView: View {
         VStack(alignment: .leading, spacing: 0) {
             note(L10n.tr("ios.recap.total_tokens"), size: 11)
             Text(Fmt.tokens(recap.tokens))
-                .font(.system(size: 52, weight: .heavy))
+                .font(.system(size: 52, weight: .heavy, design: style.fontDesign))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.4)
             if recap.cost > 0 {
                 Text(L10n.tr("ios.recap.cost_line", Fmt.money(recap.cost, currency: currency)))
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(size: 14, weight: .semibold, design: style.fontDesign))
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                     .padding(.bottom, 2)
@@ -173,7 +173,7 @@ struct RecapCardView: View {
             ForEach(Array(shown.enumerated()), id: \.element.id) { index, project in
                 HStack(spacing: 8) {
                     Text(maskNames ? L10n.tr("ios.recap.masked_project", Self.letter(index)) : project.name)
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: 12, weight: .semibold, design: style.fontDesign))
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .frame(width: 118, alignment: .leading)
@@ -184,14 +184,15 @@ struct RecapCardView: View {
                     }
                     .frame(height: 7)
                     Text(byCost ? Fmt.money(project.cost, currency: currency) : Fmt.tokens(project.tokens))
-                        .font(.system(size: 12))
+                        .font(.system(size: 12, design: style.fontDesign))
                         .monospacedDigit()
                         .lineLimit(1)
                         .fixedSize()
                 }
             }
         }
-        .modifier(RecapPanel(style: style))
+        // 海水样式里项目条直接画在水上，不加底。
+        .modifier(RecapPanel(style: style, isPlain: style == .sea))
     }
 
     private var months: some View {
@@ -249,7 +250,7 @@ struct RecapCardView: View {
             rule
             if recap.cost > 0 { note(L10n.tr("ios.recap.estimate_note")) }
             Text(Self.link)
-                .font(.system(size: 11, weight: .semibold))
+                .font(.system(size: 11, weight: .semibold, design: style.fontDesign))
         }
     }
 
@@ -257,7 +258,7 @@ struct RecapCardView: View {
         VStack(alignment: .leading, spacing: 2) {
             note(label)
             Text(value)
-                .font(.system(size: 14, weight: .bold))
+                .font(.system(size: 14, weight: .bold, design: style.fontDesign))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
@@ -269,7 +270,7 @@ struct RecapCardView: View {
 
     private func note(_ text: String, size: CGFloat = 9) -> some View {
         Text(text)
-            .font(.system(size: size))
+            .font(.system(size: size, design: style.fontDesign))
             .foregroundStyle(style.muted)
             .lineLimit(1)
             .minimumScaleFactor(0.6)
@@ -316,12 +317,14 @@ struct RecapCardView: View {
 
 private struct RecapPanel: ViewModifier {
     let style: RecapStyle
+    var isPlain = false
 
     func body(content: Content) -> some View {
+        let flat = isPlain || style == .receipt
         content
-            .padding(.horizontal, style == .receipt ? 0 : 9)
-            .padding(.vertical, style == .receipt ? 0 : 8)
+            .padding(.horizontal, flat ? 0 : 9)
+            .padding(.vertical, flat ? 0 : 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(style.panel, in: RoundedRectangle(cornerRadius: style == .sea ? 14 : 10, style: .continuous))
+            .background(flat ? Color.clear : style.panel, in: RoundedRectangle(cornerRadius: style == .sea ? 14 : 10, style: .continuous))
     }
 }

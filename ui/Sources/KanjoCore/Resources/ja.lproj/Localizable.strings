@@ -927,5 +927,17 @@
 "ios.subs.notifications_off" = "Kanjoの通知がオフのため、更新のリマインダーは届きません。";
 "ios.subs.notify.title" = "%@は明日更新されます";
 "ios.subs.notify.body" = "不要なら今日のうちに解約してください。";
+"ios.subs.trial" = "無料トライアル";
+"ios.subs.trial_detail" = "終了後に自動で課金されるアプリやサービスなら何でも使えます。";
+"ios.subs.trial.ends" = "トライアル終了日";
+"ios.subs.trial.charge" = "トライアル後の料金";
+"ios.subs.trial.reminder_detail" = "終了の2日前と前日の9時に通知します。解約に間に合います。";
+"ios.subs.trial.not_counted" = "%d件は無料トライアル中のため、合計に含まれていません";
+"ios.subs.trial.ends_tomorrow" = "トライアルは明日終了";
+"ios.subs.trial.days_left" = "トライアル残り%d日";
+"ios.subs.trial.first_charge" = "%@に課金開始";
+"ios.subs.notify.trial_tomorrow" = "%@の無料トライアルは明日終了します";
+"ios.subs.notify.trial_in_2_days" = "%@の無料トライアルはあと2日で終了します";
+"ios.subs.notify.trial_body" = "続けない場合は、課金される前に解約してください。";
 "ios.subs.empty_title" = "サブスクリプションの合計を確認";
 "ios.subs.empty_detail" = "動画、音楽、クラウド、ソフトウェアなど、定期的に支払うものを追加できます。";

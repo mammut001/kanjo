@@ -46,10 +46,12 @@ public struct CustomSubscription: Codable, Equatable, Identifiable, Sendable {
     public var reminder: Bool?
     /// 不计入合计，比如别人付钱的。
     public var excluded: Bool?
+    /// 免费试用到期、第一次扣费的日期，`yyyy-MM-dd`；不是试用时为 nil。过了这天就是普通订阅。
+    public var trialEnds: String?
 
     public init(id: String = UUID().uuidString, name: String, agent: String? = nil, price: Double,
                 period: BillingPeriod, billingDay: String, category: SubscriptionCategory? = nil,
-                currency: String? = nil, reminder: Bool? = nil, excluded: Bool? = nil) {
+                currency: String? = nil, reminder: Bool? = nil, excluded: Bool? = nil, trialEnds: String? = nil) {
         self.id = id
         self.name = name
         self.agent = agent
@@ -60,6 +62,16 @@ public struct CustomSubscription: Codable, Equatable, Identifiable, Sendable {
         self.currency = currency
         self.reminder = reminder
         self.excluded = excluded
+        self.trialEnds = trialEnds
+    }
+
+    /// 还在试用时，到期日的零点；不是试用、已经到期或日期读不懂时为 nil。
+    public func activeTrialEnd(now: Date, calendar: Calendar) -> Date? {
+        let parts = (trialEnds ?? "").split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3,
+              let end = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])),
+              end > calendar.startOfDay(for: now) else { return nil }
+        return end
     }
 
     /// 旧数据没有分类：从 AI 套餐选的带 agent，其余算「其他」。
@@ -191,8 +203,10 @@ public struct SubscriptionLine: Equatable, Identifiable, Sendable {
     public var period: BillingPeriod
     /// 不知道续费日时为 nil。
     public var schedule: RenewalSchedule?
-    /// 下次续费日的零点。
+    /// 下次续费日的零点；试用中是第一次扣费的日子。
     public var nextRenewal: Date?
+    /// 免费试用到期日的零点；不在试用时为 nil。
+    public var trialEnd: Date?
     public var hasReminder: Bool
     public var isExcluded: Bool
 
@@ -238,6 +252,8 @@ public struct SubscriptionTotals: Equatable, Sendable {
     public var currencies: [CurrencyTotal] = []
     public var missingPrice = 0
     public var missingDate = 0
+    /// 还在免费试用的条数。没开始扣费，所以不在上面的条数和金额里。
+    public var trials = 0
 }
 
 /// 一条要安排的续费通知。
@@ -246,7 +262,9 @@ public struct SubscriptionReminder: Equatable, Identifiable, Sendable {
     public var name: String
     public var price: Double?
     public var currency: String
-    /// 续费前一天，本地时间 9 点。只有年月日时分，按手机当时的时区触发。
+    /// 免费试用还剩几天到期；普通续费为 nil。
+    public var trialDaysLeft: Int?
+    /// 提醒当天，本地时间 9 点。只有年月日时分，按手机当时的时区触发。
     public var fireAt: DateComponents
 }
 
@@ -266,10 +284,12 @@ public enum SubscriptionLedger {
         }
         out += book.custom.map { item in
             let schedule = item.schedule
+            let trialEnd = item.activeTrialEnd(now: now, calendar: calendar)
             return SubscriptionLine(
                 source: .phone(id: item.id), name: item.name, agent: item.agent, category: item.resolvedCategory,
                 price: item.price, currency: item.currency ?? report.currency, period: item.period,
-                schedule: schedule, nextRenewal: schedule?.next(onOrAfter: now, calendar: calendar),
+                schedule: schedule, nextRenewal: trialEnd ?? schedule?.next(onOrAfter: now, calendar: calendar),
+                trialEnd: trialEnd,
                 hasReminder: item.reminder ?? false, isExcluded: item.excluded ?? false)
         }
         return out.sorted { a, b in
@@ -290,6 +310,10 @@ public enum SubscriptionLedger {
         var out = SubscriptionTotals()
         var byCurrency: [String: CurrencyTotal] = [:]
         for line in lines where !line.isExcluded {
+            if line.trialEnd != nil {
+                out.trials += 1
+                continue
+            }
             out.count += 1
             if line.nextRenewal == nil { out.missingDate += 1 }
             guard let price = line.price, let monthly = line.monthlyCost else {
@@ -313,22 +337,27 @@ public enum SubscriptionLedger {
         return out
     }
 
-    /// 接下来一年内要发的通知，最近的在前。系统最多留 64 条，这里只用一部分；打开 App 时会重新安排。
+    /// 接下来一年内要发的通知，最近的在前。续费提前 1 天；免费试用到期提前 2 天和 1 天各一次，
+    /// 因为有的服务要求至少提前 24 小时取消。系统最多留 64 条，这里只用一部分；打开 App 时会重新安排。
     public static func reminders(_ lines: [SubscriptionLine], timezone: TimeZone, now: Date = Date(),
                                  limit: Int = 48) -> [SubscriptionReminder] {
         let calendar = RangeEngine.calendar(timezone: timezone)
         guard let horizon = calendar.date(byAdding: .year, value: 1, to: now) else { return [] }
         var out: [(date: Date, reminder: SubscriptionReminder)] = []
         for line in lines where line.hasReminder {
-            var cursor = now
+            // 试用期内不扣费，从到期日开始算。
+            var cursor = line.trialEnd ?? now
             while let due = line.schedule?.next(onOrAfter: cursor, calendar: calendar), due <= horizon,
-                  let after = calendar.date(byAdding: .day, value: 1, to: due),
-                  let dayBefore = calendar.date(byAdding: .day, value: -1, to: due),
-                  let fire = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: dayBefore) {
-                if fire > now {
+                  let after = calendar.date(byAdding: .day, value: 1, to: due) {
+                let isTrial = due == line.trialEnd
+                for days in isTrial ? [2, 1] : [1] {
+                    guard let day = calendar.date(byAdding: .day, value: -days, to: due),
+                          let fire = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: day),
+                          fire > now else { continue }
                     out.append((fire, SubscriptionReminder(
-                        id: line.id + ":" + dayString(due, calendar: calendar), name: line.name,
-                        price: line.price, currency: line.currency,
+                        id: line.id + ":" + dayString(due, calendar: calendar) + (isTrial ? ":trial\(days)" : ""),
+                        name: line.name, price: line.price, currency: line.currency,
+                        trialDaysLeft: isTrial ? days : nil,
                         fireAt: calendar.dateComponents([.year, .month, .day, .hour, .minute], from: fire))))
                 }
                 cursor = after

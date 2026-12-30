@@ -9,10 +9,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - iPhone: the Subscriptions page now covers **all your subscriptions**, not only AI plans. Video, music, cloud storage, software and other common services are filled in with one tap, and the list can be filtered by category. Each subscription has its own currency; totals are kept per currency and never converted. Billing every 3 or 6 months is supported next to monthly and yearly. A reminder can arrive at 9:00 the day before a renewal; it is on for subscriptions you add, and can be turned on for plans synced from the Mac.
+- iPhone: **free trial reminders**. Mark any subscription you add as a free trial and set the day it ends; notifications arrive at 9:00 two days and one day before, in time to cancel. Trials have their own section in the list and count in the total once the first charge is due.
 
 ### Changed
 
-- iPhone: **the whole app and the Home Screen widgets have a new look**, the same as the Subscriptions page. Spend is purple, quotas are blue and subscriptions are green. On the Quotas tab each window is a tank whose water level is what is left; it turns yellow, then red, as it runs out. Overview and Quotas are now in a tab bar at the bottom. The yearly recap has a new "Sea" style; the three earlier styles are still there. The small Quota widget shows the tightest window in large type.
+- iPhone: **the whole app and the Home Screen widgets have a new look**, the same as the Subscriptions page. Spend is purple, quotas are blue and subscriptions are green. On the Quotas tab each window is a tank whose water level is what is left; it turns yellow, then red, as it runs out. Overview and Quotas are now in a tab bar at the bottom. The yearly recap has a new "Sea" style; the three earlier styles are still there. The small Quota widget shows the tightest window in large type, and the medium and large widgets show their quota windows as tanks too.
 - iPhone: the Subscriptions page has a new look, with the next renewals first. The subscription value list moved to its own page, linked at the bottom.
 
 ## [0.6.27] - 2026-12-28

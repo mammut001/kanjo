@@ -89,6 +89,32 @@ final class SubscriptionBookTests: KanjoTestCase {
         XCTAssertEqual(SubscriptionLedger.reminders(lines, timezone: utc, now: now, limit: 2).count, 2)
     }
 
+    func testFreeTrial() throws {
+        let report = try report([:])
+        var book = SubscriptionBook()
+        book.save(CustomSubscription(id: "t", name: "Video", price: 15, period: .monthly, billingDay: "2027-02-10",
+                                     currency: "USD", reminder: true, trialEnds: "2027-02-10"))
+        XCTAssertEqual(SubscriptionBook.parse(book.serialized()), book)
+
+        // 到期日在一个多月后：中间不算续费，也不提醒。
+        let now = date("2026-12-27")
+        let lines = SubscriptionLedger.lines(report: report, book: book, now: now)
+        XCTAssertEqual(lines.first?.nextRenewal, date("2027-02-10"))
+        let totals = SubscriptionLedger.totals(lines, report: report, now: now)
+        XCTAssertEqual([totals.trials, totals.count, totals.currencies.count], [1, 0, 0])
+        let reminders = SubscriptionLedger.reminders(lines, timezone: utc, now: now)
+        XCTAssertEqual(reminders.prefix(3).map(\.id),
+                       ["phone:t:2027-02-10:trial2", "phone:t:2027-02-10:trial1", "phone:t:2027-03-10"])
+        XCTAssertEqual(reminders.prefix(3).map(\.trialDaysLeft), [2, 1, nil])
+        XCTAssertEqual(reminders.prefix(3).map(\.fireAt.day), [8, 9, 9])
+
+        // 到期当天开始就是普通订阅。
+        let ended = SubscriptionLedger.lines(report: report, book: book, now: date("2027-02-10"))
+        XCTAssertNil(ended.first?.trialEnd)
+        XCTAssertEqual(ended.first?.nextRenewal, date("2027-02-10"))
+        XCTAssertEqual(SubscriptionLedger.totals(ended, report: report, now: date("2027-02-10")).count, 1)
+    }
+
     func testMoneyTellsSimilarSymbolsApart() {
         XCTAssertEqual(SubscriptionLedger.money(1234.5, currency: "USD", language: "en"), "$1,234.50")
         XCTAssertEqual(SubscriptionLedger.money(21, currency: "CNY", language: "zh-Hans"), "¥21.00")
