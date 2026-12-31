@@ -922,11 +922,16 @@
 "ios.subs.services" = "Gängige Dienste";
 "ios.subs.ai_plans" = "KI-Tarife";
 "ios.subs.reminder" = "Erinnerung an die Verlängerung";
-"ios.subs.reminder_detail" = "Eine Mitteilung um 9 Uhr am Vortag, rechtzeitig zum Kündigen.";
+"ios.subs.reminder_detail" = "Eine Mitteilung um 9 Uhr, rechtzeitig zum Kündigen.";
+"ios.subs.reminder.day_before" = "1 Tag vorher";
+"ios.subs.reminder.days_before" = "%d Tage vorher";
+"ios.subs.reminder.next" = "Nächste Mitteilung: %@, 9 Uhr";
 "ios.subs.include_detail" = "Ausschalten, wenn jemand anderes bezahlt.";
 "ios.subs.notifications_off" = "Mitteilungen für Kanjo sind ausgeschaltet, Erinnerungen kommen daher nicht an.";
 "ios.subs.notify.title" = "%@ verlängert sich morgen";
 "ios.subs.notify.body" = "Kündige heute, wenn du es nicht mehr brauchst.";
+"ios.subs.notify.title_days" = "%@ verlängert sich in %d Tagen";
+"ios.subs.notify.body_days" = "Kündige rechtzeitig, wenn du es nicht mehr brauchst.";
 "ios.subs.trial" = "Kostenloser Testzeitraum";
 "ios.subs.trial_detail" = "Für jede App und jeden Dienst, der danach automatisch abbucht.";
 "ios.subs.trial.ends" = "Test endet";

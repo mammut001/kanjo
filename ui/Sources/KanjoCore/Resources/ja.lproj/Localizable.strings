@@ -922,11 +922,16 @@
 "ios.subs.services" = "よく使われるサービス";
 "ios.subs.ai_plans" = "AIプラン";
 "ios.subs.reminder" = "更新のリマインダー";
-"ios.subs.reminder_detail" = "前日の9時に通知します。解約に間に合います。";
+"ios.subs.reminder_detail" = "9時に通知します。解約に間に合います。";
+"ios.subs.reminder.day_before" = "1日前";
+"ios.subs.reminder.days_before" = "%d日前";
+"ios.subs.reminder.next" = "次の通知：%@ 9時";
 "ios.subs.include_detail" = "ほかの人が払っている場合はオフにします。";
 "ios.subs.notifications_off" = "Kanjoの通知がオフのため、更新のリマインダーは届きません。";
 "ios.subs.notify.title" = "%@は明日更新されます";
 "ios.subs.notify.body" = "不要なら今日のうちに解約してください。";
+"ios.subs.notify.title_days" = "%@はあと%d日で更新されます";
+"ios.subs.notify.body_days" = "不要なら更新前に解約してください。";
 "ios.subs.trial" = "無料トライアル";
 "ios.subs.trial_detail" = "終了後に自動で課金されるアプリやサービスなら何でも使えます。";
 "ios.subs.trial.ends" = "トライアル終了日";

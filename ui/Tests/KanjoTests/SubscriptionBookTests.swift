@@ -89,6 +89,36 @@ final class SubscriptionBookTests: KanjoTestCase {
         XCTAssertEqual(SubscriptionLedger.reminders(lines, timezone: utc, now: now, limit: 2).count, 2)
     }
 
+    func testRemindersFollowTheChosenLeadTime() throws {
+        let report = try report(["claude": sub("Claude Max 5x", price: 100, anchor: 20)])
+        var book = SubscriptionBook()
+        book.save(CustomSubscription(id: "y", name: "Y", price: 99, period: .yearly, billingDay: "2026-03-01",
+                                     reminder: true, reminderDays: 7))
+        // 读到不合理的天数时按 1 天算。
+        book.save(CustomSubscription(id: "z", name: "Z", price: 5, period: .yearly, billingDay: "2026-06-10",
+                                     reminder: true, reminderDays: 400))
+        book.setOverride(SubscriptionOverride(reminder: true, reminderDays: 14), for: "claude")
+        XCTAssertEqual(SubscriptionBook.parse(book.serialized()), book)
+
+        let now = date("2027-01-10")
+        let lines = SubscriptionLedger.lines(report: report, book: book, now: now)
+        let reminders = SubscriptionLedger.reminders(lines, timezone: utc, now: now)
+        func first(_ name: String) -> [Int?] {
+            let item = reminders.first { $0.name == name }
+            return [item?.daysLeft, item?.fireAt.year, item?.fireAt.month, item?.fireAt.day, item?.fireAt.hour]
+        }
+        XCTAssertEqual(first("Y"), [7, 2027, 2, 22, 9])
+        XCTAssertEqual(first("Z"), [1, 2027, 6, 9, 9])
+        XCTAssertEqual(first("Claude Max 5x"), [14, 2027, 2, 6, 9], "January 6 has already passed")
+
+        // 编辑页显示的下一次通知和真正安排的是同一天。
+        let schedule = try XCTUnwrap(RenewalSchedule(day: 20))
+        XCTAssertEqual(SubscriptionLedger.nextReminder(for: schedule, days: 14, timezone: utc, now: now),
+                       date("2027-02-06").addingTimeInterval(9 * 3600))
+        XCTAssertEqual(SubscriptionLedger.nextReminder(for: schedule, days: 3, timezone: utc, now: now),
+                       date("2027-01-17").addingTimeInterval(9 * 3600))
+    }
+
     func testFreeTrial() throws {
         let report = try report([:])
         var book = SubscriptionBook()

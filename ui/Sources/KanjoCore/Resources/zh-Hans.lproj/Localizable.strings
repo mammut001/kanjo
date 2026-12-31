@@ -922,11 +922,16 @@
 "ios.subs.services" = "常见服务";
 "ios.subs.ai_plans" = "AI 套餐";
 "ios.subs.reminder" = "续费提醒";
-"ios.subs.reminder_detail" = "提前 1 天早上 9 点通知，来得及取消。";
+"ios.subs.reminder_detail" = "早上 9 点通知，来得及取消。";
+"ios.subs.reminder.day_before" = "提前 1 天";
+"ios.subs.reminder.days_before" = "提前 %d 天";
+"ios.subs.reminder.next" = "下次通知：%@ 早上 9 点";
 "ios.subs.include_detail" = "别人帮你付的可以关掉。";
 "ios.subs.notifications_off" = "Kanjo 的通知是关闭的，收不到续费提醒。";
 "ios.subs.notify.title" = "%@ 明天续费";
 "ios.subs.notify.body" = "不想续的话，今天记得取消。";
+"ios.subs.notify.title_days" = "%@ 还有 %d 天续费";
+"ios.subs.notify.body_days" = "不想续的话，记得提前取消。";
 "ios.subs.trial" = "免费试用";
 "ios.subs.trial_detail" = "任何 app 或服务都可以，试用到期后会自动扣费的就打开。";
 "ios.subs.trial.ends" = "试用到期";

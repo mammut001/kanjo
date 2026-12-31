@@ -19,6 +19,7 @@ struct CustomSubscriptionEditor: View {
     @State private var date: Date
     @State private var isTrial: Bool
     @State private var reminds: Bool
+    @State private var reminderDays: Int
     @State private var included: Bool
 
     init(item: CustomSubscription?, reportCurrency: String, timezone: TimeZone,
@@ -44,6 +45,7 @@ struct CustomSubscriptionEditor: View {
         _date = State(initialValue: trialEnd ?? item?.schedule?.next(onOrAfter: Date(), calendar: calendar) ?? Date())
         _isTrial = State(initialValue: trialEnd != nil)
         _reminds = State(initialValue: item.map { $0.reminder ?? false } ?? true)
+        _reminderDays = State(initialValue: item?.reminderDays ?? 1)
         _included = State(initialValue: !(item?.excluded ?? false))
     }
 
@@ -64,7 +66,8 @@ struct CustomSubscriptionEditor: View {
         guard !trimmedName.isEmpty, let price = SubscriptionLedger.parsePrice(priceText) else { return nil }
         return CustomSubscription(id: item?.id ?? UUID().uuidString, name: trimmedName, agent: agent, price: price,
                                   period: period, billingDay: billingDay, category: category, currency: currency,
-                                  reminder: reminds, excluded: included ? nil : true,
+                                  reminder: reminds, reminderDays: reminderDays == 1 ? nil : reminderDays,
+                                  excluded: included ? nil : true,
                                   trialEnds: isTrial ? SubscriptionLedger.dayString(date, calendar: calendar) : nil)
     }
 
@@ -91,6 +94,11 @@ struct CustomSubscriptionEditor: View {
         return SubscriptionLedger.dayString(date, calendar: calendar)
     }
 
+    /// 按现在选的日期和周期算；名称和价格还没填也能算。
+    private var schedule: RenewalSchedule? {
+        CustomSubscription(name: "", price: 0, period: period, billingDay: billingDay).schedule
+    }
+
     var body: some View {
         EditorPage(title: L10n.tr(item == nil ? "settings.add_subscription" : "settings.edit"), canSave: result != nil) {
             if let result {
@@ -104,9 +112,12 @@ struct CustomSubscriptionEditor: View {
             ToggleCard(title: L10n.tr("ios.subs.trial"), detail: L10n.tr("ios.subs.trial_detail"), isOn: trialBinding)
                 .accessibilityIdentifier("subscriptions.trial")
             billingCard
-            ToggleCard(title: L10n.tr("ios.subs.reminder"),
-                       detail: L10n.tr(isTrial ? "ios.subs.trial.reminder_detail" : "ios.subs.reminder_detail"),
-                       isOn: $reminds)
+            if isTrial {
+                ToggleCard(title: L10n.tr("ios.subs.reminder"), detail: L10n.tr("ios.subs.trial.reminder_detail"),
+                           isOn: $reminds)
+            } else {
+                ReminderCard(isOn: $reminds, days: $reminderDays, schedule: schedule, timezone: calendar.timeZone)
+            }
             ToggleCard(title: L10n.tr("ios.subs.include"), detail: L10n.tr("ios.subs.include_detail"), isOn: $included)
             if let onDelete {
                 CardButton(title: L10n.tr("settings.remove_subscription"), role: .destructive) {
@@ -219,6 +230,7 @@ struct MacSubscriptionEditor: View {
     let sub: Subscription
     let onSave: (SubscriptionOverride) -> Void
     private let hasChanges: Bool
+    private let timezone: TimeZone
 
     @Environment(\.dismiss) private var dismiss
     @State private var priceText: String
@@ -226,18 +238,21 @@ struct MacSubscriptionEditor: View {
     /// 0 = 不知道。
     @State private var day: Int
     @State private var reminds: Bool
+    @State private var reminderDays: Int
     @State private var included: Bool
 
-    init(agent: String, sub: Subscription, current: SubscriptionOverride?, currency: String,
+    init(agent: String, sub: Subscription, current: SubscriptionOverride?, currency: String, timezone: TimeZone,
          onSave: @escaping (SubscriptionOverride) -> Void) {
         self.agent = agent
         self.sub = sub
         self.onSave = onSave
+        self.timezone = timezone
         hasChanges = current != nil
         _priceText = State(initialValue: SubscriptionLedger.priceText(current?.monthlyPrice ?? sub.monthlyPriceUsd))
         _currency = State(initialValue: currency)
         _day = State(initialValue: current?.renewalDay ?? Self.macDay(sub))
         _reminds = State(initialValue: current?.reminder ?? false)
+        _reminderDays = State(initialValue: current?.reminderDays ?? 1)
         _included = State(initialValue: !(current?.excluded ?? false))
     }
 
@@ -251,9 +266,11 @@ struct MacSubscriptionEditor: View {
         let price = SubscriptionLedger.parsePrice(priceText)
         guard price != nil || isPriceEmpty else { return nil }
         let isMacPrice = SubscriptionLedger.priceText(price) == SubscriptionLedger.priceText(sub.monthlyPriceUsd)
+        let reminder = reminds && day != 0
         return SubscriptionOverride(monthlyPrice: isMacPrice ? nil : price,
                                     renewalDay: day == 0 || day == Self.macDay(sub) ? nil : day,
-                                    excluded: !included, reminder: reminds && day != 0 ? true : nil)
+                                    excluded: !included, reminder: reminder ? true : nil,
+                                    reminderDays: reminder && reminderDays != 1 ? reminderDays : nil)
     }
 
     var body: some View {
@@ -274,9 +291,7 @@ struct MacSubscriptionEditor: View {
                 .labelsHidden()
             }
             .tideCard()
-            ToggleCard(title: L10n.tr("ios.subs.reminder"),
-                       detail: L10n.tr(day == 0 ? "ios.subs.no_date" : "ios.subs.reminder_detail"), isOn: $reminds)
-                .disabled(day == 0)
+            ReminderCard(isOn: $reminds, days: $reminderDays, schedule: RenewalSchedule(day: day), timezone: timezone)
             ToggleCard(title: L10n.tr("ios.subs.include"), detail: L10n.tr("ios.subs.include_detail"), isOn: $included)
             if let url = SubscriptionValue.billingPage(for: agent) {
                 Link(destination: url) {
@@ -399,7 +414,58 @@ struct ChipRow<Content: View>: View {
     }
 }
 
+/// 续费提醒：开关、提前几天，以及下一次通知是哪天。不知道续费日时不能打开。
+private struct ReminderCard: View {
+    @Binding var isOn: Bool
+    @Binding var days: Int
+    let schedule: RenewalSchedule?
+    let timezone: TimeZone
+
+    private var detail: String {
+        guard let schedule else { return L10n.tr("ios.subs.no_date") }
+        guard isOn, let next = SubscriptionLedger.nextReminder(for: schedule, days: days, timezone: timezone) else {
+            return L10n.tr("ios.subs.reminder_detail")
+        }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: L10n.currentLanguage)
+        formatter.timeZone = timezone
+        formatter.setLocalizedDateFormatFromTemplate("yMMMd")
+        return L10n.tr("ios.subs.reminder.next", formatter.string(from: next))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ToggleRow(title: L10n.tr("ios.subs.reminder"), detail: detail, isOn: $isOn)
+                .disabled(schedule == nil)
+            if isOn, schedule != nil {
+                ChipRow {
+                    ForEach(SubscriptionLedger.reminderChoices, id: \.self) { choice in
+                        Button { days = choice } label: {
+                            TideChip(title: choice == 1 ? L10n.tr("ios.subs.reminder.day_before")
+                                         : L10n.tr("ios.subs.reminder.days_before", choice),
+                                     isSelected: days == choice, inCard: true)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("subscriptions.reminder.\(choice)")
+                    }
+                }
+            }
+        }
+        .tideCard()
+    }
+}
+
 private struct ToggleCard: View {
+    let title: String
+    let detail: String
+    @Binding var isOn: Bool
+
+    var body: some View {
+        ToggleRow(title: title, detail: detail, isOn: $isOn).tideCard()
+    }
+}
+
+private struct ToggleRow: View {
     let title: String
     let detail: String
     @Binding var isOn: Bool
@@ -414,7 +480,6 @@ private struct ToggleCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .tideCard()
     }
 }
 

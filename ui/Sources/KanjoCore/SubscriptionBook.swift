@@ -44,6 +44,8 @@ public struct CustomSubscription: Codable, Equatable, Identifiable, Sendable {
     /// ISO 4217；nil 表示和报告同一币种。
     public var currency: String?
     public var reminder: Bool?
+    /// 续费提醒提前几天；nil 表示 1 天。免费试用到期的提醒不受它影响。
+    public var reminderDays: Int?
     /// 不计入合计，比如别人付钱的。
     public var excluded: Bool?
     /// 免费试用到期、第一次扣费的日期，`yyyy-MM-dd`；不是试用时为 nil。过了这天就是普通订阅。
@@ -51,7 +53,8 @@ public struct CustomSubscription: Codable, Equatable, Identifiable, Sendable {
 
     public init(id: String = UUID().uuidString, name: String, agent: String? = nil, price: Double,
                 period: BillingPeriod, billingDay: String, category: SubscriptionCategory? = nil,
-                currency: String? = nil, reminder: Bool? = nil, excluded: Bool? = nil, trialEnds: String? = nil) {
+                currency: String? = nil, reminder: Bool? = nil, reminderDays: Int? = nil, excluded: Bool? = nil,
+                trialEnds: String? = nil) {
         self.id = id
         self.name = name
         self.agent = agent
@@ -61,6 +64,7 @@ public struct CustomSubscription: Codable, Equatable, Identifiable, Sendable {
         self.category = category
         self.currency = currency
         self.reminder = reminder
+        self.reminderDays = reminderDays
         self.excluded = excluded
         self.trialEnds = trialEnds
     }
@@ -129,12 +133,16 @@ public struct SubscriptionOverride: Codable, Equatable, Sendable {
     /// 不计入合计，比如公司付钱的套餐。
     public var excluded: Bool
     public var reminder: Bool?
+    /// 续费提醒提前几天；nil 表示 1 天。
+    public var reminderDays: Int?
 
-    public init(monthlyPrice: Double? = nil, renewalDay: Int? = nil, excluded: Bool = false, reminder: Bool? = nil) {
+    public init(monthlyPrice: Double? = nil, renewalDay: Int? = nil, excluded: Bool = false, reminder: Bool? = nil,
+                reminderDays: Int? = nil) {
         self.monthlyPrice = monthlyPrice
         self.renewalDay = renewalDay
         self.excluded = excluded
         self.reminder = reminder
+        self.reminderDays = reminderDays
     }
 
     public var isEmpty: Bool { monthlyPrice == nil && renewalDay == nil && !excluded && reminder != true }
@@ -208,6 +216,8 @@ public struct SubscriptionLine: Equatable, Identifiable, Sendable {
     /// 免费试用到期日的零点；不在试用时为 nil。
     public var trialEnd: Date?
     public var hasReminder: Bool
+    /// 续费提醒提前几天。
+    public var reminderDays = 1
     public var isExcluded: Bool
 
     public var id: String {
@@ -264,11 +274,21 @@ public struct SubscriptionReminder: Equatable, Identifiable, Sendable {
     public var currency: String
     /// 免费试用还剩几天到期；普通续费为 nil。
     public var trialDaysLeft: Int?
+    /// 提醒当天离扣费还有几天。
+    public var daysLeft: Int
     /// 提醒当天，本地时间 9 点。只有年月日时分，按手机当时的时区触发。
     public var fireAt: DateComponents
 }
 
 public enum SubscriptionLedger {
+    /// 续费提醒可以选的提前天数。
+    public static let reminderChoices = [1, 2, 3, 7, 14]
+
+    /// 存下的提前天数；没有或超出范围时为 1 天。
+    static func reminderDays(_ stored: Int?) -> Int {
+        stored.flatMap { (1...28).contains($0) ? $0 : nil } ?? 1
+    }
+
     /// 知道续费日的按日期先后，其余按月费从高到低。
     public static func lines(report: UsageReport, book: SubscriptionBook, now: Date = Date()) -> [SubscriptionLine] {
         let calendar = RangeEngine.calendar(timezone: RangeEngine.timezone(of: report))
@@ -280,7 +300,8 @@ public enum SubscriptionLedger {
                 source: .mac(agent: agent), name: sub.planLabel, agent: agent, category: .ai,
                 price: change?.monthlyPrice ?? sub.monthlyPriceUsd, currency: report.currency, period: .monthly,
                 schedule: schedule, nextRenewal: schedule?.next(onOrAfter: now, calendar: calendar),
-                hasReminder: change?.reminder ?? false, isExcluded: change?.excluded ?? false)
+                hasReminder: change?.reminder ?? false,
+                reminderDays: SubscriptionLedger.reminderDays(change?.reminderDays), isExcluded: change?.excluded ?? false)
         }
         out += book.custom.map { item in
             let schedule = item.schedule
@@ -290,7 +311,8 @@ public enum SubscriptionLedger {
                 price: item.price, currency: item.currency ?? report.currency, period: item.period,
                 schedule: schedule, nextRenewal: trialEnd ?? schedule?.next(onOrAfter: now, calendar: calendar),
                 trialEnd: trialEnd,
-                hasReminder: item.reminder ?? false, isExcluded: item.excluded ?? false)
+                hasReminder: item.reminder ?? false,
+                reminderDays: SubscriptionLedger.reminderDays(item.reminderDays), isExcluded: item.excluded ?? false)
         }
         return out.sorted { a, b in
             switch (a.nextRenewal, b.nextRenewal) {
@@ -337,7 +359,7 @@ public enum SubscriptionLedger {
         return out
     }
 
-    /// 接下来一年内要发的通知，最近的在前。续费提前 1 天；免费试用到期提前 2 天和 1 天各一次，
+    /// 接下来一年内要发的通知，最近的在前。续费按每个订阅选的天数提前；免费试用到期提前 2 天和 1 天各一次，
     /// 因为有的服务要求至少提前 24 小时取消。系统最多留 64 条，这里只用一部分；打开 App 时会重新安排。
     public static func reminders(_ lines: [SubscriptionLine], timezone: TimeZone, now: Date = Date(),
                                  limit: Int = 48) -> [SubscriptionReminder] {
@@ -350,14 +372,12 @@ public enum SubscriptionLedger {
             while let due = line.schedule?.next(onOrAfter: cursor, calendar: calendar), due <= horizon,
                   let after = calendar.date(byAdding: .day, value: 1, to: due) {
                 let isTrial = due == line.trialEnd
-                for days in isTrial ? [2, 1] : [1] {
-                    guard let day = calendar.date(byAdding: .day, value: -days, to: due),
-                          let fire = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: day),
-                          fire > now else { continue }
+                for days in isTrial ? [2, 1] : [line.reminderDays] {
+                    guard let fire = fireDate(due: due, days: days, calendar: calendar), fire > now else { continue }
                     out.append((fire, SubscriptionReminder(
                         id: line.id + ":" + dayString(due, calendar: calendar) + (isTrial ? ":trial\(days)" : ""),
                         name: line.name, price: line.price, currency: line.currency,
-                        trialDaysLeft: isTrial ? days : nil,
+                        trialDaysLeft: isTrial ? days : nil, daysLeft: days,
                         fireAt: calendar.dateComponents([.year, .month, .day, .hour, .minute], from: fire))))
                 }
                 cursor = after
@@ -365,6 +385,27 @@ public enum SubscriptionLedger {
         }
         return out.sorted { $0.date != $1.date ? $0.date < $1.date : $0.reminder.id < $1.reminder.id }
             .prefix(limit).map(\.reminder)
+    }
+
+    private static func fireDate(due: Date, days: Int, calendar: Calendar) -> Date? {
+        calendar.date(byAdding: .day, value: -days, to: due)
+            .flatMap { calendar.date(bySettingHour: 9, minute: 0, second: 0, of: $0) }
+    }
+
+    /// 下一次续费提醒的时间。这一期的提醒时间已经过了时，是下一期的。
+    public static func nextReminder(for schedule: RenewalSchedule, days: Int, timezone: TimeZone,
+                                    now: Date = Date()) -> Date? {
+        let calendar = RangeEngine.calendar(timezone: timezone)
+        var cursor = now
+        // 提前天数不到一个月，最多跳过一期。
+        for _ in 0..<3 {
+            guard let due = schedule.next(onOrAfter: cursor, calendar: calendar),
+                  let fire = fireDate(due: due, days: days, calendar: calendar),
+                  let after = calendar.date(byAdding: .day, value: 1, to: due) else { return nil }
+            if fire > now { return fire }
+            cursor = after
+        }
+        return nil
     }
 
     /// 带币种的金额。几种「¥」和「$」在清单里会并排出现，所以写成分得清的样子；日元、韩元没有小数。
