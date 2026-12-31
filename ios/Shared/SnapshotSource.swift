@@ -69,9 +69,9 @@ struct BundledSampleSnapshotSource: SnapshotSource {
         preview.generatedAt = ISO8601DateFormatter().string(from: now)
         if var windows = preview.quotaWindows {
             let iso = ISO8601DateFormatter()
-            let fiveReset = iso.string(from: now.addingTimeInterval(2 * 3600 + 15 * 60))
-            let weekReset = iso.string(from: now.addingTimeInterval(4 * 86400 + 6 * 3600))
             for key in windows.keys {
+                let fiveReset = iso.string(from: SampleSnapshotShifter.fiveHourReset(for: key, now: now))
+                let weekReset = iso.string(from: SampleSnapshotShifter.weeklyReset(for: key, now: now))
                 var w = windows[key]!
                 w.weeklyResetsAt = weekReset
                 if w.fiveHourWindowHours != nil || w.fiveHourUsedPercent != nil {

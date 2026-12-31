@@ -567,6 +567,9 @@ struct TodayWidgetView: View {
                 Text(L10n.tr("ios.widget.today_title"))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .layoutPriority(1)
                 Spacer(minLength: 4)
                 Text(isMedium
                      ? WidgetFormatting.statusText(snapshot: snapshot, now: now)

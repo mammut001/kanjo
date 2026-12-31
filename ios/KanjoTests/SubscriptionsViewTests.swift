@@ -43,26 +43,26 @@ final class SubscriptionsViewTests: XCTestCase {
 
         for scheme in [ColorScheme.light, .dark] {
             let suffix = scheme == .dark ? "dark" : "light"
-            try snapshot(NavigationStack { SubscriptionsView(report: report, isSample: true) }.tideSkin(),
+            try await snapshot(NavigationStack { SubscriptionsView(report: report, isSample: true) }.tideSkin(),
                      name: "subscriptions-\(suffix)", scheme: scheme, height: 1700)
-            try snapshot(NavigationStack { OverviewView(report: report) }, name: "overview-\(suffix)", scheme: scheme)
+            try await snapshot(NavigationStack { OverviewView(report: report) }, name: "overview-\(suffix)", scheme: scheme)
         }
         for scheme in [ColorScheme.light, .dark] {
-            try snapshot(editor(netflix).tideSkin(), name: "edit-\(scheme == .dark ? "dark" : "light")", scheme: scheme)
+            try await snapshot(editor(netflix).tideSkin(), name: "edit-\(scheme == .dark ? "dark" : "light")", scheme: scheme)
         }
-        try snapshot(editor(nil).tideSkin(), name: "add", scheme: .light)
-        try snapshot(MacSubscriptionEditor(agent: "claude", sub: claude, current: nil, currency: "USD", onSave: { _ in })
+        try await snapshot(editor(nil).tideSkin(), name: "add", scheme: .light)
+        try await snapshot(MacSubscriptionEditor(agent: "claude", sub: claude, current: nil, currency: "USD", onSave: { _ in })
             .tideSkin(),
                      name: "edit-mac", scheme: .light)
-        try snapshot(NavigationStack { SubscriptionsView(report: report, isSample: true) }.tideSkin()
+        try await snapshot(NavigationStack { SubscriptionsView(report: report, isSample: true) }.tideSkin()
             .environment(\.dynamicTypeSize, .accessibility5), name: "subscriptions-ax5", scheme: .light)
 
         let language = AppDefaults.store.string(forKey: SettingsKeys.appLanguage)
         defer { AppDefaults.store.set(language, forKey: SettingsKeys.appLanguage) }
         AppDefaults.store.set(AppLanguage.zhHans.rawValue, forKey: SettingsKeys.appLanguage)
-        try snapshot(NavigationStack { SubscriptionsView(report: report, isSample: true) }.tideSkin(),
+        try await snapshot(NavigationStack { SubscriptionsView(report: report, isSample: true) }.tideSkin(),
                      name: "subscriptions-zh", scheme: .light)
-        try snapshot(editor(nil).tideSkin(), name: "add-zh", scheme: .light)
+        try await snapshot(editor(nil).tideSkin(), name: "add-zh", scheme: .light)
     }
 
     private func editor(_ item: CustomSubscription?) -> CustomSubscriptionEditor {
@@ -76,43 +76,43 @@ final class SubscriptionsViewTests: XCTestCase {
         let report = try await sampleReport()
         let project = try XCTUnwrap(report.projects.first)
 
-        func pages(_ suffix: String, scheme: ColorScheme) throws {
-            try snapshot(RootView(store: store), name: "root-\(suffix)", scheme: scheme)
-            try snapshot(NavigationStack { UsageQuotasView(report: report, store: store) }.tideSkin(),
+        func pages(_ suffix: String, scheme: ColorScheme) async throws {
+            try await snapshot(RootView(store: store), name: "root-\(suffix)", scheme: scheme)
+            try await snapshot(NavigationStack { UsageQuotasView(report: report, store: store) }.tideSkin(),
                          name: "quotas-\(suffix)", scheme: scheme)
-            try snapshot(NavigationStack { AgentsView(report: report, range: .all) }.tideSkin(),
+            try await snapshot(NavigationStack { AgentsView(report: report, range: .all) }.tideSkin(),
                          name: "agents-\(suffix)", scheme: scheme)
-            try snapshot(NavigationStack { ProjectDetailView(project: project, report: report, range: .all) }.tideSkin(),
+            try await snapshot(NavigationStack { ProjectDetailView(project: project, report: report, range: .all) }.tideSkin(),
                          name: "project-\(suffix)", scheme: scheme)
-            try snapshot(NavigationStack { RecapView(report: report) }.tideSkin(),
+            try await snapshot(NavigationStack { RecapView(report: report) }.tideSkin(),
                          name: "recap-\(suffix)", scheme: scheme)
-            try snapshot(SettingsView(store: store, language: .constant("system")).tideSkin(),
+            try await snapshot(SettingsView(store: store, language: .constant("system")).tideSkin(),
                          name: "settings-\(suffix)", scheme: scheme)
-            try snapshot(ProPaywallView(pro: .shared).tideSkin(), name: "paywall-\(suffix)", scheme: scheme)
+            try await snapshot(ProPaywallView(pro: .shared).tideSkin(), name: "paywall-\(suffix)", scheme: scheme)
             #if DEBUG
-            try snapshot(WidgetGalleryView().tideSkin(), name: "widgets-\(suffix)", scheme: scheme)
+            try await snapshot(WidgetGalleryView().tideSkin(), name: "widgets-\(suffix)", scheme: scheme)
             #endif
         }
-        try pages("light", scheme: .light)
-        try pages("dark", scheme: .dark)
+        try await pages("light", scheme: .light)
+        try await pages("dark", scheme: .dark)
 
-        try snapshot(NavigationStack { UsageQuotasView(report: report, store: store) }.tideSkin()
+        try await snapshot(NavigationStack { UsageQuotasView(report: report, store: store) }.tideSkin()
             .environment(\.dynamicTypeSize, .accessibility5), name: "quotas-ax5", scheme: .light)
 
         let language = AppDefaults.store.string(forKey: SettingsKeys.appLanguage)
         defer { AppDefaults.store.set(language, forKey: SettingsKeys.appLanguage) }
         AppDefaults.store.set(AppLanguage.zhHans.rawValue, forKey: SettingsKeys.appLanguage)
-        try pages("zh", scheme: .light)
+        try await pages("zh", scheme: .light)
     }
 
     func testRendersWithoutSyncedPlans() async throws {
         var report = try await sampleReport()
         report.subscriptions = nil
-        try snapshot(NavigationStack { SubscriptionsView(report: report, isSample: true) }.tideSkin(),
+        try await snapshot(NavigationStack { SubscriptionsView(report: report, isSample: true) }.tideSkin(),
                      name: "subscriptions-empty", scheme: .light)
     }
 
-    private func snapshot<V: View>(_ view: V, name: String, scheme: ColorScheme, height: CGFloat = 1100) throws {
+    private func snapshot<V: View>(_ view: V, name: String, scheme: ColorScheme, height: CGFloat = 1100) async throws {
         let size = CGSize(width: 390, height: height)
         // 不挂到 scene 上的窗口画出来是空白的。
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -122,7 +122,8 @@ final class SubscriptionsViewTests: XCTestCase {
         window.rootViewController = UIHostingController(rootView: view)
         window.isHidden = false
         window.layoutIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        // 让出主线程：RootView 出现时会重新载入数据，同步等的话载入没有机会完成，拍到的是「正在载入」。
+        try await Task.sleep(for: .milliseconds(500))
         let image = UIGraphicsImageRenderer(size: size).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }

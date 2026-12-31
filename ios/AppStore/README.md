@@ -59,7 +59,7 @@ The pages list no explicit rule about device frames; we simply use no frame.
 
 ```
 out/<lang>/raw/                      simulator framebuffer screenshots, preview take (.mov), scene and sync markers
-out/<lang>/screenshots/6.9-inch_1320x2868/01-overview.png ... 05-agents.png   <- upload these (primary)
+out/<lang>/screenshots/6.9-inch_1320x2868/01-overview.png ... 06-agents.png   <- upload these (primary)
 out/<lang>/screenshots/6.3-inch_1206x2622/                                   optional scaled copies
 out/<lang>/screenshots/6.7-inch_1290x2796/                                   optional scaled copies
 out/<lang>/preview/6.9-inch_886x1920/kanjo-preview-<lang>.mp4                <- upload this
@@ -67,8 +67,8 @@ out/<lang>/preview-report.txt        ffprobe facts of the exported preview
 out/<lang>/contact-sheet-*.png       quick visual check
 ```
 
-Screenshot order: 1 Overview and project map (where did the AI money go), 2 Quotas, 3 widgets on the Home Screen,
-4 Widget order sheet, 5 Agents. Preview storyline (about 25 s): Overview, project detail, Quotas tab (scrolling), Widget order
+Screenshot order: 1 Overview (where did the AI money go), 2 Quotas, 3 widgets on the Home Screen, 4 Subscriptions,
+5 yearly recap, 6 Agents. The background uses the app's own colours (`tone` in `copy.json`). Preview storyline (about 25 s): Overview, project detail, Quotas tab (scrolling), Widget order
 sheet dragging a subscription to slot 1, Home Screen widgets following the new order. Captions are lower-third pills.
 
 ## How it works
@@ -107,7 +107,7 @@ python3 compose.py --lang en
 ./capture.sh --lang zh-Hans && python3 compose.py --lang zh-Hans
 ```
 
-To produce the upload set (5 screenshots at 1320 x 2868 + `preview.mp4`) in a folder outside the worktree:
+To produce the upload set (6 screenshots at 1320 x 2868, and `preview.mp4` if it was rendered) in a folder outside the worktree:
 
 ```bash
 python3 compose.py --lang en --max-mb 9.5 --export ~/Documents/Kanjo-AppStore-media/<version>
@@ -124,8 +124,8 @@ a simulator. If you run `xcodebuild test` yourself add `-parallel-testing-enable
 1. The language must exist in the app (`AppLanguage` in `ui/Sources/KanjoCore/SettingsKeys.swift`, strings in
    `ui/Sources/KanjoCore/Resources/<lang>.lproj`).
 2. `copy.json` has an entry per language: `menuName` must equal the label of that language in the app's globe menu
-   (the test taps that menu item), `shots` has `[line 1 (white), line 2 (accent), subtitle]` for the five screenshots, and
-   `captions` has the five preview captions, and `locale` is the simulator locale used while capturing. All seven
+   (the test taps that menu item), `shots` has `[line 1 (ink), line 2 (tone colour), subtitle]` for the six screenshots, and
+   `captions` has the six preview captions, and `locale` is the simulator locale used while capturing. All seven
    languages have been rendered; none of the copy has been reviewed by a native speaker.
 3. `./capture.sh --lang <code> && python3 compose.py --lang <code>`, then check `out/<lang>/contact-sheet-*.png`.
 

@@ -164,6 +164,33 @@ final class SampleSnapshotTests: XCTestCase {
         }
     }
 
+    func testSamplePlansAllHaveARenewalDay() throws {
+        let now = try parse("2026-12-30T07:14:05Z")
+        let timeZone = try XCTUnwrap(TimeZone(identifier: "Asia/Shanghai"))
+        let report = try ReportDecoder.decode(SampleSnapshotShifter.shift(rawSampleData(), now: now, timeZone: timeZone))
+        let calendar = RangeEngine.calendar(timezone: timeZone)
+
+        let lines = SubscriptionLedger.lines(report: report, book: SubscriptionBook(), now: now)
+        XCTAssertEqual(lines.count, 5)
+        XCTAssertEqual(Set(lines.compactMap(\.nextRenewal)).count, 5)
+        for (agent, sub) in try XCTUnwrap(report.subscriptions) {
+            let line = try XCTUnwrap(lines.first { $0.agent == agent })
+            XCTAssertEqual(line.nextRenewal, calendar.startOfDay(for: try parse(sub.cycleEnd)), agent)
+        }
+        XCTAssertEqual(SubscriptionLedger.totals(lines, report: report, now: now).missingDate, 0)
+    }
+
+    func testSampleWidgetsResetWhenTheAppSays() throws {
+        let now = try parse("2026-12-30T07:14:05Z")
+        let bundle = Bundle(for: SnapshotStore.self)
+        let report = try ReportDecoder.decode(SampleSnapshotShifter.shift(rawSampleData(), now: now, timeZone: .current))
+        let widget = try XCTUnwrap(BundledSampleSnapshotSource(bundle: bundle).loadWidgetSnapshot(now: now))
+        for (agent, window) in try XCTUnwrap(widget.quotaWindows) {
+            let app = try XCTUnwrap(report.quotaWindows?[agent])
+            XCTAssertEqual(try parse(window.weeklyResetsAt), try parse(app.weeklyResetsAt), agent)
+        }
+    }
+
     func testSampleSnapshotShifterIsIdempotentAcrossTimeZoneAndClamp() throws {
         let rawData = try rawSampleData()
         let now = try parse("2026-12-22T08:20:00Z")

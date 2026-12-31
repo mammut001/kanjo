@@ -13,6 +13,7 @@ struct Job: Decodable {
     var sub: String?
     var text: String?                // caption text
     var note: String?                // shot/caption: small disclosure line (paid feature)
+    var tone: String?                // shot: spend | quota | plan
     var width: Int?
     var height: Int?
 }
@@ -45,7 +46,7 @@ func attr(_ s: String, size: CGFloat, weight: NSFont.Weight, color c: NSColor, k
     let p = NSMutableParagraphStyle(); p.alignment = align; p.lineBreakMode = .byWordWrapping
     if let lh = lineHeight { p.minimumLineHeight = lh; p.maximumLineHeight = lh }
     return NSAttributedString(string: s, attributes: [
-        .font: NSFont.systemFont(ofSize: size, weight: weight), .foregroundColor: c, .kern: kern, .paragraphStyle: p])
+        .font: rounded(size, weight), .foregroundColor: c, .kern: kern, .paragraphStyle: p])
 }
 
 func width(_ s: String, size: CGFloat, weight: NSFont.Weight) -> CGFloat {
@@ -65,26 +66,57 @@ func withContext(_ ctx: CGContext, _ body: () -> Void) {
     NSGraphicsContext.restoreGraphicsState()
 }
 
-func renderShot(_ job: Job, accent: NSColor) {
+/// The app's own colours (ios/Shared/Tide.swift, light mode): purple = spend, blue = quota, green = plans.
+func toneColors(_ name: String?) -> (wash: NSColor, accent: NSColor) {
+    switch name {
+    case "quota": return (color("#D8EAFC"), color("#0069DB"))   // a darker blue than the app's, for contrast in the headline
+    case "plan": return (color("#CEEDDE"), color("#1F805C"))
+    default: return (color("#E6E0FB"), color("#7A48DB"))
+    }
+}
+
+/// Rounded system font, as in the app; scripts without a rounded face fall back to the normal one.
+func rounded(_ size: CGFloat, _ weight: NSFont.Weight) -> NSFont {
+    let base = NSFont.systemFont(ofSize: size, weight: weight)
+    return base.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor: $0, size: size) } ?? base
+}
+
+/// One layer of water across the whole image, like TideWater in the app. `shift` is a fraction of a wave.
+func water(top: CGFloat, width W: CGFloat, height H: CGFloat, shift: CGFloat) -> NSBezierPath {
+    let path = NSBezierPath()
+    path.move(to: NSPoint(x: 0, y: H))
+    for step in 0...96 {
+        let x = CGFloat(step) / 96
+        path.line(to: NSPoint(x: W * x, y: top + 26 * sin((x + shift) * 2 * .pi)))
+    }
+    path.line(to: NSPoint(x: W, y: H))
+    path.close()
+    return path
+}
+
+func renderShot(_ job: Job) {
     let W = job.width ?? 1320, H = job.height ?? 2868
     let ctx = makeContext(W, H, opaque: true)
     withContext(ctx) {
-        // Background: warm near-black with a soft accent glow at the top-left.
-        NSGradient(colors: [color("#241812"), color("#120D0B")])!.draw(in: NSRect(x: 0, y: 0, width: W, height: H), angle: 90 + 180)
-        NSGradient(colors: [accent.withAlphaComponent(0.30), accent.withAlphaComponent(0)])!
-            .draw(fromCenter: NSPoint(x: 120, y: 60), radius: 0, toCenter: NSPoint(x: 120, y: 60), radius: 1250, options: [])
+        // Background: the app's colour wash with two layers of water behind the phone.
+        let (wash, accent) = toneColors(job.tone)
+        let ink = color("#082128"), secondary = color("#37545C")
+        wash.setFill(); NSRect(x: 0, y: 0, width: W, height: H).fill()
+        accent.withAlphaComponent(0.13).setFill()
+        water(top: 1230, width: CGFloat(W), height: CGFloat(H), shift: 0).fill()
+        water(top: 1230, width: CGFloat(W), height: CGFloat(H), shift: 0.42).fill()
 
         let margin: CGFloat = 100, maxW = CGFloat(W) - margin * 2
         let l1 = job.line1 ?? "", l2 = job.line2 ?? ""
         let size = fitSize([l1, l2], start: 132, weight: .heavy, maxWidth: maxW)
         let lh = size * 1.18
-        attr(l1, size: size, weight: .heavy, color: .white, kern: -1.5, lineHeight: lh)
+        attr(l1, size: size, weight: .heavy, color: ink, kern: -1.5, lineHeight: lh)
             .draw(in: NSRect(x: margin, y: 150, width: maxW + 40, height: lh * 1.4))
         attr(l2, size: size, weight: .heavy, color: accent, kern: -1.5, lineHeight: lh)
             .draw(in: NSRect(x: margin, y: 150 + lh, width: maxW + 40, height: lh * 1.4))
         let subSize: CGFloat = 52
         let subY = 150 + lh * 2 + 34
-        let subText = attr(job.sub ?? "", size: subSize, weight: .medium, color: color("#B5A79F"), lineHeight: subSize * 1.3)
+        let subText = attr(job.sub ?? "", size: subSize, weight: .medium, color: secondary, lineHeight: subSize * 1.3)
         subText.draw(in: NSRect(x: margin, y: subY, width: maxW, height: subSize * 1.3 * 2.2))
         var screenY: CGFloat = 690
         if let note = job.note {
@@ -94,9 +126,9 @@ func renderShot(_ job: Job, accent: NSColor) {
             let tw = ceil(width(note, size: noteSize, weight: .semibold)), nlh = noteSize * 1.3
             let box = NSRect(x: margin, y: subY + subH + 18, width: tw + padX * 2, height: nlh + padY * 2)
             let pill = NSBezierPath(roundedRect: box, xRadius: box.height / 2, yRadius: box.height / 2)
-            accent.withAlphaComponent(0.16).setFill(); pill.fill()
-            accent.withAlphaComponent(0.70).setStroke(); pill.lineWidth = 2.5; pill.stroke()
-            attr(note, size: noteSize, weight: .semibold, color: color("#F2E4DC"), lineHeight: nlh)
+            NSColor.white.withAlphaComponent(0.6).setFill(); pill.fill()
+            accent.withAlphaComponent(0.45).setStroke(); pill.lineWidth = 2.5; pill.stroke()
+            attr(note, size: noteSize, weight: .semibold, color: ink, lineHeight: nlh)
                 .draw(in: NSRect(x: box.minX + padX, y: box.minY + padY, width: tw + 6, height: nlh + 4))
             screenY = max(screenY, box.maxY + 34)
         }
@@ -109,15 +141,15 @@ func renderShot(_ job: Job, accent: NSColor) {
             let radius: CGFloat = 118
             let path = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
             NSGraphicsContext.saveGraphicsState()
-            let shadow = NSShadow(); shadow.shadowColor = NSColor.black.withAlphaComponent(0.6)
+            let shadow = NSShadow(); shadow.shadowColor = ink.withAlphaComponent(0.28)
             shadow.shadowBlurRadius = 70; shadow.shadowOffset = NSSize(width: 0, height: 0)
-            shadow.set(); NSColor.black.setFill(); path.fill()
+            shadow.set(); NSColor.white.setFill(); path.fill()
             NSGraphicsContext.restoreGraphicsState()
             NSGraphicsContext.saveGraphicsState()
             path.addClip()
             img.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high])
             NSGraphicsContext.restoreGraphicsState()
-            NSColor.white.withAlphaComponent(0.16).setStroke()
+            ink.withAlphaComponent(0.12).setStroke()
             let border = NSBezierPath(roundedRect: rect.insetBy(dx: 1.5, dy: 1.5), xRadius: radius, yRadius: radius)
             border.lineWidth = 3; border.stroke()
         }
@@ -165,7 +197,7 @@ guard CommandLine.arguments.count == 2,
 let accent = color(spec.accent)
 for job in spec.jobs {
     switch job.type {
-    case "shot": renderShot(job, accent: accent)
+    case "shot": renderShot(job)
     case "caption": renderCaption(job, accent: accent)
     default: FileHandle.standardError.write(Data("unknown job type \(job.type)\n".utf8)); exit(2)
     }

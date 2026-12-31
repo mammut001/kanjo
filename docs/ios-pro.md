@@ -5,7 +5,7 @@ in-app purchase (not a subscription) that unlocks the widgets and a few extras. 
 Mac app is unaffected and stays free and open source.
 
 - Product id: `com.lanshuagent.kanjo.ios.pro` (`ProEntitlement.productID`)
-- Price: set in App Store Connect (plan: tier 1, USD 0.99). The app never hard-codes a
+- Price: set in App Store Connect (USD 7.99 since 2026-12-30). The app never hard-codes a
   price or currency; it shows `Product.displayPrice` from StoreKit.
 - Code: `ios/Shared/ProEntitlement.swift` (shared with the widget, no StoreKit),
   `ios/Kanjo/Data/ProStore.swift` (StoreKit 2), `ios/Kanjo/Views/ProPaywallView.swift`.
@@ -91,7 +91,7 @@ the shipped app).
 3. **Reference Name**: `Kanjo Pro` (internal only).
 4. **Product ID**: `com.lanshuagent.kanjo.ios.pro` (must match exactly; it cannot be changed or
    reused later).
-5. **Price Schedule**: pick **Tier 1** (USD 0.99 base) and keep the automatic worldwide
+5. **Price Schedule**: set the base price to USD 7.99 and keep the automatic worldwide
    prices, or adjust countries as you like.
 6. **Availability**: all regions the app is sold in.
 7. **Family Sharing**: off (the StoreKit test file also has it off).
