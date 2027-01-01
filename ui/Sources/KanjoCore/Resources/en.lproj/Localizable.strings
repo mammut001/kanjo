@@ -922,11 +922,16 @@
 "ios.subs.services" = "Common services";
 "ios.subs.ai_plans" = "AI plans";
 "ios.subs.reminder" = "Renewal reminder";
-"ios.subs.reminder_detail" = "A notification at 9:00 the day before, in time to cancel.";
+"ios.subs.reminder_detail" = "A notification at 9:00, in time to cancel.";
+"ios.subs.reminder.day_before" = "1 day before";
+"ios.subs.reminder.days_before" = "%d days before";
+"ios.subs.reminder.next" = "Next notification: %@, 9:00";
 "ios.subs.include_detail" = "Turn this off if someone else pays.";
 "ios.subs.notifications_off" = "Notifications for Kanjo are off, so renewal reminders cannot arrive.";
 "ios.subs.notify.title" = "%@ renews tomorrow";
 "ios.subs.notify.body" = "Cancel today if you no longer need it.";
+"ios.subs.notify.title_days" = "%@ renews in %d days";
+"ios.subs.notify.body_days" = "Cancel in time if you no longer need it.";
 "ios.subs.trial" = "Free trial";
 "ios.subs.trial_detail" = "For any app or service that starts charging when the trial ends.";
 "ios.subs.trial.ends" = "Trial ends";

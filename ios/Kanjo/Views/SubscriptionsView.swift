@@ -108,6 +108,7 @@ struct SubscriptionsView: View {
                                          onDelete: { update { $0.custom.removeAll { $0.id == item.id } } })
             case .mac(let agent, let sub):
                 MacSubscriptionEditor(agent: agent, sub: sub, current: book.overrides[agent], currency: report.currency,
+                                      timezone: timezone,
                                       onSave: { change in
                                           update { $0.setOverride(change, for: agent) }
                                           if change.reminder == true { askForNotifications() }

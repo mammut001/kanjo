@@ -29,7 +29,7 @@ final class SubscriptionsViewTests: XCTestCase {
                                          calendar: calendar)
         }
         let netflix = CustomSubscription(name: "Netflix", price: 17.99, period: .monthly, billingDay: try day(1),
-                                         category: .video, currency: "USD", reminder: true)
+                                         category: .video, currency: "USD", reminder: true, reminderDays: 7)
         book.save(netflix)
         book.save(CustomSubscription(name: "iCloud+ 200GB", price: 21, period: .monthly, billingDay: try day(3),
                                      category: .cloud, currency: "CNY"))
@@ -51,7 +51,8 @@ final class SubscriptionsViewTests: XCTestCase {
             try await snapshot(editor(netflix).tideSkin(), name: "edit-\(scheme == .dark ? "dark" : "light")", scheme: scheme)
         }
         try await snapshot(editor(nil).tideSkin(), name: "add", scheme: .light)
-        try await snapshot(MacSubscriptionEditor(agent: "claude", sub: claude, current: nil, currency: "USD", onSave: { _ in })
+        try await snapshot(MacSubscriptionEditor(agent: "claude", sub: claude, current: SubscriptionOverride(reminder: true, reminderDays: 3),
+                                                 currency: "USD", timezone: .current, onSave: { _ in })
             .tideSkin(),
                      name: "edit-mac", scheme: .light)
         try await snapshot(NavigationStack { SubscriptionsView(report: report, isSample: true) }.tideSkin()

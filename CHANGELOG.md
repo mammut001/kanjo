@@ -6,6 +6,16 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+The iPhone changes in this section are for the iPhone app 0.6.28 (build 11).
+
+### Added
+
+- iPhone: **choose how early a renewal reminder arrives**: 1, 2, 3, 7 or 14 days before, for each subscription. The edit page shows the day of the next notification. Existing reminders stay at 1 day, and free trial reminders still arrive two days and one day before the end.
+
+### Fixed
+
+- iPhone: the label in the corner of the small Today widget is no longer cut short in French.
+
 ## [0.6.28] - 2026-12-30
 
 The iPhone changes in this section are in the iPhone app 0.6.27 (build 10), which has its own version number.

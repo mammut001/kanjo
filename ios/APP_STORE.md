@@ -200,11 +200,9 @@ ja / de / es / hi 的描述写在各自的小节里。字符数已按 Apple 的�
 
 **What's new in this version (≤4000 chars)**
 ```text
-A new look for the whole app and the Home Screen widgets. Each quota is a tank of water: the level is what you have left.
+Choose how early a renewal reminder arrives: 1, 2, 3, 7 or 14 days before, for each subscription. The edit page shows the day of the next notification.
 
-New Subscriptions page: what all your subscriptions cost per month and per year, what is still due this month, and when each one renews. Add video, music, cloud storage and other services by hand, mark a free trial, and get a reminder before it ends.
-
-Amounts, tokens and times are no longer cut short, also with large text. The cache hit rate now matches the chosen time range. Widgets count the same usage as the app, and the time until a quota resets keeps moving.
+In French, the label in the corner of the small Today widget is no longer cut short.
 ```
 
 ## Français (fr)
@@ -219,11 +217,9 @@ Amounts, tokens and times are no longer cut short, also with large text. The cac
 
 **What's new in this version (≤4000 chars)**
 ```text
-Une nouvelle apparence pour toute l'app et les widgets de l'écran d'accueil. Chaque quota est un réservoir d'eau : le niveau indique ce qu'il vous reste.
+Choisissez quand arrive le rappel de renouvellement : 1, 2, 3, 7 ou 14 jours avant, pour chaque abonnement. La page de modification indique la date de la prochaine notification.
 
-Nouvelle page Abonnements : ce que tous vos abonnements coûtent par mois et par an, ce qu'il reste à payer ce mois-ci et la date de chaque renouvellement. Ajoutez à la main vidéo, musique, stockage cloud et autres services, signalez un essai gratuit et recevez un rappel avant sa fin.
-
-Les montants, les tokens et les heures ne sont plus tronqués, même avec du texte agrandi. Le taux de cache correspond désormais à la période choisie. Les widgets comptent la même utilisation que l'app, et le temps restant avant la réinitialisation d'un quota continue d'avancer.
+En français, le libellé dans le coin du petit widget « Aujourd'hui » n'est plus tronqué.
 ```
 
 ## 简体中文 (zh-Hans)
@@ -238,11 +234,9 @@ Les montants, les tokens et les heures ne sont plus tronqués, même avec du tex
 
 **What's new in this version (≤4000 chars)**
 ```text
-整个 App 和主屏幕小组件换了新外观。每个额度是一格水，水位就是还剩多少。
+续费提醒可以自己选提前几天了：每个订阅可选提前 1、2、3、7 或 14 天。编辑页会显示下一次通知是哪天。
 
-新增「订阅」页：所有订阅每月和全年一共要付多少、本月还要扣多少、每个订阅什么时候续费。视频、音乐、云存储等服务可以自己添加，也可以标为免费试用，到期前会提醒你。
-
-金额、token 和时间不再被截断，使用大字体时也一样。缓存命中率按所选的时间范围计算。小组件与应用统计的用量一致，额度重置的剩余时间会持续更新。
+修正了法语界面中「今天」小号小组件角落的文字被截断的问题。
 ```
 
 ## Japanese (ja)
@@ -275,11 +269,9 @@ Mac版Kanjo(無料・オープンソース)が必要です：github.com/mammut00
 
 **What's new in this version (≤4000 chars)**
 ```text
-アプリ全体とホーム画面のウィジェットのデザインを一新しました。クォータは水の入ったタンクで表示され、水位が残りの量です。
+更新のリマインダーを何日前に受け取るか選べるようになりました。サブスクごとに1、2、3、7、14日前から選べます。編集画面には次の通知の日付が表示されます。
 
-「サブスクリプション」ページを追加しました。すべてのサブスクの毎月と年間の合計、今月の残りの支払い、それぞれの次の更新日を確認できます。動画、音楽、クラウドストレージなどは手動で追加でき、無料トライアルとして登録すると終了前に通知します。
-
-大きな文字サイズでも、金額、トークン数、時刻が途中で切れなくなりました。キャッシュヒットは選んだ期間の値を表示します。ウィジェットの集計がアプリと一致し、クォータのリセットまでの残り時間も更新され続けます。
+フランス語で、「今日」の小さいウィジェットの隅の文字が途中で切れる問題を修正しました。
 ```
 
 ## German (de)
@@ -312,11 +304,9 @@ Die Kosten sind API-äquivalente Schätzungen auf Basis öffentlicher Preise, ni
 
 **What's new in this version (≤4000 chars)**
 ```text
-Neues Aussehen für die ganze App und die Widgets auf dem Home-Bildschirm. Jedes Limit ist ein Wassertank: Der Pegel zeigt, was noch übrig ist.
+Wähle für jedes Abo, wie früh die Erinnerung an die Verlängerung kommt: 1, 2, 3, 7 oder 14 Tage vorher. Die Bearbeitungsseite zeigt das Datum der nächsten Mitteilung.
 
-Neue Seite „Abonnements“: was alle Abos pro Monat und pro Jahr kosten, was diesen Monat noch fällig ist und wann sich jedes Abo verlängert. Video, Musik, Cloud-Speicher und andere Dienste lassen sich von Hand hinzufügen und als Probeabo markieren, mit einer Erinnerung vor dem Ende.
-
-Beträge, Token und Uhrzeiten werden nicht mehr abgeschnitten, auch bei großer Schrift. Die Cache-Trefferquote gilt jetzt für den gewählten Zeitraum. Widgets zählen dieselbe Nutzung wie die App, und die Zeit bis zum Zurücksetzen eines Limits läuft weiter.
+Auf Französisch wird die Beschriftung in der Ecke des kleinen Widgets „Heute“ nicht mehr abgeschnitten.
 ```
 
 ## Spanish (es)
@@ -349,11 +339,9 @@ Los costos son estimaciones equivalentes en API calculadas con precios públicos
 
 **What's new in this version (≤4000 chars)**
 ```text
-Nuevo aspecto para toda la app y los widgets de la pantalla de inicio. Cada cuota es un tanque de agua: el nivel es lo que te queda.
+Elige con cuánta antelación llega el aviso de renovación: 1, 2, 3, 7 o 14 días antes, para cada suscripción. La página de edición muestra la fecha de la próxima notificación.
 
-Nueva página Suscripciones: cuánto cuestan todas tus suscripciones al mes y al año, qué queda pendiente este mes y cuándo se renueva cada una. Añade a mano vídeo, música, almacenamiento en la nube y otros servicios, marca una prueba gratuita y recibe un aviso antes de que termine.
-
-Los importes, los tokens y las horas ya no aparecen cortados, tampoco con texto grande. Los aciertos de caché ahora corresponden al periodo elegido. Los widgets cuentan el mismo uso que la app, y el tiempo hasta que se restablece una cuota sigue avanzando.
+En francés, la etiqueta de la esquina del widget pequeño «Hoy» ya no se corta.
 ```
 
 ## Hindi (hi)
@@ -386,9 +374,7 @@ Claude Code, Codex CLI, Gemini / Antigravity, Grok, Qwen Code, OpenCode, Copilot
 
 **What's new in this version (≤4000 chars)**
 ```text
-पूरे ऐप और होम स्क्रीन के विजेट का नया रूप। हर कोटा पानी की एक टंकी है: पानी का स्तर बताता है कि कितना बचा है।
+अब हर सब्सक्रिप्शन के लिए चुनें कि रिन्यूअल रिमाइंडर कितने दिन पहले आए: 1, 2, 3, 7 या 14 दिन। एडिट पेज पर अगली सूचना की तारीख दिखती है।
 
-नया सब्सक्रिप्शन पेज: आपके सारे सब्सक्रिप्शन हर महीने और साल भर में कितने के पड़ते हैं, इस महीने अभी कितना देना है और हर एक कब रिन्यू होगा। वीडियो, म्यूज़िक, क्लाउड स्टोरेज और दूसरी सेवाएँ खुद जोड़ें, मुफ़्त ट्रायल मार्क करें और ख़त्म होने से पहले रिमाइंडर पाएँ।
-
-रकम, टोकन और समय अब बीच में नहीं कटते, बड़े टेक्स्ट के साथ भी नहीं। कैश हिट अब चुनी गई समय-सीमा के हिसाब से दिखता है। विजेट वही इस्तेमाल गिनते हैं जो ऐप गिनता है, और कोटा रीसेट होने तक का समय लगातार अपडेट होता है।
+फ़्रेंच में, छोटे "आज" विजेट के कोने का लेबल अब कटता नहीं है।
 ```

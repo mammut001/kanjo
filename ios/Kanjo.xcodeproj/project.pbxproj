@@ -633,7 +633,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = KanjoWidget/KanjoWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 10;
+				CURRENT_PROJECT_VERSION = 11;
 				DEVELOPMENT_TEAM = Z5D5N7CU6L;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = KanjoWidget/Info.plist;
@@ -644,7 +644,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 0.6.27;
+				MARKETING_VERSION = 0.6.28;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lanshuagent.kanjo.ios.widget;
 				PRODUCT_NAME = KanjoWidget;
 				SDKROOT = iphoneos;
@@ -662,7 +662,7 @@
 				CODE_SIGN_ENTITLEMENTS = Kanjo/Kanjo.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 10;
+				CURRENT_PROJECT_VERSION = 11;
 				DEVELOPMENT_TEAM = Z5D5N7CU6L;
 				EXCLUDED_SOURCE_FILE_NAMES = "KanjoWidgetViews.swift UsageWidgetView.swift QuotasBoardWidgetView.swift WidgetGalleryView.swift";
 				GENERATE_INFOPLIST_FILE = YES;
@@ -677,7 +677,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.6.27;
+				MARKETING_VERSION = 0.6.28;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lanshuagent.kanjo.ios;
 				PRODUCT_NAME = Kanjo;
 				SDKROOT = iphoneos;
@@ -691,7 +691,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = KanjoWidget/KanjoWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 10;
+				CURRENT_PROJECT_VERSION = 11;
 				DEVELOPMENT_TEAM = Z5D5N7CU6L;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = KanjoWidget/Info.plist;
@@ -702,7 +702,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 0.6.27;
+				MARKETING_VERSION = 0.6.28;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lanshuagent.kanjo.ios.widget;
 				PRODUCT_NAME = KanjoWidget;
 				SDKROOT = iphoneos;
@@ -738,7 +738,7 @@
 				CODE_SIGN_ENTITLEMENTS = Kanjo/Kanjo.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 10;
+				CURRENT_PROJECT_VERSION = 11;
 				DEVELOPMENT_TEAM = Z5D5N7CU6L;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Kanjo/Info.plist;
@@ -752,7 +752,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.6.27;
+				MARKETING_VERSION = 0.6.28;
 				PRODUCT_BUNDLE_IDENTIFIER = com.lanshuagent.kanjo.ios;
 				PRODUCT_NAME = Kanjo;
 				SDKROOT = iphoneos;

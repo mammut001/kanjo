@@ -922,11 +922,16 @@
 "ios.subs.services" = "आम सेवाएं";
 "ios.subs.ai_plans" = "AI प्लान";
 "ios.subs.reminder" = "रिन्यूअल रिमाइंडर";
-"ios.subs.reminder_detail" = "एक दिन पहले सुबह 9 बजे सूचना, ताकि समय रहते रद्द कर सकें।";
+"ios.subs.reminder_detail" = "सुबह 9 बजे सूचना, ताकि समय रहते रद्द कर सकें।";
+"ios.subs.reminder.day_before" = "1 दिन पहले";
+"ios.subs.reminder.days_before" = "%d दिन पहले";
+"ios.subs.reminder.next" = "अगली सूचना: %@, सुबह 9 बजे";
 "ios.subs.include_detail" = "अगर कोई और भुगतान करता है तो इसे बंद करें।";
 "ios.subs.notifications_off" = "Kanjo की सूचनाएं बंद हैं, इसलिए रिमाइंडर नहीं आ सकते।";
 "ios.subs.notify.title" = "%@ कल रिन्यू होगा";
 "ios.subs.notify.body" = "ज़रूरत न हो तो आज ही रद्द करें।";
+"ios.subs.notify.title_days" = "%@ %d दिन में रिन्यू होगा";
+"ios.subs.notify.body_days" = "ज़रूरत न हो तो समय रहते रद्द करें।";
 "ios.subs.trial" = "मुफ़्त ट्रायल";
 "ios.subs.trial_detail" = "हर उस ऐप या सेवा के लिए जो ट्रायल के बाद अपने आप पैसे काटती है।";
 "ios.subs.trial.ends" = "ट्रायल समाप्ति";

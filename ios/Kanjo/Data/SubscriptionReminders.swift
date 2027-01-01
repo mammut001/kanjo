@@ -48,6 +48,9 @@ final class SubscriptionReminderScheduler {
             content.title = L10n.tr(days == 1 ? "ios.subs.notify.trial_tomorrow" : "ios.subs.notify.trial_in_2_days",
                                     reminder.name)
             cancel = L10n.tr("ios.subs.notify.trial_body")
+        } else if reminder.daysLeft > 1 {
+            content.title = L10n.tr("ios.subs.notify.title_days", reminder.name, reminder.daysLeft)
+            cancel = L10n.tr("ios.subs.notify.body_days")
         } else {
             content.title = L10n.tr("ios.subs.notify.title", reminder.name)
             cancel = L10n.tr("ios.subs.notify.body")
